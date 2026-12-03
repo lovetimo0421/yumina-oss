@@ -31,8 +31,16 @@ export interface MultiplayerSettings {
   roles: MultiplayerRole[];
   rolesRequired: boolean;
   rulesFile: string | null;
-  ai: { names: string[]; model: string | null };
+  /** Rules mode's AI seats: names, model, and how long a reply each may write
+   *  (tokens; absent = a short move, MULTIPLAYER_AI_SEAT_TOKENS). */
+  ai: { names: string[]; model: string | null; maxTokens?: number };
 }
+
+/** An AI seat's reply length when the card doesn't say: enough for a move and
+ *  a line. A card whose AI seats talk more raises ai.maxTokens. */
+export const MULTIPLAYER_AI_SEAT_TOKENS = 300;
+/** The most a card may let one rules AI call write (AI seat or game master). */
+export const MULTIPLAYER_AI_MAX_TOKENS = 8192;
 
 const clampSeats = (n: unknown, fallback: number) => {
   const v = typeof n === "number" && Number.isFinite(n) ? Math.round(n) : fallback;
@@ -71,7 +79,10 @@ export function normaliseMultiplayer(raw: unknown): MultiplayerSettings | null {
       roles.push({ id, name, ...(entryId ? { entryId } : {}), ...(note ? { note } : {}), ...(image ? { image } : {}) });
     }
   }
-  const ai = (m.ai && typeof m.ai === "object" ? m.ai : {}) as { names?: unknown; model?: unknown };
+  const ai = (m.ai && typeof m.ai === "object" ? m.ai : {}) as { names?: unknown; model?: unknown; maxTokens?: unknown };
+  const aiTokens = typeof ai.maxTokens === "number" && Number.isFinite(ai.maxTokens)
+    ? Math.min(MULTIPLAYER_AI_MAX_TOKENS, Math.max(50, Math.round(ai.maxTokens)))
+    : undefined;
   const names = Array.isArray(ai.names) ? ai.names.map((n) => str(n, 24)).filter((n): n is string => !!n).slice(0, MULTIPLAYER_MAX_SEATS) : [];
   return {
     enabled: true,
@@ -81,6 +92,6 @@ export function normaliseMultiplayer(raw: unknown): MultiplayerSettings | null {
     roles: mode === "story" ? roles : [],
     rolesRequired: mode === "story" && roles.length > 0 && m.rolesRequired === true,
     rulesFile: mode === "rules" ? str(m.rulesFile, 200) : null,
-    ai: { names, model: str(ai.model, 120) ?? str(m.aiModel, 120) },
+    ai: { names, model: str(ai.model, 120) ?? str(m.aiModel, 120), ...(aiTokens ? { maxTokens: aiTokens } : {}) },
   };
 }

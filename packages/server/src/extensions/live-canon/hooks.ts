@@ -7,6 +7,9 @@ import { resolveLiveCanonWorldForTurn } from "./service.js";
 
 export function registerLiveCanonExtension(): void {
   registerExtensionHooks(LIVE_CANON_EXTENSION_KEY, {
+    // Part of Yumina now, not an add-on: every player's turns honour a card
+    // that opened Lore Shift. Whether it did is resolveCapabilities' call.
+    activeByDefault: () => "chosen",
     resolveCapabilities: async ({ sessionId, ownerUserId }) => {
       try {
         const [row] = await db

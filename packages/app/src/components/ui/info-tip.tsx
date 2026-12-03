@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Info } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -13,25 +13,48 @@ import { cn } from "@/lib/utils";
  * Hover or focus opens it; a click pins it open (for touch, and for reading
  * a longer one); leaving, Escape or a click elsewhere closes it.
  */
-export function InfoTip({ text, className }: { text?: string; className?: string }) {
+type Placement = { side: "right" | "left" | "below" | "above"; left: number; top: number; caret: number };
+
+export function InfoTip({ text, className, children }: { text?: string; className?: string; children?: ReactNode }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [place, setPlace] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const [place, setPlace] = useState<Placement | null>(null);
   const open = hover || pinned;
   const leaveTimer = useRef<number | undefined>(undefined);
 
+  // Beside the ⓘ, tops level: to its right, or its left when the right has
+  // no room. Only when neither side fits (a phone) does it drop below.
   const measure = useCallback(() => {
     const a = anchor.current?.getBoundingClientRect();
     const b = bubble.current;
     if (!a || !b) return;
-    const width = b.offsetWidth, height = b.offsetHeight, margin = 8;
-    const left = Math.max(margin, Math.min(window.innerWidth - width - margin, a.left + a.width / 2 - width / 2));
-    const below = a.bottom + 6;
-    const above = below + height > window.innerHeight - margin;
-    setPlace({ left, top: above ? a.top - 6 - height : below, above });
+    const width = b.offsetWidth, height = b.offsetHeight, margin = 8, gap = 10;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const side: Placement["side"] = a.right + gap + width <= vw - margin ? "right"
+      : a.left - gap - width >= margin ? "left"
+      : "below";
+    if (side === "below") {
+      const left = clamp(a.left + a.width / 2 - width / 2, margin, vw - width - margin);
+      const fitsBelow = a.bottom + gap + height <= vh - margin;
+      setPlace({
+        side: fitsBelow ? "below" : "above",
+        left,
+        top: fitsBelow ? a.bottom + gap : a.top - gap - height,
+        caret: clamp(a.left + a.width / 2 - left, 14, width - 14),
+      });
+      return;
+    }
+    const top = clamp(a.top - 6, margin, vh - height - margin);
+    setPlace({
+      side,
+      left: side === "right" ? a.right + gap : a.left - gap - width,
+      top,
+      caret: clamp(a.top + a.height / 2 - top, 14, height - 14),
+    });
   }, []);
 
   useLayoutEffect(() => { if (open) measure(); else setPlace(null); }, [open, measure, text]);
@@ -88,10 +111,22 @@ export function InfoTip({ text, className }: { text?: string; className?: string
           role="tooltip"
           onPointerEnter={enter}
           onPointerLeave={leave}
-          className="studio-glass fixed z-[400] max-w-[280px] whitespace-pre-line rounded-lg border px-3 py-2 text-[12px] font-normal leading-relaxed text-foreground/90 shadow-xl"
-          style={place ? { left: place.left, top: place.top } : { left: -9999, top: -9999 }}
+          data-side={place?.side}
+          className={cn(
+            "info-tip-bubble fixed z-[400] whitespace-pre-line rounded-xl px-3.5 py-2.5 text-[12.5px] font-normal leading-[1.65]",
+            children ? "w-[300px] max-w-[calc(100vw-16px)]" : "w-max max-w-[260px]",
+          )}
+          style={place ? { left: place.left, top: place.top } : { left: -9999, top: -9999, visibility: "hidden" }}
         >
+          {place && (
+            <span
+              aria-hidden="true"
+              className="info-tip-caret"
+              style={place.side === "right" || place.side === "left" ? { top: place.caret } : { left: place.caret }}
+            />
+          )}
           {text}
+          {children}
         </div>,
         document.body,
       )}

@@ -26,6 +26,8 @@ import {
   type RuntimeKind,
   type RuntimeModels,
 } from "./detect";
+import { localPickerId, localThinkingFor, useLocalThinkingStore, type LocalThinking } from "./thinking";
+import { lmStudioReasoningEffort, ollamaThink, ThinkSplitter, type ThinkingLevel } from "./thinking-wire";
 
 const apiBase = import.meta.env?.VITE_API_URL || "";
 
@@ -56,8 +58,10 @@ interface BridgeJob {
     frequency_penalty?: number;
     presence_penalty?: number;
     num_ctx?: number;
-    /** Ollama's `think`. The server sends false: see LocalBridgeProvider. */
+    /** Thinking on for this turn. False unless the player chose a level: see LocalBridgeProvider. */
     think?: boolean;
+    /** The level the player chose, when thinking is on. */
+    reasoning_effort?: ThinkingLevel;
   };
 }
 
@@ -80,9 +84,15 @@ async function report(body: Record<string, unknown>): Promise<void> {
 /** Batches deltas so one reply is a handful of POSTs instead of hundreds. */
 class ChunkSink {
   private buffer = "";
+  /** Thinking waiting to go up, in its own field so it never joins the story. */
+  private thought = "";
   private timer: ReturnType<typeof setTimeout> | null = null;
-  /** Whether any text has been handed over yet — after that a turn can't be retried. */
+  /** Whether anything has been handed over yet — after that a turn can't be retried. */
   started = false;
+  /** Whether any story text (not thinking) has been handed over. */
+  wroteText = false;
+  /** Characters of thinking handed over. */
+  thoughtChars = 0;
   /**
    * Serializes the POSTs. The server appends batches in arrival order, so two
    * requests in flight at once can land swapped and the reply comes out
@@ -98,8 +108,23 @@ class ChunkSink {
   push(delta: string): void {
     if (!delta) return;
     this.started = true;
+    this.wroteText = true;
     this.buffer += delta;
     this.timer ??= setTimeout(() => void this.flush(), FLUSH_INTERVAL_MS);
+  }
+
+  pushThought(delta: string): void {
+    if (!delta) return;
+    this.started = true;
+    this.thoughtChars += delta.length;
+    this.thought += delta;
+    this.timer ??= setTimeout(() => void this.flush(), FLUSH_INTERVAL_MS);
+  }
+
+  /** One split from ThinkSplitter, each half to its own field. */
+  pushSplit(part: { text: string; thought: string }): void {
+    this.pushThought(part.thought);
+    this.push(part.text);
   }
 
   flush(): Promise<void> {
@@ -107,10 +132,12 @@ class ChunkSink {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (!this.buffer) return this.tail;
+    if (!this.buffer && !this.thought) return this.tail;
     const delta = this.buffer;
+    const reasoning = this.thought;
     this.buffer = "";
-    this.tail = this.tail.then(() => report({ kind: "chunk", requestId: this.requestId, delta }));
+    this.thought = "";
+    this.tail = this.tail.then(() => report({ kind: "chunk", requestId: this.requestId, delta, ...(reasoning && { reasoning }) }));
     return this.tail;
   }
 }
@@ -166,9 +193,9 @@ export function runtimeErrorDetail(raw: string, status?: number): string {
  * of the one the prompt was budgeted for silently drops the front of the
  * prompt (persona and lorebook first) with no error anywhere.
  */
-async function runOllama(origin: string, job: BridgeJob, sink: ChunkSink, signal: AbortSignal): Promise<RunOutcome> {
+async function runOllama(runtime: RuntimeCandidate, job: BridgeJob, sink: ChunkSink, signal: AbortSignal, thinking: LocalThinking): Promise<RunOutcome> {
   const p = job.payload;
-  const res = await fetch(`${origin}/api/chat`, {
+  const res = await fetch(`${runtime.origin}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     signal,
@@ -177,9 +204,7 @@ async function runOllama(origin: string, job: BridgeJob, sink: ChunkSink, signal
       messages: p.messages,
       stream: true,
       ...(p.response_format?.type === 'json_object' && { format: 'json' }),
-      // Thinking models otherwise reason until the budget runs out and the
-      // player sees nothing (runtimes that don't think ignore this).
-      think: p.think ?? false,
+      think: ollamaThink(p, thinking),
       options: {
         ...(p.num_ctx !== undefined && { num_ctx: p.num_ctx }),
         ...(p.max_tokens !== undefined && { num_predict: p.max_tokens }),
@@ -198,6 +223,8 @@ async function runOllama(origin: string, job: BridgeJob, sink: ChunkSink, signal
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
+  // A model older than Ollama's thinking support still writes <think> inline.
+  const think = new ThinkSplitter();
   let buf = "";
   const outcome: RunOutcome = {};
 
@@ -217,8 +244,9 @@ async function runOllama(origin: string, job: BridgeJob, sink: ChunkSink, signal
       } catch {
         continue;
       }
-      const message = obj.message as { content?: string } | undefined;
-      if (message?.content) sink.push(message.content);
+      const message = obj.message as { content?: string; thinking?: string } | undefined;
+      if (typeof message?.thinking === "string") sink.pushThought(message.thinking);
+      if (message?.content) sink.pushSplit(think.push(message.content));
       if (obj.done === true) {
         if (typeof obj.done_reason === 'string') outcome.stopReason = obj.done_reason;
         if (typeof obj.prompt_eval_count === "number") outcome.promptTokens = obj.prompt_eval_count;
@@ -226,7 +254,16 @@ async function runOllama(origin: string, job: BridgeJob, sink: ChunkSink, signal
       }
     }
   }
+  sink.pushSplit(think.flush());
+  assertWroteSomething(runtime, sink);
   return outcome;
+}
+
+/** A reply that was all thinking and no story: say what to change instead of showing a blank turn. */
+function assertWroteSomething(runtime: RuntimeCandidate, sink: ChunkSink): void {
+  if (!sink.wroteText && sink.thoughtChars > 0) {
+    throw new RuntimeError(runtime, "the model used its whole reply thinking and wrote nothing. Lower its thinking level or turn thinking off for it.");
+  }
 }
 
 /**
@@ -238,86 +275,27 @@ const LMSTUDIO_JSON_OBJECT = { type: "json_schema", json_schema: { name: "respon
 /** Runtimes whose OpenAI endpoint also takes llama.cpp's samplers. */
 const EXTENDED_SAMPLING = new Set<RuntimeKind>(["lmstudio", "llamacpp"]);
 
-/**
- * The `reasoning_effort` that turns this LM Studio model's thinking off, or
- * down as far as it goes — the OpenAI-shaped twin of Ollama's `think: false`
- * (see LocalBridgeProvider for why turns run without it). Undefined for models
- * that don't reason, or when LM Studio didn't say.
- */
-function reasoningOff(model: DetectedModel | undefined): string | undefined {
-  const options = model?.reasoningOptions ?? [];
-  if (options.includes("off")) return "none";
-  if (options.includes("low")) return "low";
-  return undefined;
-}
-
-/**
- * Drops a leading <think>…</think> block. LM Studio and llama.cpp normally
- * stream reasoning in its own field, which we skip; with that split turned off
- * the thinking arrives inline and would land in the story as prose.
- */
-class LeadingThinkFilter {
-  private state: "start" | "thinking" | "text" = "start";
-  private held = "";
-  private trimLead = false;
-
-  push(delta: string): string {
-    if (this.state === "text") {
-      if (!this.trimLead) return delta;
-      const rest = delta.replace(/^\s+/, "");
-      if (rest) this.trimLead = false;
-      return rest;
-    }
-    this.held += delta;
-    if (this.state === "start") {
-      const lead = this.held.trimStart();
-      if (lead.startsWith("<think>")) {
-        this.state = "thinking";
-        this.held = lead.slice("<think>".length);
-      } else if ("<think>".startsWith(lead)) {
-        return ""; // could still turn out to be the tag
-      } else {
-        this.state = "text";
-        const out = this.held;
-        this.held = "";
-        return out;
-      }
-    }
-    const end = this.held.indexOf("</think>");
-    if (end < 0) {
-      // Keep enough to catch a closing tag split across deltas.
-      this.held = this.held.slice(-("</think>".length - 1));
-      return "";
-    }
-    this.state = "text";
-    this.trimLead = true;
-    const out = this.held.slice(end + "</think>".length);
-    this.held = "";
-    return this.push(out);
-  }
-
-  /** Text held back while it still looked like the start of a tag. */
-  flush(): string {
-    if (this.state !== "start") return "";
-    this.state = "text";
-    const out = this.held;
-    this.held = "";
-    return out;
-  }
-}
-
 /** Everything that isn't Ollama: LM Studio, Jan, llama.cpp, vLLM — one shape. */
 async function runOpenAiCompatible(
   runtime: RuntimeCandidate,
   job: BridgeJob,
   sink: ChunkSink,
   signal: AbortSignal,
-  opts: { systemRole: boolean; model?: DetectedModel },
+  opts: { systemRole: boolean; model?: DetectedModel; thinking: LocalThinking },
 ): Promise<RunOutcome> {
   const p = job.payload;
   const lmStudio = runtime.kind === "lmstudio";
   const extended = EXTENDED_SAMPLING.has(runtime.kind);
-  const reasoningEffort = lmStudio && p.think === false ? reasoningOff(opts.model) : undefined;
+  const level = p.think === true ? p.reasoning_effort ?? "medium" : undefined;
+  // LM Studio reads reasoning_effort; other OpenAI-shaped servers get it only
+  // when thinking is on, since a server that doesn't know it may refuse it.
+  const reasoningEffort = lmStudio ? lmStudioReasoningEffort(opts.model, level) : level;
+  // llama.cpp switches a hybrid thinker (Qwen 3, GLM) through the chat
+  // template; only sent for a model we know can switch, as other templates
+  // never read it.
+  const templateThinking = runtime.kind === "llamacpp" && opts.thinking.kind === "toggle"
+    ? { chat_template_kwargs: { enable_thinking: p.think === true } }
+    : undefined;
   const res = await fetch(`${runtime.origin}/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -331,6 +309,7 @@ async function runOpenAiCompatible(
       stream_options: { include_usage: true },
       ...(p.response_format?.type === 'json_object' && { response_format: lmStudio ? LMSTUDIO_JSON_OBJECT : p.response_format }),
       ...(reasoningEffort && { reasoning_effort: reasoningEffort }),
+      ...templateThinking,
       ...(p.max_tokens !== undefined && { max_tokens: p.max_tokens }),
       ...(p.temperature !== undefined && { temperature: p.temperature }),
       ...(p.top_p !== undefined && { top_p: p.top_p }),
@@ -346,10 +325,9 @@ async function runOpenAiCompatible(
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  const think = new LeadingThinkFilter();
+  const think = new ThinkSplitter();
   let buf = "";
   let event = "";
-  let reasoningChars = 0;
   const outcome: RunOutcome = {};
 
   while (true) {
@@ -389,9 +367,12 @@ async function runOpenAiCompatible(
       }> | undefined;
       const choice = choices?.[0];
       if (typeof choice?.finish_reason === 'string') outcome.stopReason = choice.finish_reason;
-      reasoningChars += (choice?.delta?.reasoning_content ?? choice?.delta?.reasoning ?? "").length;
+      // LM Studio 0.3.9+ and llama.cpp name it reasoning_content; LM Studio's
+      // gpt-oss path (0.3.23+) names it reasoning.
+      const thought = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+      if (typeof thought === "string") sink.pushThought(thought);
       const delta = choice?.delta?.content;
-      if (delta) sink.push(think.push(delta));
+      if (delta) sink.pushSplit(think.push(delta));
       const usage = obj.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
       if (usage) {
         if (typeof usage.prompt_tokens === "number") outcome.promptTokens = usage.prompt_tokens;
@@ -399,10 +380,8 @@ async function runOpenAiCompatible(
       }
     }
   }
-  sink.push(think.flush());
-  if (!sink.started && reasoningChars > 0) {
-    throw new RuntimeError(runtime, "the model used its whole reply thinking and wrote nothing. Turn reasoning off for this model, or pick one that doesn't reason.");
-  }
+  sink.pushSplit(think.flush());
+  assertWroteSomething(runtime, sink);
   return outcome;
 }
 
@@ -462,13 +441,30 @@ export class LocalBridge {
     return this.runtimes.find((r) => r.models.some((m) => m.id === modelId)) ?? this.runtimes[0]!;
   }
 
+  /** Whether this model thinks, from what its runtime said and the player's setting. */
+  private thinkingOf(modelId: string): LocalThinking {
+    const model = this.models.find((m) => m.id === modelId) ?? { id: modelId };
+    return localThinkingFor(localPickerId(modelId), {
+      settings: useLocalThinkingStore.getState().settings,
+      models: { [localPickerId(modelId)]: model },
+    });
+  }
+
+  /** Tell the server again now, e.g. after the player changed a model's thinking setting. */
+  refreshAnnouncement(): Promise<void> {
+    return this.announceModels(true);
+  }
+
   private async announceModels(force=false):Promise<void> {
     if(!force&&Date.now()-this.advertisedAt<60_000)return;
     this.advertisedAt=Date.now();
+    // `thinks` is what lets the server turn thinking on for a model at all
+    // (see LocalBridgeProvider); it is the answer after the player's setting.
+    const models=this.models.map((m)=>({...m,thinks:this.thinkingOf(m.id).kind!=='never'}));
     try{
       const response=await fetch(`${apiBase}/api/local-bridge/announce`,{
         method:'POST',credentials:'include',headers:{'content-type':'application/json'},
-        body:JSON.stringify({models:this.models}),
+        body:JSON.stringify({models}),
       });
       if(!response.ok)this.advertisedAt=0;
     }catch{this.advertisedAt=0;}
@@ -630,16 +626,30 @@ export class LocalBridge {
     const model = this.runtimes.find((r) => r.runtime.kind === runtime.kind)?.models.find((m) => m.id === modelId);
     const key = `${runtime.kind}:${modelId}`;
     const strict = this.noSystemRole.has(key);
+    const thinking = this.thinkingOf(modelId);
     try {
-      return await runOpenAiCompatible(runtime, job, sink, signal, { systemRole: !strict, model });
+      return await runOpenAiCompatible(runtime, job, sink, signal, { systemRole: !strict, model, thinking });
     } catch (err) {
       // A template with no system role at all (Gemma 2, early Mistral) rejects
       // the request before generating anything. Retry once with the
       // instructions folded into the first turn, and remember the model.
       if (strict || sink.started || !(err instanceof RuntimeError) || !isTemplateError(err.detail)) throw err;
       this.noSystemRole.add(key);
-      return runOpenAiCompatible(runtime, job, sink, signal, { systemRole: false, model });
+      return runOpenAiCompatible(runtime, job, sink, signal, { systemRole: false, model, thinking });
     }
+  }
+
+  /**
+   * A reply that thought although the turn asked it not to is the one sure
+   * sign a model can't be switched off. Remember it, so the composer stops
+   * saying the model doesn't think and the thinking gets room in the budget.
+   */
+  private noteThinking(job: BridgeJob, sink: ChunkSink): void {
+    if (sink.thoughtChars === 0 || job.payload.think === true) return;
+    const id = localPickerId(job.payload.model);
+    if (useLocalThinkingStore.getState().settings[id]?.thoughtWhileOff) return;
+    useLocalThinkingStore.getState().update(id, { thoughtWhileOff: true });
+    void this.announceModels(true);
   }
 
   private async runJob(job: BridgeJob): Promise<void> {
@@ -656,8 +666,9 @@ export class LocalBridge {
     try {
       if (runtime.kind === "lmstudio") await this.ensureLmStudioLoaded(runtime, job.payload.model, ctrl.signal);
       const outcome = runtime.native
-        ? await runOllama(runtime.origin, job, sink, ctrl.signal)
+        ? await runOllama(runtime, job, sink, ctrl.signal, this.thinkingOf(job.payload.model))
         : await this.runCompatible(runtime, job, sink, ctrl.signal);
+      this.noteThinking(job, sink);
 
       await sink.flush();
       await report({
@@ -676,6 +687,7 @@ export class LocalBridge {
     } catch (err) {
       if (ctrl.signal.aborted) return;
       await sink.flush();
+      this.noteThinking(job, sink);
       // A TypeError from fetch means nothing answered at all: the runtime is closed.
       const unreachable = err instanceof TypeError;
       if (unreachable) {

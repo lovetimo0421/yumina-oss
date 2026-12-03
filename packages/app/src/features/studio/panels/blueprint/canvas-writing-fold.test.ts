@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { WorldEntry } from "@yumina/engine";
-import { CANVAS_WRITING_MORE_HEIGHT, GROUP_LIMIT, GROUP_ROW_LIMIT, OPEN_ALL_GROUPS, canvasWritingNodeHeight, writingSections } from "./canvas-writing-node";
+import { CANVAS_WRITING_MORE_HEIGHT, GROUP_LIMIT, GROUP_ROW_LIMIT, OPEN_ALL_GROUPS, OPEN_PLAIN_ROWS, PLAIN_ROW_LIMIT, canvasWritingNodeHeight, writingSections } from "./canvas-writing-node";
 
 const entry = (id: string, folderId: string): WorldEntry => ({ id, name: id, role: "lore", content: `Story ${id}`, position: 0, enabled: true, folderId } as WorldEntry);
 const gateBar = { label: "卷", value: "1", index: 0, size: 21, active: false, answer: "", onChange: () => {}, onClear: () => {} };
@@ -60,4 +60,22 @@ test("an open entry is as tall as its text, up to the full editor", async () => 
   assert.ok(one < 260, `a line of text opens small (${one})`);
   assert.equal(long, CANVAS_WRITING_OPEN_EDITOR_HEIGHT, "a long one stops at the full height");
   assert.equal(openEntryEditorHeight("setting", "一二三四五六七八九十".repeat(6)), openEntryEditorHeight("setting", "x".repeat(120)), "a CJK character takes two");
+});
+
+test("plain rows above the groups come first, fold past their limit, and open whole", () => {
+  const withPlain = (n: number, open: string[] = []) => {
+    const g = grouped(GROUP_LIMIT + 4, 2, open);
+    return { ...g, entries: [...Array.from({ length: n }, (_, i) => entry(`p${i}`, "")), ...g.entries] };
+  };
+  const few = writingSections(withPlain(5));
+  assert.equal(few[0]!.folder, undefined);
+  assert.deepEqual(few[0]!.entries.map((e) => e.id), ["p0", "p1", "p2", "p3", "p4"], "first, in the author's order");
+  const many = writingSections(withPlain(PLAIN_ROW_LIMIT + 30));
+  assert.equal(many[0]!.entries.length, PLAIN_ROW_LIMIT);
+  assert.equal(many[0]!.more, 30);
+  assert.equal(many.filter((s) => s.folder).length, GROUP_LIMIT, "the groups still show after them");
+  const opened = writingSections(withPlain(PLAIN_ROW_LIMIT + 30, [OPEN_PLAIN_ROWS]));
+  assert.equal(opened[0]!.entries.length, PLAIN_ROW_LIMIT + 30);
+  assert.equal(opened[0]!.more, undefined);
+  assert.ok(canvasWritingNodeHeight(withPlain(PLAIN_ROW_LIMIT + 30)) < canvasWritingNodeHeight(withPlain(PLAIN_ROW_LIMIT + 30, [OPEN_PLAIN_ROWS])));
 });

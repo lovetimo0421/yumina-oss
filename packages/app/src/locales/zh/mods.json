@@ -1,0 +1,138 @@
+{
+  "title": "游戏模组",
+  "subtitle": "在你玩的游戏里，跟 Yumina 的角色说话。角色记得这个存档里的事，知道游戏里正在发生什么，有时还会送你点东西。",
+  "forDevelopers": "在做游戏或模组？",
+  "allGames": "全部游戏",
+  "open": "进去看看",
+  "loading": "加载中…",
+  "back": "回到游戏模组",
+  "notFound": "这个游戏还没接入 Yumina。",
+  "characters": "{{count}} 个角色",
+  "ways": "{{count}} 个版本可选",
+  "kind": {
+    "game": "官方",
+    "mod": "模组"
+  },
+  "how": {
+    "title": "怎么玩",
+    "get": {
+      "title": "装上游戏或模组",
+      "body": "到作者的页面下载（Nexus、创意工坊等），跟平常一样安装。"
+    },
+    "signIn": {
+      "title": "用 Yumina 登录",
+      "body": "第一次会请你登录：电脑上会打开浏览器；全屏或者在 Steam Deck 上会显示二维码，用手机扫。"
+    },
+    "talk": {
+      "title": "想说什么就打什么",
+      "body": "角色在游戏里回你。每句话从你的蘑菇币里扣，默认模型下大约 1 个；不够了游戏会提示你。"
+    }
+  },
+  "write": {
+    "eyebrow": "给写卡的人",
+    "title": "给游戏写一个角色",
+    "body": "不用写代码。挑一个游戏，Studio 会打开一张已经设好的卡：游戏的实时数据都在卡上，发布以后，玩家就能在游戏里选你的角色。",
+    "cta": "开始写"
+  },
+  "empty": {
+    "title": "第一批游戏快来了",
+    "body": "游戏和模组通过审核后会出现在这里。你在做一个？把 Yumina 的角色接进去。",
+    "cta": "给开发者"
+  },
+  "game": {
+    "play": "在游戏里玩",
+    "getMod": "下载模组",
+    "getGame": "获取游戏",
+    "noLink": "下载地址马上放出",
+    "characters": "角色",
+    "noCharacters": "还没有人写角色",
+    "noCharactersBody": "来写第一个吧。发布的角色会出现在这里，也会出现在游戏里。",
+    "write": "为它写角色",
+    "writeBody": "{{game}} 每轮会把下面这些告诉你的角色，角色也能请游戏做这些事。你只管写人，其余的游戏会填上。",
+    "writeCta": "去 Studio 写",
+    "getFrom": "去 {{site}} 下载",
+    "workshop": "Steam 创意工坊",
+    "offsite": "打开作者的页面，Yumina 不放安装包。",
+    "pick": "加到游戏里",
+    "picked": "已在游戏里",
+    "picksHint": "加到游戏里的角色，下次打开游戏会排在最前面。",
+    "writeDetails": "游戏会给角色哪些信息",
+    "pack": "做内容包",
+    "packBody": "不用写代码：改村民的性格、写镇上的新鲜事、定好她们会送什么，下载一个文件夹放进 Mods 就生效。需要先装 {{mod}}。",
+    "packCta": "开始做内容包"
+  },
+  "beFirst": "等你来写第一个角色",
+  "downloadOn": "在 {{site}} 下载",
+  "noCharactersYet": "还没有角色",
+  "pack": {
+    "title": "做内容包",
+    "subtitle": "不用写代码。写下村民的设定和镇上的新鲜事，定好她们能做什么，在右边直接跟她聊一聊，满意了就下载。下载的是一个文件夹，放进 Mods，和 {{mod}} 放在一起就生效。",
+    "unsupported": "这个游戏的模组还不能用内容包。",
+    "backToGame": "回到游戏页",
+    "open": "打开内容包",
+    "new": "重新开始",
+    "opened": "已打开。改完重新下载就行。",
+    "notAPack": "这不是内容包里的 yumina-pack.json。",
+    "step": {
+      "info": "给内容包起个名字",
+      "town": "全镇都知道的事（可不填）",
+      "villagers": "村民",
+      "download": "下载，放进游戏"
+    },
+    "name": "名字",
+    "namePlaceholder": "比如：鹈鹕镇的秘密",
+    "author": "作者",
+    "description": "一句话介绍（可不填）",
+    "descriptionPlaceholder": "装上以后会有什么不一样",
+    "townHint": "每个村民都会知道这些，聊天时自然会提到。",
+    "townPlaceholder": "比如：星之果实酒吧旁边新开了一家奶茶店，老板是从城里来的，大家都在聊这件事。",
+    "villagersHint": "挑一个村民，写她是谁、你想让她变成什么样；下面的规则管她能做什么。「所有村民」里的规则对每个人都生效，单个村民自己的规则会盖过它。",
+    "everyone": "所有村民",
+    "everyoneHint": "这里的规则对每个村民都生效，适合写「谁都不借钱」这类全镇规矩。想改某个人的性格，从上面添加那个村民。",
+    "addVillager": "＋ 添加村民",
+    "remove": "移除",
+    "about": "{{name}}是个什么样的人",
+    "aboutHint": "写你想让她知道或变成的样子：秘密、新的经历、说话方式、她对你的看法，写多少都行。游戏里她本来的台词、生日和喜好还在。",
+    "aboutPlaceholder": "比如：{{name}}其实一直在偷偷写诗，从来没给任何人看过。只要你夸她的诗，她就会害羞得说不出话。",
+    "replace": "完全换掉原来的性格",
+    "replaceHint": "勾上以后，游戏里她原来的设定和台词就不用了，只按你写的来（名字和喜好不变）。",
+    "rules": "她能做什么",
+    "on": "可以",
+    "off": "不做",
+    "minHearts": "好感至少",
+    "minInput": "{{input}} 至少",
+    "gameDefault": "游戏默认 {{value}}",
+    "notCloseReason": "you are not close enough to the player for that yet",
+    "only": "只能是这些（{{param}}）：点掉不想要的",
+    "max": "最多（{{param}}）",
+    "gameRange": "游戏允许 {{min}}–{{max}}",
+    "action": {
+      "give_item": "送你东西",
+      "give_gold": "给你钱",
+      "invite": "约你见面",
+      "teach_recipe": "教你做菜"
+    },
+    "download": "下载内容包",
+    "needName": "先填名字和作者。",
+    "downloaded": "下载好了",
+    "install": {
+      "mod": "先装好 {{mod}}",
+      "getMod": "去下载",
+      "unzip": "把压缩包里的「{{folder}}」文件夹放进星露谷的 Mods 文件夹",
+      "theFolder": "内容包",
+      "play": "用 SMAPI 打开游戏，走到村民面前按 Q 和她聊"
+    },
+    "try": "先聊聊看",
+    "restart": "重新开始",
+    "tryHearts": "好感",
+    "trySay": "对她说点什么…",
+    "send": "发送",
+    "tryEmpty": "跟{{name}}说句话，看看内容包的效果。用的是真的 AI，和游戏里一样。",
+    "tryNote": "这里没有游戏，她只知道你写的设定；在游戏里她还会有自己的台词和喜好。每句从你的蘑菇币里扣。",
+    "tryCost": "上一句花了 {{cost}} 个。",
+    "tryFailed": "没有回话，再试一次。",
+    "didIt": "游戏会照做：{{action}}（{{params}}）",
+    "refused": "没做成：{{action}}，{{reason}}",
+    "inherited": "跟「所有村民」一样；在这里点一下就只改她自己的。"
+  }
+}

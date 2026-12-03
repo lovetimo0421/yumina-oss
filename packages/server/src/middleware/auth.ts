@@ -8,6 +8,7 @@ import { user as userTable } from "../db/schema.js";
 import { readCachedSessionUser, writeCachedSessionUser } from "../lib/session-user-cache.js";
 import { enforceInviteContentAccess } from "./invite-content-access.js";
 import { takeInternalActor } from "../lib/internal-actor.js";
+import { isKnownMinor } from "../lib/adult-world-gate.js";
 
 const SESSION_CACHE_TTL = 300; // 5 minutes
 
@@ -131,13 +132,22 @@ async function loadUserFresh(userId: string): Promise<SessionUser | null> {
       tier: userTable.tier,
       skipReview: userTable.skipReview,
       limitedContentOnly: userTable.limitedContentOnly,
+      birthYear: userTable.birthYear,
     })
     .from(userTable)
     .where(eq(userTable.id, userId))
     .limit(1);
   if (!row) return null;
-  writeCachedSessionUser(row as SessionUser);
-  return row as SessionUser;
+  const { birthYear, ...rest } = row;
+  // An account whose own birth year says under 18 gets the same safe-only
+  // wall as an invite-restricted one: every route that reads
+  // limitedContentOnly (card detail, session start and resume, Discover /
+  // search / profile contentLevel params, library, rooms, playthroughs)
+  // keeps Limitless cards away (lib/adult-world-gate.ts isKnownMinor). The
+  // profile PATCH that writes birthYear already invalidates this cached row.
+  const sessionUser = { ...rest, limitedContentOnly: rest.limitedContentOnly || isKnownMinor({ birthYear, role: rest.role }) } as SessionUser;
+  writeCachedSessionUser(sessionUser);
+  return sessionUser;
 }
 
 /** Shared authentication for HTTP middleware and owned WebSocket upgrades.

@@ -211,7 +211,26 @@ export interface FinanceDay {
   netMicros: string;
   costMicros: string | null;
 }
+/** An AI vendor billed outside OpenRouter. */
+export type FinanceVendor = "fish" | "comfy-router" | "fal" | "comfy-gpu" | "openai" | "viggle";
+/**
+ * Money and AI costs outside Stripe and OpenRouter, read from our own tables when the report is served
+ * (server: analytics/finance-extras.ts). Micros of a dollar, as the rest of the report.
+ */
+export interface FinanceExtras {
+  /** PayPal payments captured. The fee is known for club charges only; net is gross less refunds less those fees. */
+  paypal: { grossMicros: string; refundsMicros: string; feesMicros: string; netMicros: string };
+  /** Our own record of each request and job, not the vendors' invoices. Only vendors with a cost in the period. */
+  vendors: { id: FinanceVendor; costMicros: string }[];
+  vendorCostMicros: string;
+  /** What tips and club subscriptions put into creators' earnings, less refunds, at the cash-out rate. */
+  creatorShareMicros: string;
+  /** Payout requests marked sent in the period. For reference: the share is counted when earned. */
+  payoutsMicros: string;
+  days: { day: string; paypalNetMicros: string; vendorCostMicros: string; creatorShareMicros: string }[];
+}
 export interface FinanceReport {
+  extras?: FinanceExtras;
   customerEconomics?: {
     cohort: string;
     players: number;

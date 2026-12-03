@@ -180,7 +180,12 @@
         "quests": "Quests",
         "cards": "Your cards",
         "profile": "Name"
-      }
+      },
+      "lastUsed": "Last used {{date}}",
+      "accountToken": "Account token · All cards",
+      "cardTokenFor": "Card token · {{card}}",
+      "revoke": "Revoke",
+      "developerLink": "Games: write characters for one, or bring Yumina into yours →"
     },
     "validation": {
       "usernameMinLength": "Username must be at least 3 characters",
@@ -305,7 +310,9 @@
       "library": "Library",
       "libraryDesc": "Updates and status changes for worlds in your library.",
       "community": "Community",
-      "communityDesc": "Replies, likes, and rewards on your forum posts."
+      "communityDesc": "Replies, likes, and rewards on your forum posts.",
+      "games": "Games",
+      "gamesDesc": "Your turn at a multiplayer table while you're away, and when a game mentions you."
     }
   },
   "display": {
@@ -319,6 +326,7 @@
       "title": "Story illustrations",
       "description": "Adds a “Draw this scene” button to replies.",
       "auto": "Illustrate every reply",
+      "autoDesc": "When a reply finishes, a picture of it is drawn automatically, so you don't need to tap “Draw this scene”. Each picture is billed like one you draw yourself.",
       "free": "{{count}} free left, then {{price}} mushies each",
       "price": "{{price}} mushies per picture",
       "unlimited": "Included in your plan",
@@ -439,6 +447,10 @@
     "halloween": {
       "title": "Holiday decorations",
       "description": "During Halloween the mushie and the logo dress up, and a little bat flies by now and then. Worlds' own screens are never changed."
+    },
+    "thanksgiving": {
+      "title": "Holiday decorations",
+      "description": "During Thanksgiving, a little turkey stands by the logo, pages get a soft candlelight glow, and Mushies dress up. Cards' own screens are never changed."
     }
   },
   "wallpaper": {

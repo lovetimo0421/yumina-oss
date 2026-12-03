@@ -4,8 +4,11 @@ import test from "node:test";
 import { storyRoomsSql } from "../db/story-rooms.js";
 import {
   ROOM_CODE_ALPHABET,
+  OPEN_ROLES_GUIDE,
   ROSTER_GUIDE,
+  STORY_ROOM_UNTIMED_FALLBACK_MS,
   decideRound,
+  openRoleNames,
   hostGone,
   roundActionKey,
   adultGateFailure,
@@ -101,7 +104,7 @@ test("the roster line lists members in order, roles leading names, cleaned, then
   assert.equal(buildRosterLine([{ name: "[Evil]\nName", roleName: " [Ro]le " }, { name: " " }]), `[Players: Ro le (Evil Name), Player]\n${ROSTER_GUIDE}`);
 });
 
-test("a round goes when its countdown runs out or everyone online has acted; hold, host mode and failures wait", () => {
+test("a round goes when its countdown runs out or everyone online has acted; hold and failures wait, host mode waits for the host or the clock", () => {
   const room = { status: "open", turnMode: "free", mergeWindowMs: 60_000, minSeats: 2 };
   const members = [
     { userId: "h", online: true, ready: false },
@@ -123,7 +126,12 @@ test("a round goes when its countdown runs out or everyone online has acted; hol
   const held = decideRound({ ...base, actions: [act("1", "h", 1_000, true), act("2", "a", 2_000, true)], now: 99_000 });
   assert.deepEqual([held.round.status, held.fire], ["held", false]);
   assert.equal(decideRound({ ...base, actions: [act("1", "h", 1_000, true), act("2", "a", 50_000)], now: 52_000 }).round.dueAt, 110_000, "the first non-hold action starts it");
-  assert.equal(decideRound({ ...base, room: { ...room, turnMode: "host" }, actions: [act("1", "h", 1_000)], now: 99_000 }).round.status, "held");
+  // Host mode: everyone acting does not send it early, but the clock still does.
+  const hostRoom = { ...room, turnMode: "host" };
+  assert.deepEqual(decideRound({ ...base, room: hostRoom, actions: [act("1", "h", 1_000), act("2", "a", 2_000)], now: 3_000 }),
+    { round: { status: "counting", dueAt: 61_000, windowMs: 60_000 }, fire: false }, "host mode waits for the host or the clock");
+  assert.equal(decideRound({ ...base, room: hostRoom, actions: [act("1", "h", 1_000)], now: 61_000 }).fire, true, "host mode: time is up");
+  assert.equal(decideRound({ ...base, room: hostRoom, actions: [act("1", "h", 1_000, true)], now: 99_000 }).round.status, "held", "hold still holds in host mode");
   assert.equal(decideRound({ ...base, writing: true, actions: [act("1", "h", 1_000)] }).round.status, "writing");
   assert.deepEqual(decideRound({ ...base, members: members.slice(0, 1), actions: [act("1", "h", 1_000)] }).round,
     { status: "waiting", dueAt: null, windowMs: 60_000, need: { have: 1, need: 2 } });
@@ -134,17 +142,35 @@ test("a round goes when its countdown runs out or everyone online has acted; hol
   assert.equal(decideRound({ ...base, actions: [act("1", "h", 1_000), act("2", "a", 2_000)], failed, now: 99_000 }).fire, true);
 });
 
-test("an untimed room never sends on the clock, only when everyone online is done", () => {
+test("an untimed room waits for everyone, with the fallback as a safety net", () => {
   const room = { status: "open", turnMode: "free", mergeWindowMs: 0, minSeats: 2 };
   const members = [
     { userId: "h", online: true, ready: false },
     { userId: "a", online: true, ready: false },
   ];
   const act = (id: string, userId: string, at: number) => ({ id, userId, createdAt: at, hold: false, turnId: null });
-  const base = { room, members, actions: [act("1", "h", 1_000)], writing: false, lastDoneAt: null, failed: null, now: 10_000_000 };
-  assert.deepEqual(decideRound(base), { round: { status: "counting", dueAt: null, windowMs: 0 }, fire: false }, "an hour later, still waiting");
+  const base = { room, members, actions: [act("1", "h", 1_000)], writing: false, lastDoneAt: null, failed: null, now: 2_000 };
+  const due = 1_000 + STORY_ROOM_UNTIMED_FALLBACK_MS;
+  assert.equal(STORY_ROOM_UNTIMED_FALLBACK_MS, 5 * 60_000, "the longest countdown a host can pick");
+  assert.deepEqual(decideRound(base), { round: { status: "counting", dueAt: due, windowMs: 0, fallback: true }, fire: false }, "one silent player: still waiting");
+  assert.equal(decideRound({ ...base, now: due }).fire, true, "the fallback sends it");
+  assert.equal(decideRound({ ...base, now: due - 1 }).fire, false);
   assert.equal(decideRound({ ...base, actions: [act("1", "h", 1_000), act("2", "a", 2_000)] }).fire, true, "everyone acted");
   assert.equal(decideRound({ ...base, members: [members[0]!, { ...members[1]!, ready: true }] }).fire, true, "ready counts");
+  assert.equal(decideRound({ ...base, fallbackMs: 5_000, now: 6_000 }).fire, true, "a test may shorten it");
+  // Host mode untimed: the host sends, or the fallback does.
+  const host = { ...base, room: { ...room, turnMode: "host" } };
+  assert.equal(decideRound({ ...host, actions: [act("1", "h", 1_000), act("2", "a", 2_000)] }).fire, false);
+  assert.equal(decideRound({ ...host, now: due }).fire, true);
+});
+
+test("a room the host started short lists the card's untaken roles for the AI to play", () => {
+  assert.deepEqual(openRoleNames([{ id: "k", name: "Knight" }, { id: "m", name: "Mage" }, { id: "t", name: "Thief" }], [{ roleId: "m" }, { roleId: null }]), ["Knight", "Thief"]);
+  assert.equal(
+    buildRosterLine([{ name: "Ann", roleName: "Mage" }], ["Knight", " [Thief] ", "Knight"]),
+    [`[Players: Mage (Ann)]`, ROSTER_GUIDE, `[${OPEN_ROLES_GUIDE} Knight, Thief]`].join("\n"),
+  );
+  assert.equal(buildRosterLine([{ name: "Ann" }], []), [`[Players: Ann]`, ROSTER_GUIDE].join("\n"), "no open roles, no line");
 });
 
 test("the room dissolves once the host has been away past the grace", () => {

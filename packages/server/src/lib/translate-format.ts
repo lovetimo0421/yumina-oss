@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
 
+/** A line that is a picture rather than words: enough marks to be drawing,
+ *  and letters a small part of them (a kaomoji's つ, a stray ∧). Short lines
+ *  and lines that are mostly words are prose, however many symbols they have. */
+export function isTextArt(line: string): boolean {
+  const marks = line.replace(/\s/g, "");
+  if (marks.length < 6) return false;
+  const letters = marks.match(/\p{L}/gu)?.length ?? 0;
+  return letters / marks.length < 0.25;
+}
+
 /** Keep code and template syntax out of the model's editable prose. */
 export function protectTranslationText(source: string) {
   let prefix = `YUMINA_KEEP_${createHash("sha256").update(source).digest("hex").slice(0, 12)}_`;
@@ -11,6 +21,17 @@ export function protectTranslationText(source: string) {
   let text = "";
   for (let i = 0; i < lines.length; i++) {
     const opener = lines[i]!.match(/^ {0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n)?$/);
+    // Text art (braille pictures, kaomoji bodies, symbol borders) has nothing
+    // to translate, and no model copies thirty lines of it back exactly: one
+    // post with a braille drawing failed in every language. A run of such
+    // lines travels as one opaque token.
+    if (!opener && isTextArt(lines[i]!)) {
+      let block = lines[i]!;
+      while (i + 1 < lines.length && isTextArt(lines[i + 1]!)) block += lines[++i]!;
+      const newline = block.match(/\r?\n$/)?.[0] ?? "";
+      text += keep(block.slice(0, block.length - newline.length)) + newline;
+      continue;
+    }
     if (!opener) {
       text += lines[i]!.replace(/(`+)([^\r\n]*?)\1|\{\{[^}\r\n]+\}\}/g, keep);
       continue;

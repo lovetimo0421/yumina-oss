@@ -18,8 +18,8 @@ export const VIEW_URI = "ui://yumina/studio-v1.html";
 export const VIEW_MIME = "text/html;profile=mcp-app";
 
 /** Tools whose results the view draws. */
-export const VIEW_TOOLS = new Set(["generate_image", "generate_images", "generate_video", "wait_jobs", "list_generations", "get_balance", "playtest", "upload_media", "confirm_upload", "import_media_url",
-  "design_voice", "speak", "search_market", "install_bundle", "run_media_tool", "browse_library"]);
+export const VIEW_TOOLS = new Set(["generate_images", "generate_video", "wait_jobs", "list_generations", "get_balance", "playtest", "upload_media", "confirm_upload", "import_media_url",
+  "design_voice", "speak", "search_market", "install_bundle", "run_media_tool", "browse_library", "make_live_character", "edit_live_character"]);
 
 export const VIEW_META = { ui: { resourceUri: VIEW_URI }, "ui/resourceUri": VIEW_URI };
 
@@ -152,9 +152,11 @@ async function poll(s){
 
 function renderQuote(s){
   var usd = (Number(s.priceMushies)/1000).toFixed(2);
-  root.innerHTML = '<div class="card"><div class="muted small">'+(s.tool==="generate_video"?T("生成视频","Video"):s.tool==="run_media_tool"?T("工具","Tool"):T("生成图片","Pictures"))+(s.model?' · '+esc(s.model):'')+(s.clip?' · '+esc(s.clip):'')+(s.pictures?' · '+Number(s.pictures)+T(" 张"," pictures"):'')+'</div>'
+  root.innerHTML = '<div class="card"><div class="muted small">'+(s.tool==="generate_video"?T("生成视频","Video"):s.tool==="run_media_tool"?T("工具","Tool"):s.tool==="make_live_character"?T("动态立绘","Live character"):s.tool==="edit_live_character"?T("动态立绘 · 修改","Live character · change"):T("生成图片","Pictures"))+(s.model?' · '+esc(s.model):'')+(s.clip?' · '+esc(s.clip):'')+(s.pictures?' · '+Number(s.pictures)+T(" 张"," pictures"):'')+'</div>'
     + '<div class="big">'+Number(s.priceMushies)+' <span class="small muted">'+T("蘑菇","mushies")+' · US$'+usd+'</span></div>'
+    + (s.firstFree?'<div class="muted small">'+T("首个免费","Your first one is free")+(s.minutes?' · '+T("大约 "+Number(s.minutes)+" 分钟","about "+Number(s.minutes)+" min"):'')+'</div>':'')
     + (s.typicalWaitSeconds?'<div class="muted small">'+T("大约 "+Number(s.typicalWaitSeconds)+" 秒","About "+Number(s.typicalWaitSeconds)+" s")+'</div>':'')
+    + (s.typicalMushies?'<div class="muted small">'+T("按实际用量收费,通常 "+Number(s.typicalMushies[0])+"-"+Number(s.typicalMushies[1])+",多的退回","Charged for what it uses, usually "+Number(s.typicalMushies[0])+"-"+Number(s.typicalMushies[1])+"; the rest comes back")+(s.minutes?' · '+T("大约 "+Number(s.minutes)+" 分钟","about "+Number(s.minutes)+" min"):'')+'</div>':'')
     + '<div class="row"><button class="pri" id="go" type="button">'+T("确认生成","Generate")+'</button><span class="muted small" id="msg"></span></div></div>';
   document.getElementById("go").onclick = async function(){
     var b=this; b.disabled=true; document.getElementById("msg").textContent=T("提交中…","Starting…");

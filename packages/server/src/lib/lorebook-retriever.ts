@@ -45,5 +45,20 @@ export function retrieveLorebookEntries(
     options.settings,
     options.modelId,
     options.loreUiBindings,
+    // Drawn links may point into a module that is off right now: that entry
+    // is "not sent", not "gone".
+    options.entries,
   );
+}
+
+/**
+ * What the creator's drawn links changed in a turn's lore, for the playtest's
+ * 「这回合」: `{ entryLinkTrace: { pulled, dropped, ordered } }` to spread into
+ * the turn's done payload, or nothing when links changed nothing (or the card
+ * has none), so link-free turns send exactly what they did.
+ */
+export function entryLinkTraceField(result: LorebookMatchResult): { entryLinkTrace?: NonNullable<LorebookMatchResult["links"]> } {
+  const links = result.links;
+  if (!links || (links.pulled.length === 0 && links.dropped.length === 0 && links.ordered.length === 0)) return {};
+  return { entryLinkTrace: links };
 }

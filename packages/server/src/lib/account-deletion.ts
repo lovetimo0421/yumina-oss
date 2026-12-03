@@ -310,17 +310,42 @@ export async function getAccountDeletionPreflight(userId: string): Promise<Delet
     .where(
       and(
         eq(creatorEarnings.creatorId, userId),
-        sql`${creatorEarnings.status} NOT IN ('completed', 'refunded', 'spent')`,
+        sql`${creatorEarnings.status} NOT IN ('completed', 'refunded', 'spent', 'converted')`,
       ),
     )
     .limit(1);
+  const unpaidYume = await hasUnpaidYumeEarnings(db, userId);
 
   const context = await getDeletionContext(userId);
   return evaluateDeletionPreflight({ schemaReady: true, role: account.role,
     activeAdministrators: administratorCountRow?.value ?? 0,
     restricted: account.isBanned || account.isSuspended,
     latestDeletionAt: deletedIdentity?.latestDeletionAt,
-    unsettledEarnings: !!unsettledEarning, stripeConfigured: !!stripe, billing: context });
+    unsettledEarnings: !!unsettledEarning || unpaidYume, stripeConfigured: !!stripe, billing: context });
+}
+
+/**
+ * Whether the account still holds creator earnings in Yume: a balance above 0 (held or ready, it is money owed to
+ * them), or a payout request that staff have not sent or refused. Deleting the account sets user_id to NULL on
+ * its yume_earnings and payout_requests rows (the tables' ON DELETE SET NULL), so the balance would belong to
+ * nobody and could never be paid: deletion is blocked, as an unpaid old dollar balance blocks it. A balance of 0
+ * or below (they owe) does not block. Answers false where the Yume tables do not exist (the open-source
+ * edition, a database from before the economy): the table is looked for first, since a failed statement would
+ * abort the caller's transaction.
+ */
+export async function hasUnpaidYumeEarnings(reader: Pick<typeof db, "execute">, userId: string): Promise<boolean> {
+  const rows = <T>(result: unknown) => (result as { rows: T[] }).rows;
+  const [tables] = rows<{ earnings: boolean; payouts: boolean }>(await reader.execute(sql`
+    SELECT to_regclass('public.yume_earnings') IS NOT NULL AS earnings, to_regclass('public.payout_requests') IS NOT NULL AS payouts`));
+  if (tables?.earnings) {
+    const [held] = rows<{ balance: number }>(await reader.execute(sql`SELECT COALESCE(sum(delta), 0)::int AS balance FROM yume_earnings WHERE user_id = ${userId}`));
+    if (Number(held?.balance ?? 0) > 0) return true;
+  }
+  if (tables?.payouts) {
+    const [open] = rows<{ id: string }>(await reader.execute(sql`SELECT id FROM payout_requests WHERE user_id = ${userId} AND status = 'requested' LIMIT 1`));
+    if (open) return true;
+  }
+  return false;
 }
 
 /** Final deletion is the default; only the email route may defer billing cleanup. */
@@ -990,11 +1015,11 @@ export async function permanentlyDeleteAccount(
       .where(
         and(
           eq(creatorEarnings.creatorId, userId),
-          sql`${creatorEarnings.status} NOT IN ('completed', 'refunded', 'spent')`,
+          sql`${creatorEarnings.status} NOT IN ('completed', 'refunded', 'spent', 'converted')`,
         ),
       )
       .limit(1);
-    if (unsettledEarning) {
+    if (unsettledEarning || await hasUnpaidYumeEarnings(tx, userId)) {
       throw new AccountDeletionBlockedError(
         "PENDING_CREATOR_EARNINGS",
         "Creator earnings are still awaiting settlement. Contact support before deleting this account.",

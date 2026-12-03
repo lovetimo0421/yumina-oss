@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { isS3Configured, getObject, getObjectBufferLimited, headObject, putObject, deleteObject } from "../lib/s3.js";
 import { Readable } from "node:stream";
-import { publicAssetCacheControl } from "../lib/public-asset-cache.js";
+import { publicAssetCacheControl, publicAssetEdgeCacheControl } from "../lib/public-asset-cache.js";
 import { isPublicCdnKey, resolvePublicCdnKey } from "../lib/cdn-key-policy.js";
 import { createCoverPreviewService } from "../lib/cover-preview.js";
 import { readObjectBodyLimited } from "../lib/read-object-limited.js";
@@ -133,7 +133,7 @@ cdnRoutes.get("/key/:encodedKey", async (c) => {
     return c.json({ error: "Invalid key encoding" }, 400);
   }
 
-  if (!s3Key || s3Key.includes("..") || !s3Key.includes("/")) {
+  if (!s3Key || !s3Key.includes("/")) {
     return c.json({ error: "Invalid key" }, 400);
   }
 
@@ -204,6 +204,8 @@ export async function streamS3Object(
     // intermediary. The explicit original route keeps the same deletion-aware TTL.
     const cacheControl = publicAssetCacheControl(s3Key);
     c.header("Cache-Control", options.preserveBytes ? `${cacheControl}, no-transform` : cacheControl);
+    // The edge's own rule travels apart from the browser's (lib/public-asset-cache.ts).
+    c.header("Cloudflare-CDN-Cache-Control", publicAssetEdgeCacheControl(s3Key));
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Accept-Ranges", "bytes");
     if (etag) c.header("ETag", etag);

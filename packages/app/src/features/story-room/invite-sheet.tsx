@@ -7,6 +7,8 @@ import { roomJoinUrl, storyRoomApi } from "./api";
 import { useInviteSheet, type InviteTarget } from "./invite-sheet-store";
 import { tableInvitePath } from "./room-logic";
 import { useRoomStore } from "./room-store";
+import { rulesTablesApi, type TableVisibility } from "./rules-tables-api";
+import { useRulesBilling, type RulesCostMode } from "@/features/chat/rules-table-billing";
 import { Portrait, SeatRow, memberPicture, type Seat } from "./party";
 import { absoluteImageUrl } from "@/lib/asset-url";
 import { cn } from "@/lib/utils";
@@ -83,6 +85,41 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
   const partySeats: Seat[] | null = target.kind === "story" && snapshot
     ? snapshot.members.map((m) => ({ key: m.userId, name: m.name, image: memberPicture(m, snapshot.roles), roleName: m.roleName, host: m.role === "host", online: m.online }))
     : null;
+
+  // A rules table's host may list it on the card's page (tables start private).
+  const [tableVis, setTableVis] = useState<TableVisibility | null>(null);
+  const [savingPublic, setSavingPublic] = useState(false);
+  const tableCode = target.kind === "table" ? target.code : null;
+  useEffect(() => {
+    if (!tableWorldId || !tableCode) return;
+    let alive = true;
+    void rulesTablesApi.visibility(tableWorldId, tableCode).then((r) => alive && r.ok && setTableVis(r.data));
+    return () => {
+      alive = false;
+    };
+  }, [tableWorldId, tableCode]);
+  const togglePublic = async () => {
+    if (!tableWorldId || !tableCode || !tableVis || savingPublic) return;
+    setSavingPublic(true);
+    const r = await rulesTablesApi.setPublic(tableWorldId, tableCode, !tableVis.listed);
+    setSavingPublic(false);
+    if (r.ok) setTableVis({ ...tableVis, listed: r.listed });
+    else feedback.error(r.reason === "too-many-public-tables" ? t("storyRoom.tooManyTables") : t("storyRoom.updateFailed"));
+  };
+
+  // How the table pays for AI (game-rt rules/room.ts): the host switches it;
+  // a seated player agrees to their share; everyone sees what they paid here.
+  const tableBilling = useRulesBilling((s) => (tableCode && s.billing?.roomId === `rules:${tableCode}` ? s.billing : null));
+  const billingSend = useRulesBilling((s) => s.send);
+  const [savingMode, setSavingMode] = useState(false);
+  const setCostMode = async (mode: RulesCostMode) => {
+    if (!tableBilling?.host || !billingSend || savingMode || tableBilling.mode === mode) return;
+    setSavingMode(true);
+    const r = await billingSend("costMode", { mode }).catch(() => null) as { ok?: boolean } | null;
+    setSavingMode(false);
+    if (!r?.ok) feedback.error(t("storyRoom.updateFailed"));
+  };
+  const agreeSplit = () => void billingSend?.("split", { accept: true, limit: tableBilling?.offer ?? 0 }).catch(() => feedback.error(t("storyRoom.updateFailed")));
 
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [search, setSearch] = useState("");
@@ -178,6 +215,67 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
             </button>
           </div>
           <p className="mt-2 px-1 text-xs text-white/55" data-invite-anyone="">{t("storyRoom.linkAnyone")}</p>
+          {tableVis?.canList && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={tableVis.listed}
+              disabled={savingPublic}
+              onClick={() => void togglePublic()}
+              data-table-public=""
+              className="mt-3 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-left transition-colors hover:border-[#C9A25E]/45 disabled:opacity-60"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-foreground">{t("storyRoom.tablePublic")}</span>
+                <span className="block text-[11px] text-white/55">{t("storyRoom.tablePublicHint")}</span>
+              </span>
+              <span className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", tableVis.listed ? "bg-[#C9A25E]" : "bg-white/15")}>
+                <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", tableVis.listed ? "left-[1.125rem]" : "left-0.5")} />
+              </span>
+            </button>
+          )}
+          {tableBilling && (
+            <div className="mt-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5" data-table-cost="">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">{t("storyRoom.cost")}</span>
+                {tableBilling.host ? (
+                  <span className="flex shrink-0 rounded-lg bg-white/[0.06] p-0.5" role="radiogroup" aria-label={t("storyRoom.cost")}>
+                    {(["host", "split"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="radio"
+                        aria-checked={tableBilling.mode === mode}
+                        disabled={savingMode}
+                        onClick={() => void setCostMode(mode)}
+                        data-table-cost-mode={mode}
+                        className={cn(
+                          "rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60",
+                          tableBilling.mode === mode ? "bg-[#C9A25E] text-[#1A1A22]" : "text-white/65 hover:text-white",
+                        )}
+                      >
+                        {mode === "split" ? t("storyRoom.costSplit") : t("storyRoom.costHost")}
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-xs text-white/65">{tableBilling.mode === "split" ? t("storyRoom.costSplit") : t("storyRoom.costHost")}</span>
+                )}
+              </div>
+              <span className="mt-1 flex items-center gap-2 text-[11px] text-white/55">
+                <span className="min-w-0 flex-1">
+                  {tableBilling.mode === "split" ? t("rulesTable.costSplitHint") : tableBilling.host ? t("storyRoom.costHostHint") : t("rulesTable.costHostTheirs")}
+                  {" · "}
+                  <span className="whitespace-nowrap tabular-nums">{t("rulesTable.youSpent", { amount: tableBilling.spent.toLocaleString() })}</span>
+                </span>
+                {!tableBilling.host && tableBilling.mode === "split" && tableBilling.agreed !== true && (
+                  <button type="button" onClick={agreeSplit} title={t("rulesTable.splitAsk", { amount: (tableBilling.offer ?? 0).toLocaleString() })} data-table-split-agree="" className="shrink-0 rounded-md bg-[#C9A25E]/90 px-2 py-0.5 text-[11px] font-semibold text-[#1A1A22] hover:bg-[#D8B26B]">
+                    {t("rulesTable.splitAgree")}
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

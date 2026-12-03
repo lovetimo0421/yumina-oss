@@ -1,6 +1,7 @@
 import { resolveDisplayMacros } from "@/lib/resolve-display-macros";
 import { memo, useEffect, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { selectCanvasLink } from "./link-events";
 import { BookOpen, ChevronDown, ChevronUp, FolderMinus, FolderOpen, GripVertical, Link2, Lock, MessageCircle, MoreHorizontal, Pencil, Plus, Volume2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isPlaceholderCharacterName, portHandleId, rowHandleId, type WorldEntry } from "@yumina/engine";
@@ -169,6 +170,9 @@ export type CanvasWritingNodeData = Record<string, unknown> & {
    * carries what the opening says and opens it.
    */
   headOnly?: boolean;
+  /** Drawn links per entry id (both ends). A row with any shows a small mark
+   *  that selects them, so a link is never invisible behind hidden wires. */
+  linkCounts?: ReadonlyMap<string, number>;
   /** Rows two abreast on a wide tile (see `rowColumns` in board.ts). */
   columns?: 1 | 2;
   /** Entries folded behind "N more"; a click on it shows them here. */
@@ -215,6 +219,14 @@ export type CanvasWritingNodeData = Record<string, unknown> & {
   onFocusEntry?: (entryId: string) => void;
   onRowContextMenu?: (objectId: string, event: MouseEvent) => void;
   onRowDrop?: (dragged: string, target: string) => void;
+  /** One of the lorebook's sections (lore grouped by section): named for
+   *  it even empty, and then only its head — a one-line strip. */
+  loreSection?: boolean;
+  /** A row let go on the section itself (its head, its empty space). */
+  onSectionDrop?: (draggedObjectId: string) => void;
+  /** Beside a lore section's "+": pick which section the new entry goes in
+   *  (the empty ones are not on the board to add from). */
+  onAddKind?: (event: MouseEvent) => void;
   onAdd?: () => void;
   /**
    * The card's openings, as the player meets them: one block, and a numbered
@@ -231,7 +243,7 @@ export type CanvasWritingNodeData = Record<string, unknown> & {
   onPickOpening?: (id: string) => void;
 };
 
-type WritingLayout = Pick<CanvasWritingNodeData, "kind" | "entries" | "compact" | "columns" | "hiddenCount" | "unfolded" | "openGroups" | "expandedIds" | "editorHeights" | "folders" | "presetsTitle" | "collapsedFolders" | "gateBar" | "headOnly"> & { rows?: Pick<BlockRowView, "g" | "slots">[] };
+type WritingLayout = Pick<CanvasWritingNodeData, "kind" | "entries" | "compact" | "columns" | "hiddenCount" | "unfolded" | "openGroups" | "expandedIds" | "editorHeights" | "folders" | "presetsTitle" | "collapsedFolders" | "gateBar" | "headOnly" | "loreSection" | "shared"> & { rows?: Pick<BlockRowView, "g" | "slots">[] };
 /** In a block grouped by chapter, an open group draws this many rows and
  *  folds the rest behind "… N more"; the block draws this many groups and
  *  folds the rest the same way (owner, 10/17: a card of 466 gated entries
@@ -240,6 +252,11 @@ type WritingLayout = Pick<CanvasWritingNodeData, "kind" | "entries" | "compact" 
 export const GROUP_ROW_LIMIT = 6;
 export const GROUP_LIMIT = 8;
 export const OPEN_ALL_GROUPS = "*";
+/** A grouped block's plain rows (entries with no condition, above the groups)
+ *  shown whole. */
+export const OPEN_PLAIN_ROWS = "__plain";
+/** A grouped block's plain rows drawn before their "… N more": two columns of six. */
+export const PLAIN_ROW_LIMIT = 12;
 /** The "N more" row under a folded list. */
 export const CANVAS_WRITING_MORE_HEIGHT = 28;
 const objectIdFor = (kind: CanvasWritingNodeData["kind"], entry: WorldEntry) => `${kind === "opening" ? "greeting" : "entry"}:${entry.id}`;
@@ -337,6 +354,14 @@ export function writingSections(data: WritingLayout): WritingSection[] {
   if (!data.gateBar) return sections;
   const open = (id: string) => data.openGroups?.has(id) ?? false;
   for (const section of sections) {
+    // The plain rows above the groups fold too, or a card's whole cast
+    // would push its chapters off the board.
+    if (!section.folder && !section.moreGroups) {
+      if (open(OPEN_PLAIN_ROWS) || section.entries.length <= PLAIN_ROW_LIMIT + 1) continue;
+      section.more = section.entries.length - PLAIN_ROW_LIMIT;
+      section.entries = section.entries.slice(0, PLAIN_ROW_LIMIT);
+      continue;
+    }
     // Never fold one row away: "1 more" takes the room the row would.
     if (!section.folder || open(section.folder.id) || section.entries.length <= GROUP_ROW_LIMIT + 1) continue;
     section.more = section.entries.length - GROUP_ROW_LIMIT;
@@ -386,7 +411,9 @@ export function canvasWritingNodeHeight(data: WritingLayout): number {
   const body = sections.reduce((sum, section) => sum + (section.folder ? CANVAS_WRITING_FOLDER_HEIGHT : 0) + dealtHeight(data, section.entries, columns)
     + (section.more ? CANVAS_WRITING_MORE_HEIGHT : 0) + (section.moreGroups ? CANVAS_WRITING_MORE_HEIGHT : 0), 0);
   return CANVAS_WRITING_NODE_HEADER_HEIGHT + 2 + (data.gateBar ? CANVAS_WRITING_GATE_HEIGHT : 0) +
-    (sections.length ? body : rowBaseHeight(data)) +
+    // An empty lore section is its head alone: a strip with its name and
+    // its "+", and the place to drop a row.
+    (sections.length ? body : data.loreSection && !(data.shared ?? 0) ? 0 : rowBaseHeight(data)) +
     ((data.hiddenCount ?? 0) > 0 || data.unfolded ? CANVAS_WRITING_MORE_HEIGHT : 0);
 }
 
@@ -713,7 +740,7 @@ function CanvasWritingRow({ data, entry }: { data: CanvasWritingNodeData; entry?
         // itself, the same for one row or ten.
         // An open row is being written in; the wash comes back only when it
         // is one of several picked.
-        picked && (!expanded || data.multiSelected?.has(objectId)) ? "bg-amber-400/[0.11] shadow-[inset_3px_0_0_#f0c674,inset_0_0_0_1px_rgba(240,198,116,0.5)]" : expanded && "bg-white/[0.025]",
+        picked && (!expanded || data.multiSelected?.has(objectId)) ? "bg-white/[0.08] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]" : expanded && "bg-white/[0.025]",
         lifted && "opacity-35 outline-dashed outline-1 -outline-offset-2 outline-amber-300/60",
         !lifted && entry && data.dimIds?.has(entry.id) && "opacity-40")}
       style={{ height: rowHeight(data, entry) }}
@@ -801,6 +828,18 @@ function CanvasWritingRow({ data, entry }: { data: CanvasWritingNodeData; entry?
             >{entry?.name || title}</button>
           )}
           {row?.shared && <WritingSharedMark />}
+          {entry && (data.linkCounts?.get(entry.id) ?? 0) > 0 && (
+            <button
+              type="button"
+              data-canvas-writing-links={entry.id}
+              onClick={event => { event.stopPropagation(); selectCanvasLink(entry.id); }}
+              title={t("blueprint.link.count", { count: data.linkCounts!.get(entry.id)! })}
+              aria-label={`${entry.name || title} · ${t("blueprint.link.count", { count: data.linkCounts!.get(entry.id)! })}`}
+              className="inline-flex h-6 shrink-0 items-center gap-0.5 rounded px-1 text-[11px] font-semibold text-sky-300/80 hover:bg-white/5 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+            >
+              <Link2 className="h-3 w-3" />{data.linkCounts!.get(entry.id)}
+            </button>
+          )}
           {/* Simple mode only: in detail the line under the name says the same
               thing in words, and in an open row the form spells it out. */}
           {warning && (data.compact || data.quiet) && <span title={t(warning)} aria-label={t(warning)} className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />}
@@ -923,6 +962,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
   } : {};
   const columns = writingColumns(data);
   const sections = writingSections(data);
+  const emptySection = !!data.loreSection && sections.length === 0 && !((data.shared ?? 0) > 0);
   const charName = useEditorStore((s) => s.worldDraft.entries.find((e) => e.role === "character" && e.enabled !== false)?.name?.trim() || "");
   const head = data.headOnly ? data.entries[0] : undefined;
   const headRow = head ? rowFor(data, head) : undefined;
@@ -931,6 +971,12 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
   // [image:@asset:…] tag, which read as "Opening [image:@asset:5c3…".
   const headTaste = head?.content ? previewText(resolveDisplayMacros(head.content, t("studio.preview.you"), charName || t("studio.preview.character"))).replace(/\s+/g, " ").trim() : "";
   const keyBase = data.documentKey ?? "canvas";
+  /** A single setting row is held over this section: it would land here. */
+  const [sectionOver, setSectionOver] = useState(false);
+  const takesRow = (event: React.DragEvent) => {
+    const types = Array.from(event.dataTransfer.types);
+    return !!data.onSectionDrop && types.includes(OBJECT_MIME) && types.includes("application/yumina-kind-entry") && !types.includes("application/yumina-objects");
+  };
   const dealt = (entries: WorldEntry[]) => <div
     className={cn(columns === 2 && "grid grid-cols-2 [&>*:nth-child(2)]:border-l [&>*:nth-child(2)]:border-white/[0.06]")}
     style={columns === 2 ? { gridAutoFlow: "column", gridTemplateRows: `repeat(${Math.ceil(entries.length / 2)}, auto)` } : undefined}
@@ -938,35 +984,54 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
     {entries.map(entry => <CanvasWritingRow key={`${keyBase}:entry:${entry.id}`} data={data} entry={entry} />)}
   </div>;
   return <article
-    onDragOver={data.dropIn?.over}
-    onDrop={data.dropIn?.drop}
+    onDragOver={event => {
+      if (!takesRow(event)) { data.dropIn?.over(event); return; }
+      // The frame still hears it, to say "move into …" when the row comes
+      // from another one; the section says where in it.
+      data.dropIn?.over(event);
+      event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "move";
+      if (!sectionOver) setSectionOver(true);
+    }}
+    onDragLeave={event => { if (sectionOver && !event.currentTarget.contains(event.relatedTarget as globalThis.Node | null)) setSectionOver(false); }}
+    onDrop={event => {
+      setSectionOver(false);
+      if (!takesRow(event)) { data.dropIn?.drop(event); return; }
+      const dragged = event.dataTransfer.getData(OBJECT_MIME);
+      event.preventDefault(); event.stopPropagation();
+      if (dragged.startsWith("entry:")) data.onSectionDrop?.(dragged);
+    }}
     data-canvas-writing-node={data.kind}
+    data-canvas-writing-section={data.loreSection || undefined}
+    data-canvas-writing-section-over={sectionOver || undefined}
     aria-label={title}
     // The two blocks an author writes in are the loudest on the board on
     // purpose: a stronger edge, a tinted header band and a coloured glow.
     // Everything else a new card shows is either a preview of the result or a
     // shelf announcing itself, and draws quietly so these two win the eye.
     className={cn(
-      "border bg-[#17161d] text-zinc-100",
+      // The same glass as every other sheet on the desk; it was a slab of near-black inside the frame.
+      "border bg-white/[0.035] text-zinc-100",
       // Outside every frame it is in play nowhere: faded until placed.
       data.loose && "border-dashed opacity-55 saturate-[.35] transition-opacity hover:opacity-90",
       data.flush ? "rounded-none" : "rounded-xl",
       data.flush
-        ? "border-white/[0.09]"
+        ? "border-white/[0.05]"
         : opening
-        ? "border-emerald-500/60 shadow-[0_2px_22px_rgba(52,211,153,0.12)]"
-        : "border-violet-500/60 shadow-[0_2px_22px_rgba(139,92,246,0.12)]",
+        ? "border-emerald-400/25 shadow-[0_2px_22px_rgba(52,211,153,0.10)]"
+        : "border-violet-400/25 shadow-[0_2px_22px_rgba(139,92,246,0.10)]",
       selected && "ring-2 ring-amber-400/65",
+      sectionOver && "ring-2 ring-inset ring-amber-300/70",
     )}
     style={{ width: data.width ?? CANVAS_WRITING_NODE_WIDTH, height: data.fillHeight ?? canvasWritingNodeHeight(data) }}
   >
     <header
       {...piece}
       data-block-head
+      data-canvas-writing-empty={emptySection || undefined}
       className={cn("flex cursor-grab items-center gap-2 px-3 active:cursor-grabbing", !data.flush && "rounded-t-xl",
         // Neutral head, the kind as a line down the left edge — the same
         // rule as every other block's head.
-        opening ? "bg-white/[0.025] shadow-[inset_2px_0_0_#10b981]" : "bg-white/[0.025] shadow-[inset_2px_0_0_#8b5cf6]",
+        opening ? "bg-white/[0.025]" : "bg-white/[0.025]",
         canDragPiece && "nodrag", inSelection && "ring-1 ring-inset ring-amber-400/70")}
       style={{ height: CANVAS_WRITING_NODE_HEADER_HEIGHT }}
     >
@@ -977,7 +1042,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
         <span className="shrink-0 text-sm font-semibold">{title}</span>
         <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-400">{headTaste || t("blueprint.writing.emptyOpening")}</span>
       </button>
-      : <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold" title={title}>{title}</span>{data.loose && <span data-loose-banner className="block truncate text-[10px] leading-4 text-zinc-400" title={`${t("blueprint.loose.badge")} · ${t("blueprint.loose.hint")}`}>{t("blueprint.loose.badge")}</span>}</span>}
+      : <span className="min-w-0 flex-1"><span className={cn("block truncate text-sm font-semibold", emptySection && "text-zinc-400")} title={title}>{title}</span>{data.loose && <span data-loose-banner className="block truncate text-[10px] leading-4 text-zinc-400" title={`${t("blueprint.loose.badge")} · ${t("blueprint.loose.hint")}`}>{t("blueprint.loose.badge")}</span>}</span>}
       {headRow?.hasIn && <Handle id={rowHandleId(headRow.g.id, "in")} type="target" position={Position.Left} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-zinc-400")} />}
       {headRow?.hasOut && <Handle id={rowHandleId(headRow.g.id, "out")} type="source" position={Position.Right} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-emerald-400")} />}
       {(data.openings?.length ?? 0) > 1 && (
@@ -1005,6 +1070,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
       )}
       {data.loose && !data.readOnly && <button type="button" data-canvas-writing-share-all className="nodrag nowheel nokey h-8 max-w-[45%] shrink-0 truncate rounded border border-white/20 bg-white/5 px-2 text-[11px] font-medium text-zinc-200 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40" title={t("blueprint.loose.shareAll")} onKeyDown={stopEditorKeys} onClick={event => { event.stopPropagation(); data.loose?.onShareAll(); }}>{t("blueprint.loose.shareAll")}</button>}
       {data.onAdd && !data.readOnly && <button type="button" data-writing-add={data.kind} className="nodrag nowheel nokey flex h-8 w-8 shrink-0 items-center justify-center rounded text-zinc-300 hover:bg-white/5 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400" onKeyDown={stopEditorKeys} onClick={event => { event.stopPropagation(); data.onAdd?.(); }} title={t(opening ? "blueprint.writing.moreOpening" : "blueprint.writing.moreSetting")} aria-label={t(opening ? "blueprint.writing.moreOpening" : "blueprint.writing.moreSetting")}><Plus className="h-4 w-4" /></button>}
+      {data.onAddKind && !data.readOnly && <button type="button" data-writing-add-kind="" aria-haspopup="menu" className="nodrag nowheel nokey -ml-1.5 flex h-8 w-5 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-white/5 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-400" onKeyDown={stopEditorKeys} onClick={event => { event.stopPropagation(); data.onAddKind?.(event); }} title={t("blueprint.loreSections.addAs")} aria-label={t("blueprint.loreSections.addAs")}><ChevronDown className="h-3.5 w-3.5" /></button>}
     </header>
     {/* Where the wires of rows that are not drawn land — folded past the
         block's limit, or inside a shut group. Without them those wires had
@@ -1015,14 +1081,16 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
     {data.gateBar && <WritingGateStrip bar={data.gateBar} />}
     {/* A module with nothing of its own here says what it counts instead of
         inviting a first entry with the card's own template title. */}
-    {sections.length === 0
+    {/* An empty lore section is its head alone. */}
+    {emptySection ? null
+      : sections.length === 0
       ? ((data.shared ?? 0) > 0
         ? <div data-canvas-writing-shared-only className="flex items-center gap-2 px-3 text-[12px] text-zinc-400" style={{ height: CANVAS_WRITING_COMPACT_ROW_HEIGHT }}><Link2 className="h-3 w-3 shrink-0 text-zinc-500" /><span className="truncate">{t("blueprint.writing.sharedOnly", { count: data.shared })}</span></div>
         : <CanvasWritingRow key={`${keyBase}:first`} data={data} entry={undefined} />)
       : sections.map((section, index) => <div key={section.folder ? `${keyBase}:folder:${section.folder.id}` : section.moreGroups ? `${keyBase}:more-groups` : `${keyBase}:run:${index}`}>
           {section.folder && <CanvasWritingFolder data={data} folder={section.folder} entries={section.members ?? section.entries} />}
           {dealt(section.entries)}
-          {section.more ? <MoreLine kind="group" label={t("blueprint.block.more", { count: section.more })} onClick={() => section.folder && data.onOpenGroup?.(section.folder.id)} /> : null}
+          {section.more ? <MoreLine kind="group" label={t("blueprint.block.more", { count: section.more })} onClick={() => data.onOpenGroup?.(section.folder ? section.folder.id : OPEN_PLAIN_ROWS)} /> : null}
           {section.moreGroups ? <MoreLine kind="groups" label={t("blueprint.block.moreGroups", { count: section.moreGroups })} onClick={() => data.onOpenGroup?.(OPEN_ALL_GROUPS)} /> : null}
         </div>)}
     {(data.hiddenCount ?? 0) > 0 && <MoreLine kind="rows" label={t("blueprint.block.more", { count: data.hiddenCount })} onClick={() => data.onMore?.()} />}

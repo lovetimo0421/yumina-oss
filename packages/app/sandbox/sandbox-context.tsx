@@ -13,16 +13,29 @@ import type {
   LiveCanonEntryInput,
 } from "@yumina/shared";
 import type { ReplyRule } from "@yumina/engine";
-import type { MessageButtonColor, SandboxCapabilities, SandboxEntry, SandboxLoreUiBinding, SandboxWorldbook, SandboxMode, SandboxState, LocalBridgeChannelData, TtsChannelData, VoiceInputChannelData, VoicePlaybackFrame, HostWindowChannelData, StoryRoomChannelData } from "./protocol";
+import type { MessageButtonColor, PlayFontSize, SandboxCapabilities, SandboxEntry, SandboxLoreUiBinding, SandboxWorldbook, SandboxMode, SandboxState, LocalBridgeChannelData, TtsChannelData, VoiceInputChannelData, VoicePlaybackFrame, HostWindowChannelData, StoryRoomChannelData } from "./protocol";
 import { wrapMessage, postToParentWindow, type ApiCallMessage } from "./protocol";
 import { renderMarkdown } from "./chat/markdown";
 import { cleanComposeOutput, composeAssistMessages, COMPOSE_MAX_TOKENS } from "./chat/compose-assist";
-import { editReplyAction, restoreTurnNote, takeTurnNote } from "./chat/player-note-draft";
+import { cleanNote, editReplyAction, restoreTurnNote, takeTurnNote } from "./chat/player-note-draft";
 import type { SessionImage } from "../src/lib/session-media";
 import type { SessionStoredValue, SessionStorageWriteOptions } from "../src/lib/session-storage";
 import type { VoiceAPI } from "./voice-types";
 import type { ActorContextRequest, ActorContextResult } from "./actor-context-types";
 import { createVoiceAPI } from "./voice-api";
+import {
+  defaultAPI,
+  emptySessionMemoryPayload,
+  emptySessionSummaryCompactionPayload,
+  emptySessionSummaryPayload,
+  guestPreviewCapabilities,
+  NO_HOST_WINDOW,
+  NO_VOICE_INPUT,
+  noopPromise,
+  sessionCapabilities,
+  unavailableLiveCanon,
+} from "./default-api";
+export { defaultAPI } from "./default-api";
 export { VOICE_EVENT } from "./voice-api";
 export type { VoiceAPI, VoiceEvent } from "./voice-types";
 
@@ -232,6 +245,8 @@ export interface SandboxedYuminaAPI {
   navigate: (path: string) => void;
 
   // ── UI controls (fire-and-forget) ──
+  fullscreenActive?: boolean;
+  supportAvailable: boolean;
   toggleImmersive: () => void;
   /** Leave fullscreen / immersive mode; never enters it. The "Exit full
    *  screen" item of a game's Escape menu. */
@@ -249,8 +264,19 @@ export interface SandboxedYuminaAPI {
    *  saved its own imported profile must explicitly re-import to change it.
    *  Fire-and-forget. */
   openPersonaManager: () => void;
+  /** Settings offered by the current session, in the player's language. */
+  playSettingsLabels?: { title: string; all: string; close: string };
+  playSettings: ReadonlyArray<{ id: string; label: string }>;
+  openPlaySetting: (id: string) => void;
+  openCardSettings: () => void;
+  /** Open platform play settings above the card. */
+  openPlaySettings: () => void;
   /** Open the shared model picker. Side completions cannot use chat-only trials. */
   openModelPicker: (options?: {purpose: "side-completion"}) => void;
+  /** Persist the current session's prompt opt-out when a player accepts an import. */
+  confirmPersonaImport: () => Promise<void>;
+  /** Pick a saved profile to preview or import. Cancel resolves to null. */
+  pickPersonaProfile: SandboxedYuminaAPI["getPersonaProfile"];
   /** Read the current session's selected Persona when the player chooses to
    * import it. Null means none selected; failures reject. Private notes are
    * excluded. Copy the result into the run's save to keep identity stable. */
@@ -354,10 +380,13 @@ export interface SandboxedYuminaAPI {
   };
 
   // ── Universal canvas: chat actions ──
-  /** Edit a message's content (async, triggers auto-regen if applicable).
+  /** Edit a message's content (async). Rewriting the player's last line
+   *  answers it again (the reply after it is regenerated) unless
+   *  `options.regenerate` is false: the text is saved and the reply stays.
    *  `options.swipeIndex` names the variant the edit was opened on; the save
-   *  is refused (false) if a different variant is active by then. */
-  editMessage: (messageId: string, content: string, options?: { swipeIndex?: number | null }) => Promise<boolean>;
+   *  is refused (false) if a different variant is active by then.
+   *  `options.playerNote`: 给 AI 的话 saved on the line (null clears it). */
+  editMessage: (messageId: string, content: string, options?: { swipeIndex?: number | null; playerNote?: string | null; regenerate?: boolean }) => Promise<boolean>;
   /** Delete a message (async, with parent-side confirmation bypass) */
   deleteMessage: (messageId: string) => Promise<boolean>;
   /** Draw (or redraw) a reply's picture. Options: `note`, the player's ask for the redraw
@@ -427,9 +456,17 @@ export interface SandboxedYuminaAPI {
   composerSendKey: "enter" | "mod-enter";
   /** Browser-local reading preference, applied by the stock Chat component. */
   playColorMode: "dark" | "light";
+  /** Current rendered text size, including the player-wide default. */
+  playFontSize: PlayFontSize;
   messageButtonColor: MessageButtonColor;
   setMessageButtonColor: (color: MessageButtonColor) => void;
+  /** Text size the player picked for this card ("+" menu); null = follow Settings. */
+  worldFontSize: PlayFontSize | null;
+  setWorldFontSize: (size: PlayFontSize | null) => void;
   setPlayColorMode: (mode: "dark" | "light") => void;
+  /** "+" menu items pinned beside the "+" button, in pin order. */
+  composerPins: string[];
+  setComposerPins: (ids: string[]) => void;
   /** Bumped by the host on every terminally-failed send — including toast-only
    *  failures that never set `error`. Watch it to restore swallowed input. */
   sendFailureNonce: number;
@@ -453,6 +490,8 @@ export interface SandboxedYuminaAPI {
    *  first. Each hit carries the message id and its session position; pass
    *  `before` = the last hit's position for the next page. */
   searchMessages: (query: string, options?: { before?: number }) => Promise<ChatSearchResult>;
+  /** The model's saved thinking for a reply (null when none was kept). */
+  getReasoning: (messageId: string, swipeIndex?: number) => Promise<string | null>;
 
   // ── Model picker ──
   selectedModel: string;
@@ -585,7 +624,7 @@ export interface SandboxedYuminaAPI {
 
   // ─── Lore Shift ───────────────────────────────────────────────────────
   getLiveCanon: () => Promise<LiveCanonApiResult>;
-  updateLiveCanonState: (updates: Record<string, number | string | boolean>) => Promise<LiveCanonApiResult<Record<string, unknown>>>;
+  updateLiveCanonState: (updates: Record<string, import("@yumina/shared").LiveCanonVariableDTO["value"]>) => Promise<LiveCanonApiResult<Record<string, unknown>>>;
   saveLiveCanonBaseEntry: (entryId: string, content: string) => Promise<LiveCanonApiResult<Record<string, unknown>>>;
   revertLiveCanonBaseEntry: (entryId: string) => Promise<LiveCanonApiResult<Record<string, unknown>>>;
   createLiveCanonEntry: (entry: LiveCanonEntryInput) => Promise<LiveCanonApiResult<Record<string, unknown>>>;
@@ -668,7 +707,12 @@ export interface SandboxedYuminaAPI {
     /** Discrete validated action (dock, buy, fire-mode…). Ack'd by the module. */
     sendCommand: (name: string, body?: unknown) => Promise<{ ok: boolean; body?: unknown }>;
     /** Rules tables (`rules:<CODE>`): play a move, same as sendCommand("act", { action }).
-     *  Snapshots arrive on onFrame as {t:"snap", body:{phase, you, seats, turn, view, result}}. */
+     *  Snapshots arrive on onFrame as {t:"snap", body:{phase, you, me, host, seats, watchers,
+     *  turn, view, result, aiPaused, spend?}}. Ids are per-card player ids (never account ids).
+     *  More table commands through sendCommand: "take" {seatId} (a watcher takes a seat the
+     *  rules allow, marked `takeable`) and "release". The host's money (accepting to pay,
+     *  the spending limit) is answered in the platform's own prompt, never by a card.
+     *  Platform events: "$ai" {paused} and "$host" {host, from}. */
     act: (action: unknown) => Promise<{ ok: boolean; body?: unknown }>;
     /** Subscribe to raw frames: snap | delta | event | presence | status. Returns unsubscribe. */
     onFrame: (cb: (frame: Record<string, unknown>) => void) => () => void;
@@ -688,6 +732,26 @@ export interface SandboxedYuminaAPI {
     /** The table code this player was invited to, read once (null when none).
      *  On load: `const code = await api.room.pendingTable(); if (code) await api.room.join("rules:" + code)`. */
     pendingTable: () => Promise<string | null>;
+    /** This card's public tables (rules mode), the ones hosts listed: draw your
+     *  own lobby from it instead of keeping a list yourself. Free seats first,
+     *  then games in progress (joining one of those watches it; `takeable` counts
+     *  seats a watcher can take over there, and makes `joinable` true).
+     *  `const r = await api.room.listTables(); if (r.ok) for (const t of r.tables) ...`
+     *  then `api.room.join("rules:" + t.code)`. Only a published card has public tables. */
+    listTables: () => Promise<
+      | { ok: true; tables: Array<{
+          code: string; hostName: string; hostImage: string | null;
+          phase: "lobby" | "play"; seated: number; minSeats: number; maxSeats: number;
+          online: number; ai: number; watchers: number; takeable: number; joinable: boolean; you: boolean; createdAt: string;
+        }> }
+      | { ok: false; reason: string }
+    >;
+    /** The host lists their table on the card's page (and in listTables) or
+     *  takes it off. Tables start private. Only the table's host, only on a
+     *  published card, at most two listed tables per person. `roomId` defaults
+     *  to the rules table this player joined. Reasons: not-host,
+     *  card-not-published, too-many-public-tables, no-table. */
+    setPublic: (listed: boolean, roomId?: string) => Promise<{ ok: true; listed: boolean } | { ok: false; reason: string }>;
   };
   /** The card's own high-score boards, the way Steam does leaderboards: name a
    *  board, submit scores, read slices; draw the board yourself. Each player
@@ -696,10 +760,16 @@ export interface SandboxedYuminaAPI {
    *  - `submit("最高分", 1280)`: higher is better. A fastest-time board:
    *    `submit("用时", 92.4, { order: "asc" })` (the first score sets the order).
    *    `details` (≤500 chars of JSON) rides along, e.g. `{ ball: "steel" }`.
-   *  - `get("最高分", { range: "top" | "around" | "friends", limit: 10 })`. */
+   *  - `get("最高分", { range: "top" | "around" | "friends", limit: 10 })`.
+   *  Every row has a `playerId`: one player's stable id on this card (the same
+   *  on all its boards, never their account id), so two players with one name
+   *  stay apart. While the card is unpublished its boards are separate test
+   *  boards, shared by the creator, editors and testers.
+   *  The card's creator and editors keep boards clean (`canModerate` in get):
+   *  `remove("最高分", playerId)` deletes one row, `reset("最高分")` empties a board. */
   leaderboard: {
     submit: (board: string, score: number, opts?: { details?: unknown; order?: "desc" | "asc" }) => Promise<
-      | { ok: true; best: number; rank: number; total: number; improved: boolean; order: "desc" | "asc" }
+      | { ok: true; best: number; rank: number; total: number; improved: boolean; order: "desc" | "asc"; playerId: string }
       | { ok: false; reason: string }
     >;
     get: (board: string, opts?: { range?: "top" | "around" | "friends"; limit?: number }) => Promise<
@@ -707,11 +777,15 @@ export interface SandboxedYuminaAPI {
           ok: true;
           order: "desc" | "asc";
           total: number;
-          entries: Array<{ rank: number; name: string; image: string | null; score: number; details: unknown; me: boolean }>;
-          me: { rank: number; score: number } | null;
+          entries: Array<{ rank: number; playerId: string; name: string; image: string | null; score: number; details: unknown; me: boolean }>;
+          me: { rank: number; score: number; playerId: string } | null;
+          /** The viewer is the card's creator or an editor: remove/reset work. */
+          canModerate: boolean;
         }
       | { ok: false; reason: string }
     >;
+    remove: (board: string, playerId: string) => Promise<{ ok: true; removed: number } | { ok: false; reason: string }>;
+    reset: (board: string) => Promise<{ ok: true; removed: number } | { ok: false; reason: string }>;
   };
   /** The story room on this chat (friends playing it together), or null:
    *  who is in it, who has acted this round. Platform chat UI reads it; a card may too. */
@@ -746,6 +820,9 @@ export interface SandboxedYuminaAPI {
      * line; audible alone is not an amplitude measurement. Unsubscribe on
      * unmount. Older hosts do not implement this additive capability. */
     onPlaybackFrame: (cb: (frame: VoicePlaybackFrame) => void) => () => void;
+    /** Ask for readouts to be measured for lip sync: each frame then carries the voice's level and its vowel
+     *  (`vowel`: 0 a, 1 i, 2 o, -1 between words), 25 times a second. <RigCharacter voice> does this for you. */
+    lipSync: (on: boolean) => void;
     /** Update the player's voice-readout preferences (in-chat voice panel).
      *  Persists to the account; the new values flow back via `ttsState`.
      *  While readout is off, `{ enabled: true }` sent from the player's click
@@ -772,6 +849,17 @@ export interface SandboxedYuminaAPI {
   };
   /** Voice readout prefs + live playback (pushed by the host). `enabled` is
    *  false outside real sessions (guest preview, replay) — hide speaker UI. */
+  /** The player's camera driving a live character, VTuber style. The host opens the camera and reads the face in its
+   *  own page (the card never gets a picture), after asking the player in Yumina's own dialog; only numbers come
+   *  through: the head's angles, each eye, the gaze, the brows, the smile and the mouth, as <RigCharacter camera>
+   *  takes them. Call `start()` from the player's click (a "use my camera" button); the player can stop it at any
+   *  time from the host. Older hosts answer `{ ok: false, reason: "unavailable" }`. */
+  camera: {
+    start: () => Promise<{ ok: boolean; reason?: "unavailable" | "no-click" | "declined" | "denied" | "nocamera" | "unsupported" | "load" | string }>;
+    stop: () => void;
+    /** Each face frame (about 30 a second): the drive parameters, or null when the face is lost or the camera stops. */
+    onFrame: (cb: (frame: Record<string, number> | null, state: "tracking" | "lost" | "off") => void) => () => void;
+  };
   ttsState: TtsChannelData;
 
   // ── Voice input (hold-to-talk) ──
@@ -794,6 +882,18 @@ export interface SandboxedYuminaAPI {
     record: (opts?: { onLevel?: (level: number) => void; requireLevels?: boolean; hint?: string }) => Promise<{ ok: boolean; text?: string; reason?: string }>;
     stop: () => void;
     cancel: () => void;
+    /** Open mic: the player just talks. Words stream in while they speak
+     *  (`partial`, the whole utterance so far) and the finished sentence
+     *  arrives a few hundred ms after they stop (`final`). Free to the player.
+     *  Call `listenPause(true)` while your own characters talk (their voices
+     *  would otherwise be transcribed) and `listenStop()` when done; the
+     *  promise resolves when listening ends. If it resolves `ok: false`
+     *  ("unavailable" on older hosts, "denied", "rate-limited"...), fall back
+     *  to `record()`. `lang`: a language code, default the player's.
+     *  Events: ready · level {v} · speech · pause · partial {id,text} · final {id,text}. */
+    listen: (opts: { onEvent: (e: { k: "ready" | "level" | "speech" | "pause" | "partial" | "final"; v?: number; id?: string; text?: string }) => void; hint?: string; lang?: string; silenceMs?: number; variant?: "4o" | "mini" | "live" }) => Promise<{ ok: boolean; reason?: string }>;
+    listenPause: (paused: boolean) => void;
+    listenStop: () => void;
     /** In-chat voice panel: `mode` "" = follow the card's default. */
     setPrefs: (prefs: { enabled?: boolean; mode?: "" | "confirm" | "auto"; key?: string }) => void;
   };
@@ -846,431 +946,6 @@ export interface SandboxedYuminaAPI {
   composeAssist: (options?: { text?: string; model?: string; onDelta?: (textSoFar: string) => void }) => Promise<string>;
 }
 
-// ── Default no-op API ───────────────────────────────────────────────
-
-function noopPromise<T>(val: T): Promise<T> { return Promise.resolve(val); }
-
-function unavailableLiveCanon<T = never>(): LiveCanonApiResult<T> {
-  return {
-    ok: false,
-    status: 403,
-    error: "Lore Shift is unavailable outside an active session",
-    code: "LIVE_CANON_FORBIDDEN",
-  };
-}
-
-function emptySessionMemory(): SessionMemory {
-  return { text: "" };
-}
-
-function emptySessionMemoryUsage() {
-  return {
-    requestCount: 0,
-    promptTokens: 0,
-    completionTokens: 0,
-    totalTokens: 0,
-    estimatedMushies: 0,
-    last: null,
-  };
-}
-
-function emptySessionMemoryPayload(): SessionMemoryPayload {
-  return {
-    memory: emptySessionMemory(),
-    hasMemory: false,
-    pinned: null,
-    model: "",
-    included: true,
-    language: "auto",
-    status: "idle",
-    error: null,
-    updatedAt: null,
-    lastSourceHash: null,
-    lastProcessedMessageId: null,
-    usage: emptySessionMemoryUsage(),
-  };
-}
-
-function emptySessionSummaryPayload(): SessionSummaryPayload {
-  return {
-    summary: "",
-    hasSummary: false,
-    model: "",
-    implementation: "localdev",
-    mode: "threshold",
-    included: true,
-    localdevIncluded: true,
-    language: "auto",
-    summaryceptionIncluded: false,
-    triggerTokens: 50_000,
-    recentTailTokens: 20_000,
-    status: "idle",
-    error: null,
-    autoCompactionPaused: false,
-    autoCompactionCanResume: false,
-    autoCompactionResumePending: false,
-    updatedAt: null,
-    coversUntilMessageId: null,
-    tokenCount: null,
-    lastSourceHash: null,
-    rawChatProgress: null,
-    usage: emptySessionMemoryUsage(),
-    summaryception: {
-      hasSummary: false,
-      model: "",
-      layerCount: 0,
-      snippetCount: 0,
-      tokenCount: null,
-      status: "idle",
-      error: null,
-      updatedAt: null,
-      coversUntilMessageId: null,
-      coversUntilOrdinal: null,
-      usage: emptySessionMemoryUsage(),
-      layers: [],
-    },
-  };
-}
-
-function emptySessionSummaryCompactionPayload(): SessionSummaryCompactionPayload {
-  return {
-    summary: emptySessionSummaryPayload(),
-    compaction: {
-      compactedCount: 0,
-      compactedFromMessageId: null,
-      compactedToMessageId: null,
-      compactedFromOrdinal: null,
-      compactedToOrdinal: null,
-      compactedFromPreview: null,
-      compactedToPreview: null,
-      compactedUntilOneLine: null,
-      compactedTokenEstimate: 0,
-      retainedCount: 0,
-      retainedTokenEstimate: 0,
-      noOpReason: "Session APIs are unavailable.",
-      noOpReasonCode: "session-apis-unavailable",
-    },
-  };
-}
-
-const sessionCapabilities: SandboxCapabilities = {
-  canSendMessage: true,
-  canPersistSession: true,
-  canUseSessionApis: true,
-  requiresAuth: false,
-};
-
-const guestPreviewCapabilities: SandboxCapabilities = {
-  canSendMessage: false,
-  canPersistSession: false,
-  canUseSessionApis: false,
-  requiresAuth: true,
-};
-
-const NO_HOST_WINDOW: HostWindowChannelData = { canFloat: false, floating: false };
-
-const NO_VOICE_INPUT: VoiceInputChannelData = {
-  available: false, enabled: false, mode: "confirm", cardMode: "confirm", playerMode: "", key: "Space",
-};
-
-const defaultAPI: SandboxedYuminaAPI = {
-  variables: {},
-  globalVariables: {},
-  worldName: "",
-  worldCover: null,
-  background: null,
-  worldId: "",
-  sessionId: "",
-  currentUser: null,
-  user: { name: "Player", avatar: null },
-  messages: [],
-  isStreaming: false,
-  streamingContent: "",
-  mode: "session",
-  capabilities: sessionCapabilities,
-  entries: [],
-  loreUiBindings: [],
-  worldbooks: [],
-  replyRules: [],
-  getEntry: () => null,
-  pickChatImage: async () => null,
-  sendMessage: () => {},
-  composeAssistAllowed: false,
-  composeModel: "",
-  openComposeModelPicker: () => {},
-  composeAssist: () => Promise.reject(new Error("Unavailable")),
-  setScene: () => {},
-  onStoryEvent: () => () => {},
-  social: { get: () => noopPromise(null), action: () => noopPromise(null), generate: () => noopPromise(null) },
-  setVariable: () => {},
-  patchVariables: () => noopPromise(undefined),
-  executeAction: () => {},
-  executeActionAndWait: async () => { throw new Error("Actions are unavailable in this view."); },
-  callAi: async () => null,
-  onAiOutput: () => () => {},
-  revertToMessage: () => noopPromise(undefined),
-  branchFromMessage: () => noopPromise(null),
-  getBranchContext: () =>
-    noopPromise<BranchContext>({
-      current: {
-        id: "",
-        name: null,
-        parentSessionId: null,
-        branchedFromMessageId: null,
-        messageCount: 0,
-        updatedAt: new Date(0).toISOString(),
-        createdAt: new Date(0).toISOString(),
-      },
-      parent: null,
-      siblings: [],
-      children: [],
-    }),
-  createSession: () => noopPromise(""),
-  deleteSession: () => noopPromise(undefined),
-  listSessions: () => noopPromise([]),
-  navigate: () => {},
-  toggleImmersive: () => {},
-  exitFullscreen: () => {},
-  backToYumina: () => {},
-  isFullscreen: () => noopPromise(false),
-  openPersonaManager: () => {},
-  openModelPicker: () => {},
-  getPersonaProfile: () => noopPromise(null),
-  sharePlaythrough: () => {},
-  openSessionManager: () => {},
-  openSupport: () => noopPromise({ opened: false, reason: "unavailable" as const }),
-  fetchAsset: () => noopPromise({ ok: false, error: "unavailable" }),
-  switchGreeting: () => noopPromise(undefined),
-  copyToClipboard: () => {},
-  playAudio: () => {},
-  stopAudio: () => {},
-  pauseAudio: () => {},
-  resumeAudio: () => {},
-  onAudioEnded: () => () => {},
-  setAudioVolume: () => {},
-  getAudioVolume: () => 1,
-  resolveAssetUrl: (ref) => ref,
-  renderMarkdown: (t) => t,
-  media: {
-    list: () => noopPromise({items:[],hasMore:false}),
-    upload: () => Promise.reject(new Error("No active session")),
-    pick: () => noopPromise(null),
-    remove: () => Promise.reject(new Error("No active session")),
-  },
-  sessionStorage: {
-    get: () => Promise.reject(new Error("No active session")),
-    set: () => Promise.reject(new Error("No active session")),
-    remove: () => Promise.reject(new Error("No active session")),
-  },
-  storage: {
-    get: () => noopPromise(null),
-    set: () => noopPromise(undefined),
-    remove: () => noopPromise(undefined),
-  },
-  editMessage: () => noopPromise(false),
-  deleteMessage: () => noopPromise(false),
-  illustrateMessage: () => noopPromise(false),
-  images: { generate: () => noopPromise({ ok: false, reason: "unavailable" }), cancel: () => noopPromise(false) },
-  cancelTurnImage: () => noopPromise(false),
-  selectTurnImage: () => noopPromise(false),
-  publishTurnImage: () => noopPromise(false),
-  getTurnImageSettings: () => noopPromise(null),
-  openCreditTopUp: () => {},
-  setAutoTurnImages: () => noopPromise(false),
-  setTurnImageStyle: () => noopPromise(false),
-  regenerateMessage: () => {},
-  continueLastMessage: () => {},
-  stopGeneration: () => {},
-  restartChat: () => {},
-  clearPendingChoices: () => {},
-  swipeMessage: () => noopPromise({}),
-  saveCheckpoint: () => noopPromise(undefined),
-  loadCheckpoints: () => noopPromise(undefined),
-  restoreCheckpoint: () => noopPromise(undefined),
-  deleteCheckpoint: () => noopPromise(undefined),
-  showToast: () => {},
-  pendingChoices: [],
-  error: null,
-  playColorMode: "dark",
-  messageButtonColor: "default",
-  setMessageButtonColor: () => {},
-  setPlayColorMode: () => {},
-  composerSendKey: "enter",
-  sendFailureNonce: 0,
-  errorCode: null,
-  streamingReasoning: "",
-  // Start safe until the parent pushes UI state. This prevents the sandbox from
-  // briefly exposing a playable composer before session/guest-preview state is known.
-  readOnly: true,
-  checkpoints: [],
-  greetingContent: null,
-  canvasMode: "custom",
-  hasEarlierMessages: false,
-  isLoadingEarlier: false,
-  loadEarlierMessages: () => noopPromise(false),
-  firstMessageNumber: 1,
-  searchMessages: () => Promise.reject(new Error("No active session")),
-  selectedModel: "",
-  modelFallback: null,
-  resolveModelFallback: () => noopPromise(undefined),
-  cancelModelFallback: () => noopPromise(undefined),
-  userPlan: "free",
-  memorySummaryEnabled: false,
-  playerRegexRules: [],
-  preferredProvider: "official",
-  localBridge: null,
-  reconnectLocalBridge: () => noopPromise(undefined),
-  mixMode: false,
-  modelPool: [],
-  setPreferredProvider: () => noopPromise({ ok: false, error: "Unavailable" }),
-  language: "en",
-  balance: null,
-  setModel: () => {},
-  getModels: () => noopPromise({ models: [], pinnedModels: [], recentlyUsed: [] }),
-  pinModel: () => noopPromise({ pinnedModels: [], accepted: false }),
-  unpinModel: () => noopPromise({ pinnedModels: [], accepted: false }),
-  setMixMode: () => {},
-  addToPool: () => {},
-  removeFromPool: () => {},
-  setPoolWeight: () => {},
-  reasoningEffort: "low",
-  streaming: true,
-  setGenerationPref: () => {},
-  playerPrompts: null,
-  togglePlayerPrompt: () => noopPromise({ ok: false }),
-  resetWorldPrompts: () => noopPromise({ ok: false }),
-  openPromptComposer: () => {},
-  getStateGuardSettings: () => Promise.reject(new Error("No active session")),
-  setStateGuardSettings: () => Promise.reject(new Error("No active session")),
-  getMemoryOverview: () => Promise.reject(new Error("No active session")),
-  savePinnedNotes: () => Promise.reject(new Error("No active session")),
-  recapBackfill: () => Promise.reject(new Error("No active session")),
-  stopRecap: () => Promise.reject(new Error("No active session")),
-  getMemoryEvery: () => Promise.resolve(null),
-  addRegexRule: () => Promise.resolve(false),
-  setMemoryEvery: () => Promise.reject(new Error("No active session")),
-  hintSeen: () => Promise.resolve(true),
-  markHintSeen: () => {},
-  getSessionMemory: () =>
-    noopPromise(emptySessionMemoryPayload()),
-  saveSessionMemory: (_memory, _model) =>
-    defaultAPI.getSessionMemory(),
-  saveSessionMemoryPinned: (_pinned) =>
-    defaultAPI.getSessionMemory(),
-  clearSessionMemory: () =>
-    defaultAPI.getSessionMemory(),
-  regenerateSessionMemory: (_model) =>
-    defaultAPI.getSessionMemory(),
-  retrySessionMemory: () =>
-    defaultAPI.getSessionMemory(),
-  setSessionMemoryModel: (_modelId) =>
-    defaultAPI.getSessionMemory(),
-  setSessionMemoryIncluded: (_included) =>
-    defaultAPI.getSessionMemory(),
-  getSessionSummary: () =>
-    noopPromise(emptySessionSummaryPayload()),
-  saveSessionSummary: (_summary, _model) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryModel: (_modelId) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryceptionModel: (_modelId) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryImplementation: (_implementation) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryMode: (_mode) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryIncluded: (_included) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryceptionIncluded: (_included) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryTriggerTokens: (_triggerTokens) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryRecentTailTokens: (_recentTailTokens) =>
-    defaultAPI.getSessionSummary(),
-  setSessionSummaryLanguage: (_language) =>
-    defaultAPI.getSessionSummary(),
-  clearSessionSummary: () =>
-    defaultAPI.getSessionSummary(),
-  regenerateSessionSummary: (_model) =>
-    defaultAPI.getSessionSummary(),
-  resumeSessionSummaryAutoCompaction: () =>
-    defaultAPI.getSessionSummary(),
-  compactSessionSummary: (_model, _implementation, _options) =>
-    noopPromise(emptySessionSummaryCompactionPayload()),
-  updateSummaryceptionSnippet: (_snippetId, _text) =>
-    defaultAPI.getSessionSummary(),
-  deleteSummaryceptionSnippet: () => Promise.reject(new Error("No active session")),
-  estimateRecapFold: () => Promise.reject(new Error("No active session")),
-  recapFold: () => Promise.reject(new Error("No active session")),
-  getLiveCanon: () => noopPromise(unavailableLiveCanon()),
-  updateLiveCanonState: () => noopPromise(unavailableLiveCanon()),
-  saveLiveCanonBaseEntry: () => noopPromise(unavailableLiveCanon()),
-  revertLiveCanonBaseEntry: () => noopPromise(unavailableLiveCanon()),
-  createLiveCanonEntry: () => noopPromise(unavailableLiveCanon()),
-  updateLiveCanonEntry: () => noopPromise(unavailableLiveCanon()),
-  deleteLiveCanonEntry: () => noopPromise(unavailableLiveCanon()),
-  togglePoolLock: () => {},
-  ai: {
-    context: () => Promise.reject(new Error("Actor context is unavailable in this view.")),
-    complete: () => noopPromise(""),
-    decide: () => Promise.reject(new Error("Decisions require an active session")),
-  },
-  room: {
-    join: () => noopPromise({ ok: false, reason: "unavailable" }),
-    leave: () => {},
-    sendInput: () => {},
-    sendCommand: () => noopPromise({ ok: false }),
-    act: () => noopPromise({ ok: false }),
-    onFrame: () => () => {},
-    voice: () => noopPromise({ ok: false, reason: "unavailable" }),
-    invite: () => noopPromise({ ok: false, reason: "unavailable" }),
-    pendingTable: () => noopPromise(null),
-  },
-  leaderboard: {
-    submit: () => noopPromise({ ok: false, reason: "unavailable" }),
-    get: () => noopPromise({ ok: false, reason: "unavailable" }),
-  },
-  storyRoom: null,
-  storyRoomOffer: false,
-  tts: {
-    speak: () => noopPromise({ ok: false, reason: "unavailable" }),
-    prefetch: () => noopPromise({ ok: false, reason: "unavailable" }),
-    stop: () => {},
-    onPlaybackFrame: () => () => {},
-    setPrefs: () => {},
-    preview: () => noopPromise({ ok: false, reason: "unavailable" }),
-    setSpeakerVoice: () => {},
-  },
-  ttsState: { available: false, enabled: false, voice: "", mode: "full", autoPlay: false, volume: 100, playback: null },
-  voice: {
-    prepare: () => noopPromise({ ok: false, reason: "unavailable" }),
-    record: () => noopPromise({ ok: false, reason: "unavailable" }),
-    stop: () => {},
-    cancel: () => {},
-    setPrefs: () => {},
-  },
-  voiceInputState: NO_VOICE_INPUT,
-  hostWindow: {
-    float: () => noopPromise({ ok: false, reason: "unavailable" }),
-    dock: () => {},
-  },
-  hostWindowState: NO_HOST_WINDOW,
-  realtimeVideo: {
-    start: () => Promise.resolve({ error: "Video is unavailable in this view." }),
-    stop: () => {}, release: () => {}, skip: () => {}, rewind: () => {}, retake: () => {}, setStyle: () => {}, openWindow: () => {}, setSlot: () => {}, direct: () => {}, setMuted: () => {},
-    onEvent: () => () => {},
-  },
-  realtimeVoice: {
-    getConfig: async () => ({ available: false, funding: null, transport: null, maxDurationSeconds: 0, finishAcknowledged: false }),
-    finish: async () => ({ status: 'unsupported', reason: 'no-scoped-relay-call', providerState: 'unconfirmed', accounting: 'unknown' }),
-    prepare: () => Promise.reject(new Error("Voice is unavailable in this view.")),
-    start: () => Promise.reject(new Error("Voice is unavailable in this view.")),
-    stop: () => {}, interrupt: () => {}, setMuted: () => {}, markActive: () => {}, updateContext: () => {}, updateInstructions: () => {}, reactToScene: () => {}, cancelSceneReaction: () => {}, resolveTool: () => {}, resolveDelegation: () => {}, setSpatial: () => {},
-    onEvent: () => () => {},
-  },
-  injectContext: () => {},
-  setComposerDraft: () => {},
-};
 
 /** Sandbox-local event name for prefilling the chat composer. Dispatched on
  *  `window` inside the sandbox iframe; MessageInput listens. */
@@ -1388,6 +1063,8 @@ export interface RealtimeVideoAPI {
  *  forwards a track-ended notification; api.onAudioEnded subscribers listen. */
 export const AUDIO_ENDED_EVENT = "yumina:audio-ended";
 export const VOICE_PLAYBACK_FRAME_EVENT = 'yumina:voice-playback-frame';
+/** Sandbox-local event: the player's face from the host's camera tracker (api.camera.onFrame). */
+export const FACE_FRAME_EVENT = 'yumina:face-frame';
 
 /** Sandbox-local event name for a multiplayer room frame. Dispatched on
  *  `window` by component-host when the parent relays a frame from the game
@@ -1397,6 +1074,7 @@ export const ROOM_FRAME_EVENT = "yumina:room-frame";
 /** Sandbox-local event name for "open the session-memory panel". Dispatched on
  *  `window` by component-host when the parent play-controls bar asks for it;
  *  the host-level panel mount listens (see MemoryPanelHostMount). */
+export const OPEN_PLAY_SETTINGS_EVENT = "yumina:open-play-settings";
 export const OPEN_MEMORY_PANEL_EVENT = "yumina:open-memory-panel";
 
 /** Sandbox-local event: open the chat-history search (ChatSearchHostMount).
@@ -1491,6 +1169,7 @@ function callParentStreaming(
   method: string,
   args: unknown[],
   onDelta: (text: string) => void,
+  timeoutMs = 120_000,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const callId = `stream-${++callCounter}`;
@@ -1504,7 +1183,7 @@ function callParentStreaming(
         streamingCalls.delete(callId);
         reject(new Error(`Streaming call '${method}' timed out`));
       }
-    }, 120_000);
+    }, timeoutMs);
   });
 }
 
@@ -1697,12 +1376,33 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     navigate: (path) => postToParent("navigate", [path]),
 
     // UI controls
+    fullscreenActive: state.fullscreenActive,
+    supportAvailable: state.supportAvailable === true,
     toggleImmersive: () => postToParent("toggleImmersive", []),
     exitFullscreen: () => postToParent("leaveImmersive", []),
     backToYumina: () => postToParent("backToYumina", []),
     isFullscreen: () => callParent("isFullscreen", []),
+    playSettings: [],
+    openPlaySetting: (id) => {
+      if (sessionApisAvailable && !state.readOnly) window.dispatchEvent(new CustomEvent(OPEN_PLAY_SETTINGS_EVENT, { detail: { id } }));
+    },
+    openCardSettings: () => {
+      if (!sessionApisAvailable || state.readOnly) return;
+      if (window.dispatchEvent(new Event("yumina:open-card-settings", { cancelable: true }))) {
+        window.dispatchEvent(new Event(OPEN_PLAY_SETTINGS_EVENT));
+      }
+    },
+    openPlaySettings: () => {
+      if (sessionApisAvailable && !state.readOnly) window.dispatchEvent(new Event(OPEN_PLAY_SETTINGS_EVENT));
+    },
     openPersonaManager: () => postToParent("openPersonaManager", []),
     openModelPicker: (options) => postToParent("openModelPicker", options?.purpose === "side-completion" ? [{purpose: "side-completion"}] : []),
+    confirmPersonaImport: async () => {
+      if (!sessionApisAvailable || state.mode !== "session" || state.readOnly) throw new Error("Persona import requires a writable session");
+      const saved = await callParent("confirmPersonaImport", [state.sessionId], 20_000);
+      if (saved !== true) throw new Error("Persona import was not confirmed");
+    },
+    pickPersonaProfile: () => sessionApisAvailable ? callParent("pickPersonaProfile", [], 600_000) : Promise.resolve(null),
     getPersonaProfile: () => callParent("getPersonaProfile", []),
     sharePlaythrough: () => postToParent("sharePlaythrough", []),
     openSessionManager: () => postToParent("openSessionManager", []),
@@ -1778,9 +1478,17 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     editMessage: (messageId, content, options) => {
       if (!sessionApisAvailable) return guardedCall(false, true);
       // A rewritten player line is answered again, so it is a turn too.
-      const note = takeTurnNote(undefined, turnStarts && editReplyAction(state.messages as ReadonlyArray<{ id?: unknown; role?: unknown }>, messageId) !== null);
+      // 给 AI 的话 changed in the edit box (a note, or null to clear it) is
+      // saved on the line, and the new answer follows it; a note open in the
+      // composer still rides along.
+      const edited = options && "playerNote" in options ? { playerNote: cleanNote(options.playerNote) ?? null } : {};
+      // Saved without a new answer, nothing is sent: the composer's note stays.
+      const keepReply = options?.regenerate === false;
+      const note = keepReply ? null : takeTurnNote(edited.playerNote ?? undefined, turnStarts && editReplyAction(state.messages as ReadonlyArray<{ id?: unknown; role?: unknown }>, messageId) !== null);
       const editOptions = {
         ...(typeof options?.swipeIndex === "number" ? { swipeIndex: options.swipeIndex } : {}),
+        ...edited,
+        ...(keepReply ? { regenerate: false } : {}),
         ...(note ? { note } : {}),
       };
       const saved = callParent<boolean>("editMessage", Object.keys(editOptions).length ? [messageId, content, editOptions] : [messageId, content]);
@@ -1835,9 +1543,14 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     pendingChoices: state.pendingChoices ?? [],
     error: state.error ?? null,
     playColorMode: state.playColorMode === "light" ? "light" : "dark",
+    playFontSize: state.playFontSize ?? "default",
     messageButtonColor: state.messageButtonColor ?? "default",
     setMessageButtonColor: (color) => postToParent("setMessageButtonColor", [state.sessionId, color]),
+    worldFontSize: state.worldFontSize ?? null,
+    setWorldFontSize: (size) => postToParent("setWorldFontSize", [state.worldId, size]),
     setPlayColorMode: (mode) => postToParent("setPlayColorMode", [mode]),
+    composerPins: Array.isArray(state.composerPins) ? state.composerPins : [],
+    setComposerPins: (ids) => postToParent("setComposerPins", [ids]),
     composerSendKey: state.composerSendKey ?? "enter",
     sendFailureNonce: state.sendFailureNonce ?? 0,
     errorCode: state.errorCode ?? null,
@@ -1853,6 +1566,9 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     searchMessages: (query, options) => sessionApisAvailable
       ? callParent<ChatSearchResult>("searchMessages", [query, options ?? {}], 20_000)
       : Promise.reject(new Error("No active session")),
+    getReasoning: (messageId, swipeIndex) => sessionApisAvailable
+      ? callParent<string | null>("getReasoning", [messageId, swipeIndex ?? null], 20_000)
+      : Promise.resolve(null),
 
     // Model picker
     selectedModel: state.selectedModel ?? "",
@@ -2128,10 +1844,14 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       voice: (action, value) => callParent("room.voice", [action, value], 20_000),
       invite: (opts) => callParent("room.invite", [opts ?? {}], 20_000),
       pendingTable: () => callParent("room.pendingTable", []),
+      listTables: () => callParent("room.listTables", [], 15_000),
+      setPublic: (listed, roomId) => callParent("room.setPublic", [listed === true, roomId ?? null], 15_000),
     },
     leaderboard: {
       submit: (board, score, opts) => callParent("leaderboard.submit", [board, score, opts ?? {}], 15_000),
       get: (board, opts) => callParent("leaderboard.get", [board, opts ?? {}], 15_000),
+      remove: (board, playerId) => callParent("leaderboard.remove", [board, playerId], 15_000),
+      reset: (board) => callParent("leaderboard.reset", [board], 15_000),
     },
     storyRoom: state.storyRoom ?? null,
     storyRoomOffer: state.storyRoomOffer === true,
@@ -2156,6 +1876,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
         window.addEventListener(VOICE_PLAYBACK_FRAME_EVENT, handler);
         return () => window.removeEventListener(VOICE_PLAYBACK_FRAME_EVENT, handler);
       },
+      lipSync: (on) => postToParent("tts.lipSync", [on === true]),
       setPrefs: (prefs) => postToParent("tts.setPrefs", [prefs]),
       setSpeakerVoice: (speaker, voice) => postToParent("tts.setSpeakerVoice", [speaker, voice]),
       preview: (voice) =>
@@ -2163,6 +1884,21 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
           ? callParent<{ ok: boolean; reason?: string }>("tts.preview", [voice], 60_000)
             .catch(() => ({ ok: false as const, reason: "timeout" }))
           : guardedCall({ ok: false as const, reason: "unavailable" }, true),
+    },
+    camera: {
+      start: () =>
+        sessionApisAvailable
+          ? callParent<{ ok: boolean; reason?: string }>("camera.start", [], 120_000).catch(() => ({ ok: false as const, reason: "timeout" }))
+          : guardedCall({ ok: false as const, reason: "unavailable" }, true),
+      stop: () => postToParent("camera.stop", []),
+      onFrame: (cb) => {
+        const handler = (event: Event) => {
+          const d = (event as CustomEvent<{ frame: Record<string, number> | null; state?: string }>).detail;
+          cb(d?.frame ?? null, d?.state === "tracking" || d?.state === "lost" ? d.state : d?.frame ? "tracking" : "off");
+        };
+        window.addEventListener(FACE_FRAME_EVENT, handler);
+        return () => window.removeEventListener(FACE_FRAME_EVENT, handler);
+      },
     },
     ttsState: state.tts ?? { available: false, enabled: false, voice: "", mode: "full", autoPlay: false, volume: 100, playback: null },
 
@@ -2189,6 +1925,26 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
           })
           .catch(() => ({ ok: false, reason: "timeout" }));
       },
+      listen: (opts) => {
+        if (!sessionApisAvailable) return guardedCall({ ok: false as const, reason: "unavailable" }, true);
+        const o = {
+          hint: typeof opts?.hint === "string" ? opts.hint.slice(0, 400) : undefined,
+          lang: typeof opts?.lang === "string" ? opts.lang.slice(0, 5) : undefined,
+          silenceMs: typeof opts?.silenceMs === "number" ? opts.silenceMs : undefined,
+          variant: typeof opts?.variant === "string" ? opts.variant : undefined,
+        };
+        // A listen session lasts up to 15 min on the host; outlive it a little.
+        return callParentStreaming("voice.listen", [o], (delta) => {
+          try { opts?.onEvent?.(JSON.parse(delta)); } catch { /* malformed event */ }
+        }, 16 * 60_000)
+          .then((raw) => {
+            try { return JSON.parse(raw) as { ok: boolean; reason?: string }; }
+            catch { return { ok: false, reason: "error" }; }
+          })
+          .catch(() => { postToParent("voice.listenStop", []); return { ok: false, reason: "timeout" }; });
+      },
+      listenPause: (paused) => postToParent("voice.listenPause", [paused === true]),
+      listenStop: () => postToParent("voice.listenStop", []),
       stop: () => postToParent("voice.stop", []),
       cancel: () => postToParent("voice.cancel", []),
       setPrefs: (prefs) => postToParent("voice.setPrefs", [prefs]),

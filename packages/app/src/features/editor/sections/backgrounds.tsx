@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ImageIcon, Plus, Trash2, Upload } from "lucide-react";
+import { ImageIcon, Plus, Trash2, Upload } from "lucide-react";
 import { COVER_BACKGROUND_URL, DEFAULT_BACKGROUND_BLUR, DEFAULT_BACKGROUND_DIM, DEFAULT_BACKGROUND_OPACITY } from "@yumina/engine";
 import type { BackgroundImage } from "@yumina/engine";
 import { cn } from "@/lib/utils";
@@ -10,6 +10,7 @@ import { useAssetStore } from "@/stores/assets";
 import { StyledCheckbox } from "../components/styled-checkbox";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { DebouncedInput } from "../components/debounced-field";
+import { PhoneDeleteAction, PhoneDetailHead, PhonePrimary } from "../components/phone-chrome";
 
 const SCENE_MAX = 200;
 
@@ -107,7 +108,7 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-4 md:flex-row">
+    <div className={cn("flex h-full min-h-0 flex-col gap-4 p-4 md:flex-row", mobileListMode && "max-md:p-0")}>
       <input
         ref={fileInputRef}
         type="file"
@@ -124,10 +125,11 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
       <div
         className={cn(
           "flex min-h-0 w-full flex-col gap-2 md:w-64",
+          mobileListMode && "max-md:p-4",
           selected && (mobileListMode ? "hidden md:flex" : "max-h-[40%] shrink-0 md:max-h-none md:shrink"),
         )}
       >
-        <div className="flex items-center gap-2">
+        <div className={cn("flex items-center gap-2", mobileListMode && "studio-phone-page-title")}>
           <h2
             className="text-sm font-semibold"
             title={t("backgrounds.blurb", {
@@ -139,15 +141,40 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
           <span className="text-[11px] text-muted-foreground">{backgrounds.length}</span>
         </div>
 
+        {/* A phone: the picture is added from the bar's ＋ (or the empty tile); the cover is the quiet second. */}
+        {mobileListMode && (
+          <PhonePrimary when={!selected}>
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy} className="hidden">
+              <Plus /> {t("backgrounds.upload", { defaultValue: "Upload one" })}
+            </button>
+          </PhonePrimary>
+        )}
+        {mobileListMode && backgrounds.length === 0 && (
+          <div className="flex flex-col items-center gap-2 md:hidden">
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy} className="studio-phone-empty">
+              <ImageIcon />
+              <span>{t("backgrounds.upload", { defaultValue: "Upload one" })}</span>
+            </button>
+            <button
+              type="button"
+              onClick={addFromCover}
+              disabled={!coverUrl}
+              className="studio-phone-quiet"
+            >
+              {coverUrl && <img src={coverUrl} alt="" />}
+              {t("backgrounds.useCover", { defaultValue: "Use the cover" })}
+            </button>
+          </div>
+        )}
         {backgrounds.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border p-4">
+          <div className={cn("rounded-xl border border-dashed border-border p-4", mobileListMode && "max-md:hidden")}>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={addFromCover}
                 disabled={!coverUrl}
                 title={coverUrl ? undefined : t("backgrounds.noCover", { defaultValue: "This card has no cover yet." })}
-                className="rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground disabled:opacity-40"
+                className="studio-sec-primary rounded-lg bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground disabled:opacity-40"
               >
                 {t("backgrounds.useCover", { defaultValue: "Use the cover" })}
               </button>
@@ -171,7 +198,7 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
                     type="button"
                     onClick={() => setSelectedId(bg.id)}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-xl border p-2 text-left transition-colors",
+                      "studio-phone-thumb-row flex items-center gap-2.5 rounded-xl border p-2 text-left transition-colors",
                       bg.id === selectedId ? "border-primary/50 bg-primary/5" : "border-border hover:bg-muted/40",
                     )}
                   >
@@ -205,7 +232,7 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={busy}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[12px] disabled:opacity-50"
+                className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-[12px] disabled:opacity-50", mobileListMode && "max-md:hidden")}
               >
                 <Upload className="h-3.5 w-3.5" />
                 {t("backgrounds.upload", { defaultValue: "Upload one" })}
@@ -226,18 +253,22 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
 
       {/* Detail */}
       {selected && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        <div className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto", mobileListMode && "studio-phone-bleed max-md:px-4 max-md:pb-8")}>
           {/* Back to the list — mobile list mode hides the list while a
               background is open (same breakpoint as the list's md:flex). */}
           {mobileListMode && (
-            <button
-              type="button"
-              onClick={() => setSelectedId(null)}
-              className="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground md:hidden"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {t("sceneImages.back")}
-            </button>
+            <PhoneDetailHead
+              key={selected.id}
+              title={t("backgrounds.title", { defaultValue: "Background" })}
+              onBack={() => setSelectedId(null)}
+              backLabel={t("sceneImages.back")}
+              actions={() => (
+                <PhoneDeleteAction
+                  onConfirm={() => { removeBackground(selected.id); setSelectedId(null); }}
+                  label={t("backgrounds.remove", { defaultValue: "Remove" })}
+                />
+              )}
+            />
           )}
           <BackgroundPreview
             url={previewUrl(selected)}
@@ -373,7 +404,7 @@ export function BackgroundsSection({ mobileListMode }: { mobileListMode?: boolea
             )}
           </div>
 
-          <div className="pt-1">
+          <div className={cn("pt-1", mobileListMode && "max-md:hidden")}>
             <TwoTapDeleteButton
               onConfirm={() => {
                 removeBackground(selected.id);

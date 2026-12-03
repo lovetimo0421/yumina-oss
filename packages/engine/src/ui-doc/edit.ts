@@ -962,7 +962,10 @@ export function renamePage(doc: UiDoc, pageId: string, name: string): UiDoc {
  */
 export function removePage(doc: UiDoc, pageId: string): UiDoc {
   const next = removePageRaw(doc, pageId);
-  return next === doc ? doc : tidyPlayMenu(next);
+  if (next === doc) return doc;
+  const cleaned = tidyPlayMenu(next);
+  return cleaned.playSettings?.pageId && !cleaned.pages.some(page => page.id === cleaned.playSettings?.pageId)
+    ? { ...cleaned, playSettings: { mode: "shared" } } : cleaned;
 }
 
 function removePageRaw(doc: UiDoc, pageId: string): UiDoc {

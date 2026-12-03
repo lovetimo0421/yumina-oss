@@ -15,27 +15,27 @@ export function AgentPlan({ plan }: { plan: StudioPlanStep[] }) {
   const done = plan.filter((s) => s.status === "completed").length;
   const current = plan.find((s) => s.status === "in_progress") ?? plan.find((s) => s.status === "pending");
   return (
-    <div className="border-t border-primary/10 bg-primary/[0.03] px-3 py-1" data-agent-plan>
+    <div className="mx-auto w-full max-w-[800px] shrink-0 px-5 pb-1 pt-1" data-agent-plan>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full min-w-0 items-center gap-2 text-left text-[11px] text-muted-foreground hover:text-foreground"
+        className="flex min-h-7 w-full min-w-0 items-center gap-2 text-left text-[13px] text-[var(--studio-ink-2)] transition-colors hover:text-[var(--studio-ink)]"
       >
-        <span className="shrink-0 font-medium text-muted-foreground tabular-nums">{t("studio.aiChat.plan.progress", { done, total: plan.length })}</span>
+        <span className="shrink-0 font-medium tabular-nums text-[var(--studio-ink-3)]">{t("studio.aiChat.plan.progress", { done, total: plan.length })}</span>
         {current && <span className="min-w-0 truncate">{current.step}</span>}
-        <ChevronDown className={cn("ml-auto h-3 w-3 shrink-0 transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("ml-auto h-3.5 w-3.5 shrink-0 text-[var(--studio-ink-3)] transition-transform", open && "rotate-180")} />
       </button>
       {open && (
-        <ol className="mt-1 space-y-0.5 pb-0.5">
+        <ol className="mt-1 max-h-[32vh] space-y-1.5 overflow-y-auto pb-1.5 [scrollbar-width:thin]">
           {plan.map((s, i) => (
-            <li key={i} className="flex items-start gap-1.5 text-[11px] leading-snug">
+            <li key={i} className="flex items-start gap-2 text-[13px] leading-snug">
               {s.status === "completed"
-                ? <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                ? <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--studio-ink-3)]" />
                 : s.status === "in_progress"
-                ? <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-primary" />
-                : <Circle className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground/50" />}
-              <span className={cn(s.status === "completed" ? "text-muted-foreground line-through" : s.status === "in_progress" ? "text-foreground" : "text-muted-foreground")}>
+                ? <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[var(--studio-ink)]" />
+                : <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--studio-ink-4)]" />}
+              <span className={cn(s.status === "completed" ? "text-[var(--studio-ink-3)]" : s.status === "in_progress" ? "text-[var(--studio-ink)]" : "text-[var(--studio-ink-2)]")}>
                 {s.step}
               </span>
             </li>

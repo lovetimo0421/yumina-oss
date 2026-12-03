@@ -12,6 +12,7 @@ import { appendRegenSwipe } from "@/features/chat/turn-swipes";
 import { drawTurnImage } from "@/features/chat/turn-image-drawing";
 import { refreshMessageWindow } from "@/features/chat/refresh-message-window";
 import { kimiRepetitionOverride } from "@/lib/kimi-repetition";
+import { reasoningEffortForModel } from "@/features/local-model/thinking";
 import { signalTtsUserStop } from "@/lib/tts-stop-signal";
 import { getAudioScope, useAudioStore } from "./audio";
 import {
@@ -151,6 +152,11 @@ export interface Message {
     refusal?: boolean;
     /** Stopped before the model finished (set on `done`, persisted on the swipe). */
     cut?: "length" | "filter";
+    /** The model's thinking was saved; the bubble can open it again. */
+    thought?: boolean;
+    /** The player's message before this reply read as a real-life self-harm
+     *  risk (server lib/care-check.ts): the bubble shows the help card. */
+    care?: "concern" | "crisis";
     /** The AI of a group chat that said this, when it was not the turn's
      *  first voice (server lib/group-reply.ts). */
     voice?: string;
@@ -1322,6 +1328,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ...(reuseUserMessageId && { retryMessageId: reuseUserMessageId }),
           overrides: {
             ...overrides,
+            // A mix pool picks the model per attempt, so the level follows it.
+            reasoningEffort: reasoningEffortForModel(modelId, config.reasoningEffort),
             ...kimiRepetitionOverride(modelId, config.repetitionPenalty),
           },
           ...(attachments && attachments.length > 0 && { attachments }),
@@ -1401,7 +1409,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   creditCost: credits?.cost,
                   creditBalanceAfter: credits?.balance,
                   ...(data.refusal === true && { refusal: true }),
+                  ...(data.thought === true && { thought: true }),
                   ...(isReplyCut(data.cut) && { cut: data.cut }),
+                  ...((data.care === "concern" || data.care === "crisis") && { care: data.care }),
                 },
               ],
               activeSwipeIndex: 0,
@@ -1771,7 +1781,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...kimiRepetitionOverride(useModel, config.repetitionPenalty),
             topK: config.topK,
             minP: config.minP,
-            reasoningEffort: config.reasoningEffort,
+            reasoningEffort: reasoningEffortForModel(useModel, config.reasoningEffort),
             streaming: config.streaming,
           },
         },
@@ -1832,6 +1842,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     creditCost: credits?.cost,
                     creditBalanceAfter: credits?.balance,
                     ...(data.refusal === true && { refusal: true }),
+                    ...(data.thought === true && { thought: true }),
                     ...(isReplyCut(data.cut) && { cut: data.cut }),
                   },
                   {
@@ -1925,7 +1936,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               if (typeof parsed.balance === "number") errorBalance = parsed.balance;
             } catch { /* use raw */ }
 
-            const _tc = ["RATE_LIMITED", "CONCURRENT_LIMIT", "SUSPENDED", "NO_CREDITS", "MODEL_NOT_ALLOWED", "PROTECTED_WORLD", "REPETITIVE_REPLY", "MODEL_UNAVAILABLE"];
+            // NOT_LATEST: a card's own UI can offer "regenerate" on any reply,
+            // but only the newest one can be. Without the pill the card just
+            // flashed "responding" and went quiet (MegaBased 2026-11-29).
+            const _tc = ["RATE_LIMITED", "CONCURRENT_LIMIT", "SUSPENDED", "NO_CREDITS", "MODEL_NOT_ALLOWED", "PROTECTED_WORLD", "REPETITIVE_REPLY", "MODEL_UNAVAILABLE", "NOT_LATEST"];
             if (errorCode && _tc.includes(errorCode)) {
               showStreamError(errorCode, resolveErrorToast(errorCode, errorMsg, errorBalance), () =>
                 get().regenerateMessage(messageId, model, undefined, note),
@@ -2027,7 +2041,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             ...kimiRepetitionOverride(useModel, config.repetitionPenalty),
             topK: config.topK,
             minP: config.minP,
-            reasoningEffort: config.reasoningEffort,
+            reasoningEffort: reasoningEffortForModel(useModel, config.reasoningEffort),
             streaming: config.streaming,
           },
         },
@@ -2090,6 +2104,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                   creditCost: credits?.cost,
                   creditBalanceAfter: credits?.balance,
                   ...(data.refusal === true && { refusal: true }),
+                  ...(data.thought === true && { thought: true }),
                   ...(isReplyCut(data.cut) && { cut: data.cut }),
                 },
               ],

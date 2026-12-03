@@ -10,6 +10,7 @@ import { entryTrigger } from "./board.js";
 import { isAnyModule, resolveInputs, resolveStation } from "../lorebook/station.js";
 import { ruleShapeIssues } from "../reactions/compile-rule.js";
 import { UNPLACED_WORLDBOOK_ID } from "../lorebook/worldbook.js";
+import { entryLinksOf, removeEntryLink, setEntryLink } from "../lorebook/entry-links.js";
 
 /** Every field `toGraph` reads, as data.
  *
@@ -37,6 +38,17 @@ type WorldLogic = Pick<WorldDefinition, "rules" | "variables"> &
 type MissingLogicKey = Exclude<keyof WorldLogic, (typeof WORLD_LOGIC_KEYS)[number]>;
 const _worldLogicKeysAreComplete: [MissingLogicKey] extends [never] ? true : MissingLogicKey = true;
 void _worldLogicKeysAreComplete;
+
+/** The wire id of a drawn link between two entries (entry ids, not node ids). */
+export function entryLinkEdgeId(from: string, to: string): string {
+  return `e:entry:${from}->entry:${to}:link`;
+}
+
+/** The two entry ids of a drawn link's wire, or null for any other wire. */
+export function parseEntryLinkEdgeId(edgeId: string): { from: string; to: string } | null {
+  const m = /^e:entry:(.+?)->entry:(.+):link$/.exec(edgeId);
+  return m ? { from: m[1]!, to: m[2]! } : null;
+}
 
 const OP_SYMBOL: Record<Condition["operator"], string> = {
   eq: "=", neq: "≠", gt: ">", gte: "≥", lt: "<", lte: "≤", contains: "∋",
@@ -400,9 +412,20 @@ export function toGraph(world: WorldLogic, options?: ToGraphOptions): CardGraph 
   const greetingIds = new Set<string>();
   let foldedCoreEntries = 0;
 
+  // Links the creator drew between two entries (either end counts).
+  const linkEndIds = new Set<string>();
+  const entryIdSet = new Set(entries.map((e) => e.id));
+  for (const e of entries) {
+    if (e.role === "greeting") continue;
+    for (const l of entryLinksOf(e)) {
+      if (!entryIdSet.has(l.to)) continue;
+      linkEndIds.add(e.id);
+      linkEndIds.add(l.to);
+    }
+  }
   const entryHasRelations = (e: (typeof entries)[number]): boolean =>
     (e.conditions?.length ?? 0) > 0 || boundEntryIds.has(e.id) || e.variableBound === true ||
-    toggledEntryIds.has(e.id);
+    toggledEntryIds.has(e.id) || linkEndIds.has(e.id);
 
   const pinnedEntryIds = new Set(options?.pinnedEntryIds ?? []);
   /** Whether an entry renders as its own node rather than folding into a
@@ -487,6 +510,9 @@ export function toGraph(world: WorldLogic, options?: ToGraphOptions): CardGraph 
         // the property a lore-heavy card is actually managed by, so it belongs
         // in the projection rather than being re-derived by every consumer.
         trigger: entryTrigger(e),
+        // Where it sits in the prompt, for a board that lays lore out the way
+        // the lorebook editor does.
+        section: e.section ?? "system-presets",
         ...((e.conditions?.length ?? 0) > 1 ? { conditionLogic: e.conditionLogic } : {}),
         ...(e.enabled === false ? { disabled: true } : {}),
       },
@@ -500,6 +526,23 @@ export function toGraph(world: WorldLogic, options?: ToGraphOptions): CardGraph 
         label: conditionLabel(c),
       });
     });
+  }
+
+  // Drawn links: one wire per pair, from the entry that holds the link. A
+  // link to a greeting, or to an entry that is gone, draws nothing (the
+  // engine ignores it too).
+  const linkable = new Set(entries.filter((e) => e.role !== "greeting").map((e) => e.id));
+  for (const e of entries) {
+    if (!linkable.has(e.id)) continue;
+    for (const l of entryLinksOf(e)) {
+      if (!linkable.has(l.to)) continue;
+      edges.push({
+        id: entryLinkEdgeId(e.id, l.to),
+        from: `entry:${e.id}`, fromPort: "link",
+        to: `entry:${l.to}`, toPort: "link",
+        labelKey: `link.${l.kind}`,
+      });
+    }
   }
 
   if (foldedCoreEntries > 0) {
@@ -933,6 +976,13 @@ export function applyGraphEdit(world: WorldDefinition, patch: GraphPatch): World
           ),
         };
       }
+      // entry:A → entry:B — a drawn link. Its kind rides on the target port
+      // ("link:depends"); drawn plainly it starts as "depends", the canvas
+      // asking right after which one it is.
+      if (from.startsWith("entry:") && to.startsWith("entry:")) {
+        const kind = toPort === "link:loads-with" ? "loads-with" : toPort === "link:before" ? "before" : "depends";
+        return { ...world, entries: setEntryLink(world.entries ?? [], idOf(from), idOf(to), kind) };
+      }
       // entry:E → frontend slot — bind the entry to a LoreSlot
       if (from.startsWith("entry:") && to === "frontend" && toPort.startsWith("slot:")) {
         const slotId = toPort.slice("slot:".length);
@@ -1074,6 +1124,11 @@ export function applyGraphEdit(world: WorldDefinition, patch: GraphPatch): World
               : { ...e, conditions };
           }),
         };
+      }
+      // e:entry:<a>->entry:<b>:link — remove the drawn link
+      const link = parseEntryLinkEdgeId(id);
+      if (link) {
+        return { ...world, entries: removeEntryLink(world.entries ?? [], link.from, link.to) };
       }
       // e:entry:<e>->frontend:<slot>:<i> — remove the LoreSlot binding
       if ((m = /^e:entry:(.+?)->frontend:(.+?):(\d+)$/.exec(id))) {

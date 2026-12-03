@@ -172,6 +172,10 @@ export function useSandbox(opts: {
     bridgeRef.current?.sendVoicePlaybackFrame(frame);
   }, []);
 
+  const sendFaceFrame = useCallback((frame: Record<string, number> | null, state: string) => {
+    bridgeRef.current?.sendFaceFrame(frame, state);
+  }, []);
+
   const restoreComposerDraft = useCallback((text: string) => {
     bridgeRef.current?.restoreComposerDraft(text);
   }, []);
@@ -199,6 +203,8 @@ export function useSandbox(opts: {
       void onApiCallRef.current("realtimeVoice.ackVideoFrame", [event.id]);
     }
   }, []);
+
+  const openPlaySettings = useCallback((id?: string) => bridgeRef.current?.openPlaySettings(id), []);
 
   const openMemoryPanel = useCallback(() => {
     bridgeRef.current?.openMemoryPanel();
@@ -233,6 +239,7 @@ export function useSandbox(opts: {
     setMediaSuspended,
     sendAudioEnded,
     sendVoicePlaybackFrame,
+    sendFaceFrame,
     restoreComposerDraft,
     restoreTranscriptPosition,
     sendRoomFrame,
@@ -242,6 +249,7 @@ export function useSandbox(opts: {
     openMemoryPanel,
     openChatSearch,
     jumpToMessage,
+    openPlaySettings,
     hostIn,
   };
 }

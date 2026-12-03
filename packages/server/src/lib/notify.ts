@@ -35,6 +35,8 @@ export type NotificationType =
   | "world_collab_left"
   | "world_collab_removed"
   | "world_collab_review_withdrawn"
+  // Someone on a card called this person by @name in a comment on its board.
+  | "card_comment_mention"
   | "new_review"
   | "new_comment"
   | "new_review_reply"
@@ -44,6 +46,8 @@ export type NotificationType =
   | "world_republished"
   | "world_moderation_action"
   | "room_invite"
+  // A rules table: it's this person's turn while they are away, or the game mentioned them.
+  | "game_turn"
   | "thread_reply"
   | "post_reply"
   | "thread_like"
@@ -57,6 +61,8 @@ export type NotificationType =
   | "thread_moved_by_admin"
   | "thread_rewarded"
   | "wechat_renewal_reminder"
+  // A card renewal charge failed; Stripe will retry.
+  | "subscription_payment_failed"
   | "event_submission_reviewed"
   | "event_submission_pending"
   | "social_event_initial_reviewed"
@@ -64,6 +70,8 @@ export type NotificationType =
   | "social_event_final_data_reminder"
   | "social_event_settled"
   | "tip_received"
+  // A creator-pool month was settled and paid this creator (lib/creator-pool.ts notifyPoolPayouts).
+  | "creator_pool_paid"
   | "mushie_gift_received"
   | "plan_gift_received"
   | "world_submitted_for_review"
@@ -83,7 +91,25 @@ export type NotificationType =
   | "generation_failed"
   | "card_translation_completed"
   | "card_translation_failed"
-  | "platform_announcement";
+  | "platform_announcement"
+  // Thanksgiving 2026: a player thanked one of this person's cards.
+  | "thanksgiving_thanks"
+  // Club subscriptions (lib/club.ts): a renewal that needs the member, a membership the money ended, a removal by the creator.
+  | "club_payment_failed"
+  | "club_access_paused"
+  | "club_membership_lapsed"
+  | "club_member_removed"
+  | "club_perk_removing"
+  | "club_rank_removing"
+  | "club_closing"
+  // The creator took the closing notice back (lib/club.ts reopenOwnClub): payload { clubId, clubName, creatorId, link }.
+  | "club_reopened"
+  // A month bought one at a time (WeChat Pay) ends in 3 days and does not renew: payload { clubId, clubName, rankName, endsAt, link }.
+  | "club_month_ending"
+  // Mushies paid at a level milestone (lib/economy-level-rewards.ts): payload { level, mushies }.
+  | "level_reward"
+  // A prepaid plan month ended because its payment was returned (lib/yume-plan-months.ts): payload { plan, via, cause }.
+  | "plan_month_ended";
 
 const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   new_favorite: "engagement",
@@ -94,6 +120,7 @@ const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   bundle_installed: "engagement",
   world_remixed: "engagement",
   tip_received: "engagement",
+  thanksgiving_thanks: "engagement",
   mushie_gift_received: "engagement",
   referral_milestone: "engagement",
   new_follower: "social",
@@ -101,6 +128,8 @@ const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   friend_invite: "social",
   world_test_invite: "social",
   room_invite: "social",
+  // Its own switch: someone deep in a long game may want these and nothing else.
+  game_turn: "games",
   followed_user_published: "social",
   creator_community_post: "social",
   world_update: "library",

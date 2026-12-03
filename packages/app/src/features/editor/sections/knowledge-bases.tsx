@@ -75,7 +75,7 @@ export function KnowledgeBasesSection(_props: { compact?: boolean } = {}) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {showChips && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2">
+        <div className="studio-phone-list-only flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2">
           <ModuleScopeChips
             value={scope}
             onChange={setModuleScope}

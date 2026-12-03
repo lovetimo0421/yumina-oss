@@ -34,6 +34,7 @@ import {
   type StoryMessageRow,
 } from "./session-compaction-core.js";
 import { DEFAULT_STORY_SUMMARY_MODEL } from "./session-compaction.js";
+import { BRIEF_RECAP_LINE, withBrevityLine } from "./background-model-defaults.js";
 import { chatRunModel } from "./role-model.js";
 import {
   assembleRecapContext,
@@ -288,7 +289,7 @@ async function generateSummaryceptionCandidate(args: {
   for await (const chunk of resolved.provider.generateStream({
     conversationId: `play:${args.sessionId}`,
     model: args.model,
-    messages: args.prompt,
+    messages: withBrevityLine(args.model, args.prompt, BRIEF_RECAP_LINE),
     maxTokens: roomToThink ? RECAP_OWN_MODEL_MAX_TOKENS : RECAP_CALL_MAX_TOKENS,
     temperature: 0.2,
     disableReasoning: true,

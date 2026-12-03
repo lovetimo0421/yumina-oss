@@ -9,15 +9,14 @@ import { cn } from "@/lib/utils";
  * shows on the canvas.
  */
 
-const button = "inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-10";
-const primary = cn(button, "bg-primary text-primary-foreground hover:brightness-110");
+const primary = "sa-btn is-main";
 
 /** A line the creator acts on, under the assistant's reply: what it is on the
  *  left, the one thing to do on the right. */
 function ActionLine({ children, actions, kind }: { children: ReactNode; actions?: ReactNode; kind: string }) {
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-border/70 bg-muted/20 py-1.5 pl-3 pr-1.5" data-agent-job={kind}>
-      <div className="min-w-0 flex-1 text-xs text-muted-foreground tabular-nums">{children}</div>
+    <div className="sa-card mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 !py-2.5 !pl-4 !pr-2.5" data-agent-job={kind}>
+      <div className="min-w-0 flex-1 text-[13px] leading-relaxed text-[var(--studio-ink-2)] tabular-nums">{children}</div>
       {actions && <div className="flex items-center gap-1">{actions}</div>}
     </div>
   );
@@ -26,13 +25,15 @@ function ActionLine({ children, actions, kind }: { children: ReactNode; actions?
 /** Only for a big job: what it will do, the time and the cost, then it
  *  starts. The plan used to hide behind 「看看计划」; when the reply above it
  *  had no words, a newcomer saw only 「9 分钟 · 开始」 and sat waiting. */
-export function JobAsk({ plan, minutes, mushies, mushiesRange, interactive, onStart }: {
+export function JobAsk({ plan, minutes, mushies, mushiesRange, firstFree, interactive, onStart }: {
   plan: string[];
   minutes: number;
   /** null when the creator's own key pays. */
   mushies: number | null;
   /** Where half of past jobs landed around the estimate; shown when present. */
   mushiesRange?: [number, number];
+  /** The creator's first light live character: free. */
+  firstFree?: boolean;
   /** Only the newest proposal, not yet started, has buttons. */
   interactive: boolean;
   onStart: () => void;
@@ -41,7 +42,7 @@ export function JobAsk({ plan, minutes, mushies, mushiesRange, interactive, onSt
   return (
     <>
       {plan.length > 0 && (
-        <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-xs text-muted-foreground">
+        <ol className="mt-2.5 list-decimal space-y-1 pl-5 text-[14px] leading-relaxed text-[var(--studio-ink-2)] marker:text-[var(--studio-ink-4)]">
           {plan.map((line, i) => <li key={i}>{line}</li>)}
         </ol>
       )}
@@ -49,11 +50,13 @@ export function JobAsk({ plan, minutes, mushies, mushiesRange, interactive, onSt
         kind="ask"
         actions={interactive && (
           <button type="button" onClick={onStart} className={primary}>
-            <Play className="h-3 w-3" aria-hidden="true" />{t("studio.job.start")}
+            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />{t("studio.job.start")}
           </button>
         )}
       >
         {mushies === null ? t("studio.job.askByKey", { minutes })
+          : firstFree ? t("studio.job.askFirstFree", { minutes })
+          : mushies === 0 ? t("studio.job.askFree")
           : mushiesRange ? t("studio.job.askRange", { minutes, low: mushiesRange[0], high: mushiesRange[1] })
             : t("studio.job.ask", { minutes, mushies })}
       </ActionLine>
@@ -69,7 +72,7 @@ export function BriefReady({ onBuild }: { onBuild: () => void }) {
       kind="brief"
       actions={(
         <button type="button" onClick={onBuild} className={primary}>
-          {t("studio.aiChat.mode.buildFromBrief")}<ArrowRight className="h-3 w-3" aria-hidden="true" />
+          {t("studio.aiChat.mode.buildFromBrief")}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       )}
     >

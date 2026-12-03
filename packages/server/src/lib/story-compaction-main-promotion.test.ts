@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { apiKeys, creditTransactions, creditWallets, messages, modelPrices, playSessions, user, worlds } from "../db/schema.js";
+import { DEFAULT_SUMMARY_RUN_MODEL } from "./background-model-defaults.js";
 import { env } from "./env.js";
 import { encryptApiKey } from "./crypto.js";
 import { deductCredits } from "./credit-service.js";
@@ -61,6 +62,8 @@ test("main story admission and atomic settlement remain compatible", async t => 
   // Deliberately costly prices prove the whole-run estimate, not only the
   // five-mushie flat minimum, prevents starting an unaffordable run.
   await db.insert(modelPrices).values({ modelId: officialModel, inputPricePerM: 100, outputPricePerM: 100 });
+  // The summary AI runs on the platform default when the chat has no pick of its own.
+  await db.insert(modelPrices).values({ modelId: DEFAULT_SUMMARY_RUN_MODEL, inputPricePerM: 100, outputPricePerM: 100 }).onConflictDoNothing();
   await invalidateModelPriceCache();
   try {
     for (const path of paths) await t.test(`${path}: insufficient whole-run budget never calls the provider`, async st => {

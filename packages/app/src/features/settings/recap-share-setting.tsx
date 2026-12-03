@@ -3,7 +3,6 @@ import { useState } from "react";
 import { MEMORY_EVERY_CHOICES, MEMORY_EVERY_MAX, MEMORY_EVERY_MIN, RECAP_SHARES, recapBudgetTokens, resolveMemoryEvery, resolveRecapShare, type RecapShare } from "@yumina/shared";
 import { useConfigStore } from "@/stores/config";
 import { InfoTip } from "@/components/ui/info-tip";
-import { AiRoleTiles } from "@/features/settings/ai-role-tiles";
 
 /**
  * The recap ("前情提要"): scenes that no longer fit in story memory are folded
@@ -59,7 +58,6 @@ export function RecapShareSetting({ storyMemory }: { storyMemory: number }) {
       <p className="text-xs leading-relaxed text-sub">
         {budget > 0 ? t("config.recapExplainOn", { n: budget.toLocaleString() }) : t("config.recapExplainOff")}
       </p>
-      {budget > 0 && <AiRoleTiles roles={["summary"]} className="mt-3 md:grid-cols-2" />}
     </div>
   );
 }

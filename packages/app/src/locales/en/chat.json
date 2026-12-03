@@ -1,5 +1,10 @@
 {
   "cardImages": {
+    "more": {
+      "title": "Keep drawing?",
+      "body": "This story has drawn {{count}} pictures in this save today. Keep drawing? Each picture costs mushies as before.",
+      "confirm": "Keep drawing"
+    },
     "ask": {
       "title": "Let this story draw pictures?",
       "body": "This story wants to draw a picture for you. Each picture costs {{price}} mushies.",
@@ -409,6 +414,7 @@
     "MODEL_NOT_ALLOWED": "This model requires a higher plan. Switch to a free model or upgrade.",
     "MODEL_SWITCHED_FALLBACK": "That model isn't included in your plan — switched to {{model}} and resent your message.",
     "REPETITIVE_REPLY": "The model fell into a repetition loop. The reply was discarded and no Yumina mushies were charged. Regenerate or try another model.",
+    "NOT_LATEST": "Only the newest reply can be regenerated",
     "RATE_LIMITED": "Too many messages — please wait a moment before sending again.",
     "CONCURRENT_LIMIT": "A response is still generating. Please wait for it to finish.",
     "SUSPENDED": "Your account has been suspended from generation. Contact support if you believe this is an error.",
@@ -517,6 +523,12 @@
       "title": "Turn on voice readout?",
       "body": "This story wants to talk to you out loud. Voice readout reads lines with AI voices and costs mushies per character. You can switch it off any time in Settings › Display / Language.",
       "confirm": "Turn on"
+    },
+    "liveAsk": {
+      "title": "Hear {{name}} speak?",
+      "body": "Readout costs mushies per character.",
+      "no": "No thanks",
+      "yes": "Listen"
     }
   },
   "worldDisplayUnavailable": "This world's interface couldn't load. Please contact support.",
@@ -689,11 +701,40 @@
   },
   "memoryModelNeedsPlan": "{{model}} needs the {{plan}} plan. Pick another model for memory, or upgrade.",
   "cardImages": {
+    "more": {
+      "title": "Keep drawing?",
+      "body": "This story has drawn {{count}} pictures in this save today. Keep drawing? Each picture costs mushies as before.",
+      "confirm": "Keep drawing"
+    },
     "ask": {
       "title": "Let this story draw pictures?",
       "body": "This story wants to draw a picture for you. Each picture costs {{price}} mushies. If you agree, this story can draw pictures for you from now on without asking again.",
       "free": "You have {{count}} free pictures left.",
       "confirm": "Draw"
     }
+  },
+  "liveCamera": {
+    "cardAsks": {
+      "title": "Let this story follow your face?",
+      "body": "Your camera picture stays on this device. The story only gets how your head and face move, while the camera is on.",
+      "confirm": "Turn on camera"
+    },
+    "on": "Camera on",
+    "stop": "Stop",
+    "failed": "The camera couldn't start"
+  },
+  "care": {
+    "cardTitle": "Hey, are you okay?",
+    "card": "That last line sounded like it might be about you. If things have felt heavy lately, you can talk to someone, for free.",
+    "seeHotlines": "Talk to someone",
+    "justStory": "Just the story",
+    "title": "You don't have to carry this alone",
+    "subtitle": "Free and confidential. You can start with “I've been having a hard time.”",
+    "text": "Text",
+    "otherCountry": "Other countries",
+    "findLine": "Find a free line near you",
+    "notHere": "Somewhere else?",
+    "elsewhere": "Another country",
+    "emergency": "If you're in danger right now, call your local emergency number."
   }
 }

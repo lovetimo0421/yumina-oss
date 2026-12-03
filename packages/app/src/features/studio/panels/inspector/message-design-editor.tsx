@@ -12,6 +12,7 @@ import {
 } from "@yumina/engine";
 import type {
   UiBoxStyle,
+  UiChatDesign,
   UiDoc,
   UiElement,
   UiMessageMatch,
@@ -43,7 +44,7 @@ type MessagePart = Extract<UiElement, { type: "chat" | "messages" }>;
 type Side = "assistant" | "user" | "greeting";
 
 const STYLE_PRESET_IDS = ["bubbles", "novel", "letter", "terminal"] as const;
-const RULE_PRESET_IDS = ["inner-thought", "scene-banner", "choice-buttons", "speaker-label", "special-card", "hide-meta"] as const;
+const RULE_PRESET_IDS = ["inner-thought", "scene-banner", "choice-buttons", "choices-block", "speaker-label", "special-card", "hide-meta"] as const;
 const SHOWS: UiMessageShow[] = ["reveal", "banner", "choices", "speaker", "card", "hide"];
 const MATCH_KINDS: Array<UiMessageMatch["kind"]> = ["wrap", "line-prefix", "contains", "regex"];
 
@@ -465,6 +466,16 @@ export function makePresetRule(presetId: string, t: (key: string) => string): Ui
   return rule;
 }
 
+/** Writes one half of a design and drops it from the object when it is
+ *  empty, so an untouched transcript keeps compiling exactly as before. */
+function withDesign<T extends UiChatDesign>(target: T, key: "messageStyle", next: UiMessageStyle | undefined): T;
+function withDesign<T extends UiChatDesign>(target: T, key: "rules", next: UiMessageRule[]): T;
+function withDesign<T extends UiChatDesign>(target: T, key: keyof UiChatDesign, next: UiMessageStyle | UiMessageRule[] | undefined): T {
+  const { [key]: _drop, ...rest } = target;
+  const empty = !next || (Array.isArray(next) ? next.length === 0 : Object.keys(next).length === 0);
+  return (empty ? rest : { ...rest, [key]: next }) as T;
+}
+
 export function MessageDesignEditor({ lead, doc, pageId, edit, worldId }: {
   lead: MessagePart;
   doc: UiDoc;
@@ -472,25 +483,63 @@ export function MessageDesignEditor({ lead, doc, pageId, edit, worldId }: {
   edit: (next: UiDoc) => void;
   worldId?: string | null;
 }) {
+  const patch = (fn: (el: MessagePart) => MessagePart) =>
+    edit(updateElements(doc, pageId, [lead.id], (el) => (el.type === "chat" || el.type === "messages" ? fn(el) : el)));
+  return (
+    <DesignFields
+      design={lead}
+      doc={doc}
+      worldId={worldId}
+      setStyle={(next) => patch((el) => withDesign(el, "messageStyle", next))}
+      setRules={(next) => patch((el) => withDesign(el, "rules", next))}
+    />
+  );
+}
+
+/**
+ * The same two sections for the platform chat a card has when it places no
+ * chat of its own (`surface: "chat"`). Its design lives on the document, and
+ * it is what lets a card without a chat part still turn the AI's options into
+ * buttons.
+ */
+export function StockChatDesignEditor({ doc, edit, worldId }: {
+  doc: UiDoc;
+  edit: (next: UiDoc) => void;
+  worldId?: string | null;
+}) {
+  const design = doc.chat ?? {};
+  const write = (next: UiChatDesign) => {
+    const { chat: _drop, ...rest } = doc;
+    edit(Object.keys(next).length ? { ...rest, chat: next } : rest);
+  };
+  return (
+    <div data-testid="stock-chat-design">
+      <DesignFields
+        design={design}
+        doc={doc}
+        worldId={worldId}
+        setStyle={(next) => write(withDesign(design, "messageStyle", next))}
+        setRules={(next) => write(withDesign(design, "rules", next))}
+      />
+    </div>
+  );
+}
+
+function DesignFields({ design, doc, worldId, setStyle, setRules }: {
+  design: UiChatDesign;
+  doc: UiDoc;
+  worldId?: string | null;
+  setStyle: (next: UiMessageStyle | undefined) => void;
+  setRules: (next: UiMessageRule[]) => void;
+}) {
   const { t, i18n } = useTranslation("editor");
   const lang = contentLanguage(i18n.language);
   const swatches = useMemo(() => themeSwatches(doc), [doc]);
   const [side, setSide] = useState<Side>("assistant");
   const [openRule, setOpenRule] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const style = lead.messageStyle ?? {};
-  const rules = Array.isArray(lead.rules) ? lead.rules : [];
-
-  const patch = (fn: (el: MessagePart) => MessagePart) =>
-    edit(updateElements(doc, pageId, [lead.id], (el) => (el.type === "chat" || el.type === "messages" ? fn(el) : el)));
-  const setStyle = (next: UiMessageStyle | undefined) => patch((el) => {
-    const { messageStyle: _drop, ...rest } = el;
-    return next && Object.keys(next).length ? { ...rest, messageStyle: next } as MessagePart : rest as MessagePart;
-  });
-  const setRules = (next: UiMessageRule[]) => patch((el) => {
-    const { rules: _drop, ...rest } = el;
-    return next.length ? { ...rest, rules: next } as MessagePart : rest as MessagePart;
-  });
+  const style = design.messageStyle ?? {};
+  const rules = Array.isArray(design.rules) ? design.rules : [];
   const setRule = (i: number, next: UiMessageRule) => setRules(rules.map((r, j) => (j === i ? next : r)));
 
   return (

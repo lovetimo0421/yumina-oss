@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronRight, ChevronUp, LayoutTemplate, MessageSquare, Monitor, MousePointerSquareDashed, PanelRight, Play, Plus, Smartphone, X } from "lucide-react";
+import { ChevronRight, ChevronUp, LayoutTemplate, Minus, Monitor, MousePointerSquareDashed, PanelRight, PenLine, Play, Plus, Smartphone, X } from "lucide-react";
 import {
   addPage, boxOn, copyElements, findElementPage, fitTextOnPage, followResized, groupOf, nudgeElements, pasteElements, PromptBuilder,
   removeGroup, reorderElements, snapMove, snapResize, ungroupElements, unitsOf, updateElements,
@@ -19,6 +19,7 @@ import { resolvePreviewOpening } from "@/features/editor/components/preview/prev
 import { OpeningHoverRing, OpeningOnScreenEditor, StoryNotes } from "./screen-first";
 import { describeElement, IGNORE_ATTR, isInspectorOverlayTarget, nearestUiElementId } from "./hit-test";
 import { ElementPanel, leadOf } from "./element-panel";
+import { PlaySettingsSection } from "./play-settings-section";
 import { NewPageGallery } from "./new-page-gallery";
 import { PageStrip } from "./page-strip";
 import { UI_EDITOR_REQUEST_EVENT, takeUiEditorRequest, useAddPageTemplate } from "./new-page-hooks";
@@ -36,6 +37,7 @@ import { chatPageDoc } from "../../lib/ui-doc-takeover";
 import { confirmLayoutReplace } from "../blueprint/look-actions";
 import { selectAllOnPage } from "./selection-units";
 import { phoneFitFor } from "./phone-fit";
+import { DESK_BAR, DESK_BAR_ROW, DESK_NOTE, DESK_SHEET, DESK_SHEET_HEAD, DESK_STAGE_PAD, DeskSep, deskBtn, deskDevice, deskDeviceChoice } from "../../player-desk";
 
 /**
  * The frontend inspector — devtools pointed at the card the creator is making.
@@ -80,9 +82,9 @@ export function FrontendPage({
   /** Prototype (?screen=1): the opening is edited on the screen and the
    *  setting sits under it as notes. */
   screenFirst?: boolean;
-  /** The editor's assistant column, which the player view covers — so it
-   *  lends its toggle to the floating capsule rather than becoming
-   *  unreachable the moment the page goes fullscreen. */
+  /** The editor's assistant column. Its switch is the shell's top bar,
+   *  which stays above this page; here it is only put away when a part is
+   *  picked. */
   assistant?: { open: boolean; toggle: () => void };
   /** Hosted as the whole screen rather than as a page inside the editor's
    *  frame: the toolbar leaves the flow and rides over the card instead, and
@@ -138,7 +140,9 @@ export function FrontendPage({
   }, [placedHint]);
   // A narrow screen edits the phone arrangement first: the desktop canvas
   // squeezed into 360px is 5px type, and the phone is what a phone is for.
-  const [viewport, setViewport] = useState<Viewport>(() => (typeof window !== "undefined" && window.innerWidth < 768 ? "phone" : "desktop"));
+  const [viewport, setViewport] = useState<Viewport>(() => (immersive && deskDeviceChoice.get()) || (typeof window !== "undefined" && window.innerWidth < 768 ? "phone" : "desktop"));
+  // Play starts on the device being looked at, and Stop comes back to it.
+  useEffect(() => { if (immersive) deskDeviceChoice.set(viewport); }, [immersive, viewport]);
   const [attachedRef, setAttachedRef] = useState<{ file: string; line: number } | null>(null);
   // The column is the toolbox of an ARRANGED card (a uiDoc with parts) — the
   // pages, 添加部件, the layers — so a creator who lands here to edit a screen
@@ -1300,35 +1304,37 @@ export function FrontendPage({
     <div className="@container flex h-full min-h-0 w-full flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col @[880px]:flex-row">
       {!readOnly && (
-        <div className={cn("hidden @[880px]:flex", immersive && "pt-3")}>
-          <PageStrip doc={uiDoc} currentPageId={currentPageId} onPage={choosePage} onNew={() => setGalleryOpen(true)} onEdit={setUiDoc} wide={viewport !== "phone"} />
+        <div className={cn("hidden @[880px]:flex", immersive && cn("my-3 ml-3", DESK_SHEET))}>
+          <PageStrip doc={uiDoc} currentPageId={currentPageId} onPage={choosePage} onNew={() => setGalleryOpen(true)} onEdit={setUiDoc} wide={viewport !== "phone"} glass={immersive} />
         </div>
       )}
       <NewPageGallery open={galleryOpen} onClose={() => { setGalleryOpen(false); setGalleryAsTemplates(false); }} onPick={(id) => { setGalleryAsTemplates(false); pickNewPage(id); }}
         title={galleryAsTemplates ? String(t("studio.pageTemplates.templatesTitle")) : undefined}
         onPickLayout={(id) => { setGalleryOpen(false); void chooseLayout(id); }} />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Toolbar. Docked to an edge inside the frame; a floating capsule
-            over the card when this page IS the frame. */}
+        {/* Toolbar. Docked to an edge inside the frame; when this page IS the
+            frame, the desk's bar (player-desk), centred over the screen. */}
+        {(() => {
+          const btn = (on: boolean, icon = false) => immersive ? deskBtn(on, icon) : cn(
+            "flex items-center gap-1.5 rounded-md py-1 text-[11px] font-medium transition-colors",
+            icon ? "px-1.5" : "px-2",
+            on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          );
+          const ico = immersive ? "h-4 w-4" : "h-3.5 w-3.5";
+          const sep = immersive ? <DeskSep /> : <div className="mx-1 h-4 w-px bg-border/60" />;
+          // Beside the open panel the bar has little room; the icons say it.
+          const tight = immersive && sidebarOpen;
+          const editing = bareChat ? sidebarOpen : panelDoc ? editOn : picking;
+          const current = zoomScale ?? fitScale;
+          const bar = (
         <div
-          className={cn(
-            // max-content: centred at left:50%, the bar was given only the
-            // room right of the middle and wrapped every label in two.
-            "flex shrink-0 items-center gap-1.5 whitespace-nowrap",
-            immersive
-              ? cn(
-                "absolute left-1/2 top-3 z-30 w-max -translate-x-1/2 rounded-full border border-white/10 bg-[#15131d]/85 px-2 py-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.5)] backdrop-blur-xl",
-                // With the floating column open, centred would put the right
-                // half under it: it moves to the left edge instead.
-                sidebarOpen && "@[880px]:left-3 @[880px]:translate-x-0",
-              )
-              : "border-b border-border/50 px-2 py-1.5",
-          )}
+          data-desk-bar={immersive ? "edit" : undefined}
+          className={immersive ? DESK_BAR : /* a phone is narrower than the row (zoom's ＋ fell off): it slides there */ "flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b border-border/50 px-2 py-1.5 max-md:overflow-x-auto max-md:[scrollbar-width:none]"}
         >
           <button
             type="button"
             data-testid="edit-mode"
-            aria-pressed={bareChat ? sidebarOpen : panelDoc ? editOn : picking}
+            aria-pressed={editing}
             onClick={() => {
               if (!panelDoc) { setPicking(!picking); return; }
               // Nothing on a bare chat to select yet: 编辑 is the add-part menu.
@@ -1342,32 +1348,33 @@ export function FrontendPage({
             }}
             // The keys are read on hover here, not spelled out across the bar.
             title={panelDoc ? `${t("studio.inspect.editModeHint")}\n${t("studio.canvasEdit.keyboardHint")}` : `Ctrl+Shift+C\n${t("studio.inspect.keyboardHint")}`}
-            className={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
-              (bareChat ? sidebarOpen : panelDoc ? editOn : picking)
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
+            className={btn(editing)}
           >
-            <MousePointerSquareDashed className="h-3.5 w-3.5" />
+            <MousePointerSquareDashed className={ico} />
             {t("studio.inspect.pick")}
           </button>
           {/* With 编辑 off the card already plays — buttons flip pages, nothing
               calls the AI — but nothing said so, and creators reached for 试玩. */}
           {panelDoc && !bareChat && !editOn && (
-            <span data-preview-chip="" className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-300">
+            <span data-preview-chip="" className={immersive
+              ? "flex h-9 items-center gap-1.5 px-2 text-[12.5px] font-medium text-emerald-300/90"
+              : "flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-300"}>
               <Play className="h-3 w-3" />
               {t("studio.inspect.previewing")}
             </span>
           )}
+          {!readOnly && <PlaySettingsSection className={btn(false)} onPreview={page => {
+            setEditOn(true);
+            choosePage(page);
+          }} />}
           {!readOnly && (
             <button
               type="button"
               data-testid="ui-templates"
               onClick={() => { setGalleryAsTemplates(true); setGalleryOpen(true); }}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className={btn(false)}
             >
-              <LayoutTemplate className="h-3.5 w-3.5" />
+              <LayoutTemplate className={ico} />
               {t("studio.pageTemplates.templates")}
             </button>
           )}
@@ -1376,13 +1383,27 @@ export function FrontendPage({
               type="button"
               data-testid="screen-add-feature"
               onClick={() => setGalleryOpen(true)}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className={btn(false)}
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className={ico} />
               {t("studio.screenFirst.addFeature")}
             </button>
           )}
-          <div className="mx-1 h-4 w-px bg-border/60" />
+          {/* The stock chat shows the opening: the way to its words. */}
+          {immersive && defaultChat && !screenFirst && (
+            <button
+              type="button"
+              data-desk-opening=""
+              title={`${t("blueprint.writing.defaultInterface")}${!hasOpening ? ` · ${t("blueprint.writing.emptyOpening")}` : ""}`}
+              onClick={() => window.dispatchEvent(new CustomEvent("yumina:studio-stage-open-panel", { detail: { panelId: "first-message" } }))}
+              className={btn(false, tight)}
+              aria-label={t("blueprint.writing.editOpening")}
+            >
+              <PenLine className={ico} />
+              {!tight && t("blueprint.writing.editOpening")}
+            </button>
+          )}
+          {sep}
           {(["desktop", "phone"] as const).map((v) => (
             <button
               key={v}
@@ -1392,36 +1413,39 @@ export function FrontendPage({
               aria-label={t(`studio.inspect.${v}` as never)}
               title={t(`studio.inspect.${v}` as never)}
               onClick={() => { setViewport(v); setPlacedHint(null); }}
-              className={cn(
+              className={immersive ? deskBtn(viewport === v, tight) : cn(
                 "flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition-colors",
                 viewport === v
                   ? "bg-accent text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {v === "desktop" ? <Monitor className="h-3.5 w-3.5" /> : <Smartphone className="h-3.5 w-3.5" />}
-              {/* Beside the open panel the bar has ~340px; the icons say it.
-                  Left out rather than visually hidden: a hidden label still
+              {v === "desktop" ? <Monitor className={ico} /> : <Smartphone className={ico} />}
+              {/* Left out rather than visually hidden: a hidden label still
                   painted over its neighbour on some screens. */}
-              {!(immersive && sidebarOpen) && <span>{t(`studio.inspect.${v}` as never)}</span>}
+              {!tight && <span>{t(`studio.inspect.${v}` as never)}</span>}
             </button>
           ))}
-          <div className="mx-1 h-4 w-px bg-border/60" />
+          {sep}
           <div className="flex items-center" data-zoom-controls="">
             {/* At either end the button goes dim: it used to look live and do
                 nothing, and got clicked over and over (PostHog rage clicks). */}
-            <button type="button" onClick={() => setZoom(stepZoom(zoomScale ?? fitScale, -1))} title={t("studio.inspect.zoomOut")} aria-label={t("studio.inspect.zoomOut")}
-              disabled={stepZoom(zoomScale ?? fitScale, -1) === (zoomScale ?? fitScale)}
-              className="rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30">−</button>
+            <button type="button" onClick={() => setZoom(stepZoom(current, -1))} title={t("studio.inspect.zoomOut")} aria-label={t("studio.inspect.zoomOut")}
+              disabled={stepZoom(current, -1) === current}
+              className={immersive ? deskBtn(false, true) : "rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"}>
+              {immersive ? <Minus className="h-4 w-4" /> : "−"}</button>
             <button type="button" onClick={() => setZoom(zoom === "fit" ? 1 : "fit")} title={t(zoom === "fit" ? "studio.inspect.zoomActual" : "studio.inspect.zoomFit")}
-              className={cn("min-w-[48px] rounded-md px-1.5 py-1 text-center text-[11px] tabular-nums hover:bg-accent", zoom === "fit" ? "text-muted-foreground" : "text-foreground")}>
+              className={immersive
+                ? cn("h-9 min-w-[72px] rounded-xl px-1.5 text-center text-[13px] tabular-nums transition-colors hover:bg-white/[0.07]", zoom === "fit" ? "text-foreground/65" : "text-foreground")
+                : cn("min-w-[48px] rounded-md px-1.5 py-1 text-center text-[11px] tabular-nums hover:bg-accent", zoom === "fit" ? "text-muted-foreground" : "text-foreground")}>
               {zoom === "fit" ? t("studio.inspect.zoomFitShort", { pct: shownZoom }) : `${shownZoom}%`}
             </button>
-            <button type="button" onClick={() => setZoom(stepZoom(zoomScale ?? fitScale, 1))} title={t("studio.inspect.zoomIn")} aria-label={t("studio.inspect.zoomIn")}
-              disabled={stepZoom(zoomScale ?? fitScale, 1) === (zoomScale ?? fitScale)}
-              className="rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30">＋</button>
+            <button type="button" onClick={() => setZoom(stepZoom(current, 1))} title={t("studio.inspect.zoomIn")} aria-label={t("studio.inspect.zoomIn")}
+              disabled={stepZoom(current, 1) === current}
+              className={immersive ? deskBtn(false, true) : "rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-30"}>
+              {immersive ? <Plus className="h-4 w-4" /> : "＋"}</button>
           </div>
-          {!immersive && <div className="flex-1" />}
+          {immersive ? sep : <div className="flex-1" />}
           <button
             type="button"
             onClick={() => choosePanel(!sidebarOpen)}
@@ -1429,36 +1453,20 @@ export function FrontendPage({
             aria-label={t(sidebarOpen ? "studio.inspect.hidePanel" : "studio.inspect.showPanel")}
             aria-expanded={sidebarOpen}
             aria-controls={sidebarId}
-            className={cn(
+            className={immersive ? deskBtn(sidebarOpen, true) : cn(
               "shrink-0 rounded-md p-1.5 transition-colors",
               sidebarOpen ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
-            <PanelRight className="h-3.5 w-3.5" />
+            <PanelRight className={ico} />
           </button>
-          {immersive && assistant && (
-            <button
-              type="button"
-              onClick={assistant.toggle}
-              aria-pressed={assistant.open}
-              title={t("studio.panels.aiAssistant")}
-              aria-label={t("studio.panels.aiAssistant")}
-              className={cn(
-                "shrink-0 rounded-md p-1.5 transition-colors",
-                assistant.open ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-            </button>
-          )}
         </div>
+          );
+          // Centred over the screen: with the side sheet open, over what is left of it.
+          return immersive ? <div className={cn(DESK_BAR_ROW, sidebarOpen && "@[880px]:right-[352px]")}>{bar}</div> : bar;
+        })()}
 
-        {defaultChat && !screenFirst && <div className={cn(
-          "flex shrink-0 items-center gap-3 text-[11px] text-muted-foreground",
-          immersive
-            ? "absolute left-3 top-14 z-30 max-w-[min(440px,calc(100%-24px))] rounded-xl border border-white/10 bg-[#15131d]/85 px-3 py-2 shadow-[0_10px_40px_rgba(0,0,0,0.5)] backdrop-blur-xl"
-            : "border-b border-border/50 px-4 py-2",
-        )}>
+        {defaultChat && !screenFirst && !immersive && <div className="flex shrink-0 items-center gap-3 border-b border-border/50 px-4 py-2 text-[11px] text-muted-foreground">
           <span className="min-w-0 flex-1">{t("blueprint.writing.defaultInterface")}{!hasOpening && ` · ${t("blueprint.writing.emptyOpening")}`}</span>
           <button type="button" className="shrink-0 text-foreground hover:underline" onClick={() => window.dispatchEvent(new CustomEvent("yumina:studio-stage-open-panel", { detail: { panelId: "first-message" } }))}>{t("blueprint.writing.editOpening")}</button>
         </div>}
@@ -1472,7 +1480,7 @@ export function FrontendPage({
             className={cn(
               "flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground",
               immersive
-                ? "absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full border border-white/10 bg-[#15131d]/90 px-3 py-1.5 shadow-[0_10px_40px_rgba(0,0,0,0.5)] backdrop-blur-xl"
+                ? cn("absolute bottom-5 left-1/2 z-30 -translate-x-1/2 px-3.5 py-2", DESK_NOTE)
                 : "border-b border-border/50 px-3 py-1.5",
             )}
           >
@@ -1514,7 +1522,7 @@ export function FrontendPage({
                   // panel floating at the right edge. On the default chat the
                   // "opening preview" strip also floats at the top-left, and
                   // 64px put its bottom edge across the opening's first line.
-                  defaultChat ? "px-4 pb-4 pt-[104px] @[880px]:px-6 @[880px]:pb-6" : "px-4 pb-4 pt-16 @[880px]:px-6 @[880px]:pb-6",
+                  DESK_STAGE_PAD,
                   // The panel takes its own column: the stage ends at its
                   // edge (a margin, not padding — overflowing content runs
                   // into padding, so a zoomed page slid under the panel).
@@ -1539,19 +1547,11 @@ export function FrontendPage({
            * content; and a deep indigo ground the app's own surfaces already
            * lean towards.
            */
+          // When this page is the frame, the desk's painting is the ground
+          // (player-desk): the device stands on it, nothing is painted here.
           style={
             immersive
-              ? {
-                  // Fullscreen, the grid has nowhere to show — the card covers
-                  // it. What is left to do is light the card from above, the
-                  // way a stage lights what is on it, so the floating controls
-                  // have something to sit on and the mode reads as a place.
-                  backgroundColor: "#07060b",
-                  backgroundImage: [
-                    "radial-gradient(1200px 380px at 50% -8%, rgba(139,124,214,0.20), transparent 70%)",
-                    "linear-gradient(180deg, #14111d 0%, #07060b 42%)",
-                  ].join(","),
-                }
+              ? undefined
               : {
                   backgroundColor: "#0b0a10",
                   backgroundImage: [
@@ -1682,14 +1682,15 @@ export function FrontendPage({
             ref={previewRef}
             className={cn(
               "mx-auto h-full overflow-hidden",
-              immersive ? "rounded-2xl ring-1 ring-white/[0.07]" : "rounded-lg ring-1 ring-white/10",
+              immersive ? deskDevice(viewport) : "rounded-lg ring-1 ring-white/10",
             )}
+            data-desk-device={immersive ? viewport : undefined}
             style={{
               ...(width ? { maxWidth: width } : {}),
               // Weight. Without it the card's edge and the stage's ground are
               // the same plane, and a phone-width preview in particular looks
               // like a hole cut in the page rather than a device on a desk.
-              boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.4)",
+              ...(immersive ? {} : { boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.4)" }),
             }}
           >
             <LiveFrontendPreview inspect play={uiDoc ? !editOn : !pickingActive} />
@@ -1891,22 +1892,20 @@ export function FrontendPage({
             // panel that is only in use while something is selected. It floats
             // over the card's own margin instead, and closing it gives the
             // width straight back.
-            ? "absolute inset-x-3 bottom-3 z-30 max-h-[52%] rounded-2xl border border-white/10 @[880px]:inset-x-auto @[880px]:right-3 @[880px]:top-3 @[880px]:max-h-none @[880px]:w-[340px]"
+            ? cn("absolute inset-x-3 bottom-3 z-30 max-h-[52%] @[880px]:inset-x-auto @[880px]:right-3 @[880px]:top-3 @[880px]:max-h-none @[880px]:w-[340px]", DESK_SHEET)
             : cn(
                 "w-full border-t border-border/60 @[880px]:h-full @[880px]:max-h-none @[880px]:w-80 @[880px]:border-l @[880px]:border-t-0",
                 sheetOpen ? "h-[42%] max-h-[48%]" : "h-auto",
               ),
         )}
-        style={{
+        style={immersive ? undefined : {
           background: "linear-gradient(180deg, #17141f 0%, #110f17 100%)",
-          boxShadow: immersive
-            ? "0 24px 80px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.06)"
-            : "inset 0 1px 0 rgba(255,255,255,0.05)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
         }}
       >
         <div
           data-inspect-sheet-head=""
-          className={cn("relative flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2", !immersive && "@max-[880px]:touch-none")}
+          className={immersive ? cn(DESK_SHEET_HEAD, "relative gap-2") : "relative flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2 @max-[880px]:touch-none"}
           // A swipe on the folded row opens the sheet, one on the open row
           // folds it; a tap does the same through the button below. Followed
           // on the window: the finger leaves a 38px row long before 24px.
@@ -1931,8 +1930,8 @@ export function FrontendPage({
           }}
         >
           {!immersive && <span aria-hidden className="absolute left-1/2 top-1 h-1 w-9 -translate-x-1/2 rounded-full bg-white/15 @[880px]:hidden" />}
-          <PanelRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <span className={cn("min-w-0 flex-1 text-xs font-semibold", !immersive && "@max-[880px]:hidden")}>
+          {!immersive && <PanelRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+          <span className={cn("min-w-0 flex-1", immersive ? "text-[13px] font-semibold text-foreground/90" : "text-xs font-semibold @max-[880px]:hidden")}>
             {panelTitle}
           </span>
           {!immersive && (
@@ -1954,9 +1953,9 @@ export function FrontendPage({
             onClick={() => choosePanel(false)}
             title={t("studio.inspect.hidePanel")}
             aria-label={t("studio.inspect.hidePanel")}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className={immersive ? "flex h-8 w-8 items-center justify-center rounded-lg text-foreground/60 transition-colors hover:bg-white/[0.07] hover:text-foreground" : "rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"}
           >
-            <X className="h-3.5 w-3.5" />
+            <X className={immersive ? "h-4 w-4" : "h-3.5 w-3.5"} />
           </button>
         </div>
         <div id={`${sidebarId}-body`} className={cn("min-h-0 flex-1", !immersive && !sheetOpen && "@max-[880px]:hidden")}>

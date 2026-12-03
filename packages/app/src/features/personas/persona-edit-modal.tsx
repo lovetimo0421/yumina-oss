@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Save, Loader2, User, Plus, Trash2 } from "lucide-react";
+import { Camera, Save, Loader2, User, Plus, Trash2, ChevronRight } from "lucide-react";
 import { personaEntriesSchema, MAX_PERSONA_ENTRIES, MAX_PERSONA_ENTRY_TITLE, MAX_PERSONA_ENTRY_CONTENT, MAX_PERSONA_ENTRIES_TOTAL, type PersonaEntry } from "@yumina/shared";
 import { FieldError } from "@/components/ui/field-error";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -47,6 +47,7 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
   const preferences = useUserProfileStore((s) => s.profile?.preferences);
   const acceptProfile = useUserProfileStore((s) => s.acceptProfile);
   const [lora, setLora] = useState<ImageLoraBinding | undefined>(undefined);
+  const [loraOpen, setLoraOpen] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -59,7 +60,9 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
       setBackstory(persona?.backstory ?? "");
       setNote(persona?.note ?? "");
       setEntries((persona?.entries ?? []).map(entry => ({ ...entry, key: crypto.randomUUID() })));
-      setLora(persona ? personaLoras(useUserProfileStore.getState().profile?.preferences)[persona.id] : undefined);
+      const savedLora = persona ? personaLoras(useUserProfileStore.getState().profile?.preferences)[persona.id] : undefined;
+      setLora(savedLora);
+      setLoraOpen(!!savedLora);
       setIsSaving(false);
       setUploadingAvatar(false);
       setAvatarError(null);
@@ -310,7 +313,6 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
                       placeholder={t("persona.modal.appearancePlaceholder")}
                       className="min-h-[120px] w-full resize-none rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 text-sm leading-relaxed text-white shadow-sm placeholder:text-sub/50 transition-all focus-visible:border-gold/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold/50"
                     />
-                    <IllustrationLoraField variant="compact" kind="persona" name={name.trim()} value={lora} onChange={setLora} />
                   </div>
 
                   {/* Personality */}
@@ -403,6 +405,24 @@ export function PersonaEditModal({ isOpen, onClose, persona }: PersonaEditModalP
                 <Plus className="mr-2 h-4 w-4" />
                 {t("persona.modal.addEntry")}
               </Button>
+            </section>
+
+            {/* How story illustrations draw this persona: rarely needed, so folded away. */}
+            <section>
+              <button
+                type="button"
+                aria-expanded={loraOpen}
+                onClick={() => setLoraOpen(open => !open)}
+                className="flex w-full items-center gap-1.5 text-xs text-sub/60 transition-colors hover:text-sub"
+              >
+                <ChevronRight className={`h-3.5 w-3.5 transition-transform ${loraOpen ? "rotate-90" : ""}`} />
+                {t("persona.modal.illustrationStyle")}
+              </button>
+              {loraOpen && (
+                <div className="mt-2 pl-5">
+                  <IllustrationLoraField variant="compact" kind="persona" name={name.trim()} value={lora} onChange={setLora} />
+                </div>
+              )}
             </section>
           </div>
         </div>

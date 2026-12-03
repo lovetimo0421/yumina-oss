@@ -51,7 +51,7 @@ export function ResetPasswordPage() {
   if (success) {
     return (
       <AuthLayout wide>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl text-center">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none text-center">
             <div className="mx-auto mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/20">
               <svg className="h-10 w-10 text-emerald-400" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
@@ -77,7 +77,7 @@ export function ResetPasswordPage() {
   if (!token || errorParam === "INVALID_TOKEN") {
     return (
       <AuthLayout wide>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 text-center shadow-2xl shadow-black/40 backdrop-blur-xl" data-testid="reset-link-invalid">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 text-center shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none" data-testid="reset-link-invalid">
             <h1 className="mb-3 text-2xl font-bold text-[#E6E4DD]">{t("resetPassword.linkInvalid.title")}</h1>
             <p className="mb-8 text-sm leading-relaxed text-[#B9B6AE]/80">{t("resetPassword.linkInvalid.body")}</p>
             <Link
@@ -102,7 +102,7 @@ export function ResetPasswordPage() {
           </h1>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none">
           <form onSubmit={handleSubmit} className="space-y-4">
             <input
               type="password"

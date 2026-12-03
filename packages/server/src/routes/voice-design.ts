@@ -3,6 +3,8 @@
  *
  * GET  /api/voice-design        — is it on, and what it costs (mushies)
  * POST /api/voice-design        — { description, lang } → candidate clips
+ * POST /api/voice-design/describe — { pictureAssetId?, name?, about?, lang } → { description } written for a character
+ *                                  (free: the platform pays one small vision call; lib/tts/voice-describe.ts)
  * POST /api/voice-design/save   — { token, name } → an unlisted fish.audio voice id, kept as 我的声音
  * POST /api/voice-design/clone  — multipart { audio, name?, text? } → a voice cloned from a recording, kept
  * GET  /api/voice-design/mine   — 我的声音 (lib/tts/my-voices.ts)
@@ -16,13 +18,15 @@
 
 import { Hono, type Context } from "hono";
 import { authMiddleware } from "../middleware/auth.js";
-import { acquireConcurrency, checkSideCallRateLimit, releaseConcurrency, SIDE_CALL_MAX_CONCURRENT } from "../middleware/rate-limit.js";
+import { acquireConcurrency, checkSideCallRateLimit, releaseConcurrency, SIDE_CALL_MAX_CONCURRENT, slidingWindowCheck } from "../middleware/rate-limit.js";
+import { readGenerationReference } from "../lib/generation/reference.js";
+import { describeVoice, VOICE_DESCRIBE_ABOUT_MAX, VOICE_DESCRIBE_PER_HOUR } from "../lib/tts/voice-describe.js";
 import { deductCredits, refundCredits } from "../lib/credit-service.js";
 import { recordUsageLog } from "../lib/usage-log.js";
 import { captureServerError } from "../lib/posthog.js";
 import { getObjectBufferLimited, isS3Configured, putObject } from "../lib/s3.js";
 import { createUnlistedVoice, fishApiKey, requestVoiceDesign } from "../lib/tts/fish-voice-design.js";
-import { deleteMyVoice, keepVoice, KeepVoiceError, listMyVoices, renameMyVoice, voiceElementName } from "../lib/tts/my-voices.js";
+import { deleteMyVoice, keepVoice, KeepVoiceError, listMyVoices, readableVoiceName, renameMyVoice, voiceElementName } from "../lib/tts/my-voices.js";
 import { CLONE_MAX_BYTES, CLONE_MAX_SECONDS, CLONE_MIN_SECONDS, CloneAudioError, normalizeCloneAudio } from "../lib/tts/voice-clone.js";
 import {
   designVoices,
@@ -107,17 +111,20 @@ voiceDesignRoutes.delete("/mine/:id", async (c) => {
   return done ? c.json({ ok: true }) : c.json({ error: "Not found", code: "NOT_FOUND" }, 404);
 });
 
-/** A kept voice → the response. Once Fish has the voice, a failure to keep it still answers with its id. */
+/** A kept voice → the response. Once Fish has the voice, a failure to keep it still answers with its id. `label` is
+ *  the name a person reads (spaces kept: what was typed, else the description's first phrase); `name` is its @name. */
 async function keepAndAnswer(c: Context<AppEnv>, userId: string, input: Parameters<typeof keepVoice>[1], credits: number) {
+  const typed = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  const label = typed || readableVoiceName(input.description ?? "");
   try {
     const voice = await keepVoice(userId, input);
-    return c.json({ id: voice.voiceId, name: voice.name, credits, voice });
+    return c.json({ id: voice.voiceId, name: voice.name, label: label || voice.name, credits, voice });
   } catch (err) {
     // The voice exists on Fish and works as an id (the card editor takes it as one); it just has no place in
     // 我的声音 — the element cap, or a database without the workbench table yet. Never lose a voice already made.
     if (!(err instanceof KeepVoiceError)) captureServerError("voice-keep-failed", err, { userId });
     const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : voiceElementName("", input.description);
-    return c.json({ id: input.voiceId, name, credits, voice: null, code: err instanceof KeepVoiceError ? err.code : "NOT_KEPT" });
+    return c.json({ id: input.voiceId, name, label: label || name, credits, voice: null, code: err instanceof KeepVoiceError ? err.code : "NOT_KEPT" });
   }
 }
 
@@ -155,6 +162,38 @@ voiceDesignRoutes.post("/", async (c) => {
     if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
     return c.json({ candidates: result.candidates, credits: result.credits });
   });
+});
+
+/** What a describe request asks about: her picture (an asset id, or a card's `@asset:<id>`), name and notes. */
+export function describeRequest(body: unknown): { pictureAssetId: string | null; name: string; about: string; lang: string } | null {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const rawPicture = str(b.pictureAssetId, 120).replace(/^@asset:/, "");
+  const pictureAssetId = /^[\w-]{8,100}$/.test(rawPicture) ? rawPicture : null;
+  const name = str(b.name, 60);
+  const about = str(b.about, VOICE_DESCRIBE_ABOUT_MAX);
+  if (!pictureAssetId && !name && !about) return null;
+  return { pictureAssetId, name, about, lang: str(b.lang, 16) || "en" };
+}
+
+voiceDesignRoutes.post("/describe", async (c) => {
+  if (!enabled()) return c.json({ error: "Voice design is not available", code: "VOICE_DESIGN_OFF" }, 404);
+  const user = c.get("user");
+  const input = describeRequest(await c.req.json().catch(() => null));
+  if (!input) return c.json({ error: "Give her picture, name or description", code: "BAD_REQUEST" }, 400);
+  const limited = await slidingWindowCheck(`rl:voice-describe:${user.id}`, VOICE_DESCRIBE_PER_HOUR, 3_600_000);
+  if (limited) {
+    c.header("Retry-After", String(limited.retryAfter));
+    return c.json({ error: limited.error, code: limited.code, retryAfter: limited.retryAfter }, 429);
+  }
+  // her picture when it is the creator's own; another's (a card's shared art) is described from the words alone
+  const picture = input.pictureAssetId
+    ? await readGenerationReference(user.id, input.pictureAssetId).then((r) => r.buffer, () => null)
+    : null;
+  if (!picture && !input.name && !input.about) return c.json({ error: "Her picture could not be read", code: "PICTURE_UNAVAILABLE" }, 400);
+  const description = await describeVoice({ userId: user.id, picture, name: input.name, about: input.about, lang: input.lang });
+  if (!description) return c.json({ error: "Could not describe a voice", code: "DESCRIBE_FAILED" }, 502);
+  return c.json({ description });
 });
 
 voiceDesignRoutes.post("/save", async (c) => {

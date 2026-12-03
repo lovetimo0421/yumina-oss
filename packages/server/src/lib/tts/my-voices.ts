@@ -28,6 +28,8 @@ export interface MyVoice {
   /** The workbench element. */
   elementId: string;
   name: string;
+  /** The name a person reads (its @name with the words apart again): what lists and pickers show. */
+  label: string;
   /** The fish.audio voice id (what a card character's voice field takes). */
   voiceId: string;
   /** The language its maker recommends, the cover picture: what the 广场 shows with it. */
@@ -51,13 +53,40 @@ export const CLONE_MARK = "🎙";
 
 const NAME_KEEP = /[^\p{L}\p{N}_\-·]+/gu;
 
-/** A name an element can have (no spaces, 1–40) from what the person typed, else the description's first clause
- *  ("二十岁出头的女剑客，声音清冷…" → "二十岁出头的女剑客"). */
+/** Words a cut phrase must not end on ("A young voice with" → "A young voice"). */
+const DANGLING = new Set(["a", "an", "the", "with", "and", "or", "of", "in", "on", "at", "to", "for", "from", "by", "who", "that", "but", "very", "slightly", "quite", "her", "his", "their", "y", "con", "de", "del", "la", "el", "un", "una"]);
+
+/** A voice's name a person reads, from a description: its first clause, cut at a word so it ends on a whole phrase
+ *  (or, without spaces, at `max` characters). "A young adult female voice with a bright, …" → "A young adult female
+ *  voice"; "二十岁出头的女剑客，声音清冷…" → "二十岁出头的女剑客". Empty when there is nothing to go on. */
+export function readableVoiceName(description: string, max = 28): string {
+  const clause = description.split(/[，,。.;；、!！?？:：\n]/).map((c) => c.replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  // words: up to `max`, ending on a whole word; one run of characters (Chinese, Japanese): 20 at most
+  const spaced = /\s/.test(clause);
+  if (clause.length <= (spaced ? max : Math.min(max, 20))) return clause;
+  if (spaced) {
+    const words: string[] = [];
+    for (const word of clause.split(" ")) {
+      if ([...words, word].join(" ").length > max) break;
+      words.push(word);
+    }
+    while (words.length > 1 && DANGLING.has(words[words.length - 1]!.toLowerCase())) words.pop();
+    if (words.length) return words.join(" ");
+  }
+  return clause.slice(0, Math.min(max, 20));
+}
+
+/** An @name as a person reads it: the words its spaces were joined by ("-") apart again. */
+export function voiceLabel(name: string): string {
+  return name.replace(/-+/g, " ").trim() || name;
+}
+
+/** A name an element can have (no spaces, 1–40: an @name) from what the person typed, else the description's first
+ *  clause with its words joined ("A youthful female voice" → "A-youthful-female-voice"). */
 export function voiceElementName(raw: unknown, fallback: string): string {
-  const typed = typeof raw === "string" ? raw.replace(NAME_KEEP, "").slice(0, 24) : "";
+  const typed = typeof raw === "string" ? raw.trim().replace(/\s+/g, "-").replace(NAME_KEEP, "").slice(0, 24) : "";
   if (typed) return typed;
-  const clause = fallback.split(/[，,。.;；、!！?？:：\n]/).map((c) => c.trim()).find(Boolean) ?? "";
-  const fromWords = clause.replace(NAME_KEEP, "").slice(0, 12);
+  const fromWords = readableVoiceName(fallback).replace(/\s+/g, "-").replace(NAME_KEEP, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
   return fromWords || "声音";
 }
 
@@ -73,6 +102,7 @@ function toMyVoice(row: typeof workbenchElements.$inferSelect): MyVoice | null {
   return {
     elementId: row.id,
     name: row.name,
+    label: voiceLabel(row.name),
     voiceId: row.voice.voiceId,
     lang: row.voice.lang ?? null,
     coverAssetId: row.coverAssetId,
@@ -140,7 +170,7 @@ export class KeepVoiceError extends Error {
 
 /** Renames a voice of mine: the element and its readout entry. Null when it is not mine. */
 export async function renameMyVoice(userId: string, elementId: string, raw: unknown): Promise<MyVoice | null> {
-  const name = typeof raw === "string" ? raw.replace(NAME_KEEP, "").slice(0, 40) : "";
+  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, "-").replace(NAME_KEEP, "").slice(0, 40) : "";
   if (!name) throw new KeepVoiceError("INVALID_NAME");
   let row: typeof workbenchElements.$inferSelect | undefined;
   try {
@@ -151,7 +181,7 @@ export async function renameMyVoice(userId: string, elementId: string, raw: unkn
     throw error;
   }
   const voice = row ? toMyVoice(row) : null;
-  if (voice) await editReadoutVoices(userId, (list) => list.map((v) => (v.id === voice.voiceId ? { ...v, name } : v)));
+  if (voice) await editReadoutVoices(userId, (list) => list.map((v) => (v.id === voice.voiceId ? { ...v, name: voice.label } : v)));
   return voice;
 }
 
@@ -181,7 +211,8 @@ export async function keepVoice(userId: string, input: { voiceId: string; name: 
   const description = (input.source === "clone" ? `${CLONE_MARK} ${input.description}`.trim() : input.description)
     .slice(0, WORKBENCH_ELEMENT_DESCRIPTION_MAX);
   const row = await insertVoiceElement(userId, { voiceId: input.voiceId, base, description });
-  await addReadoutVoice(userId, { id: input.voiceId, name: row.name }).catch((err) => {
+  // the readout list is what the card editor's picker and the chat voice panel show: the name a person reads
+  await addReadoutVoice(userId, { id: input.voiceId, name: voiceLabel(row.name) }).catch((err) => {
     console.warn("[MyVoices] readout list update failed:", err instanceof Error ? err.message : err);
   });
   return toMyVoice(row)!;

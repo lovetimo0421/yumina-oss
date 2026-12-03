@@ -49,6 +49,11 @@ test("resolveHubLanguageScope only removes the language limit when explicitly en
   assert.equal(resolveHubLanguageScope("id"), "id");
   assert.equal(resolveHubLanguageScope("ru"), "ru");
   assert.equal(resolveHubLanguageScope("fr"), "en");
+  // A language picked under the opt-in narrows the feed to that language only.
+  assert.equal(resolveHubLanguageScope("en", true, "es"), "es");
+  assert.equal(resolveHubLanguageScope("en", false, "es"), "en");
+  assert.equal(resolveHubLanguageScope("en", true, "All"), null);
+  assert.equal(resolveHubLanguageScope("en", true, "fr"), null);
   assert.equal(resolveHubLanguageScope("ko", true), null);
   assert.equal(resolveHubLanguageScope(null), null);
   assert.equal(resolveHubLanguageScope(""), null);

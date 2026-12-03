@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { SMART_IMAGE_MODELS, SMART_IMAGE_4K_COST_FACTOR, getSmartImageCapabilities, getSmartImageModel,
+import { SMART_IMAGE_MODELS, smartImageRetired, SMART_IMAGE_4K_COST_FACTOR, getSmartImageCapabilities, getSmartImageModel,
   resolveSmartImageAspect, resolveSmartImageResolution } from "@yumina/shared";
 import type { ImageBatchItem, ImageBatchProposalItem } from "@yumina/shared";
 import { cn } from "@/lib/utils";
@@ -63,22 +63,22 @@ export function ImageBatchProposalView({ proposal, interactive, busy, error, est
   const retries = batch ? imageBatchRetryIds(batch) : [];
   const bindingOnly = !!batch && retries.length > 0 && batch.items.filter(item => retries.includes(item.id)).every(item => item.status === "binding_failed");
   const format = (value: number) => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(value);
-  const buttonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11";
-  const selectClass = "min-h-8 max-w-full rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-60";
+  const buttonClass = "sa-btn";
+  const selectClass = "min-h-9 max-w-full rounded-xl border border-white/[0.07] bg-white/[0.045] px-2.5 text-[13px] text-[var(--studio-ink)] disabled:opacity-60";
   const title = proposal.status === "declined" ? t("studio.aiChat.imageBatch.declined") : batch
     ? t(`studio.aiChat.imageBatch.phase.${batch.status}`) : t("studio.aiChat.imageBatch.title");
 
-  return <section className={cn("mt-2 min-w-0 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs",
+  return <section className={cn("sa-card mt-2.5 min-w-0 text-[13px]",
     batch?.status === "completed" && "border-emerald-500/20 bg-emerald-500/5")}
     data-image-batch-run={proposal.runId}>
-    <div className="flex items-center gap-2 font-medium text-foreground" role="status" aria-live="polite">
-      {batch?.status === "running" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
-        : <ImagePlus className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+    <div className="sa-notice-title" role="status" aria-live="polite">
+      {batch?.status === "running" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+        : <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />}
       <span>{title}</span>
-      {batch && <span className="ml-auto tabular-nums text-muted-foreground">{done}/{total}</span>}
+      {batch && <span className="ml-auto text-[13px] font-normal tabular-nums text-[var(--studio-ink-3)]">{done}/{total}</span>}
     </div>
-    {proposal.purpose && <p className="mt-1 break-words text-muted-foreground">{proposal.purpose}</p>}
-    {pending && <label className="mt-3 flex min-h-8 items-center gap-2 text-muted-foreground">
+    {proposal.purpose && <p className="mt-1 break-words text-[var(--studio-ink-3)]">{proposal.purpose}</p>}
+    {pending && <label className="mt-3 flex min-h-8 items-center gap-2 text-[var(--studio-ink-3)]">
       <input type="checkbox" checked={chosen.length === selectable.size && selectable.size > 0} disabled={!editable || !selectable.size}
         onChange={event => setSelected(event.target.checked ? selectable : new Set())} className="h-4 w-4 accent-primary" />
       {t("studio.aiChat.imageBatch.selectAll", { count: chosen.length })}
@@ -89,82 +89,83 @@ export function ImageBatchProposalView({ proposal, interactive, busy, error, est
         const assetId = item.assetId ?? item.existingAssetId;
         const source = !item.target ? t("studio.aiChat.imageBatch.library")
           : item.target.kind === "entry_portrait" ? t("studio.aiChat.imageBatch.portrait")
-            : t("studio.aiChat.imageBatch.component", { key: item.target.key });
-        return <div key={item.id} className="rounded-lg border border-border/70 bg-background/60 p-2" data-batch-item={item.id}>
+            : item.target.kind === "component_image" ? t("studio.aiChat.imageBatch.component", { key: item.target.key })
+              : t("studio.aiChat.imageBatch.library");
+        return <div key={item.id} className="rounded-xl bg-white/[0.045] p-2" data-batch-item={item.id}>
           <div className="flex items-center gap-2">
             {pending && <input type="checkbox" aria-label={item.label} checked={selected.has(item.id) && !item.existingAssetId}
               disabled={!editable || !!item.existingAssetId} className="h-4 w-4 shrink-0 accent-primary"
               onChange={event => setSelected(previous => { const next = new Set(previous); if (event.target.checked) next.add(item.id); else next.delete(item.id); return next; })} />}
             {assetId && <a href={resolveImageUrl(assetId)} target="_blank" rel="noopener noreferrer" aria-label={item.label}
-              className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-border">
+              className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-white/[0.05]">
               <img src={resolveImageUrl(assetId)} alt={item.label} loading="lazy" className="h-full w-full object-cover" />
             </a>}
-            <span className="min-w-0 flex-1"><span className="block break-words font-medium text-foreground">{item.label}</span>
-              <span className="block break-words text-[10px] text-muted-foreground">{source}</span></span>
-            {status ? <span className={cn("max-w-28 text-right text-[10px]", status === "failed" || status === "binding_failed" ? "text-destructive" : "text-muted-foreground")}>
+            <span className="min-w-0 flex-1"><span className="block break-words font-medium text-[var(--studio-ink)]">{item.label}</span>
+              <span className="block break-words text-[10px] text-[var(--studio-ink-3)]">{source}</span></span>
+            {status ? <span className={cn("max-w-28 text-right text-[10px]", status === "failed" || status === "binding_failed" ? "text-destructive" : "text-[var(--studio-ink-3)]")}>
               {status === "succeeded" && <Check className="mr-1 inline h-3 w-3 text-emerald-500" aria-hidden="true" />}
               {t(`studio.aiChat.imageBatch.item.${status}`)}
-            </span> : item.existingAssetId && <span className="text-right text-[10px] text-muted-foreground">{t("studio.aiChat.imageBatch.existing")}</span>}
+            </span> : item.existingAssetId && <span className="text-right text-[10px] text-[var(--studio-ink-3)]">{t("studio.aiChat.imageBatch.existing")}</span>}
           </div>
-          {(!item.existingAssetId || status) && <details className="mt-1.5 text-muted-foreground">
+          {(!item.existingAssetId || status) && <details className="mt-1.5 text-[var(--studio-ink-3)]">
             <summary className="cursor-pointer py-1 text-[10px]">{t("studio.aiChat.imageProposal.promptLabel")}</summary>
             {pending ? <textarea aria-label={`${t("studio.aiChat.imageProposal.promptLabel")} · ${item.label}`}
               value={prompts[item.id] ?? item.prompt} disabled={!editable} rows={3}
               onChange={event => setPrompts(previous => ({ ...previous, [item.id]: event.target.value }))}
-              className="mt-1 w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60" />
+              className="mt-1 w-full resize-y rounded-xl border border-white/[0.07] bg-white/[0.045] px-3 py-2 text-[13px] leading-relaxed text-[var(--studio-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60" />
               : <p className="whitespace-pre-wrap break-words py-1 text-[11px]">{item.prompt}</p>}
           </details>}
-          {status === "binding_failed" && <p className="mt-1 text-[10px] text-muted-foreground">{t("studio.aiChat.imageBatch.bindingNote")}</p>}
+          {status === "binding_failed" && <p className="mt-1 text-[10px] text-[var(--studio-ink-3)]">{t("studio.aiChat.imageBatch.bindingNote")}</p>}
         </div>;
       })}
     </div>
     {pending && <>
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted-foreground">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-[var(--studio-ink-3)]">
           {t("studio.aiChat.imageBatch.model")}
           <select value={modelId} disabled={!editable} className={selectClass} onChange={event => {
             const id = event.target.value; setModelId(id); setAspectRatio(resolveSmartImageAspect(id, aspectRatio)); setResolution(resolveSmartImageResolution(id, resolution));
-          }}>{SMART_IMAGE_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
+          }}>{SMART_IMAGE_MODELS.filter(model => !smartImageRetired(model.id) || model.id === modelId).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">{t("studio.aiChat.imageProposal.aspect")}
+        <label className="flex flex-col gap-1 text-[11px] text-[var(--studio-ink-3)]">{t("studio.aiChat.imageProposal.aspect")}
           <select value={aspectRatio} disabled={!editable} className={selectClass} onChange={event => setAspectRatio(event.target.value)}>
             {capabilities.aspectRatios.map(ratio => <option key={ratio} value={ratio}>{ratio}</option>)}
           </select>
         </label>
       </div>
-      {proposal.modelReason && modelId === proposal.model && <p className="mt-2 break-words text-[11px] text-muted-foreground">{proposal.modelReason}</p>}
-      <p className="mt-3 font-medium tabular-nums text-foreground">{estimate === undefined ? t("studio.aiChat.imageBatch.estimateUnavailable")
+      {proposal.modelReason && modelId === proposal.model && <p className="mt-2 break-words text-[11px] text-[var(--studio-ink-3)]">{proposal.modelReason}</p>}
+      <p className="mt-3 font-medium tabular-nums text-[var(--studio-ink)]">{estimate === undefined ? t("studio.aiChat.imageBatch.estimateUnavailable")
         : t("studio.aiChat.imageProposal.estimate", { amount: format(estimate) })}</p>
-      <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{t("studio.aiChat.imageBatch.billingNote")}</p>
+      <p className="mt-1 text-[10px] leading-relaxed text-[var(--studio-ink-3)]">{t("studio.aiChat.imageBatch.billingNote")}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" disabled={!canConfirm} onClick={() => onConfirm({ items: chosen, model: modelId, aspectRatio, resolution })}
-          className={cn(buttonClass, "border-transparent bg-primary text-primary-foreground hover:brightness-110")}>
+          className={cn(buttonClass, "is-main")}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
           {t("studio.aiChat.imageBatch.confirm", { count: chosen.length })}
         </button>
-        <button type="button" disabled={!editable} onClick={onDecline} className={cn(buttonClass, "border-border bg-background text-foreground hover:bg-muted")}>
+        <button type="button" disabled={!editable} onClick={onDecline} className={cn(buttonClass, "is-bare")}>
           <X className="h-3.5 w-3.5" aria-hidden="true" />{t("studio.aiChat.imageProposal.decline")}
         </button>
       </div>
     </>}
     {batch && <>
-      <p className="mt-3 text-[11px] tabular-nums text-muted-foreground">
+      <p className="mt-3 text-[11px] tabular-nums text-[var(--studio-ink-3)]">
         {getSmartImageModel(batch.model)?.name ?? batch.model} · {batch.aspectRatio}{batch.resolution ? ` · ${batch.resolution}` : ""}
         {" · "}{t("studio.aiChat.imageProposal.charged", { amount: format(batch.costMushies) })}
       </p>
-      {batch.status === "running" && <p className="mt-1 text-[10px] text-muted-foreground">{(batch.pauseReason === "GENERATION_BUDGET" || batch.pauseReason === "GENERATION_USER_BUDGET")
+      {batch.status === "running" && <p className="mt-1 text-[10px] text-[var(--studio-ink-3)]">{(batch.pauseReason === "GENERATION_BUDGET" || batch.pauseReason === "GENERATION_USER_BUDGET")
         ? t("studio.aiChat.imageBatch.budgetNote") : t("studio.aiChat.imageBatch.background")}</p>}
       {batch.status === "paused" && <div className="mt-2">
-        <p className="text-[11px] text-muted-foreground">{batch.pauseReason === "STORAGE_LIMIT" ? t("studio.aiChat.imageBatch.pausedStorageNote")
+        <p className="text-[11px] text-[var(--studio-ink-3)]">{batch.pauseReason === "STORAGE_LIMIT" ? t("studio.aiChat.imageBatch.pausedStorageNote")
           : batch.pauseReason === "BATCH_UNAVAILABLE" ? t("studio.aiChat.imageBatch.pausedUnavailableNote")
             : batch.pauseReason === "INSUFFICIENT_CREDITS" || batch.pauseReason === "NO_CREDITS" ? t("studio.aiChat.imageBatch.pausedNote")
               : t("studio.aiChat.imageBatch.pausedGenericNote")}</p>
-        <button type="button" disabled={busy} onClick={onResume} className={cn(buttonClass, "mt-2 border-border bg-background hover:bg-muted")}>
+        <button type="button" disabled={busy} onClick={onResume} className={cn(buttonClass, "mt-2.5")}>
           {t("studio.aiChat.imageBatch.resume")}
         </button>
       </div>}
       {retries.length > 0 && batch.status !== "running" && <button type="button" disabled={busy} onClick={onRetry}
-        className={cn(buttonClass, "mt-2 border-border bg-background hover:bg-muted")}>
+        className={cn(buttonClass, "mt-2.5")}>
         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
         {bindingOnly ? t("studio.aiChat.imageBatch.retryBinding") : t("studio.aiChat.imageBatch.retry", { count: retries.length })}
       </button>}

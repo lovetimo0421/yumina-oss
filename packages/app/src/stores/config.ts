@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   PLAY_MODEL_IDS, DEFAULT_MODEL, DEFAULT_PINNED_MODELS, MAX_PINNED_MODELS, DEFAULT_POOL, DEFAULT_MIX_MODE,
-  SHIPPED_DEFAULT_PINNED_MODELS, SHIPPED_DEFAULT_POOLS,
+  SHIPPED_DEFAULT_PINNED_MODELS, SHIPPED_DEFAULT_POOLS, applyModelRedirect,
 } from "@yumina/shared";
 import { DEFAULT_MODEL_FALLBACK_POLICY, type ModelFallbackPolicy } from "@yumina/shared";
 import { AI_GENERATION_DEFAULTS, type PlayerRoleModels, type RecapShare } from "@yumina/shared";
@@ -208,6 +208,26 @@ function schedulePush(key: SyncedKey, value: unknown) {
   pushFailures = 0;
   if (pushTimer) clearTimeout(pushTimer);
   pushTimer = setTimeout(pushPending, PUSH_DEBOUNCE_MS);
+}
+
+/** A saved model the provider has retired moves to its successor
+ *  (DEPRECATED_MODEL_REDIRECTS), as the server already does when it answers.
+ *  Without this the picker kept showing the retired model as chosen while
+ *  every reply was labelled with the one that wrote it (Kimi K2.5 → K2.6). */
+export function redirectRetiredModels(values: { selectedModel?: unknown; pinnedModels?: unknown }): {
+  selectedModel?: string;
+  pinnedModels?: string[];
+} {
+  const out: { selectedModel?: string; pinnedModels?: string[] } = {};
+  if (typeof values.selectedModel === "string" && values.selectedModel) {
+    const next = applyModelRedirect(values.selectedModel);
+    if (next !== values.selectedModel) out.selectedModel = next;
+  }
+  const pins = values.pinnedModels;
+  if (Array.isArray(pins) && pins.some((id) => typeof id === "string" && applyModelRedirect(id) !== id)) {
+    out.pinnedModels = [...new Set(pins.map((id) => (typeof id === "string" ? applyModelRedirect(id) : id)))] as string[];
+  }
+  return out;
 }
 
 /** A pin row or pool still exactly as an earlier release shipped it was never
@@ -433,7 +453,11 @@ export const useConfigStore = create<ConfigState>()(
           // current default and write it back, as the persist migration does.
           // Checked before the split below, which would drop retired ids from an
           // old default and make it unrecognisable.
-          const upgraded = upgradeUntouchedDefaults(remote);
+          const upgraded: Record<string, unknown> = { ...upgradeUntouchedDefaults(remote) };
+          Object.assign(remote, upgraded);
+          // A retired model saved on the account moves to its successor, and
+          // the move is written back like the default upgrade above.
+          Object.assign(upgraded, redirectRetiredModels(remote));
           Object.assign(remote, upgraded);
 
           // Blobs written before pins were scoped keep both universes in one
@@ -506,6 +530,11 @@ export const useConfigStore = create<ConfigState>()(
       name: PERSIST_KEY,
       version: PERSIST_VERSION,
       migrate: migrateConfig,
+      // Every load, not only on a version bump: a model can retire any day.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Record<string, unknown>;
+        return { ...current, ...saved, ...redirectRetiredModels(saved) } as ConfigState;
+      },
     }
   )
 );

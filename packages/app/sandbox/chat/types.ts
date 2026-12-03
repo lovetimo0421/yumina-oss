@@ -28,6 +28,8 @@ export interface SandboxSwipe {
   /** The reply stopped before the model finished: the length limit, or the
    *  provider's content filter on a reply it still sent. */
   cut?: "length" | "filter";
+  /** The model's thinking was saved for this reply; getReasoning() opens it. */
+  thought?: boolean;
 }
 
 export interface SandboxMessage {

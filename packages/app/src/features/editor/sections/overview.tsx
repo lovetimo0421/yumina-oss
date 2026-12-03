@@ -11,6 +11,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { FieldError } from "@/components/ui/field-error";
 import { WorldUpdateHistory } from "@/features/library/world-update-history";
 import { MediaGuidelinesNote } from "@/components/media-guidelines-note";
+import { phoneNoteFold } from "../components/phone-chrome";
 import { MAX_WORLD_DESCRIPTION, MAX_WORLD_NAME } from "@yumina/shared";
 import { parseImportedFile } from "@/lib/import-world";
 import {
@@ -436,10 +437,10 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
   );
 
   return (
-    <div ref={contentRef} className={`${embedded ? "@container" : "@container flex-1 overflow-y-auto p-6"} [&_[data-cover-focus]]:rounded-lg [&_[data-cover-focus]]:ring-1 [&_[data-cover-focus]]:ring-primary/50 [&_[data-cover-focus]]:ring-offset-4 [&_[data-cover-focus]]:ring-offset-background`}>
+    <div ref={contentRef} {...phoneNoteFold()} className={`${embedded ? "@container" : "@container flex-1 overflow-y-auto p-6"} [&_[data-cover-focus]]:rounded-lg [&_[data-cover-focus]]:ring-1 [&_[data-cover-focus]]:ring-primary/50 [&_[data-cover-focus]]:ring-offset-4 [&_[data-cover-focus]]:ring-offset-background`}>
       <div className={embedded ? "space-y-6" : "mx-auto max-w-3xl space-y-8"}>
         {!coverOnly && <>
-        <h2 className="text-lg font-semibold text-foreground">{t("overview.title")}</h2>
+        <h2 className="studio-phone-page-title text-lg font-semibold text-foreground">{t("overview.title")}</h2>
 
         <div className="rounded-lg border border-border bg-background p-5" data-tour="overview-title-card">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -809,7 +810,7 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
 
         {/* Last, not third: it replaces the whole card, and it sat between the
             name and the cover where people come to change small things. */}
-        <div className="rounded-lg border border-border bg-background p-5">
+        <div data-import-json="" className="rounded-lg border border-border bg-background p-5">
           <div className="mb-3">
             <h3 className="flex items-center gap-1 text-sm font-semibold text-foreground">{t("overview.importJson")}<InfoTip text={t("overview.importJsonFormats")} /></h3>
             <p className="mt-0.5 text-xs text-muted-foreground/50">

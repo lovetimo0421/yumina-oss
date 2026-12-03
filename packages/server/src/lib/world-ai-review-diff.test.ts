@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  changedHunks, chooseReviewScope, diffForReview, nothingToRead, updateReviewInput, MOSTLY_NEW_SHARE, type ReviewSide,
+  asRestoredBaseline, changedHunks, chooseReviewScope, diffForReview, nothingToRead, updateReviewInput, MOSTLY_NEW_SHARE, type ReviewSide,
 } from "./world-ai-review-diff.js";
 import { OFFICIAL_PRESETS } from "@yumina/engine";
 import { decideWorldReview, authorSettings, reviewPromptText, reviewSystemPrompt, WORLD_REVIEW_SYSTEM, type WorldModelAnswer } from "./world-ai-review-core.js";
@@ -215,4 +215,23 @@ test("blur counts as listings apply it: an unset blur on Limitless is blurred, L
   assert.equal(diffForReview(live, { ...live, blurCover: true }).coverChanged, false);
   const limited = card({ ageRating: "all", blurCover: false });
   assert.equal(diffForReview(limited, { ...limited, blurCover: null }).coverChanged, false);
+});
+
+test("a restored once-live version is judged only on what its listing changes", () => {
+  // Today's live card was overwritten with another story; the author restores the old one.
+  const overwritten = withSchema(card({ name: "Other Story", description: "Something else entirely." }), (s) => {
+    entries(s).forEach((e) => { e.content = `Different world. ${String(e.content).split("").reverse().join("")}`; });
+    files(s)["index.tsx"] = "export default () => null;";
+  });
+  const restored = card();
+  assert.equal(chooseReviewScope(overwritten, restored, true).mode, "full");
+  const scope = chooseReviewScope(asRestoredBaseline(overwritten, restored), restored, true);
+  assert.equal(scope.mode, "changes");
+  if (scope.mode !== "changes") return;
+  assert.equal(scope.changes.entries.length, 0);
+  assert.equal(scope.changes.code.length, 0);
+  assert.equal(scope.changes.name, "Academy");
+  // Restored with today's listing untouched: nothing for the models to read.
+  const same = chooseReviewScope(asRestoredBaseline(restored, restored), restored, true);
+  assert.ok(same.mode === "changes" && nothingToRead(same.changes));
 });

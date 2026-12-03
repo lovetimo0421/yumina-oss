@@ -8,7 +8,11 @@ import { evaluateCondition, type Condition, type GameState, type Variable, type 
  * card of 466 such entries showed nothing of the timeline they make. When
  * most of a block's entries are gated by the same variable, the block is
  * drawn as groups instead: one per span of that variable's values the entries
- * are sent at (卷 3, 卷 18–20), with the rest under 「看别的条件」.
+ * are sent at (卷 3, 卷 18–20), with those gated some other way under
+ * 「看别的条件」. An entry with no condition at all is in no group: it is not
+ * waiting on anything, so it stays a plain row at the top of the block, where
+ * the author put it (a card's cast, with their portraits, sat under 「看别的条件」
+ * behind eighty chapters and a fold).
  *
  * Whether an entry is sent at a value is read with the engine's own
  * evaluator, so the groups and the preview say what play does.
@@ -89,6 +93,7 @@ export function gateGrouping(entries: readonly WorldEntry[], variables: readonly
   const alsoGated = new Set<string>();
   const byKey = new Map<string, GateGroup>();
   for (const e of entries) {
+    if (!(e.conditions ?? []).length) continue;
     const mine = (e.conditions ?? []).filter((c) => c.variableId === variableId);
     const others = (e.conditions ?? []).length - mine.length;
     let on: boolean[] | null = null;

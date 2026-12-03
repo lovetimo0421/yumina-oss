@@ -21,13 +21,16 @@ import {
 export const liveCanonRoutes = new Hono<AppEnv>();
 liveCanonRoutes.use("/*", authMiddleware);
 
-const primitiveValue = z.union([
+const stateValue = z.union([
   z.number().finite(),
   z.string().max(500),
   z.boolean(),
+  // A structured (json) variable: a list or a record; its shape and size are checked in the service.
+  z.array(z.unknown()),
+  z.record(z.unknown()),
 ]);
 const stateBodySchema = z.object({
-  updates: z.record(primitiveValue),
+  updates: z.record(stateValue),
 }).refine((body) => Object.keys(body.updates).length <= 25, "Too many state changes");
 const loreFields = {
   name: z.string().trim().min(1).max(120),
@@ -62,13 +65,14 @@ function cleanKeywords(keywords: string[]): string[] {
 
 type LiveCanonTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function lockAuthorGate(tx: LiveCanonTransaction, worldId: string): Promise<{ additionsAllowed: boolean }> {
+async function lockAuthorGate(tx: LiveCanonTransaction, worldId: string): Promise<{ additionsAllowed: boolean; allStateAllowed: boolean }> {
   const result = await tx.execute(
-    sql`SELECT allow_live_canon, allow_live_canon_additions FROM worlds WHERE id = ${worldId} FOR UPDATE`,
+    sql`SELECT allow_live_canon, allow_live_canon_additions, allow_live_canon_all_state FROM worlds WHERE id = ${worldId} FOR UPDATE`,
   );
   const row = result.rows[0] as {
     allow_live_canon?: boolean;
     allow_live_canon_additions?: boolean;
+    allow_live_canon_all_state?: boolean;
   } | undefined;
   if (!row?.allow_live_canon) {
     throw new LiveCanonError(
@@ -77,7 +81,10 @@ async function lockAuthorGate(tx: LiveCanonTransaction, worldId: string): Promis
       LIVE_CANON_DISABLED_MESSAGE,
     );
   }
-  return { additionsAllowed: row.allow_live_canon_additions === true };
+  return {
+    additionsAllowed: row.allow_live_canon_additions === true,
+    allStateAllowed: row.allow_live_canon_all_state === true,
+  };
 }
 
 async function assertLoreCapacityInTransaction(
@@ -119,14 +126,16 @@ liveCanonRoutes.patch("/:sessionId/live-canon/state", async (c) => {
     const updated = await db.transaction(async (tx) => {
       // Lock the author gate before the session row. World settings writers
       // lock the same row, so closing the gate cannot cross this write.
-      await lockAuthorGate(tx, ctx.worldId);
+      // What the author opens is read under the same lock, so a switch turned
+      // off a moment ago is the one this write obeys.
+      const gate = await lockAuthorGate(tx, ctx.worldId);
       const [locked] = await tx
         .select({ state: playSessions.state })
         .from(playSessions)
         .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)))
         .for("update");
       if (!locked) throw new LiveCanonError("LIVE_CANON_NOT_FOUND", 404, "Session not found");
-      const state = applyLiveCanonStateUpdates(ctx, locked.state, parsed.data.updates);
+      const state = applyLiveCanonStateUpdates({ ...ctx, allowAllState: gate.allStateAllowed }, locked.state, parsed.data.updates);
       const [row] = await tx
         .update(playSessions)
         .set({ state: state as unknown as Record<string, unknown>, updatedAt: new Date() })

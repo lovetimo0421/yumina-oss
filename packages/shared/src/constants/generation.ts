@@ -162,11 +162,12 @@ export const SMART_IMAGE_MODELS = [
     resolutions: ["1K", "2K", "4K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9"] },
   // ── GPT Image (OpenAI). No resolution knob: these are sized by `quality`.
-  //    2.5's tiers sit one step below 2's, so Flare runs xhigh and Sunburst max. ──
-  { id: "openai/gpt-image-2.5-flare", key: "gptImage25Flare", family: "gptImage", name: "GPT Image 2.5 Flare", estimatedCostUsd: 0.075, resolution: undefined, quality: "xhigh", supportsSeed: false, supportsReference: true,
+  //    2.5's tiers sit one step below 2's, so Flare runs xhigh and Sunburst max. 2.6 (2026-11-04) replaced
+  //    2.5 on 2026-11-22: same token prices, Flare about half again as fast. ──
+  { id: "openai/gpt-image-2.6-flare", key: "gptImage26Flare", family: "gptImage", name: "GPT Image 2.6 Flare", estimatedCostUsd: 0.075, resolution: undefined, quality: "xhigh", supportsSeed: false, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"] },
-  { id: "openai/gpt-image-2.5-sunburst", key: "gptImage25Sunburst", family: "gptImage", name: "GPT Image 2.5 Sunburst", estimatedCostUsd: 0.17, resolution: undefined, quality: "max", supportsSeed: false, supportsReference: true,
+  { id: "openai/gpt-image-2.6-sunburst", key: "gptImage26Sunburst", family: "gptImage", name: "GPT Image 2.6 Sunburst", estimatedCostUsd: 0.17, resolution: undefined, quality: "max", supportsSeed: false, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"] },
   { id: "openai/gpt-image-2", key: "gptImage2", family: "gptImage", name: "GPT Image 2", estimatedCostUsd: 0.45, resolution: undefined, quality: "high", supportsSeed: false, supportsReference: true,
@@ -229,11 +230,9 @@ export const SMART_IMAGE_MODELS = [
   { id: "microsoft/mai-image-2.6", key: "maiImage26", family: "mai", name: "MAI-Image 2.6", estimatedCostUsd: 0.035, resolution: undefined, quality: undefined, supportsSeed: false, supportsReference: true,
     resolutions: [],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"] },
-  // ── MiniMax. H3 Image (2026-11-03) via OpenRouter: the fastest and the cheapest 4K here, measured
-  //    2026-11-10 at $0.022 (2K) / $0.035 (4K), 12–20 s. 1K costs the same as 2K, so it is not offered. ──
-  { id: "minimax/minimax-h3-image", key: "minimaxH3Image", family: "minimax", name: "MiniMax H3 Image", estimatedCostUsd: 0.03, resolution: "2K", quality: undefined, supportsSeed: false, supportsReference: true,
-    resolutions: ["2K", "4K"],
-    aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
+  // MiniMax H3 Image was taken down 2026-11-22: OpenRouter now serves it only with the caller's own MiniMax
+  // key ("the Minimax endpoint is BYOK-only", 404), its last good run was 11-20, and 14 of 19 runs that week
+  // were content-filtered.
   { id: "tencent/hy-image-v3.5-preview", key: "hunyuan35", family: "hunyuan", name: "HunyuanImage 3.5", estimatedCostUsd: 0.025, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["1K", "2K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "2:1", "1:2", "4:1", "1:4"] },
@@ -257,7 +256,6 @@ export const SMART_IMAGE_FAMILY_INFO: Record<SmartImageFamily, { name: string; m
   krea: { name: "Krea", maker: "Krea" },
   mai: { name: "MAI-Image", maker: "Microsoft" },
   hunyuan: { name: "HunyuanImage", maker: "Tencent" },
-  minimax: { name: "MiniMax", maker: "MiniMax" },
 };
 
 export const SMART_IMAGE_FAMILIES = [...new Set(SMART_IMAGE_MODELS.map(model => model.family))] as SmartImageFamily[];
@@ -267,7 +265,30 @@ export const SMART_IMAGE_MODEL_IDS = SMART_IMAGE_MODELS.map(model => model.id) a
  *  outside AI may still name them, and each is read as its replacement. */
 export const SMART_IMAGE_MODEL_ALIASES: Readonly<Record<string, SmartImageModelId>> = {
   "ideogram/ideogram-4-5": "ideogram/ideogram-4-6",
+  "openai/gpt-image-2.5-flare": "openai/gpt-image-2.6-flare",
+  "openai/gpt-image-2.5-sunburst": "openai/gpt-image-2.6-sunburst",
 };
+/** Taken down from the pickers because they mostly fail (why, with the numbers; a model few use stays listed), like VideoModelSpec.retired: kept in SMART_IMAGE_MODELS so
+ *  past pictures still name their model, never offered again. A saved draft, an "again", a recipe or an outside AI
+ *  that still names one is drawn with `replacedBy` (priced as that model). Prod numbers are all-time runs to
+ *  2026-11-27, cancelled runs left out. */
+export const RETIRED_SMART_IMAGE_MODELS: Readonly<Partial<Record<SmartImageModelId, { why: string; replacedBy: SmartImageModelId }>>> = {
+  "black-forest-labs/flux.2-pro": { why: "2026-11-27: 35 of 43 runs refused by Black Forest Labs' content filter (81%)", replacedBy: "black-forest-labs/flux-3-image" },
+  "microsoft/mai-image-2.6": { why: "2026-11-27: 22 of 26 runs refused by Azure's content filter (85%)", replacedBy: "tencent/hy-image-v3.5-preview" },
+  "xai/grok-imagine-image": { why: "2026-11-27: 20 of 27 runs refused by the content filter (74%); Grok Imagine 2.0 stays", replacedBy: "x-ai/grok-imagine-image-2.0" },
+  "wan/wan2.5-t2i-preview": { why: "2026-11-27: 11 of 16 runs failed (69%), mostly the content filter; 7 runs in 30 days", replacedBy: "tencent/hy-image-v3.5-preview" },
+  "luma_2/uni-1": { why: "2026-11-27: 12 of 21 runs failed (57%, 8 of the last 10); Uni-1 Max stays", replacedBy: "luma_2/uni-1-max" },
+};
+/** Taken down from the pickers (see RETIRED_SMART_IMAGE_MODELS). */
+export function smartImageRetired(id: string | undefined): boolean {
+  return id !== undefined && canonicalSmartImageModelId(id) in RETIRED_SMART_IMAGE_MODELS;
+}
+/** The model a request naming `id` is drawn with: a replaced id's replacement, a retired model's stand-in. */
+export function smartImageServedModelId<T extends string | undefined>(id: T): T | SmartImageModelId {
+  const canonical = canonicalSmartImageModelId(id);
+  return canonical !== undefined && canonical in RETIRED_SMART_IMAGE_MODELS
+    ? RETIRED_SMART_IMAGE_MODELS[canonical as SmartImageModelId]!.replacedBy : canonical;
+}
 /** The id as it is listed today (a replaced model's id becomes its replacement's); anything else unchanged. */
 export function canonicalSmartImageModelId<T extends string | undefined>(id: T): T | SmartImageModelId {
   return id !== undefined && id in SMART_IMAGE_MODEL_ALIASES ? SMART_IMAGE_MODEL_ALIASES[id]! : id;
@@ -285,9 +306,8 @@ const SMART_IMAGE_MULTI_REFERENCES: Partial<Record<string, number>> = {
   "bytedance-seed/seedream-5-0-flash": 4, "bytedance-seed/seedream-5-0-lite": 4, "bytedance-seed/seedream-5-0-pro": 4,
   "bytedance-seed/seedream-5-5": 4,
   "google/gemini-nano-banana-2.1": 4, "google/gemini-3.1-flash-image": 4, "google/gemini-3-pro-image": 4,
-  "openai/gpt-image-2.5-flare": 4, "openai/gpt-image-2.5-sunburst": 4, "openai/gpt-image-2": 4,
+  "openai/gpt-image-2.6-flare": 4, "openai/gpt-image-2.6-sunburst": 4, "openai/gpt-image-2": 4,
   "black-forest-labs/flux.2-pro": 4, "black-forest-labs/flux.2-max": 4,
-  "minimax/minimax-h3-image": 4,
 };
 
 /** How many reference pictures this model takes: 0 when none, 1 for most, up to 4 for the families above. */
@@ -335,6 +355,8 @@ export type SmartImageParams = {
   resolution?: SmartImageResolution;
   batchSize: number;
   seed?: number;
+  /** 表情全套: also land each panel of the sheet as its own picture (server grid-split.ts). */
+  split?: "grid";
 };
 
 export type GenerationJobStatus =
@@ -727,6 +749,8 @@ export const GENERATION_ERROR_CODES = [
   "SUBMIT_FAILED",
   /** Cancelled by the user. */
   "CANCELLED",
+  /** A live character's picture has the eyes drawn shut: nothing to blink or look with (open eyes can be drawn on it). */
+  "PICTURE_EYES_CLOSED",
   /** Anything else. */
   "INTERNAL",
 ] as const;

@@ -24,6 +24,20 @@
  *
  * The 画布 pill, the split workspace and the pane headers of the earlier
  * phone shell are gone: they described a desktop that is not here.
+ *
+ * 11/26: one frame, three layers, as on a wide screen: the painting, the
+ * board, glass chrome. The top bar is the card: back, its name with the saved
+ * tick, Play, ⋯. Everything else the bar and its dropdown held (the surface
+ * switch, publishing, languages, people, undo, search, view, panels, versions,
+ * the guides, import, packs, simple mode) is a sheet from the bottom behind ⋯
+ * (phone-sheet.tsx). The bottom bar is the thumb's: the assistant's field,
+ * and ＋ for what goes on the board and Make (phone-add-sheet.tsx). Nothing
+ * floats over the blocks. Styles: styles/studio-phone.css.
+ *
+ * 11/27: the bar reads the way the List editor's does, field then the one gold
+ * ＋ at the right under the thumb. ⋯ is ordered by how often it is needed:
+ * the two views and publishing, undo and finding, the card's own (languages,
+ * people, versions), places, help, and what is rare last.
  */
 import { CollabBar } from "@/features/collab/collab-bar";
 import { COLLAB_GOTO_SECTION_EVENT } from "@/features/collab/collab-store";
@@ -34,6 +48,7 @@ import { VariantTabBar } from "@/features/editor/variant-tab-bar";
 import { changeReviewTitle, type ReviewPart } from "./components/change-review";
 import { ChangeReviewBody } from "./components/change-review-view";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "@tanstack/react-router";
 import { importWithChunkRecovery } from "@/lib/stale-chunk-reload";
 import { DOCS_URLS } from "@/lib/docs-urls";
@@ -45,26 +60,30 @@ import {
   BookOpen,
   Check,
   Download,
+  Ellipsis,
+  Eye,
   GraduationCap,
   History,
+  Languages,
   LayoutGrid,
-  MoreVertical,
+  Maximize,
+  Package,
+  Workflow,
   Play,
+  Plug,
+  Plus,
   Redo2,
+  Search,
+  Send,
   SlidersHorizontal,
   Square,
   Undo2,
   Upload,
-  X,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
+import { PhonePrimarySlot } from "@/features/editor/components/phone-chrome";
 import { cn } from "@/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { generatedInterfaceUnsaved, useEditorStore } from "@/stores/editor";
 import { useWorldsStore } from "@/stores/worlds";
 import { useStudioStore } from "@/stores/studio";
@@ -117,6 +136,13 @@ import { PhoneAssistantSheet, SHEET_PEEK_H, type SheetState } from "./phone-assi
 import { AiPresenceLayer } from "./ai-presence";
 import { useAgentPresence } from "./lib/agent-presence";
 import { SaveStatus } from "@/features/editor/save-status";
+import { PhoneProxyRow as ProxyRow, PhoneSheet, PhoneSheetGroup, PhoneSheetRow } from "./phone-sheet";
+import { PhoneAddSheet } from "./phone-add-sheet";
+import type { PhoneBoardTools } from "./phone-board-tools";
+import { TemplateBlanksChip } from "./components/template-blanks-chip";
+import { ConnectAiDialog } from "./components/connect-ai-dialog";
+import { useBodyClass } from "./lib/body-class";
+import { useStudioDialogTags } from "./lib/dialog-scope";
 
 const VersionHistoryDialog = lazy(() => importWithChunkRecovery(() => import("../editor/version-history-dialog")).then(m => ({ default: m.VersionHistoryDialog })));
 
@@ -400,17 +426,15 @@ function MobilePanelRenderer({ panelId }: { panelId: MobileStudioPanelId }) {
   return <Component {...({} as IDockviewPanelProps)} />;
 }
 
-/** ⋮ → 面板: every panel, a page each, grouped like the desktop menu.
- *  A sheet from the bottom, under the thumb that opened it. */
-function MorePanelsSheet({
-  open,
-  currentPanel,
-  onClose,
-  onSelect,
-}: {
-  open: boolean;
+/** A panel's mark, for its page's header. */
+const PANEL_ICONS = new Map<string, LucideIcon>(PANEL_MENU_GROUPS.flatMap(group => group.items.map(item => [item.id, item.icon] as const)));
+PANEL_ICONS.set("marketplace", Package);
+PANEL_ICONS.set("packs", Package);
+
+/** ⋯ → 面板: every panel, a page each, grouped like the desktop menu. A page
+ *  of the ⋯ sheet, under the thumb that opened it. */
+function PanelsList({ currentPanel, onSelect }: {
   currentPanel: MobileStudioPanelId;
-  onClose: () => void;
   onSelect: (panelId: MobileStudioPanelId) => void;
 }) {
   const { t } = useTranslation("editor");
@@ -423,64 +447,29 @@ function MorePanelsSheet({
     })).filter(group => group.items.length > 0)
   ), []);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end modal-backdrop"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-3rem)] w-full flex-col overflow-hidden rounded-t-3xl border-t border-border bg-background shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">
-          <div className="text-sm font-semibold text-foreground">{t("studio.mobile.choosePanel")}</div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="hover-surface inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground"
-            aria-label={t("action.close", { ns: "common", defaultValue: "Close" })}
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <>
+      {groups.map(group => (
+        <div key={group.labelKey}>
+          <div className="phone-sheet-label">{t(group.labelKey as never)}</div>
+          <PhoneSheetGroup>
+            {group.items.map(item => (
+              <PhoneSheetRow
+                key={item.id}
+                icon={item.icon}
+                label={t(item.labelKey as never)}
+                onClick={() => onSelect(item.id)}
+                trailing={item.id === currentPanel ? <Check className="h-4 w-4 shrink-0 opacity-70" /> : undefined}
+                data-phone-panel-pick={item.id}
+              />
+            ))}
+          </PhoneSheetGroup>
         </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pt-1">
-          {groups.map(group => (
-            <div key={group.labelKey} className="space-y-2">
-              <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/60">
-                {t(group.labelKey as never)}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {group.items.map(item => {
-                  const Icon = item.icon;
-                  const active = item.id === currentPanel;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onSelect(item.id)}
-                      className={cn(
-                        "flex min-h-12 items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition",
-                        active
-                          ? "border-primary/60 bg-primary/10 text-foreground"
-                          : "border-border/60 bg-card/40 text-muted-foreground active:bg-accent",
-                      )}
-                    >
-                      <Icon className={cn("h-4 w-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{t(item.labelKey as never)}</span>
-                      {active && <Check className="h-4 w-4 shrink-0 text-primary" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+      ))}
+    </>
   );
 }
+
 
 function MobileReviewDiff({
   original,
@@ -494,7 +483,7 @@ function MobileReviewDiff({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-muted/30 px-3 py-2 text-[11px] font-semibold">
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-3 py-2 text-[12px] font-semibold">
         <span className="inline-flex items-center gap-1 rounded-full bg-lime-400 px-2 py-1 font-semibold text-black">
           <span className="font-mono">+</span>
           {t("studio.mobile.addedText")}
@@ -504,8 +493,8 @@ function MobileReviewDiff({
           {t("studio.mobile.deletedText")}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-background">
-        <div className="min-h-full whitespace-pre-wrap break-words px-3 py-3 font-mono text-[11px] leading-6 text-muted-foreground">
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="min-h-full whitespace-pre-wrap break-words px-4 py-3 font-mono text-[13px] leading-6 text-muted-foreground">
           {tokens.map((token, index) => (
             <span
               key={`${token.type}-${index}`}
@@ -536,28 +525,24 @@ function MobileReviewFrame({
   const { t } = useTranslation("editor");
 
   return (
-    <section className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-2">
+    <section className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="phone-page-head">
         <button
           type="button"
           onClick={onBackToAgent}
-          className="hover-surface inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground"
+          className="phone-round"
           title={t("studio.mobile.backToAgent")}
           aria-label={t("studio.mobile.backToAgent")}
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
-            {t("studio.mobile.reviewMode")}
-          </div>
-          <div className="truncate text-xs font-semibold text-foreground">
-            {review.title}
-          </div>
+          <div className="truncate text-[16px] font-semibold text-foreground">{review.title}</div>
+          <div className="truncate text-[12px] text-muted-foreground">{t("studio.mobile.reviewMode")}</div>
         </div>
       </div>
       {loading ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-background p-6 text-xs text-muted-foreground">
+        <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-[13px] text-muted-foreground">
           {t("studio.proposal.compareLoading")}
         </div>
       ) : (
@@ -574,7 +559,7 @@ function MobileReviewFrame({
   );
 }
 
-export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) {
+export function MobileStudioShell({ guest, onOpenCanvas }: { guest?: GuestStudioExits; onOpenCanvas?: () => void } = {}) {
   // On a card someone shared with them: publishing needs the creator's leave,
   // and taking a copy of the card stays the creator's call.
   const cardAccess = useEditorStore(s => s.access);
@@ -607,7 +592,17 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
   const [boardPageOpen, setBoardPageOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetState>("peek");
   useAgentPresence();
-  const [moreOpen, setMoreOpen] = useState(false);
+  // The Studio's dialogs, menus and toasts are glass on a phone too (styles/studio-dialogs.css).
+  useBodyClass("in-studio");
+  useStudioDialogTags();
+  /** ⋯: shut, or the page of it that is showing. */
+  const [menu, setMenu] = useState<null | "main" | "view" | "panels">(null);
+  const setMoreOpen = useCallback((open: boolean) => setMenu(open ? "panels" : null), []);
+  const [addOpen, setAddOpen] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
+  const [outsideAiOpen, setOutsideAiOpen] = useState(false);
+  /** The board's own handlers, for the two sheets (set by the board each time it draws). */
+  const boardTools = useRef<PhoneBoardTools | null>(null);
   const [reviewPayload, setReviewPayload] = useState<MobileReviewPayload | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -618,8 +613,10 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
 
   // One place every panel change goes through: the studio store's mode
   // follows the playtest tab, and a change under review is dismissed.
+  const [pagePrimary, setPagePrimary] = useState<HTMLElement | null>(null);
   const showPanel = useCallback((panelId: MobileStudioPanelId) => {
     setMoreOpen(false);
+    setAddOpen(false);
     setReviewPayload(null);
     setReviewLoading(false);
     // The assistant and the playtest need a saved card a guest cannot have yet.
@@ -628,7 +625,7 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
     if (panelId === "playtest") { setMode("playtest"); return; }
     setActivePanel(panelId);
     setMode("edit");
-  }, [setMode, guest, requireAuth]);
+  }, [setMode, guest, requireAuth, setMoreOpen]);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -642,7 +639,7 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
     const wanted = takeRequestedPanel(isMobileStudioPanelId);
     setActivePanel(wanted && isMobileStudioPanelId(wanted) && !NOT_A_PAGE.has(wanted) ? wanted : "board");
     if (wanted === "ai-chat") setSheet("open");
-  }, [serverWorldId]);
+  }, [serverWorldId, setMoreOpen]);
 
   // The assistant can start a playtest of its own; the screen follows it.
   useEffect(() => {
@@ -740,7 +737,7 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
     };
     window.addEventListener("yumina:studio-mobile-review", handler);
     return () => window.removeEventListener("yumina:studio-mobile-review", handler);
-  }, [apiBase, serverWorldId, t]);
+  }, [apiBase, serverWorldId, t, setMoreOpen]);
 
   // A request written for the assistant elsewhere (「让创作助手翻译成 English」)
   // has to land in a visible composer. On a phone the assistant is a panel
@@ -825,194 +822,96 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
     }
   };
 
+  // The bar's own height (the notch's inset included): the board starts under
+  // it, and a page or a playtest covers it.
+  const barRef = useRef<HTMLElement>(null);
+  const [barH, setBarH] = useState(52);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setBarH(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const covered = inPage || isPlaytest || reviewing;
+  const barShown = !guest && !onPage && !reviewing && (!isPlaytest || aiPlaying);
+  // The tutorial card stands clear of the bottom bar while the bar is there (styles/studio-phone.css).
+  useBodyClass("phone-studio-bar", barShown && sheet === "peek");
+  const shownName = isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name;
+  const namePlaceholder = t("shell.namePlaceholder", { defaultValue: "Untitled" });
+  const tools = boardTools.current;
+  const closeMenu = () => setMenu(null);
+  /** Shut the sheet, then do it: what it opens stands where the sheet was. */
+  const pick = (fn: () => void) => () => { setMenu(null); fn(); };
+  const openSearch = () => {
+    // The row and the cursor inside the tap, or a phone keeps its keyboard down.
+    flushSync(() => { setMenu(null); setFinderOpen(true); });
+    boardTools.current?.search();
+  };
+  const PanelIcon = PANEL_ICONS.get(activePanel);
+
   return (
-    <div className="mobile-studio-shell flex h-full min-h-0 w-full flex-col overflow-hidden overscroll-none bg-background">
-      <header
-        className={cn(
-          "flex shrink-0 flex-col border-b px-1.5 pb-1.5 pt-[calc(env(safe-area-inset-top)+0.375rem)] transition-colors",
-          isPlaytest ? "border-emerald-500/40 bg-emerald-950/10" : "border-border bg-background/95",
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={backToLibrary}
-            className="hover-surface inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground"
-            title={t(inPage ? "studio.mobile.tabCanvas" : "studio.backToLibrary")}
-            aria-label={t(inPage ? "studio.mobile.tabCanvas" : "studio.backToLibrary")}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <input
-            type="text"
-            data-onboarding="name"
-            value={isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name}
-            onChange={(e) => setField("name", e.target.value)}
-            placeholder={t("shell.namePlaceholder", { defaultValue: "Untitled" })}
-            readOnly={readOnlyInspect}
-            className={cn(
-              "h-9 min-w-0 flex-1 truncate rounded-lg bg-transparent px-1 text-[15px] font-semibold text-foreground placeholder:text-muted-foreground/55 focus:outline-none",
-              isPlaceholderCardName(worldDraft.name) && !readOnlyInspect && "ring-1 ring-amber-400/40",
-            )}
-          />
-          <VariantTabBar header readOnly={readOnlyInspect} destination="/app/studio/$worldId" />
-          {/* Who else is here, and inviting people. */}
-          <CollabBar compact />
-          {/* Studio, on — the same pill as the 完整 editor's, which turns it
-              on. Off is the way back to 完整; 简单模式 is in ⋮. */}
-          <VisualSurfaceSwitch
-            on
-            surface="studio"
-            compact
-            className="h-8 gap-1.5 rounded-lg px-2"
-            onToggle={() => leaveStudio("classic")}
-          />
-
-          {/* 试玩: the card running, over the board; 停止 comes back to it. */}
-          <button
-            type="button"
-            data-onboarding="playtest"
-            title={t(isPlaytest ? "studio.stopPlay" : "studio.play")}
-            onClick={() => {
-              if (guest && !isPlaytest) { requireAuth("create worlds"); return; }
-              setMode(isPlaytest ? "edit" : "playtest");
-            }}
-            className={cn(
-              "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-colors",
-              isPlaytest ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" : "border-emerald-500/40 text-emerald-300 active:bg-emerald-500/10",
-            )}
-          >
-            {isPlaytest ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3.5 w-3.5" />}
-            <span className="sr-only">{t(isPlaytest ? "studio.stopPlay" : "studio.play")}</span>
-          </button>
-          {!readOnlyInspect && (
-            <SaveStatus onSave={handleSave} data-onboarding="save" iconOnly />
-          )}
-          {/* Publish + review state in one control (green when live & clean;
-              otherwise shows the state + opens a popover with the action). */}
-          {!readOnlyInspect && canPublishCard && features.publishing && (
-            <ReviewStateControl onPublish={handlePublishClick} size="sm" compact className="max-[480px]:px-2.5" disabled={saving || !serverWorldId} />
-          )}
-          {!readOnlyInspect && ownsCard && !features.publishing && (
-            <ExportCardMenu worldId={serverWorldId} size="sm" disabled={saving || !serverWorldId} />
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="hover-surface inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-xl text-muted-foreground"
-                title={t("studio.moreActions")}
-                aria-label={t("studio.moreActions")}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onClick={() => setMoreOpen(true)} className="min-h-11 gap-2 text-xs" data-phone-panels="">
-                <LayoutGrid className="h-3.5 w-3.5 text-muted-foreground" />
-                {t("studio.mobile.panels")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              {/* The desktop strings carry their shortcut; a phone has no Ctrl. */}
-              <DropdownMenuItem onClick={undo} disabled={!canUndo} className="min-h-11 gap-2 text-xs">
-                <Undo2 className="h-3.5 w-3.5 text-muted-foreground" />
-                {withoutShortcut(t("studio.undo"))}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={redo} disabled={!canRedo} className="min-h-11 gap-2 text-xs">
-                <Redo2 className="h-3.5 w-3.5 text-muted-foreground" />
-                {withoutShortcut(t("studio.redo"))}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={() => window.dispatchEvent(new Event(LEARNING_OPEN_EVENT))}
-                className="min-h-11 gap-2 text-xs"
-                data-learning="help"
-              >
-                <GraduationCap className="h-3.5 w-3.5 text-muted-foreground" />
-                {tLearning("help")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => window.open(DOCS_URLS.canvas, "_blank", "noopener,noreferrer")}
-                className="min-h-11 gap-2 text-xs"
-                data-studio-docs=""
-              >
-                <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
-                {t("shell.creatorGuide")}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => setShowVersionHistory(true)}
-                disabled={!serverWorldId || readOnlyInspect}
-                className="min-h-11 gap-2 text-xs"
-              >
-                <History className="h-3.5 w-3.5 text-muted-foreground" />
-                {t("versionHistory.menuItem")}
-              </DropdownMenuItem>
-              {features.bundles && (
-                <>
-                  {/* 资源市场 is the box on the board's toolbar; here it was a second door. */}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => setShowImportModal(true)} className="min-h-11 gap-2 text-xs">
-                    <Download className="h-3.5 w-3.5 text-muted-foreground" />
-                    {t("studio.importBundle")}
-                  </DropdownMenuItem>
-                  {/* A resource pack is the author's to hand out. */}
-                  {ownsCard && (
-                    <DropdownMenuItem onClick={() => setShowBundleCreator(true)} className="min-h-11 gap-2 text-xs">
-                      <Upload className="h-3.5 w-3.5 text-muted-foreground" />
-                      {t("studio.exportBundle")}
-                    </DropdownMenuItem>
-                  )}
-                </>
-              )}
-              {serverWorldId && !readOnlyInspect && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={switchToSimple} className="min-h-11 gap-2 text-xs" data-editor-menu-mode="simple">
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
-                    {t("shell.menuSimpleMode")}
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </header>
-
-      <VariantTranslateBanner />
-
-      <main className="relative min-h-0 flex-1 overflow-hidden">
+    <div className="mobile-studio-shell studio-desk relative h-full min-h-0 w-full overflow-hidden overscroll-none bg-background" data-phone-covered={covered || undefined}>
+      <main className="absolute inset-0 overflow-hidden">
         {/* The board, always mounted: every page below stands over it, so
-            coming back finds it where it was. */}
-        <MobileBoard bottomInset={guest ? 0 : SHEET_PEEK_H} backRef={boardBack} onPageChange={setBoardPageOpen} />
+            coming back finds it where it was. Under a page it is inert, as the
+            wide screen's board is: a menu on the page (the Atelier's kind, a
+            model picker) turns the body's pointer events off while it is open,
+            and the board's blocks, which keep theirs, caught the tap and
+            opened their own page instead (Player interface, Lorebook).
+            The same under the ⋯ and + sheets: Publish and Languages open a
+            menu from the sheet, the body's pointer events go off, and a tap
+            on the menu's arrow fell through the sheet onto the block under
+            it (brad, 12/1: code, chat style, variables opened behind). */}
+        <div className="contents" inert={onPage || menu !== null || addOpen || undefined}>
+          <MobileBoard
+            topInset={barH}
+            bottomInset={guest ? 0 : SHEET_PEEK_H}
+            backRef={boardBack}
+            onPageChange={setBoardPageOpen}
+            tools={boardTools}
+            finderOpen={finderOpen}
+            onFinderClose={() => setFinderOpen(false)}
+          />
+        </div>
 
         {onPage && (
-          <section className="absolute inset-0 z-30 flex min-h-0 flex-col bg-background" data-phone-panel-page={activePanel}>
-            <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-1.5">
+          <section className="phone-page absolute inset-0 z-30 flex min-h-0 flex-col" data-phone-panel-page={activePanel}>
+            <div className="phone-page-head">
               <button
                 type="button"
                 onClick={() => setActivePanel("board")}
-                className="hover-surface inline-flex h-9 items-center gap-1.5 rounded-xl px-2 text-xs font-medium text-muted-foreground"
+                className="phone-round"
+                title={t("studio.mobile.tabCanvas")}
+                aria-label={t("studio.mobile.tabCanvas")}
               >
-                <ArrowLeft className="h-4 w-4" />
-                {t("studio.mobile.tabCanvas")}
+                <ArrowLeft className="h-5 w-5" />
               </button>
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{t(MOBILE_PANEL_LABEL_KEYS[activePanel] as never)}</span>
+              {PanelIcon && <PanelIcon className="h-5 w-5 shrink-0 opacity-60" />}
+              <span className="min-w-0 flex-1 truncate text-[16px] font-semibold text-foreground">{t(MOBILE_PANEL_LABEL_KEYS[activePanel] as never)}</span>
+              {/* The page's one add action, in the same place on every page: its header's right end (the
+                  List editor keeps it in its bottom bar; here the bar is the board's). */}
+              <span ref={setPagePrimary} className="phone-page-primary" />
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <MobilePanelRenderer panelId={activePanel} />
+            {/* studio-section-surface: styles/studio-sections.css dresses the section inside. */}
+            <div className="studio-section-surface flex min-h-0 flex-1 flex-col overflow-hidden">
+              <PhonePrimarySlot target={pagePrimary}>
+                <MobilePanelRenderer panelId={activePanel} />
+              </PhonePrimarySlot>
             </div>
           </section>
         )}
 
         {/* A playtest is the player's screen across the whole frame. */}
         {isPlaytest && (
-          <section className="absolute inset-0 z-30 flex min-h-0 flex-col bg-background" data-phone-playtest="">
+          <section className="phone-play absolute inset-0 z-30 flex min-h-0 flex-col" data-phone-playtest="">
             <PlaytestPanel {...({} as IDockviewPanelProps)} />
           </section>
         )}
 
         {reviewing && reviewPayload && (
-          <div className="absolute inset-0 z-40 flex min-h-0 flex-col bg-background">
+          <div className="phone-page absolute inset-0 z-40 flex min-h-0 flex-col">
             <MobileReviewFrame
               review={reviewPayload}
               loading={reviewLoading}
@@ -1021,18 +920,227 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
           </div>
         )}
 
-        <PhoneAssistantSheet state={sheet} onState={setSheet} hidden={!!guest || onPage || reviewing || (isPlaytest && !aiPlaying)}>
+        <PhoneAssistantSheet
+          state={sheet}
+          onState={setSheet}
+          hidden={!barShown}
+          trailing={!boardPageOpen && (
+            <>
+              <TemplateBlanksChip className="phone-blanks" />
+              {/* The screen's one gold thing: add to the board, or make. Bottom right, under the thumb. */}
+              {!readOnlyInspect && (
+                <button
+                  type="button"
+                  data-phone-add-open=""
+                  onClick={() => setAddOpen(true)}
+                  className="phone-plus"
+                  title={t("blueprint.menu.add")}
+                  aria-label={t("blueprint.menu.add")}
+                >
+                  <Plus className="h-6 w-6" strokeWidth={2.25} />
+                </button>
+              )}
+            </>
+          )}
+        >
           <AiChatPanel {...({} as IDockviewPanelProps)} />
         </PhoneAssistantSheet>
       </main>
+
+      {/* The card: back, its name and whether it is saved, Play, and ⋯ for the rest. */}
+      <header ref={barRef} className={cn("phone-topbar absolute inset-x-0 top-0 z-20", covered && "invisible")}>
+        <div className="phone-topbar-row">
+          <button
+            type="button"
+            onClick={backToLibrary}
+            className="phone-round"
+            title={t(inPage ? "studio.mobile.tabCanvas" : "studio.backToLibrary")}
+            aria-label={t(inPage ? "studio.mobile.tabCanvas" : "studio.backToLibrary")}
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <label className={cn("phone-name", !shownName && !readOnlyInspect && "phone-name-unset")}>
+            <span aria-hidden>{shownName || namePlaceholder}</span>
+            <input
+              type="text"
+              data-onboarding="name"
+              value={shownName}
+              onChange={(e) => setField("name", e.target.value)}
+              placeholder={namePlaceholder}
+              aria-label={namePlaceholder}
+              readOnly={readOnlyInspect}
+            />
+          </label>
+          {!readOnlyInspect && (
+            <SaveStatus onSave={handleSave} data-onboarding="save" iconOnly className="phone-saved" />
+          )}
+          <span className="min-w-1 flex-1" />
+          {/* 试玩: the card running, over the board; 停止 comes back to it. */}
+          <button
+            type="button"
+            data-onboarding="playtest"
+            title={t(isPlaytest ? "studio.stopPlay" : "studio.play")}
+            aria-label={t(isPlaytest ? "studio.stopPlay" : "studio.play")}
+            onClick={() => {
+              if (guest && !isPlaytest) { requireAuth("create worlds"); return; }
+              setMode(isPlaytest ? "edit" : "playtest");
+            }}
+            className="phone-round phone-play-btn"
+          >
+            {isPlaytest ? <Square className="h-4 w-4 fill-current" /> : <Play className="h-[18px] w-[18px] translate-x-px fill-current" />}
+          </button>
+          <button
+            type="button"
+            data-phone-more-open=""
+            onClick={() => setMenu("main")}
+            className="phone-round phone-more-btn"
+            title={t("studio.moreActions")}
+            aria-label={t("studio.moreActions")}
+            aria-haspopup="dialog"
+            aria-expanded={menu !== null}
+          >
+            <Ellipsis className="h-5 w-5" />
+          </button>
+        </div>
+        <VariantTranslateBanner />
+      </header>
       <AiPresenceLayer />
 
-      <MorePanelsSheet
-        open={moreOpen}
-        currentPanel={activePanel}
-        onClose={() => setMoreOpen(false)}
-        onSelect={showPanel}
+      {/* ⋯: everything about the card that is not its name or Play. */}
+      <PhoneSheet
+        open={menu !== null}
+        onClose={closeMenu}
+        name="more"
+        title={menu === "view" ? String(t("blueprint.view.menu")) : menu === "panels" ? String(t("studio.mobile.panels")) : undefined}
+        onBack={menu === "view" || menu === "panels" ? () => setMenu("main") : undefined}
+        backLabel={String(t("studio.moreActions"))}
+      >
+        {menu === "panels" && <PanelsList currentPanel={activePanel} onSelect={showPanel} />}
+        {menu === "view" && (
+          <PhoneSheetGroup>
+            <PhoneSheetRow icon={Maximize} label={t("blueprint.fitView")} onClick={pick(() => tools?.fit())} data-learn="fit" />
+            {(tools?.view ?? []).map(item => (
+              <PhoneSheetRow
+                key={item.key}
+                icon={item.icon}
+                label={item.label}
+                on={item.on}
+                data-phone-view={item.key}
+                onClick={pick(() => {
+                  item.run();
+                  // Every line shown: its legend hangs from the board's own row, and leaves with the lines.
+                  if (item.key === "wires") setFinderOpen(!item.on);
+                })}
+              />
+            ))}
+            {/* The wide screen's canvas, on this phone: one more way to look at the card. */}
+            {onOpenCanvas && (
+              <PhoneSheetRow icon={Workflow} label={t("studio.mobile.canvasBeta")} onClick={pick(onOpenCanvas)} data-mobile-canvas-entry="" />
+            )}
+          </PhoneSheetGroup>
+        )}
+        {menu === "main" && (
+          <>
+            {/* Two views of the same card, the one you are in lit. */}
+            <VisualSurfaceSwitch
+              on
+              surface="canvas"
+              intro={false}
+              className="phone-surface"
+              onToggle={() => { setMenu(null); leaveStudio("classic"); }}
+            />
+            {!readOnlyInspect && canPublishCard && features.publishing && (
+              // One row: what it is at the left, where the card stands at the right; a tap opens the rest.
+              <ProxyRow icon={Send} label={String(t("shell.publish", "Publish"))} data-learn="publish" data-phone-publish="">
+                <ReviewStateControl onPublish={() => { setMenu(null); void handlePublishClick(); }} size="sm" disabled={saving || !serverWorldId} />
+              </ProxyRow>
+            )}
+            {!readOnlyInspect && ownsCard && !features.publishing && (
+              <ProxyRow icon={Upload} label={String(t("shell.exportCard", { defaultValue: "Export card" }))} data-phone-publish="">
+                <ExportCardMenu worldId={serverWorldId} size="sm" disabled={saving || !serverWorldId} />
+              </ProxyRow>
+            )}
+
+            {/* What a hand reaches for mid-work: take it back, find it, see it differently. */}
+            <PhoneSheetGroup>
+              {/* The desktop strings carry their shortcut; a phone has no Ctrl. */}
+              <div className="phone-sheet-pair">
+                <PhoneSheetRow icon={Undo2} label={withoutShortcut(t("studio.undo"))} onClick={undo} disabled={!canUndo} data-studio-undo="" />
+                <PhoneSheetRow icon={Redo2} label={withoutShortcut(t("studio.redo"))} onClick={redo} disabled={!canRedo} />
+              </div>
+              {!readOnlyInspect && <PhoneSheetRow icon={Search} label={t("soundPicker.search")} onClick={openSearch} data-phone-search="" />}
+              <PhoneSheetRow icon={Eye} label={t("blueprint.view.menu")} onClick={() => setMenu("view")} more data-onboarding="connections" />
+            </PhoneSheetGroup>
+
+            {/* The card's own: its languages, who is on it, what it was. */}
+            <PhoneSheetGroup>
+              <ProxyRow icon={Languages} label={String(t("variantBar.languageVersions"))}>
+                <VariantTabBar header readOnly={readOnlyInspect} destination="/app/studio/$worldId" />
+              </ProxyRow>
+              {/* Who else is here, and inviting people. */}
+              {serverWorldId && cardAccess && (
+                <ProxyRow icon={Users} label={String(t("collab.share", "Share"))}>
+                  <CollabBar compact />
+                </ProxyRow>
+              )}
+              <PhoneSheetRow
+                icon={History}
+                label={t("versionHistory.menuItem")}
+                onClick={pick(() => setShowVersionHistory(true))}
+                disabled={!serverWorldId || readOnlyInspect}
+              />
+            </PhoneSheetGroup>
+
+            {/* Places. */}
+            <PhoneSheetGroup>
+              <PhoneSheetRow icon={LayoutGrid} label={t("studio.mobile.panels")} onClick={() => setMenu("panels")} more data-phone-panels="" />
+              {features.bundles && (
+                <PhoneSheetRow icon={Package} label={t("studio.panels.marketplace")} onClick={pick(() => showPanel("marketplace"))} more />
+              )}
+            </PhoneSheetGroup>
+
+            <PhoneSheetGroup>
+              <PhoneSheetRow icon={GraduationCap} label={tLearning("help")} onClick={pick(() => window.dispatchEvent(new Event(LEARNING_OPEN_EVENT)))} data-learning="help" />
+              <PhoneSheetRow
+                icon={BookOpen}
+                label={t("shell.creatorGuide")}
+                onClick={pick(() => window.open(DOCS_URLS.canvas, "_blank", "noopener,noreferrer"))}
+                data-studio-docs=""
+              />
+            </PhoneSheetGroup>
+
+            {/* Rare: another AI, packs in and out, the simple editor. */}
+            {((serverWorldId && ownsCard && !readOnlyInspect) || features.bundles || (serverWorldId && !readOnlyInspect)) && (
+              <PhoneSheetGroup>
+                {serverWorldId && ownsCard && !readOnlyInspect && (
+                  <PhoneSheetRow icon={Plug} label={t("studio.connectAi.menu")} onClick={pick(() => setOutsideAiOpen(true))} data-phone-connect-ai="" />
+                )}
+                {features.bundles && (
+                  <PhoneSheetRow icon={Download} label={t("studio.importBundle")} onClick={pick(() => setShowImportModal(true))} />
+                )}
+                {/* A resource pack is the author's to hand out. */}
+                {features.bundles && ownsCard && (
+                  <PhoneSheetRow icon={Upload} label={t("studio.exportBundle")} onClick={pick(() => setShowBundleCreator(true))} />
+                )}
+                {serverWorldId && !readOnlyInspect && (
+                  <PhoneSheetRow icon={SlidersHorizontal} label={t("shell.menuSimpleMode")} onClick={pick(switchToSimple)} data-editor-menu-mode="simple" />
+                )}
+              </PhoneSheetGroup>
+            )}
+          </>
+        )}
+      </PhoneSheet>
+
+      {/* ＋: what goes on the board, and Make. */}
+      <PhoneAddSheet
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        tools={addOpen ? tools : null}
+        market={features.bundles}
+        onMarket={() => showPanel("marketplace")}
+        onAtelier={() => showPanel("generation")}
       />
+
       {showBundleCreator && (
         <BundleCreator onClose={() => setShowBundleCreator(false)} />
       )}
@@ -1073,6 +1181,9 @@ export function MobileStudioShell({ guest }: { guest?: GuestStudioExits } = {}) 
           bundle={importingBundle}
           onClose={() => setImportingBundle(null)}
         />
+      )}
+      {serverWorldId && ownsCard && !readOnlyInspect && (
+        <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
       )}
     </div>
   );

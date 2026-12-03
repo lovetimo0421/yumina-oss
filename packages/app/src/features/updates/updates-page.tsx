@@ -345,7 +345,7 @@ function CardEntry({ entry, locale, isNew, targeted, admin }: EntryProps) {
             href={`#${entry.id}`}
             onClick={copy}
             title={copied ? t("updates.copied") : t("updates.copyLink")}
-            className="text-[12px] font-bold tracking-[0.12em] text-[#C9A25E] hover:text-[#F1D49A]"
+            className="relative after:absolute after:content-[''] after:-inset-x-2 after:-inset-y-3.5 text-[12px] font-bold tracking-[0.12em] text-[#C9A25E] hover:text-[#F1D49A]"
           >
             {copied ? t("updates.copied") : formatDay(entry.date, locale)}
           </a>

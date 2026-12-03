@@ -10,7 +10,6 @@ import {
   type WorldEntry,
 } from "@yumina/engine";
 import {
-  LIVE_CANON_EXTENSION_KEY,
   type LiveCanonEditableEntryDTO,
   type LiveCanonPayload,
   type LiveCanonSessionEntryDTO,
@@ -18,15 +17,16 @@ import {
 } from "@yumina/shared";
 import { db } from "../../db/index.js";
 import { playSessions, sessionLoreEntries, worlds } from "../../db/schema.js";
-import { isExtensionInstalled } from "../../lib/extensions.js";
 import { resolveSessionWorldSchema } from "../../lib/pending-edit.js";
 import { redactSchemaFor } from "../../lib/sealed-entries.js";
 
 export const LIVE_CANON_DISABLED_MESSAGE =
-  "The author has disabled session lore editing. You can keep playing, but Lore Shift cannot change this story's state or lore.";
+  "The author has disabled session lore editing. You can keep playing, but Lore Shift cannot change this story's variables or lore.";
 export const LIVE_CANON_MAX_ROWS = 100;
 export const LIVE_CANON_MAX_CONTENT = 4_000;
 export const LIVE_CANON_MAX_TOTAL_CONTENT = 50_000;
+/** A structured (json) variable, as the player edits it: one serialized value. */
+export const LIVE_CANON_MAX_JSON = 100_000;
 
 /** Session lore is plain text, never a second prompt/template language. */
 export function isSafeLiveCanonContent(content: string): boolean {
@@ -55,20 +55,41 @@ export interface LiveCanonContext {
   worldId: string;
   worldCreatorId: string;
   allowAdditions: boolean;
+  /** The author opened every story-state variable (except internal ones), not only the ticked ones. */
+  allowAllState: boolean;
   state: Record<string, unknown>;
   worldDef: WorldDefinition;
 }
 
-function primitiveVariable(variable: Variable): variable is Variable & {
-  type: "number" | "string" | "boolean";
-  defaultValue: number | string | boolean;
-} {
-  return variable.type === "number" || variable.type === "string" || variable.type === "boolean";
+function editableType(variable: Variable): boolean {
+  return variable.type === "number" || variable.type === "string" || variable.type === "boolean" || variable.type === "json";
 }
 
-export function canEditLiveCanonVariable(variable: Variable, isWorldOwner: boolean): boolean {
-  if (variable.internal || !primitiveVariable(variable)) return false;
-  return isWorldOwner || variable.liveCanonEditable === true;
+/** Internal variables never; otherwise the owner, a variable the author ticked, or every
+ *  variable when the author opened all story state. */
+/** Internal variables never, and formula variables never: the engine works
+ *  those out from others after every change, so an edit would not stick. */
+export function canEditLiveCanonVariable(variable: Variable, isWorldOwner: boolean, allowAllState = false): boolean {
+  if (variable.internal || variable.formula?.trim() || !editableType(variable)) return false;
+  return isWorldOwner || allowAllState || variable.liveCanonEditable === true;
+}
+
+function jsonShape(value: unknown): "array" | "object" | "other" {
+  return Array.isArray(value) ? "array" : value !== null && typeof value === "object" ? "object" : "other";
+}
+
+/** A json variable keeps its outer shape (a list stays a list, a record a record), so
+ *  the card's rules and interface still find what they expect, and stays bounded. */
+export function checkLiveCanonJsonValue(variable: Variable, value: unknown, current: unknown): void {
+  const shape = jsonShape(value);
+  if (shape === "other") throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 400, `Variable ${variable.id} must stay a list or a record`);
+  const expected = jsonShape(current ?? variable.defaultValue);
+  if (expected !== "other" && expected !== shape) {
+    throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 400, `Variable ${variable.id} must stay a ${expected === "array" ? "list" : "record"}`);
+  }
+  if (JSON.stringify(value).length > LIVE_CANON_MAX_JSON) {
+    throw new LiveCanonError("LIVE_CANON_LIMIT", 400, `Variable ${variable.id} is too long`);
+  }
 }
 
 export function canEditLiveCanonEntry(entry: WorldEntry): boolean {
@@ -94,6 +115,7 @@ export async function loadLiveCanonContext(
       worldCreatorId: worlds.creatorId,
       allowLiveCanon: worlds.allowLiveCanon,
       allowAdditions: worlds.allowLiveCanonAdditions,
+      allowAllState: worlds.allowLiveCanonAllState,
     })
     .from(playSessions)
     .innerJoin(worlds, eq(playSessions.worldId, worlds.id))
@@ -103,9 +125,6 @@ export async function loadLiveCanonContext(
   if (!meta) throw new LiveCanonError("LIVE_CANON_NOT_FOUND", 404, "Session not found");
   if (!meta.allowLiveCanon) {
     throw new LiveCanonError("AUTHOR_DISABLED_LIVE_CANON", 403, LIVE_CANON_DISABLED_MESSAGE);
-  }
-  if (!(await isExtensionInstalled(userId, LIVE_CANON_EXTENSION_KEY))) {
-    throw new LiveCanonError("EXTENSION_NOT_INSTALLED", 403, "Lore Shift is not installed");
   }
 
   const [[world], [session]] = await Promise.all([
@@ -125,6 +144,7 @@ export async function loadLiveCanonContext(
     worldId: meta.worldId,
     worldCreatorId: meta.worldCreatorId,
     allowAdditions: meta.allowAdditions,
+    allowAllState: meta.allowAllState,
     state: session.state,
     worldDef,
   };
@@ -156,14 +176,19 @@ export async function buildLiveCanonPayload(ctx: LiveCanonContext): Promise<Live
   const values = ((ctx.state as Partial<GameState>).variables ?? {}) as Record<string, unknown>;
 
   const variables: LiveCanonVariableDTO[] = ctx.worldDef.variables
-    .filter((variable) => canEditLiveCanonVariable(variable, isWorldOwner))
+    .filter((variable) => canEditLiveCanonVariable(variable, isWorldOwner, ctx.allowAllState))
     .map((variable) => ({
       id: variable.id,
       name: variable.name,
-      type: variable.type as "number" | "string" | "boolean",
-      value: (values[variable.id] ?? variable.defaultValue) as number | string | boolean,
+      type: variable.type as LiveCanonVariableDTO["type"],
+      value: (values[variable.id] ?? variable.defaultValue) as LiveCanonVariableDTO["value"],
       ...(variable.min !== undefined ? { min: variable.min } : {}),
       ...(variable.max !== undefined ? { max: variable.max } : {}),
+      ...(variable.type === "string" && variable.options?.length ? { options: variable.options } : {}),
+      ...(variable.type === "boolean" && variable.onceTrue && (values[variable.id] ?? variable.defaultValue) === true ? { locked: true } : {}),
+      ...(variable.type === "json" && variable.fields?.some((field) => field.label)
+        ? { labels: Object.fromEntries(variable.fields.filter((field) => field.label).map((field) => [field.path, field.label!])) }
+        : {}),
     }));
 
   const overrides = new Map(
@@ -202,22 +227,36 @@ export async function buildLiveCanonPayload(ctx: LiveCanonContext): Promise<Live
 export function applyLiveCanonStateUpdates(
   ctx: LiveCanonContext,
   currentState: Record<string, unknown>,
-  updates: Record<string, number | string | boolean>,
+  updates: Record<string, LiveCanonVariableDTO["value"]>,
 ): GameState {
   const isWorldOwner = ctx.worldCreatorId === ctx.userId;
+  const currentValues = ((currentState as Partial<GameState>).variables ?? {}) as Record<string, unknown>;
   const byId = new Map(ctx.worldDef.variables.map((variable) => [variable.id, variable]));
   const manager = new GameStateManager(ctx.worldDef, currentState as unknown as GameState);
 
   for (const [id, value] of Object.entries(updates)) {
     const variable = byId.get(id);
-    if (!variable || !canEditLiveCanonVariable(variable, isWorldOwner)) {
+    if (!variable || !canEditLiveCanonVariable(variable, isWorldOwner, ctx.allowAllState)) {
       throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 403, `Variable ${id} is not editable through Lore Shift`);
+    }
+    if (variable.type === "json") {
+      checkLiveCanonJsonValue(variable, value, currentValues[id]);
+      manager.set(id, value as never);
+      continue;
     }
     if (typeof value !== variable.type) {
       throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 400, `Variable ${id} has the wrong value type`);
     }
     if (typeof value === "string" && value.trim().length > 500) {
       throw new LiveCanonError("LIVE_CANON_LIMIT", 400, `Variable ${id} is too long`);
+    }
+    // The author's own limits hold here too: a fixed list of words, and a
+    // flag that stays on once it is on. (Number ranges are clamped by the engine.)
+    if (typeof value === "string" && variable.options?.length && !variable.options.includes(value.trim())) {
+      throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 400, `Variable ${id} must be one of the author's options`);
+    }
+    if (variable.type === "boolean" && variable.onceTrue && (currentValues[id] ?? variable.defaultValue) === true && value !== true) {
+      throw new LiveCanonError("LIVE_CANON_FORBIDDEN", 400, `Variable ${id} stays on once it is on`);
     }
     manager.set(id, typeof value === "string" ? value.trim() : value);
   }

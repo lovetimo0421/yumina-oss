@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChatMessage } from "../llm/types.js";
 import {
-  harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, SMALL_OUTPUT_BUDGET_TOKENS, withToolNote,
+  harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, SMALL_OUTPUT_BUDGET_TOKENS, stepNoteLanguageSlip, withToolNote,
 } from "./harness-notes.js";
+import { cardLanguageName, describeLanguage } from "../studio-advisor.js";
 
 const tool = (content: string): ChatMessage => ({ role: "tool", tool_call_id: "t1", content });
 
@@ -59,4 +60,34 @@ it("an offer to act is read from the end of the advisor's reply", () => {
   assert.equal(offersToAct("Found it: the selection page is not the entry page. Here's what I need to add. Proceed?"), true);
   assert.equal(offersToAct("这样改的话地图会更清楚，要我改吗？"), true);
   assert.equal(offersToAct("你更想要地图还是列表？我会选地图。"), false);
+});
+
+describe("notes between steps", () => {
+  it("a second note joins the first instead of replacing it", () => {
+    const once = withToolNote([tool(JSON.stringify({ status: "OK" }))], "validation: fix it");
+    const [twice] = withToolNote(once, "last step: report");
+    assert.equal(JSON.parse(twice!.content as string).studioNote, "validation: fix it\n\nlast step: report");
+  });
+
+  it("catches an English line to a Chinese creator, not a Chinese line with code in it", () => {
+    assert.equal(stepNoteLanguageSlip("Now mash J for ~8 seconds like the creator did.", "Chinese"), true);
+    assert.equal(stepNoteLanguageSlip("Now the route test: new week → Monday fails (F9) → retry.", "Chinese"), true);
+    assert.equal(stepNoteLanguageSlip("改 level5.tsx 的 hideSpot 和 nearSpot", "Chinese"), false);
+    assert.equal(stepNoteLanguageSlip("OK", "Chinese"), false);
+    assert.equal(stepNoteLanguageSlip("", "Chinese"), false);
+    assert.equal(stepNoteLanguageSlip("Now mash J for a while.", "English"), false);
+    assert.equal(stepNoteLanguageSlip("Now mash J for a while.", "Japanese"), true);    assert.equal(stepNoteLanguageSlip("Now the route test: new week, Monday fails.", "Korean"), true);
+    assert.equal(stepNoteLanguageSlip("level5.tsx 에서 hideSpot 수정", "Korean"), false);
+    assert.equal(stepNoteLanguageSlip("正在修改第一关的出生点和敌人数量", "English"), true);
+    assert.equal(stepNoteLanguageSlip("Now fixing the 皮衣总裁 intro.", "English"), false);
+    assert.equal(stepNoteLanguageSlip("Сейчас проверяю первый уровень.", "English"), true);
+    assert.equal(stepNoteLanguageSlip("Now checking level one again.", "Russian"), true);
+    assert.equal(stepNoteLanguageSlip("Ahora reviso el primer nivel.", "English"), false);
+  });
+
+  it("names the creator's language from their words", () => {
+    assert.equal(describeLanguage("두 번째 레벨 고쳐줘"), "Korean");
+    assert.equal(describeLanguage("Сделай второй уровень"), "Russian");
+    assert.equal(cardLanguageName("ko"), "Korean");
+  });
 });

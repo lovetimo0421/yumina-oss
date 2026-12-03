@@ -68,7 +68,71 @@ test("players can edit only explicitly permitted primitive, non-internal variabl
   assert.equal(canEditLiveCanonVariable(variable({ liveCanonEditable: true }), false), true);
   assert.equal(canEditLiveCanonVariable(variable({ liveCanonEditable: true, internal: true }), false), false);
   assert.equal(canEditLiveCanonVariable(variable({ type: "json", defaultValue: {} } as Partial<Variable>), false), false);
+  assert.equal(canEditLiveCanonVariable(variable({ type: "json", defaultValue: {}, liveCanonEditable: true } as Partial<Variable>), false), true);
   assert.equal(canEditLiveCanonVariable(variable(), true), true);
+});
+
+test("a card that opened all story state lets players edit every non-internal variable", () => {
+  assert.equal(canEditLiveCanonVariable(variable(), false, true), true);
+  assert.equal(canEditLiveCanonVariable(variable({ type: "json", defaultValue: [] } as Partial<Variable>), false, true), true);
+  assert.equal(canEditLiveCanonVariable(variable({ internal: true }), false, true), false);
+});
+
+test("the author's own limits hold for players too", () => {
+  const definition = world([
+    variable({ id: "mood", name: "Mood", type: "string", defaultValue: "happy", options: ["happy", "sad"] } as Partial<Variable>),
+    variable({ id: "met", name: "Met", type: "boolean", defaultValue: false, onceTrue: true } as Partial<Variable>),
+    variable({ id: "hp", name: "HP", defaultValue: 50, min: 0, max: 100 }),
+    variable({ id: "power", name: "Power", defaultValue: 0, formula: "hp * 2" } as Partial<Variable>),
+  ]);
+  const ctx: LiveCanonContext = {
+    sessionId: "session", userId: "player", worldId: "world", worldCreatorId: "author",
+    allowAdditions: false, allowAllState: true,
+    state: new GameStateManager(definition).getSnapshot() as unknown as Record<string, unknown>,
+    worldDef: definition,
+  };
+  const forbidden = (error: unknown) => error instanceof LiveCanonError && error.code === "LIVE_CANON_FORBIDDEN";
+  assert.equal(applyLiveCanonStateUpdates(ctx, ctx.state, { mood: "sad" }).variables.mood, "sad");
+  assert.throws(() => applyLiveCanonStateUpdates(ctx, ctx.state, { mood: "furious" }), forbidden);
+  assert.equal(applyLiveCanonStateUpdates(ctx, ctx.state, { hp: 500 }).variables.hp, 100);
+  assert.equal(applyLiveCanonStateUpdates(ctx, ctx.state, { hp: -5 }).variables.hp, 0);
+  const met = applyLiveCanonStateUpdates(ctx, ctx.state, { met: true }) as unknown as Record<string, unknown>;
+  assert.throws(() => applyLiveCanonStateUpdates(ctx, met, { met: false }), forbidden);
+  assert.throws(() => applyLiveCanonStateUpdates(ctx, ctx.state, { power: 7 }), forbidden);
+  assert.equal(canEditLiveCanonVariable(definition.variables[3]!, true, true), false);
+});
+
+test("structured values keep their shape and stay bounded", () => {
+  const definition = world([
+    variable({ id: "bag", name: "Bag", type: "json", defaultValue: ["rope"] } as Partial<Variable>),
+    variable({ id: "rel", name: "Relations", type: "json", defaultValue: { mira: 10 } } as Partial<Variable>),
+  ]);
+  const ctx: LiveCanonContext = {
+    sessionId: "session",
+    userId: "player",
+    worldId: "world",
+    worldCreatorId: "author",
+    allowAdditions: false,
+    allowAllState: true,
+    state: new GameStateManager(definition).getSnapshot() as unknown as Record<string, unknown>,
+    worldDef: definition,
+  };
+  const updated = applyLiveCanonStateUpdates(ctx, ctx.state, { bag: ["rope", "lantern"], rel: { mira: 40, jon: -5 } });
+  assert.deepEqual(updated.variables.bag, ["rope", "lantern"]);
+  assert.deepEqual(updated.variables.rel, { mira: 40, jon: -5 });
+  const rejects = (updates: Record<string, never>, code: string) => assert.throws(
+    () => applyLiveCanonStateUpdates(ctx, ctx.state, updates),
+    (error) => error instanceof LiveCanonError && error.code === code,
+  );
+  rejects({ bag: { not: "a list" } } as never, "LIVE_CANON_FORBIDDEN");
+  rejects({ rel: [1, 2] } as never, "LIVE_CANON_FORBIDDEN");
+  rejects({ bag: "rope" } as never, "LIVE_CANON_FORBIDDEN");
+  rejects({ bag: ["x".repeat(110_000)] } as never, "LIVE_CANON_LIMIT");
+  // Without the card-level switch, an unticked structured value stays closed.
+  assert.throws(
+    () => applyLiveCanonStateUpdates({ ...ctx, allowAllState: false }, ctx.state, { bag: [] }),
+    (error) => error instanceof LiveCanonError && error.code === "LIVE_CANON_FORBIDDEN",
+  );
 });
 
 test("only author-approved lore roles can be overridden", () => {
@@ -99,6 +163,7 @@ test("state updates use the engine and reject unapproved or mistyped writes", ()
     worldId: "world",
     worldCreatorId: "author",
     allowAdditions: false,
+    allowAllState: false,
     state: new GameStateManager(definition).getSnapshot() as unknown as Record<string, unknown>,
     worldDef: definition,
   };

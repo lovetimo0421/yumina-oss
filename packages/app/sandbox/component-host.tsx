@@ -46,7 +46,7 @@ import type {
   SandboxMode,
   UIChannelData,
 } from "./protocol";
-import { YuminaContext, buildAPI, useYumina, resolveApiCall, receiveStreamChunk, AUDIO_ENDED_EVENT, VOICE_PLAYBACK_FRAME_EVENT, COMPOSER_DRAFT_EVENT, ROOM_FRAME_EVENT, VIDEO_EVENT, STORY_EVENT, OPEN_MEMORY_PANEL_EVENT, OPEN_CHAT_SEARCH_EVENT, OPEN_AT_MESSAGE_EVENT } from "./sandbox-context";
+import { YuminaContext, buildAPI, useYumina, resolveApiCall, receiveStreamChunk, AUDIO_ENDED_EVENT, VOICE_PLAYBACK_FRAME_EVENT, FACE_FRAME_EVENT, COMPOSER_DRAFT_EVENT, ROOM_FRAME_EVENT, VIDEO_EVENT, STORY_EVENT, OPEN_PLAY_SETTINGS_EVENT, OPEN_MEMORY_PANEL_EVENT, OPEN_CHAT_SEARCH_EVENT, OPEN_AT_MESSAGE_EVENT } from "./sandbox-context";
 import { runBehaviorCode, type BehaviorCodeApi } from "./behavior-code";
 import { dispatchVoiceEvent } from "./voice-api";
 import { withVariableNameAliases } from "./variable-alias";
@@ -68,6 +68,8 @@ import { RigCharacter } from "./building-blocks/rig-character";
 import { RoomParty } from "./building-blocks/room-party";
 import type { StateChannel } from "@yumina/engine";
 import type { SandboxState } from "./protocol";
+import { PlaySettingsHost } from "./chat/play-settings";
+import { PromptsQuickSheet } from "./chat/player-prompts";
 import { CoreMemoryPanel } from "./chat/core-memory";
 import { ChatSearchPanel, OpenAtMessageHost } from "./chat/chat-search";
 
@@ -108,6 +110,8 @@ function assembleState(channels: ChannelState): SandboxState {
     worldbooks: channels.session?.worldbooks ?? [],
     replyRules: channels.session?.replyRules ?? [],
     speakerBubbles: channels.session?.speakerBubbles === true,
+    fullscreenActive: channels.session?.fullscreenActive,
+    supportAvailable: channels.session?.supportAvailable,
     composeAssistOff: channels.session?.composeAssistOff === true,
 
     // UI channel
@@ -143,8 +147,11 @@ function assembleState(channels: ChannelState): SandboxState {
     sfxVolume: channels.ui?.sfxVolume ?? 0.8,
     language: channels.ui?.language ?? "en",
     balance: channels.ui?.balance ?? null,
+    playFontSize: channels.ui?.playFontSize ?? "default",
     messageButtonColor: channels.ui?.messageButtonColor ?? "default",
+    worldFontSize: channels.ui?.worldFontSize ?? null,
     playColorMode: channels.ui?.playColorMode === "light" ? "light" : "dark",
+    composerPins: Array.isArray(channels.ui?.composerPins) ? channels.ui.composerPins : [],
     composerSendKey: channels.ui?.composerSendKey ?? "enter",
     sendFailureNonce: channels.ui?.sendFailureNonce ?? 0,
     errorCode: channels.ui?.errorCode ?? null,
@@ -1206,6 +1213,11 @@ export function ComponentHost() {
         break;
       }
 
+      case 'face-frame': {
+        window.dispatchEvent(new CustomEvent(FACE_FRAME_EVENT, { detail: { frame: msg.frame, state: msg.state } }));
+        break;
+      }
+
       case "room-frame": {
         // Multiplayer frame from the parent-held game WebSocket — re-dispatch
         // as a window event; api.room.on* subscribers (creator code) listen.
@@ -1247,6 +1259,9 @@ export function ComponentHost() {
         break;
       }
 
+      case "open-play-settings":
+        window.dispatchEvent(new CustomEvent(OPEN_PLAY_SETTINGS_EVENT, { detail: { id: msg.id } }));
+        break;
       case "open-memory-panel": {
         // Parent play-controls bar fallback for worlds whose custom UI has no
         // Memory pill — MemoryPanelHostMount listens.
@@ -1510,6 +1525,7 @@ export function ComponentHost() {
 
   return (
     <YuminaContext.Provider value={api}>
+      <PlaySettingsHost>
       <div
         ref={hostRef}
         data-yumina-world-root="true"
@@ -1531,6 +1547,8 @@ export function ComponentHost() {
           null
         )}
       </div>
+      </PlaySettingsHost>
+      <PromptsQuickSheet />
       <MemoryPanelHostMount />
       <ChatSearchHostMount />
       <OpenAtMessageHost />

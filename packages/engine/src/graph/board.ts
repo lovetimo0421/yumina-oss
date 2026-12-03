@@ -22,6 +22,22 @@ export type EntryTrigger = "always" | "conditions" | "keywords" | "manual";
 
 export const ENTRY_TRIGGER_ORDER: readonly EntryTrigger[] = ["always", "keywords", "conditions", "manual"];
 
+/** Where an entry sits in the prompt: the lorebook editor's own sections.
+ *  The canvas can lay lore out by these instead of by trigger, so the board
+ *  and the full editor name the same groups in the same order. */
+export type LoreSection = "system-presets" | "examples" | "chat-history" | "post-history";
+
+/** The lorebook editor's order. The conversation itself sits between the
+ *  examples and the keyword entries (they go in among its messages). */
+export const LORE_SECTION_ORDER: readonly LoreSection[] = ["system-presets", "examples", "chat-history", "post-history"];
+
+export const isLoreSection = (value: unknown): value is LoreSection =>
+  value === "system-presets" || value === "examples" || value === "chat-history" || value === "post-history";
+
+/** How a board groups its lore: by how it reaches the prompt (the older
+ *  canvas, and the default), or by the lorebook section it sits in. */
+export type LoreGrouping = "trigger" | "section";
+
 /** Classify an entry by how it reaches the prompt. Reads the persisted shape
  *  rather than a type union — stored cards carry entries written by older
  *  builds and by imports.
@@ -113,6 +129,9 @@ export interface Block {
   headSlots: BlockSlot[];
   /** Lore blocks: which injection class this block collects. */
   trigger?: EntryTrigger;
+  /** Lore blocks on a board grouped by section: which section this column
+   *  collects. Set instead of `trigger`. */
+  section?: LoreSection;
   rows: BoardRow[];
   /** Objects folded away behind "N more". */
   hiddenCount: number;
@@ -137,6 +156,9 @@ export const blockId = {
   tray: "block:tray",
   opening: (entryId: string) => `block:opening:${entryId}`,
   lore: (trigger: EntryTrigger, ownerId?: string) => own(ownerId, `lore:${trigger}`),
+  /** A lore column on a board grouped by section. The tails never collide
+   *  with a trigger's. */
+  loreSection: (section: LoreSection, ownerId?: string) => own(ownerId, `lore:${section}`),
   state: (ownerId?: string) => own(ownerId, "state"),
   behavior: (ownerId?: string) => own(ownerId, "behavior"),
   frontend: "block:frontend",
@@ -224,6 +246,20 @@ function triggerOfNode(g: GraphNode): EntryTrigger {
   return t === "always" || t === "keywords" || t === "conditions" || t === "manual" ? t : "manual";
 }
 
+/** The section an entry node sits in. Older projections carry none: those
+ *  read as the editor reads a missing section. */
+function sectionOfNode(g: GraphNode): LoreSection {
+  return isLoreSection(g.data.section) ? g.data.section : "system-presets";
+}
+
+/** The section a lore column block id names, or null for any other id. */
+export function loreSectionOfBlockId(id: string): LoreSection | null {
+  const at = id.lastIndexOf(":lore:");
+  if (at < 0) return null;
+  const tail = id.slice(at + ":lore:".length);
+  return isLoreSection(tail) ? tail : null;
+}
+
 export interface BuildBoardOptions {
   /** Rows that must stay on screen: the creator just created, selected,
    *  searched for or otherwise touched them. */
@@ -251,6 +287,11 @@ export interface BuildBoardOptions {
    *  each one. Without this the card dissolves into its modules (the older
    *  drawing, kept for the callers and tests that expect it). */
   cardFrame?: boolean;
+  /** Lore by section rather than by trigger: one column per lorebook
+   *  section, in the editor's order. Every column of the card and of each
+   *  situation is returned even empty — a column is where an entry of that
+   *  kind is put. An installed pack's frame only gets the ones it fills. */
+  loreBy?: LoreGrouping;
 }
 
 /** A module and everything inside it — or the card itself, which is the same
@@ -332,6 +373,9 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
   const omit = opts.omit ?? new Set<string>();
   const preferred = opts.preferred ?? new Set<string>();
   const expanded = opts.expanded ?? new Set<string>();
+  const bySection = opts.loreBy === "section";
+  /** The lore bucket an entry goes in: its trigger, or its section. */
+  const loreKey = (n: GraphNode): string => (bySection ? sectionOfNode(n) : triggerOfNode(n));
 
   let world: GraphNode | undefined;
   let frontend: GraphNode | undefined;
@@ -343,7 +387,7 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
     string,
     {
       openings: Member[];
-      lore: Map<EntryTrigger, Member[]>;
+      lore: Map<string, Member[]>;
       variables: Member[];
       behaviors: Member[];
       audio: Member[];
@@ -428,7 +472,7 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
           looseNodes.push(n);
           break;
         }
-        const t = triggerOfNode(n);
+        const t = loreKey(n);
         for (const h of homes(n)) {
           const b = bucket(h.owner);
           const list = b.lore.get(t);
@@ -486,11 +530,15 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
     all: Member[],
     ownerId: string | undefined,
     trigger?: EntryTrigger,
+    section?: LoreSection,
   ): Block | null => {
     // Beside the card's frame a situation is a place of its own, laid out
     // like the card: its settings, variables and behaviours are drawn even
     // empty, as the shelves to fill ("where are its variables?").
-    const shelf = cardFrame && ownerId !== undefined && !isPackOwner(ownerId) && (kind === "state" || kind === "behavior" || (kind === "lore" && trigger === "always"));
+    // Lore by section: every column, the card's too — an empty column is
+    // where an entry of that kind is dropped.
+    const shelf = (section !== undefined && !isPackOwner(ownerId))
+      || (cardFrame && ownerId !== undefined && !isPackOwner(ownerId) && (kind === "state" || kind === "behavior" || (kind === "lore" && trigger === "always")));
     if (all.length === 0 && !shelf) return null;
     const limit = opts.rowLimits?.[kind] ?? BLOCK_ROW_LIMIT[kind];
     // With a root module on the board the card's objects have rows THERE;
@@ -523,6 +571,7 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
       ...(ownerId ? { ownerId } : {}),
       headSlots: [],
       ...(trigger ? { trigger } : {}),
+      ...(section ? { section } : {}),
       rows: shown.map((m) => ({ g: m.g, slots: slotsOf(m.g), ...(m.shared ? { shared: true } : {}) })),
       hiddenCount: listed.length - shown.length,
       total: all.length,
@@ -572,9 +621,16 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
       }
     }
 
-    for (const trigger of ENTRY_TRIGGER_ORDER) {
-      const block = list(blockId.lore(trigger, ownerId), "lore", b.lore.get(trigger) ?? [], ownerId, trigger);
-      if (block) blocks.push(block);
+    if (bySection) {
+      for (const section of LORE_SECTION_ORDER) {
+        const block = list(blockId.loreSection(section, ownerId), "lore", b.lore.get(section) ?? [], ownerId, undefined, section);
+        if (block) blocks.push(block);
+      }
+    } else {
+      for (const trigger of ENTRY_TRIGGER_ORDER) {
+        const block = list(blockId.lore(trigger, ownerId), "lore", b.lore.get(trigger) ?? [], ownerId, trigger);
+        if (block) blocks.push(block);
+      }
     }
 
     const behaviorBlock = list(blockId.behavior(ownerId), "behavior", b.behaviors, ownerId);
@@ -652,7 +708,7 @@ export function buildBoard(graph: CardGraph, opts: BuildBoardOptions = {}): Bloc
       id: blockId.loose(n.id),
       kind,
       headSlots: [],
-      ...(kind === "lore" ? { trigger: triggerOfNode(n) } : {}),
+      ...(kind === "lore" ? (bySection ? { section: sectionOfNode(n) } : { trigger: triggerOfNode(n) }) : {}),
       rows: [{ g: n, slots: slotsOf(n) }],
       hiddenCount: 0,
       total: 1,
@@ -727,7 +783,7 @@ export function buildFrames(graph: CardGraph, blocks: Block[], cardFrame = false
 /** The block an object belongs to, whether or not it is currently on screen.
  *  Kept beside `buildBoard` so the two can never disagree about where an
  *  object lives. */
-export function blockIdForNode(g: GraphNode, inOwner?: string): string | null {
+export function blockIdForNode(g: GraphNode, inOwner?: string, loreBy: LoreGrouping = "trigger"): string | null {
   // An object's block lives inside its module's frame, so the owner is part of
   // the address. Getting this wrong would point a folded row's wires at a
   // block in somebody else's module.
@@ -748,7 +804,7 @@ export function blockIdForNode(g: GraphNode, inOwner?: string): string | null {
     // Inside a module an opening is a row of that module's openings block;
     // on a card without modules each opening is a block of its own.
     case "greeting": return inOwner ? blockId.openings(inOwner) : blockId.opening(g.id.slice("greeting:".length));
-    case "entry": return blockId.lore(triggerOfNode(g), owner);
+    case "entry": return loreBy === "section" ? blockId.loreSection(sectionOfNode(g), owner) : blockId.lore(triggerOfNode(g), owner);
     case "variable": return blockId.state(owner);
     case "rule":
     case "event": return blockId.behavior(owner);
@@ -799,6 +855,9 @@ export function blockHostsMap(blocks: Block[], graph: CardGraph): Map<string, Bl
     shownIn.set(b.id, ids);
   }
   const moduleIds = graph.nodes.filter((n) => n.kind === "module").map((n) => n.id.slice("module:".length));
+  // The blocks say how their lore was grouped: a board built by section
+  // carries section columns, and an entry is hosted by its section's.
+  const loreBy: LoreGrouping = blocks.some((b) => b.kind === "lore" && b.section !== undefined) ? "section" : "trigger";
 
   for (const n of graph.nodes) {
     if (n.kind === "module") continue;
@@ -811,10 +870,10 @@ export function blockHostsMap(blocks: Block[], graph: CardGraph): Map<string, Bl
     // A card object with a block of its own (the root module's) is hosted
     // there first; the modules it is counted in come after, so a wire to it
     // lands on the row that is actually drawn.
-    const ownHost = blockIdForNode(n);
+    const ownHost = blockIdForNode(n, undefined, loreBy);
     const candidates =
       ownerOf(n) === undefined && moduleIds.length > 0 && isSharedKind(n)
-        ? [...(ownHost && byId.has(ownHost) ? [ownHost] : []), ...moduleIds.map((m) => blockIdForNode(n, m))]
+        ? [...(ownHost && byId.has(ownHost) ? [ownHost] : []), ...moduleIds.map((m) => blockIdForNode(n, m, loreBy))]
         : [ownHost];
     for (const host of candidates) {
       if (!host) continue;

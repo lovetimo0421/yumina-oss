@@ -1,0 +1,10 @@
+/* A 2px line across the top while a page waits on the network. Fixed and click-through: it takes no room and
+   moves nothing. Above the shell and its sheets so it shows wherever the tap happened. */
+.route-progress { position: fixed; z-index: 2147483000; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 2px; pointer-events: none; background: #f4efe5; opacity: .62; transform-origin: 0 50%; transform: scaleX(0); animation: route-progress-grow 8s cubic-bezier(.05, .7, .1, 1) forwards; }
+.route-progress[data-state="done"] { animation: none; transform: scaleX(1); opacity: 0; transition: opacity .2s ease; }
+/* Runs quickly to a third, then creeps: it never claims to know how long the page will take. */
+@keyframes route-progress-grow { 0% { transform: scaleX(0); } 12% { transform: scaleX(.35); } 100% { transform: scaleX(.9); } }
+@media (prefers-reduced-motion: reduce) {
+  .route-progress { animation: none; transform: none; opacity: .5; }
+  .route-progress[data-state="done"] { transition: none; }
+}

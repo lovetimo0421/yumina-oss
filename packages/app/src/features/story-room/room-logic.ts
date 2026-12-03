@@ -21,6 +21,7 @@ export function normaliseRound(raw: unknown, windowMs = 0): RoundInfo {
     windowMs: typeof raw.windowMs === "number" && raw.windowMs >= 0 ? raw.windowMs : windowMs,
     failedCode: status === "failed" && typeof raw.failedCode === "string" ? raw.failedCode : null,
     need: status === "waiting" ? need : null,
+    ...(status === "counting" && raw.fallback === true ? { fallback: true } : {}),
   };
 }
 
@@ -33,6 +34,12 @@ export function typingIds(typing: Record<string, number> | undefined, now: numbe
     .filter(([id, at]) => id !== exclude && now - at < TYPING_TTL_MS)
     .sort((a, b) => a[1] - b[1])
     .map(([id]) => id);
+}
+
+/** m:ss until the round goes on its own. */
+export function clockText(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** 1 → just started waiting, 0 → due. */
@@ -494,7 +501,10 @@ export type StoryRoomUI = {
   heldIds: string[];
   mine: { id: string; text: string } | null;
   waiting: { have: number; need: number } | null;
-  round: { status: RoundInfo["status"]; dueAt: number | null; windowMs: number; failedCode: string | null };
+  /** Below the minimum, the host may start anyway (人不够也开始). */
+  canStartAnyway: boolean;
+  /** `fallback`: an untimed room's dueAt is the safety net, not a countdown. */
+  round: { status: RoundInfo["status"]; dueAt: number | null; windowMs: number; failedCode: string | null; fallback?: boolean };
   meReady: boolean;
   /** Online players who acted or said 我好了, out of everyone online. */
   doneCount: number;
@@ -549,11 +559,13 @@ export function storyRoomUI(snap: RoomSnapshot, meId: string, isHost: boolean): 
     heldIds,
     mine: round.mine ? { id: round.mine.id, text: round.mine.text } : null,
     waiting,
+    canStartAnyway: isHost && !!waiting && room.status === "open",
     round: {
       status: writing ? "writing" : info.status,
       dueAt: writing ? null : info.dueAt,
       windowMs: info.windowMs || room.mergeWindowMs,
       failedCode: info.failedCode ?? null,
+      ...(info.fallback && !writing ? { fallback: true } : {}),
     },
     meReady: members.find((m) => m.userId === meId)?.ready ?? false,
     doneCount,

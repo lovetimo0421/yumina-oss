@@ -1,0 +1,475 @@
+{
+  "title": "开发者",
+  "viewOnMods": "在游戏模组里看",
+  "docs": "开发文档",
+  "docsUrl": "https://docs.yumina.io/zh/developers/",
+  "docsManifestUrl": "https://docs.yumina.io/zh/developers/concepts",
+  "loading": "加载中…",
+  "cancel": "取消",
+  "save": "保存",
+  "saved": "已保存",
+  "copy": "复制",
+  "kind": {
+    "game": "我做的游戏",
+    "mod": "给别的游戏做的模组"
+  },
+  "kindHelp": {
+    "game": "你是这个游戏的开发者，能改它的代码。",
+    "mod": "给已经发行的游戏做模组，比如 BepInEx、SMAPI、MelonLoader。"
+  },
+  "fields": {
+    "kind": "这是",
+    "name": "玩家看到的名字",
+    "namePlaceholder": "比如：月光山谷",
+    "namePlaceholderMod": "比如：星露谷 · 村民会说话",
+    "description": "给玩家看的介绍",
+    "descriptionPlaceholder": "会显示在游戏页上：游戏是什么，角色会在哪里出现，能做哪些事。",
+    "homepage": "商店页或主页",
+    "homepageMod": "模组页面（Nexus、创意工坊、GitHub…）",
+    "gameId": "游戏 ID",
+    "gameIdPlaceholder": "Steam 商店链接、App ID，或者 my-game 这样的英文短名",
+    "gameIdHelp": "是哪个游戏，写卡的人靠它给你的游戏做角色。现在可以先不填，之后在游戏清单里填。",
+    "gameIdBad": "贴 Steam 商店链接或 App ID，或者只用小写字母、数字和横线。",
+    "nameShort": "名字至少 2 个字。",
+    "gameIdOk": "角色会用这个 ID",
+    "gameIdTwin": "你已经用这个 ID 登记过「{{name}}」。可以再登记（一个游戏可以有好几个模组），给这个 ID 写的角色在它们里面都能用。"
+  },
+  "status": {
+    "development": "开发中",
+    "in_review": "审核中",
+    "live": "已上线",
+    "suspended": "已暂停"
+  },
+  "statusHelp": {
+    "development": "现在只有你和测试者能登录，用的是各自的蘑菇币。按下面的步骤走完，就可以提交审核。",
+    "in_review": "Yumina 正在看角色在你的游戏里能做哪些事。审核期间你和测试者照常能用，结果会显示在这里。",
+    "live": "所有 Yumina 玩家都能用你的游戏登录了。改了游戏清单或名字，提交审核通过后才会给玩家。",
+    "suspended": "Yumina 暂停了这个游戏，恢复前玩家无法使用。有疑问请联系我们。"
+  },
+  "actions": {
+    "submit": "提交审核",
+    "withdraw": "撤回审核",
+    "delete": "删除",
+    "deleteConfirm": "删除后，已登录的玩家会被登出，这个 client_id 永久失效。确定吗？",
+    "submitUpdate": "提交新版本审核",
+    "discard": "放弃改动"
+  },
+  "templates": {
+    "stardew": "星露谷物语（Yumina 套件）",
+    "life": "生活模拟 / 农场",
+    "rpg": "RPG",
+    "story": "视觉小说 / 恋爱"
+  },
+  "testers": {
+    "title": "测试者",
+    "help": "填 Yumina 用户名，用逗号隔开。上线前只有你和这些人能登录，他们也能在「试一试」里试聊。",
+    "placeholder": "Yumina 用户名，比如 alice, bob",
+    "current": "现在的测试者：",
+    "none": "还没有测试者，只有你能登录。",
+    "unknown": "没有叫 {{names}} 的 Yumina 用户。检查一下拼写（要填用户名，不是昵称）。"
+  },
+  "credentials": {
+    "title": "登录设置",
+    "help": "SDK 用到的登录回调地址（玩家电脑上的、扫码登录的）都已经替你登记好了，一般不用改下面的设置。没有要保密的密钥，这个 client_id 可以直接写进游戏里。",
+    "redirects": "额外的回调地址",
+    "redirectsHelp": "一行一个。网页游戏填你自己的 https 页面；桌面程序可以填别的 http://127.0.0.1 端口。"
+  },
+  "code": {
+    "intro": "选你的引擎，复制这几行。玩家第一次跟角色说话时，SDK 会打开浏览器或者显示二维码请他登录；之后每句话就是一轮对话。",
+    "docs": "完整文档",
+    "langs": {
+      "dotnet": "C# / Unity",
+      "javascript": "JavaScript",
+      "godot": "Godot",
+      "http": "HTTP",
+      "link": "Yumina Link"
+    },
+    "help": {
+      "dotnet": "Yumina.Games：.NET Standard 2.0，不依赖别的库。Unity、Godot .NET、MonoGame，以及 BepInEx / MelonLoader / SMAPI 模组都能用。",
+      "javascript": "@yumina/games：网页游戏、Electron 和 Node 18+ 都能用，没有依赖。",
+      "godot": "把 addons/yumina 复制进项目，纯 GDScript，Godot 4 直接用。",
+      "http": "别的语言直接调接口：标准 OAuth 2.1 登录，加一个对话接口。",
+      "link": "只能写文件或调本机地址的模组（Lua、Python、博德之门 3 脚本扩展…）：玩家装一个小程序 Yumina Link，模组通过它说话。"
+    },
+    "install": {
+      "dotnet": "怎么拿到工具包：从本站 /downloads/games-sdk/dotnet/ 下载 Yumina.Games.dll（星露谷模组再加 Yumina.Games.Stardew.dll），起步工程里也自带。NuGet 以后再上。",
+      "javascript": "怎么拿到工具包：@yumina/games 还没发到 npm。在那之前，向 Yumina 要这个包。",
+      "godot": "怎么拿到插件：addons/yumina 还没上 Godot 资源库。在那之前，向 Yumina 要这个文件夹。",
+      "http": "不用装任何东西：能发 HTTPS 请求的语言都行。完整说明在文档里。",
+      "link": "怎么拿到 Yumina Link：还没公开发布。在那之前，向 Yumina 要这个小程序，跟你的模组一起发。"
+    }
+  },
+  "try": {
+    "title": "试一试",
+    "character": "角色",
+    "mode": {
+      "quick": "临时写一个",
+      "json": "你的卡（JSON）",
+      "hub": "已发布的卡"
+    },
+    "name": "名字",
+    "personaDefault": "你住在「{{game}}」里，第一次和玩家说话。先想好你是谁、正在做什么，再照这个人的样子开口。",
+    "hubPlaceholder": "卡的 id",
+    "hubHelp": "卡页面地址里 /w/ 后面那串。开发中的游戏只能用你和测试者自己的卡。",
+    "inputs": "游戏这一轮告诉角色",
+    "usingDraft": "用的是你正在改、还没保存的游戏清单。",
+    "usingSaved": "用的是已保存的游戏清单。",
+    "editManifest": "改清单",
+    "cost": "每轮像正式游戏一样计费，扣你自己的蘑菇币。",
+    "balance": "余额 {{balance}}。",
+    "reset": "重新开始",
+    "empty": "跟角色说点什么。每轮下面会显示它交回的数据和它请游戏做的事。",
+    "thinking": "角色在想…",
+    "placeholder": "以玩家的身份说点什么",
+    "send": "发送",
+    "outputs": "交回",
+    "action": "请求",
+    "applied": "游戏执行了",
+    "notApplied": "没执行",
+    "reported": "下一轮会告诉角色",
+    "badManifest": "游戏清单还不是有效的 JSON，先去「游戏清单」里改好。",
+    "nameDefault": "居民",
+    "jsonHelp": "贴上游戏运行时现做的卡（card.world）。每个条目只要有 content 就行。",
+    "jsonDocsLink": "怎么写",
+    "jsonDocs": "https://docs.yumina.io/zh/developers/cards",
+    "jsonBad": "卡还不是有效的 JSON。",
+    "turnRules": "这一轮的 allow 和 blocked（JSON，可不填）",
+    "turnRulesHelp": "游戏这一轮会发的：允许哪些动作（写成对象可以限定参数），其他动作为什么不行。",
+    "turnRulesBad": "这一轮的 allow / blocked 不是有效的 JSON。",
+    "yes": "是",
+    "no": "否",
+    "reportAs": "假装是游戏，回复结果：",
+    "blockedExample": "游戏这一轮不允许",
+    "turnRulesExample": "填入示例"
+  },
+  "note": {
+    "title": "这张卡是「{{game}}」里的角色。",
+    "inputs": "游戏每轮会告诉角色这些（条目里写 {{example}} 就能用）：",
+    "actions": "角色能请游戏做这些事（不用你写，Yumina 会告诉它）：",
+    "outputs": "角色会交回给游戏："
+  },
+  "settings": {
+    "liveName": "已上线的游戏改名要审核：在这里保存，再到「概览」提交。通过前玩家看到的还是原来的名字。",
+    "danger": "删除游戏",
+    "dangerHelp": "已登录的玩家会被登出，这个 client_id 永久失效。"
+  },
+  "mine": {
+    "subtitle": "你登记的游戏和模组。点进去写游戏清单、在浏览器里试聊、复制接入代码、提交审核。"
+  },
+  "apps": {
+    "new": "登记游戏或模组",
+    "create": "登记",
+    "noManifest": "还没写游戏清单"
+  },
+  "register": {
+    "title": "登记游戏或模组",
+    "note": "登记后先是开发中：只有你和你加的测试者能用，花各自的蘑菇币。名字和介绍以后都能改。",
+    "full": "你已经登记了 {{max}} 个游戏，是一个账号的上限。删掉一个不用的（它的页面 → 设置）就能再登记。"
+  },
+  "summary": {
+    "inputs": "游戏每轮告诉角色",
+    "outputs": "角色交回给游戏",
+    "actions": "角色能请游戏做",
+    "choices": "每轮给玩家 {{count}} 个回复选项",
+    "empty": "游戏清单里还没有内容。",
+    "perConversation": "每次对话最多 {{count}} 次",
+    "perPeriod": "每个游戏时段最多 {{count}} 次"
+  },
+  "tabs": {
+    "overview": "概览",
+    "profile": "游戏资料",
+    "manifest": "游戏清单",
+    "try": "试一试",
+    "log": "调试记录",
+    "code": "接入代码",
+    "settings": "设置"
+  },
+  "overview": {
+    "reviewNote": "审核留言",
+    "calls": "近 30 天对话轮数",
+    "players": "近 30 天玩家",
+    "cost": "近 30 天玩家花的蘑菇币",
+    "costHint": "从玩家自己的余额里扣，不是你的",
+    "cards": "为它写的角色",
+    "rejected": "审核没通过",
+    "rejectedNext": "按留言改好，再从下面的步骤重新提交。",
+    "submittedAt": "{{date}} 提交。审核结果会显示在这里。",
+    "updateReady": "你最新的改动还没给玩家",
+    "updateManifest": "游戏清单已存到第 {{version}} 版，玩家用的还是第 {{live}} 版。",
+    "updateName": "新名字：{{name}}。",
+    "updateInReview": "第 {{version}} 版正在审核（{{date}} 提交）。通过前玩家继续用现在的版本。",
+    "updateRejected": "这次更新没通过",
+    "updateRejectedNext": "玩家用的还是审核过的版本。按留言改好再提交，或者放弃这些改动。",
+    "discardConfirm": "回到玩家现在用的清单和名字？上次审核之后的改动都会丢掉（以前的版本还留在记录里）。"
+  },
+  "steps": {
+    "manifest": {
+      "title": "写游戏清单",
+      "body": "告诉 Yumina：游戏每轮给角色什么信息、要它交回什么、它能请游戏做哪些事。从模板开始改最快。",
+      "cta": "去写"
+    },
+    "try": {
+      "title": "在浏览器里试聊",
+      "body": "不用写代码，直接跟角色聊几轮，看它会不会按清单交回数据、请游戏做事。",
+      "cta": "去试"
+    },
+    "code": {
+      "title": "接进游戏代码",
+      "body": "选你的引擎，复制几行代码。从你的游戏里真的说上一句，这一步才算完成（试一试里聊的不算）。",
+      "cta": "看代码"
+    },
+    "review": {
+      "title": "提交审核",
+      "body": "我们会看角色在你的游戏里能做的事是否合适。通过后所有玩家都能用，你的游戏也会出现在「游戏模组」里。",
+      "cta": "提交"
+    },
+    "live": {
+      "title": "上线",
+      "body": "审核通过后自动上线。",
+      "cta": "—"
+    }
+  },
+  "usage": {
+    "title": "近 30 天每天的对话",
+    "peak": "最多一天 {{count}} 轮"
+  },
+  "profile": {
+    "intro": "这些是玩家在「游戏模组」里看到的：游戏页上你的名字、介绍和下载按钮。",
+    "description": "给玩家看的介绍",
+    "homepageHint": "游戏页上「获取」按钮的去处。",
+    "cover": "封面图",
+    "coverSteam": "这是 Steam 游戏，会自动用 Steam 商店的图。",
+    "coverHint": "宽图的 https 地址，比例约 460:215（和 Steam 页头图一样）。不填就用按游戏名生成的图。",
+    "preview": "在游戏模组里的样子",
+    "noDescription": "还没写介绍。",
+    "pendingName": "玩家看到的还是「{{name}}」。到「概览」提交审核后才会换成新名字。",
+    "previewPending": "新名字审核通过后，在游戏模组里的样子"
+  },
+  "manifest": {
+    "title": "游戏清单",
+    "help": "游戏清单是游戏和角色之间的约定：游戏每轮告诉角色什么，角色交回什么，角色能请游戏做什么、多久能做一次。Yumina 先按清单检查，真正执行由你的游戏决定。",
+    "liveNote": "游戏已上线：玩家用的是审核时那一版。保存新版本只对你和测试者生效，要重新提交审核才会给所有玩家。",
+    "templates": "从模板开始…",
+    "replaceConfirm": "用模板替换现在的内容？没保存的改动会丢失。",
+    "mode": {
+      "form": "表单",
+      "json": "JSON"
+    },
+    "preview": "写卡的人会看到",
+    "previewHelp": "写角色的人在游戏页和 Studio 里看到的就是这些，描述写清楚一点。",
+    "docs": "清单怎么写",
+    "unsaved": "有没保存的改动",
+    "version": "已保存 · 第 {{version}} 版",
+    "none": "还没保存过",
+    "tryIt": "试聊",
+    "save": "保存为新版本",
+    "fix": "有 {{count}} 处要改，看标红的地方。",
+    "startTitle": "从一种游戏类型开始",
+    "startBody": "挑一个最接近的，再改成你的游戏的样子。游戏 ID 和名字不会变。"
+  },
+  "form": {
+    "game": "游戏",
+    "gameHint": "这份清单是给哪个游戏的。写卡的人按游戏 ID 把卡挂到你的游戏上。",
+    "gameId": "游戏 ID",
+    "gameIdHint": "Steam 游戏填 steam: 加商店页的数字（直接粘贴商店链接也行），其他游戏用小写英文短名。",
+    "gameName": "游戏名",
+    "rules": "所有角色都要知道的事",
+    "rulesHint": "世界观、语气、回复多长。每个角色说话前都会先看这段。",
+    "inputsHint": "每轮对话前，游戏把这些值发给角色，比如好感、季节、玩家手里拿着什么。",
+    "outputsHint": "角色每轮交回的数，比如这句话加多少好感。可以给范围，超出会被夹住。",
+    "actionsHint": "角色能请游戏做的事。Yumina 检查参数和次数，游戏自己决定做不做。",
+    "type": "类型",
+    "types": {
+      "number": "数字",
+      "string": "文字",
+      "boolean": "是/否",
+      "json": "JSON"
+    },
+    "example": "示例值",
+    "description": "说明",
+    "inputDescription": "说明：这是什么、取值范围",
+    "outputDescription": "说明：角色怎么决定这个值",
+    "actionDescription": "说明：什么时候该做这件事",
+    "addInput": "加一项",
+    "addOutput": "加一项",
+    "addAction": "加一个动作",
+    "min": "最小",
+    "max": "最大",
+    "perConversation": "每次对话最多",
+    "perPeriod": "每个游戏时段最多",
+    "params": "参数",
+    "paramName": "参数名",
+    "enum": "可选值，用逗号隔开（不填就是任意文字）",
+    "addParam": "加参数",
+    "remove": "删掉",
+    "choices": "回复选项",
+    "choicesHint": "每轮给玩家几个可以直接点的回复。0 就是不给。",
+    "issues": {
+      "id": "只能用小写字母、数字和下划线，字母开头，最多 40 个。",
+      "empty": "这里不能空着。",
+      "duplicate": "这个 id 重复了，或者是保留字。",
+      "gameId": "填 steam:数字，或者一个小写英文短名。"
+    },
+    "id": "ID（代码里用）",
+    "exampleLabel": "示例值",
+    "limitsHint": "不填就是不限次数。「游戏时段」是你的游戏每轮发来的 period：一天、一个月、一局都行。",
+    "paramsHint": "角色提出时要填的内容，比如给哪样东西。文字类型可以列出允许的值（逗号隔开），不填就是随便写。",
+    "when": "什么时候可以做",
+    "whenHint": "对输入设条件，Yumina 每轮自动检查。不满足时会把原因告诉角色，让它用自己的话推掉；游戏代码里不用再判断。",
+    "whenInput": "输入",
+    "whenOp": "条件",
+    "whenValue": "值",
+    "whenReason": "不满足时告诉角色的话（可不填）",
+    "addWhen": "添加条件",
+    "whenOps": {
+      "min": "至少",
+      "max": "最多",
+      "is": "等于",
+      "in": "是其中之一"
+    },
+    "onlyWhenAsked": "只在玩家开口要时才做"
+  },
+  "landing": {
+    "title": "让游戏里的角色，接住玩家自己打的话。",
+    "lede": "Yumina 运行角色：记得这个存档里发生过的事，看得到游戏里正在发生什么，还能请游戏做事。玩家用自己的 Yumina 账号登录，AI 的费用由玩家自己付。",
+    "cta": "登记你的游戏",
+    "free": "接入免费，没有月费，也不用你付 AI 账单。",
+    "props": {
+      "cost": {
+        "title": "你不付 AI 的钱",
+        "body": "玩家用自己的 Yumina 账号登录，每句话从玩家的蘑菇币扣；玩家在账号里设了自己的 AI key 的，就用他自己的 key。游戏包里没有要藏的 key，也不会收到账单。"
+      },
+      "memory": {
+        "title": "记忆跟着存档走",
+        "body": "每轮返回一个记忆编号，你存进存档。读旧档，角色只记得那条时间线上的事。"
+      },
+      "community": {
+        "title": "社区给你写角色",
+        "body": "游戏上线后会出现在「游戏模组」里，Yumina 的作者能直接给你的游戏写角色，游戏一个接口就能列出来。"
+      }
+    },
+    "how": {
+      "title": "一轮对话是怎么走的",
+      "game": "你的游戏",
+      "sends": "每轮发",
+      "y1": "按你的游戏清单（游戏和角色之间的约定）搭好角色",
+      "y2": "带上这个存档的记忆",
+      "y3": "检查角色想做的事",
+      "returns": "返回",
+      "back": "回到你的游戏",
+      "note": "动作只是提议：Yumina 先按你写的规则（参数范围、每天几次）检查，真正给不给东西由你的游戏决定。"
+    },
+    "engines": {
+      "title": "什么引擎都能接",
+      "unity": "Unity · C#",
+      "godot": "Godot",
+      "mods": "BepInEx · SMAPI · MelonLoader",
+      "js": "网页 · Electron · Node",
+      "http": "任何语言 · HTTP",
+      "link": "只能写文件的模组 · Yumina Link",
+      "note": "电脑上点一下打开浏览器登录；Steam Deck、主机、全屏游戏显示二维码，玩家用手机扫。"
+    },
+    "live": "已经在用的游戏",
+    "allMods": "全部 →",
+    "final": {
+      "title": "先在浏览器里试，再写代码",
+      "body": "登记之后马上能写游戏清单、跟角色试聊，看效果满意了再接进游戏。开发阶段只有你和测试者能用。"
+    },
+    "mock": {
+      "player": "早！有热的吗？我四点就起来了。",
+      "name": "Mira · 镇口的茶铺",
+      "line": "四点？你看着就像。……拿着，热茶。趁雾还没把它变凉，快喝。",
+      "c1": "谢谢你，Mira",
+      "c2": "你也起这么早？",
+      "c3": "雾天你会写诗吗？"
+    }
+  },
+  "engagement": {
+    "conversations": "对话次数",
+    "conversationsHint": "玩家每聊开一段算一次",
+    "turns": "每次平均几轮",
+    "turnsHint": "中位数 {{count}} 轮",
+    "length": "一次聊多久",
+    "minutes": "{{count}} 分钟",
+    "underMinute": "不到 1 分钟",
+    "lengthHint": "中位数，从第一句到最后一句",
+    "returning": "回头玩家",
+    "returningHint": "隔天又来聊的，占 {{share}}%",
+    "characters": "玩家最常找的游戏角色",
+    "cards": "最常用的 Yumina 角色",
+    "cardGone": "已下架",
+    "row": "{{turns}} 轮 · {{players}} 人"
+  },
+  "log": {
+    "title": "调试记录",
+    "help": "你和测试者最近玩的每一轮，游戏里的和「试一试」里的都有：游戏发了什么、回了什么、花了多少。玩家的对话不会出现在这里。",
+    "empty": "还没有记录。在游戏里或「试一试」里和角色聊几句，每一轮都会出现在这里。",
+    "refresh": "刷新",
+    "cost": "{{cost}} 蘑菇币",
+    "choices": "建议回复：",
+    "sent": "游戏发来的",
+    "truncated": "这一轮的 inputs 太大，没有保存。",
+    "reportedApplied": "游戏执行了 {{action}}",
+    "reportedNot": "{{action}} 没执行",
+    "character": "角色",
+    "period": "时段",
+    "model": "模型",
+    "tryIt": "试一试",
+    "said": "玩家：",
+    "replied": "角色：",
+    "more": "再看更早的",
+    "notOffered": "这一轮没给角色的动作："
+  },
+  "submit": {
+    "title": "提交审核？",
+    "titleUpdate": "提交新版本？",
+    "confirm": "Yumina 会检查角色在你的游戏里能做的事。通过后所有玩家都能登录，游戏也会出现在「游戏模组」里。",
+    "confirmUpdate": "Yumina 审核通过前，玩家继续用现在的版本。",
+    "missing": "建议先补上：{{list}}。不补也能提交。",
+    "sep": "、",
+    "noDescription": "给玩家看的介绍",
+    "noHomepage": "获取游戏的地址",
+    "noModPage": "模组的下载页",
+    "noCover": "封面图",
+    "placeholderId": "先在游戏清单里把游戏 ID 改成你自己的（Steam 链接，或者你起的英文短名）。模板里的 ID 会把角色挂到别的游戏上。",
+    "emptyManifest": "游戏清单还是空的：至少加一项「游戏每轮告诉角色」或「角色交回给游戏」。"
+  },
+  "ai": {
+    "title": "交给你的 AI",
+    "body": "把你写代码用的 AI 连上 Yumina 一次。之后它能自己读接入指南、写并保存这个游戏的清单、试聊、看调试记录，同时在你的项目里写游戏这边的代码。",
+    "step1": "1. 连上（只要一次）",
+    "tools": {
+      "claudeCode": "Claude Code",
+      "codex": "Codex CLI",
+      "cursor": "Cursor"
+    },
+    "cursorButton": "添加到 Cursor",
+    "cursorOr": "或者手动加这个 MCP 地址：",
+    "signIn": "第一次会打开浏览器请你登录 Yumina 并点允许。它试聊花的是你自己的蘑菇币，和「试一试」一样。",
+    "step2": "2. 这样跟它说，比如：",
+    "prompt": "用 yumina 的工具，把 Yumina 角色接进我的游戏「{{name}}」（client_id {{clientId}}）。先调 get_game_guide。读我的游戏代码，看看游戏里有哪些人物信息，写好游戏清单并用 try_game_turn 试，再在这个项目里写接入代码。"
+  },
+  "attention": {
+    "rejected": "审核没通过",
+    "updateInReview": "更新审核中",
+    "unsubmitted": "有改动没提交"
+  },
+  "templateHint": {
+    "stardew": "每个输入和动作 Yumina 星露谷套件都已经会处理：下载起步工程就能玩。",
+    "life": "好感、季节、小礼物和邀约。",
+    "rpg": "任务、声望、付钱和派活。",
+    "story": "亲密度、章节、心情和秘密。"
+  },
+  "starter": {
+    "title": "起步工程",
+    "body": "按这个游戏的清单生成、能直接编译的工程：登录、玩家自己的 API Key、设置、对话界面和村民的记忆，Yumina 套件都做好了；套件认识的输入和动作也不用写代码。清单里套件不认识的，ModEntry 里留好了空位让你填。",
+    "kinds": {
+      "smapi": "星露谷物语模组（SMAPI）"
+    },
+    "more": "其他引擎陆续支持，现在先用下面的代码。",
+    "download": "下载起步工程",
+    "needsManifest": "先在「游戏清单」里保存一份清单。",
+    "failed": "工程没生成出来，再试一次。",
+    "after": "然后在文件夹里运行 dotnet build，用 SMAPI 启动游戏，对着村民按 Q。改了清单以后重新下载，或者把清单 JSON 复制进 yumina-manifest.json。"
+  }
+}

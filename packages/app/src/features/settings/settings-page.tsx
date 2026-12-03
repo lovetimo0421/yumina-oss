@@ -9,8 +9,10 @@ import {
   createContext,
   useContext,
 } from "react";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
+import { IS_LOCAL_BUILD } from "@/edition/edition";
 import { useTranslation } from "react-i18next";
+import { InfoTip } from "@/components/ui/info-tip";
 import { resolveImageUrl } from "@/lib/asset-url";
 import { useSettingsDocumentScroll } from "./use-settings-document-scroll";
 import {
@@ -62,11 +64,12 @@ import { useTransientFlag } from "@/hooks/use-transient-flag";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { signOut, useSession, authClient, clearSessionCache } from "@/lib/auth-client";
 import { useUserProfileStore } from "@/stores/user-profile";
-import { HiddenPumpkin, useStartDm } from "@/edition/slots";
+import { HiddenPumpkin, ThanksgivingExtra, useStartDm } from "@/edition/slots";
 import { useHalloweenDecorStore, useHalloweenSeason } from "@/lib/halloween-decor";
+import { useThanksgivingDecorStore, useThanksgivingSeason } from "@/lib/thanksgiving-decor";
 import { invalidateHubWorlds } from "@/edition/slots.state";
 import { useEdition } from "@/edition/edition";
-import { getUserProfileHref } from "@/edition/routes";
+import { getUserProfileHref, HOSTED_ROUTES } from "@/edition/routes";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { useUserAssetStore, type UserAsset } from "@/stores/user-assets";
 import { useUiStore } from "@/stores/ui";
@@ -138,6 +141,7 @@ interface NotificationPreferences {
   creatorPosts: boolean;
   library: boolean;
   community: boolean;
+  games: boolean;
 }
 
 const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
@@ -146,6 +150,7 @@ const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   creatorPosts: true,
   library: true,
   community: true,
+  games: true,
 };
 
 interface PrivacySettings {
@@ -326,6 +331,7 @@ function loadNotificationPreferences(raw: unknown): NotificationPreferences {
       creatorPosts: obj.creatorPosts !== false,
       library: obj.library !== false,
       community: obj.community !== false,
+      games: obj.games !== false,
     };
   }
   return { ...DEFAULT_NOTIFICATION_PREFS };
@@ -539,6 +545,7 @@ function createSettingsSearchItems(
     { id: "notification-social", sectionId: "notifications", targetId: "settings-target-notification-groups", title: t("notifications.groups.social"), description: t("notifications.groups.socialDesc"), category: category.notifications },
     { id: "notification-library", sectionId: "notifications", targetId: "settings-target-notification-groups", title: t("notifications.groups.library"), description: t("notifications.groups.libraryDesc"), category: category.notifications },
     { id: "notification-community", sectionId: "notifications", targetId: "settings-target-notification-groups", title: t("notifications.groups.community"), description: t("notifications.groups.communityDesc"), category: category.notifications },
+    { id: "notification-games", sectionId: "notifications", targetId: "settings-target-notification-groups", title: t("notifications.groups.games"), description: t("notifications.groups.gamesDesc"), category: category.notifications },
 
     { id: "display", sectionId: "display", targetId: "settings-target-display", title: category.display, category: category.display },
     { id: "reading-appearance", sectionId: "display", targetId: "settings-target-reading-appearance", title: t("display.readingAppearance.title"), description: t("display.readingAppearance.description"), category: category.display },
@@ -1561,31 +1568,49 @@ const CONNECTED_APP_SCOPE_LABELS = [
 ] as const;
 
 interface ConnectedApp {
-  clientId: string; name: string; connectedAt: string | null; scopes: string[]; firstParty: boolean;
+  clientId: string; name: string; connectedAt: string | null; lastUsedAt?: string | null; lastCallAt?: string | null; scopes: string[]; firstParty: boolean;
+}
+
+interface ConnectedToken {
+  id: string;
+  name: string;
+  prefix: string;
+  worldId: string | null;
+  worldName: string | null;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
 }
 
 /**
- * Game mods, apps and outside AIs signed in to this account through Yumina's
- * OAuth server. Disconnecting revokes the app's refresh tokens and consent, and
- * the gateway / card MCP check the consent on every call, so it stops at once.
+ * Game mods, apps, outside AIs (OAuth) and `ymn_` access tokens (account-wide
+ * and per-card) active on this account. Disconnecting or revoking stops access
+ * immediately across all cards and endpoints.
  */
 function ConnectedAppsCard() {
   const { t, i18n } = useTranslation("settings");
   const [apps, setApps] = useState<ConnectedApp[] | null>(null);
+  const [tokens, setTokens] = useState<ConnectedToken[]>([]);
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/api/connected-apps`, { credentials: "include" });
-      if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { data?: ConnectedApp[] };
+      const [appsRes, tokensRes] = await Promise.all([
+        fetch(`${apiBase}/api/connected-apps`, { credentials: "include" }),
+        fetch(`${apiBase}/api/connected-apps/tokens`, { credentials: "include" }).catch(() => null),
+      ]);
+      if (!appsRes.ok) throw new Error(String(appsRes.status));
+      const body = (await appsRes.json()) as { data?: ConnectedApp[] };
+      const tokenBody = tokensRes && tokensRes.ok ? ((await tokensRes.json()) as { data?: ConnectedToken[] }) : null;
       setApps(body.data ?? []);
+      setTokens(tokenBody?.data ?? []);
       setFailed(false);
     } catch {
       setFailed(true);
       setApps([]);
+      setTokens([]);
     }
   }, []);
 
@@ -1598,6 +1623,21 @@ function ConnectedAppsCard() {
     setActionError(null);
     try {
       const res = await fetch(`${apiBase}/api/connected-apps/${encodeURIComponent(clientId)}`, { method: "DELETE", credentials: "include" });
+      if (!res.ok) setActionError(t("account.connectedApps.disconnectError"));
+      else await refresh();
+    } catch {
+      setActionError(t("account.connectedApps.disconnectError"));
+    } finally {
+      setBusyId(null);
+    }
+  }, [refresh, t]);
+
+  const handleRevokeToken = useCallback(async (tokenId: string) => {
+    const key = `token:${tokenId}`;
+    setBusyId(key);
+    setActionError(null);
+    try {
+      const res = await fetch(`${apiBase}/api/connected-apps/tokens/${encodeURIComponent(tokenId)}`, { method: "DELETE", credentials: "include" });
       if (!res.ok) setActionError(t("account.connectedApps.disconnectError"));
       else await refresh();
     } catch {
@@ -1623,13 +1663,14 @@ function ConnectedAppsCard() {
           </div>
         ) : failed ? (
           <div className="text-xs text-sub">{t("account.connectedApps.loadError")}</div>
-        ) : apps.length === 0 ? (
+        ) : apps.length === 0 && tokens.length === 0 ? (
           <div className="text-xs text-sub/60">{t("account.connectedApps.empty")}</div>
         ) : (
           <div className="space-y-2">
             {apps.map((app) => {
               const can = CONNECTED_APP_SCOPE_LABELS.filter(([scope]) => app.scopes.includes(scope))
                 .map(([, key]) => t(`account.connectedApps.scope.${key}`));
+              const lastActive = app.lastCallAt || app.lastUsedAt || null;
               return (
                 <div
                   key={app.clientId}
@@ -1647,6 +1688,7 @@ function ConnectedAppsCard() {
                     <div className="mt-0.5 text-xs text-sub/60">
                       {[
                         app.connectedAt ? t("account.connectedApps.connectedOn", { date: formatSessionTime(app.connectedAt, i18n.language) }) : null,
+                        lastActive ? t("account.connectedApps.lastUsed", { date: formatSessionTime(lastActive, i18n.language) }) : null,
                         can.length ? can.join(" · ") : null,
                       ].filter(Boolean).join(" · ")}
                     </div>
@@ -1661,9 +1703,49 @@ function ConnectedAppsCard() {
                 </div>
               );
             })}
+            {tokens.map((tok) => {
+              const busyKey = `token:${tok.id}`;
+              const scopeText = tok.worldId
+                ? t("account.connectedApps.cardTokenFor", { card: tok.worldName || tok.worldId.slice(0, 8) })
+                : t("account.connectedApps.accountToken");
+              return (
+                <div
+                  key={busyKey}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-semibold text-main">{tok.name}</span>
+                      <span className="shrink-0 rounded-md border border-white/15 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-sub">
+                        {tok.prefix}…
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-sub/60">
+                      {[
+                        scopeText,
+                        tok.createdAt ? t("account.connectedApps.connectedOn", { date: formatSessionTime(tok.createdAt, i18n.language) }) : null,
+                        tok.lastUsedAt ? t("account.connectedApps.lastUsed", { date: formatSessionTime(tok.lastUsedAt, i18n.language) }) : null,
+                      ].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => void handleRevokeToken(tok.id)}
+                    disabled={busyId !== null}
+                    className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-400 transition-colors hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {busyId === busyKey ? t("account.connectedApps.disconnecting") : t("account.connectedApps.revoke")}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
         <FieldError message={actionError} />
+        {!IS_LOCAL_BUILD && (
+          <Link to={HOSTED_ROUTES.developer} className="inline-block text-xs font-semibold text-sub/70 transition-colors hover:text-gold">
+            {t("account.connectedApps.developerLink")}
+          </Link>
+        )}
       </div>
     </Card>
   );
@@ -2610,6 +2692,7 @@ function NotificationsSection({
     { key: "creatorPosts" as const, titleKey: "notifications.groups.creatorPosts" as const, descKey: "notifications.groups.creatorPostsDesc" as const },
     { key: "library" as const, titleKey: "notifications.groups.library" as const, descKey: "notifications.groups.libraryDesc" as const },
     { key: "community" as const, titleKey: "notifications.groups.community" as const, descKey: "notifications.groups.communityDesc" as const },
+    { key: "games" as const, titleKey: "notifications.groups.games" as const, descKey: "notifications.groups.gamesDesc" as const },
   ];
 
   return (
@@ -2813,6 +2896,7 @@ function DisplaySection({
       )}
 
       <HalloweenDecorRow />
+      <ThanksgivingDecorRow />
     </div>
   );
 }
@@ -2838,6 +2922,31 @@ function HalloweenDecorRow() {
         <div className="mt-1 text-xs text-sub">{t("display.halloween.description")}</div>
       </div>
       <ToggleSwitch checked={!off} onChange={(v) => setOff(!v)} label={t("display.halloween.title")} />
+    </div>
+  );
+}
+
+/** In season only: switch the Thanksgiving dress-up off. */
+function ThanksgivingDecorRow() {
+  const { t } = useTranslation("settings");
+  const season = useThanksgivingSeason();
+  const off = useThanksgivingDecorStore((s) => s.off);
+  const setOff = useThanksgivingDecorStore((s) => s.setOff);
+  if (!season) return null;
+  return (
+    <div
+      id="settings-target-thanksgiving"
+      tabIndex={-1}
+      className="profile-overview-glass profile-overview-glass--soft grid scroll-mt-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 rounded-2xl p-5 focus:outline-none focus:ring-2 focus:ring-gold/50 sm:gap-x-8"
+    >
+      <div className="min-w-0">
+        <div className="flex items-center gap-2 font-semibold text-main">
+          {t("display.thanksgiving.title")}
+          <ThanksgivingExtra spot="settings" size={22} />
+        </div>
+        <div className="mt-1 text-xs text-sub">{t("display.thanksgiving.description")}</div>
+      </div>
+      <ToggleSwitch checked={!off} onChange={(v) => setOff(!v)} label={t("display.thanksgiving.title")} />
     </div>
   );
 }
@@ -2893,7 +3002,7 @@ function TurnImagesSettingsCard({
         {on && (
           <>
             <div className="flex items-center justify-between gap-4 rounded-xl border border-white/8 bg-white/[0.02] px-4 py-3">
-              <div className="min-w-0 text-sm font-semibold text-main">{t("display.turnImages.auto")}</div>
+              <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-main">{t("display.turnImages.auto")}<InfoTip text={t("display.turnImages.autoDesc")} /></div>
               <ToggleSwitch
                 checked={settings.autoTurnImages}
                 label={t("display.turnImages.auto")}

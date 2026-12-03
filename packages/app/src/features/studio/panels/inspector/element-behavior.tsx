@@ -28,6 +28,7 @@ export const ACTION_KINDS = [
   "switch-greeting",
   "random",
   "go-page",
+  "open-play-settings",
   "toast",
   "play-audio",
   "stop-audio",
@@ -174,6 +175,7 @@ export function defaultAction(kind: UiAction["kind"], ctx: ActionContext): UiAct
       return { kind, trackId: ctx.tracks[0]?.id ?? "" };
     case "stop-audio":
       return { kind };
+    case "open-play-settings":
     case "regenerate":
       return { kind };
     case "copy-message":

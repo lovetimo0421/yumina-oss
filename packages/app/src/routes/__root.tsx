@@ -5,6 +5,8 @@ import { BackgroundConsentDialog } from "@/features/background-charges/backgroun
 import { AssetUploadHost } from "@/features/library/folder-upload-dialog";
 import { DocumentTitleSync } from "@/components/document-title-sync";
 import { NotFoundPage } from "@/components/not-found-page";
+import { RouteProgress } from "@/components/route-progress";
+import { OAuthErrorNotice } from "@/features/auth/oauth-error-notice";
 
 // GlobalConfirmDialog lives here because `confirmAction()` is a promise that
 // only settles when this component renders the request — and for as long as
@@ -14,12 +16,14 @@ import { NotFoundPage } from "@/components/not-found-page";
 export const Route = createRootRoute({
   component: () => (
     <>
+      <RouteProgress />
       <Outlet />
       <GlobalConfirmDialog />
       <BackgroundConsentDialog />
       <AssetUploadHost />
       <AssetImportDialog />
       <DocumentTitleSync />
+      <OAuthErrorNotice />
     </>
   ),
   notFoundComponent: () => <NotFoundPage standalone />,

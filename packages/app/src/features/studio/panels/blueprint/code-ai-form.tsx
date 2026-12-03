@@ -15,9 +15,10 @@ const NO_BOOKS: Worldbook[] = [];
 const NO_ENTRIES: Array<{ worldbookId?: string | null }> = [];
 const NO_VARIABLES: Array<{ id: string; name?: string }> = [];
 
-/** The note stuck to exactly this one thing, if there is one. */
+/** The note stuck to exactly this one thing, if there is one (a comment on
+ *  it is people talking, not its description). */
 function noteOn(layout: GraphLayout | undefined, target: string) {
-  return (layout?.notes ?? []).find((n) => (n.targets?.length ? n.targets.length === 1 && n.targets[0] === target : n.on === target));
+  return (layout?.notes ?? []).find((n) => n.kind !== "comment" && (n.targets?.length ? n.targets.length === 1 && n.targets[0] === target : n.on === target));
 }
 
 /**

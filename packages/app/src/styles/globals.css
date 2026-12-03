@@ -3,6 +3,7 @@
 @import "./modal-backdrop.css";
 @import "./library-activity.css";
 @import "./clear-tint.css";
+@import "./care.css";
 
 /* Self-hosted Inter (latin subset). The UI font stack has always led with
    "Inter" but the face was never shipped — the only webfont we load is Nunito
@@ -18,6 +19,15 @@
 @import "@fontsource/inter/latin-700.css";
 @import "./feedback.css";
 @import "./studio-material.css";
+@import "./studio-topbar.css";
+@import "./studio-sections.css";
+@import "./studio-making.css";
+@import "./studio-dialogs.css";
+@import "./studio-assistant.css";
+@import "./studio-phone-editor.css";
+@import "./studio-phone.css";
+@import "./motion.css";
+@import "./app-glass.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -169,6 +179,19 @@ html, body, #root {
   height: 100dvh; /* Modern mobile-safe viewport unit (fallback above) */
   min-height: 0;
 }
+
+/* The painting a page asked the shell for (components/layout/shell-backdrop.tsx): behind the sidebar and the page
+   alike, so nothing ends at a hard edge. The veil is clearest in the upper middle and is the page's own colour at
+   the sides; the whole layer is masked away from three fifths down, so it meets whatever is under it with no line. */
+.shell-backdrop { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; will-change: transform;
+  -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 80%); mask-image: linear-gradient(to bottom, #000 58%, transparent 80%); }
+.shell-backdrop > i { position: absolute; inset: -6%; background: var(--color-background) center 30% / cover no-repeat; filter: blur(2.5px) saturate(1.15) brightness(.8); }
+.shell-backdrop > b { position: absolute; inset: 0; --bg: var(--color-background);
+  background:
+    radial-gradient(900px 520px at 54% 30%, color-mix(in srgb, var(--bg) 8%, transparent) 0, color-mix(in srgb, var(--bg) 56%, transparent) 55%, color-mix(in srgb, var(--bg) 92%, transparent) 100%),
+    linear-gradient(to bottom, transparent 30%, color-mix(in srgb, var(--bg) 86%, transparent) 62%, var(--bg) 78%),
+    /* a light picture: this much more of the page colour over all of it (measured from the picture) */
+    color-mix(in srgb, var(--bg) calc(var(--shell-backdrop-dim, 0) * 100%), transparent); }
 
 .app-shell-main {
   min-height: 0;
@@ -2035,10 +2058,45 @@ html:lang(zh) .hub-hero--world .hub-hero-subtitle {
   color: var(--color-destructive) !important;
 }
 
+/* Phone: the fix an error offers (Retry, Switch model, Open Settings) is a
+   full-size tap target, and Dismiss gets a 44px hit area without growing the
+   banner. */
+@media (pointer: coarse) and (max-width: 767px) {
+  #sandbox-root .play-turn-error__action {
+    display: inline-flex !important;
+    align-items: center !important;
+    min-height: 44px !important;
+    padding-inline: 1.167em !important;
+  }
+
+  #sandbox-root .play-message-error__dismiss {
+    position: relative !important;
+  }
+
+  #sandbox-root .play-message-error__dismiss::after {
+    content: "";
+    position: absolute;
+    inset: -14px -12px;
+  }
+}
+
 .play-message-content {
   min-width: 0;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* What a reply draws below its bubble (a designed reply's choice buttons).
+   Outside the bubble so it takes none of the bubble's box, but it is still
+   the reply's words: the same type as the text above it, including a card's
+   theme tokens (declared on the stage, so a var() here reaches them). The
+   fallbacks are the bubble's own text-sm / leading-relaxed. */
+.play-message-after {
+  min-width: 0;
+  font-family: var(--yc-font, inherit);
+  font-size: var(--yc-text-size, 0.875rem);
+  line-height: var(--yc-line-height, 1.625);
+  color: var(--yc-text, var(--color-foreground));
 }
 
 /* Chat prose must be directly selectable/copyable (community feedback
@@ -2354,35 +2412,37 @@ html.dm-mobile-selection-locked body * {
   }
 
   .topbar-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "menu account" "search search";
     align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.75rem 0.25rem;
   }
 
-  .topbar-start,
-  .topbar-end {
-    flex: 0 0 auto;
-  }
+  .topbar-start { grid-area: menu; }
+  .topbar-end { grid-area: account; width: 100%; }
+  .topbar-center { grid-area: search; }
 
-  .topbar-end {
-    order: 1;
-    margin-left: auto;
+  /* Keep the hit targets intact and let the balance wrap inside its button. */
+  .topbar-shell .topbar-account-controls {
+    flex-shrink: 1;
+    max-width: 100%;
+    min-width: 0;
+    gap: clamp(0px, calc(8vw - 32px), 8px);
   }
-
-  .topbar-start {
-    order: 1;
+  .topbar-shell .topbar-account-controls > :has(> [data-credit-plan]) {
+    min-width: 0;
   }
-
-  .topbar-center {
-    order: 2;
-    flex: 1 1 100%;
-    width: 100%;
+  .topbar-shell [data-credit-plan] {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow-wrap: anywhere;
   }
 
   .topbar-shell--discover,
   .topbar-shell--library,
+  .topbar-shell--generate,
   .topbar-shell--community {
     padding-bottom: 0.5rem;
   }
@@ -2394,6 +2454,7 @@ html.dm-mobile-selection-locked body * {
     padding-top: calc(0.2rem + var(--mobile-safe-top));
   }
 
+  .topbar-shell--generate,
   .topbar-shell--community {
     min-height: 0;
     padding-top: calc(0.2rem + var(--mobile-safe-top));
@@ -2403,14 +2464,37 @@ html.dm-mobile-selection-locked body * {
     padding-bottom: 0.25rem;
   }
 
-  /* The create picker has no search: an empty full-width flex item would
-     still reserve a second row gap below the account controls. */
-  .topbar-shell--create-picker .topbar-search-region:empty {
-    display: none;
+  .topbar-row:has(> .topbar-search-region:empty) {
+    grid-template-areas: "menu account";
   }
+  .topbar-search-region:empty { display: none; }
 
-  .topbar-shell--profile {
-    display: none;
+  /* Profile shows the same top bar as every other page. (It used to hide it and draw its own: larger discs, a
+     Help button no other page has, and no avatar.) The bar lies over the banner and takes no room, so the
+     banner still starts at the top of the screen; it sticks, hides on a scroll down and returns on a scroll up
+     like everywhere else. */
+  html .topbar-shell.topbar-shell--profile,
+  html[data-mobile-page-scroll] .topbar-shell.topbar-shell--profile {
+    height: 0;
+    min-height: 0;
+    max-height: 0;
+    overflow: visible;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  html .topbar-shell.topbar-shell--profile > .topbar-inner {
+    height: max-content;
+    padding-top: calc(var(--mobile-safe-top, 0px) + 3px);
+  }
+  /* With no height of its own, the tint behind the icons and the distance it travels to hide are given here:
+     the row is 55px tall, so 4.75rem of tint and 6rem of travel cover it at any text size the app uses. */
+  html .topbar-shell.topbar-shell--profile::before {
+    inset: 0 0 auto;
+    height: calc(var(--mobile-safe-top, 0px) + 4.75rem);
+  }
+  html[data-mobile-page-scroll] .topbar-shell.topbar-shell--profile[data-scroll-hidden] {
+    transform: translateY(calc(-6rem - var(--mobile-safe-top, 0px)));
   }
 
   .topbar-mobile-trigger {
@@ -3040,6 +3124,390 @@ html.dm-mobile-selection-locked body * {
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+
+  /* Phone menu, third pass: a sheet of glass over the painting the page stands
+     in, lit by one warm lamp from its top corner (the Studio's material, see
+     studio-material.css). The painting is drawn inside the sheet and blurred
+     once, so nothing behind it is filtered while it slides. Gold is light,
+     never paint: the page you are on glows. 48px rows are the Material touch
+     size, 44px the Apple minimum kept for the small controls. */
+  .mobile-nav-drawer {
+    /* Flush with the screen on the left, top and bottom; only the two right
+       corners are round (owner, 11/28). The clip-path is what makes them
+       round on every phone: the blurred painting inside is its own layer, and
+       older Safari lets such a layer poke square corners past a parent that
+       is only rounded with border-radius and overflow. */
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(20rem, 84vw);
+    isolation: isolate;
+    border: 0;
+    border-radius: 0 1.75rem 1.75rem 0;
+    clip-path: inset(0 round 0 1.75rem 1.75rem 0);
+    background: #0e0f16;
+    padding: 0.5rem 0.75rem 0.5rem;
+    box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.1);
+  }
+
+  .mobile-nav-drawer::before {
+    content: "";
+    position: absolute;
+    top: -8%;
+    left: -8%;
+    z-index: -2;
+    height: 116%;
+    width: 116vw;
+    background: var(--menu-painting, none) center / cover no-repeat;
+    filter: blur(26px) saturate(1.35) brightness(0.9);
+    pointer-events: none;
+  }
+
+  .mobile-nav-drawer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(120% 34% at 12% 0%, rgba(240, 198, 116, 0.16), transparent 70%),
+      linear-gradient(180deg, rgba(14, 15, 22, 0.5) 0%, rgba(12, 13, 19, 0.66) 45%, rgba(10, 11, 16, 0.86) 100%);
+    pointer-events: none;
+  }
+
+  .mobile-nav-drawer__header {
+    margin-top: var(--mobile-safe-top);
+    padding: 0.9rem 0 1.1rem 0.6rem;
+  }
+
+  .mobile-nav-drawer__identity {
+    gap: 0.8rem;
+  }
+
+  .mobile-nav-drawer__avatar,
+  .mobile-nav-drawer__brand-logo {
+    border-radius: 9999px;
+  }
+
+  .mobile-nav-drawer__avatar {
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.9);
+  }
+
+  .mobile-nav-drawer__identity-name {
+    color: #ebe7de;
+    font-size: 1.1rem;
+    font-weight: 650;
+    letter-spacing: -0.005em;
+  }
+
+  .mobile-nav-drawer__identity-meta {
+    color: rgba(235, 231, 222, 0.6);
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .mobile-nav-drawer__close {
+    border: 0;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    color: rgba(235, 231, 222, 0.66);
+  }
+
+  .mobile-nav-drawer__close svg {
+    height: 1.1rem;
+    width: 1.1rem;
+  }
+
+  .mobile-nav-drawer__welcome {
+    display: none;
+  }
+
+  .mobile-nav-drawer__list {
+    gap: 0.2rem;
+  }
+
+  .mobile-nav-drawer__item {
+    min-height: 3rem;
+    gap: 0.95rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 1rem;
+    /* No blur behind a row: Safari on iPhone draws each blurred row as a faint box on the sheet. */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: rgba(235, 231, 222, 0.8);
+  }
+
+  .mobile-nav-drawer__item:active {
+    background: rgba(255, 255, 255, 0.07);
+    transform: none;
+  }
+
+  .mobile-nav-drawer__item--active {
+    border: 0;
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+      0 14px 30px -18px rgba(0, 0, 0, 1);
+    color: #ebe7de;
+  }
+
+  .mobile-nav-drawer__item--create {
+    min-height: 3rem;
+  }
+
+  .mobile-nav-drawer__item-icon {
+    height: 1.5rem;
+    width: 1.5rem;
+    flex: 0 0 1.5rem;
+    border: 0;
+    background: transparent;
+    color: rgba(235, 231, 222, 0.62);
+  }
+
+  .mobile-nav-drawer__item--active .mobile-nav-drawer__item-icon {
+    background: transparent;
+    color: #f0c674;
+    filter: drop-shadow(0 0 7px rgba(240, 198, 116, 0.55));
+  }
+
+  .mobile-nav-drawer__item-icon svg {
+    height: 1.3rem;
+    width: 1.3rem;
+    stroke-width: 1.7;
+  }
+
+  .mobile-nav-drawer__item-label {
+    font-size: 1.02rem;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .mobile-nav-drawer__item-arrow {
+    display: none;
+  }
+
+  .mobile-nav-drawer__recent {
+    margin-top: 1.1rem;
+    padding-top: 0;
+    gap: 0.35rem;
+    /* Space and the small heading separate the two groups; a rule under the list read as an underline. */
+    border-top: 0;
+  }
+
+  .mobile-nav-drawer__recent-header {
+    padding-inline: 0.75rem;
+    color: rgba(235, 231, 222, 0.5);
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .mobile-nav-drawer__recent-header svg {
+    display: none;
+  }
+
+  .mobile-nav-drawer__recent-list {
+    gap: 0.1rem;
+  }
+
+  .mobile-nav-drawer__recent-item {
+    border: 0;
+    border-radius: 1rem;
+    background: transparent;
+    padding: 0.3rem 0 0.3rem 0.6rem;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .mobile-nav-drawer__recent-item:active {
+    background: rgba(255, 255, 255, 0.07);
+    transform: none;
+  }
+
+  .mobile-nav-drawer__recent-thumb {
+    height: 2.75rem;
+    width: 2.75rem;
+    border: 0;
+    border-radius: 0.7rem;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 10px 20px -12px rgba(0, 0, 0, 1);
+  }
+
+  .mobile-nav-drawer__recent-copy p {
+    color: rgba(235, 231, 222, 0.88);
+    font-size: 0.95rem;
+    font-weight: 550;
+  }
+
+  .mobile-nav-drawer__recent-empty {
+    padding-inline: 0.75rem;
+  }
+
+  .mobile-nav-drawer__utilities {
+    margin-bottom: var(--mobile-safe-bottom);
+    padding-top: 0.35rem;
+    border-top: 0;
+  }
+
+  .mobile-nav-drawer__utility {
+    border: 0;
+    background: transparent;
+    color: rgba(235, 231, 222, 0.56);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  /* The menu's head is you: your face with the level ring, your name, and how
+     far the next level is. It is one button, to your profile. Where levels are
+     not switched on, the plan and balance line shows in their place. */
+  .mobile-nav-drawer__identity--you {
+    flex: 1 1 auto;
+    gap: 0.9rem;
+    border-radius: 1rem;
+    text-align: left;
+  }
+
+  .mobile-nav-drawer__identity--you:active {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level {
+    height: 3.75rem;
+    width: 3.75rem;
+    flex: 0 0 3.75rem;
+    filter: drop-shadow(0 0 9px rgba(240, 198, 116, 0.28));
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-arc {
+    stroke: #f0c674;
+    stroke-width: 1.8;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-n {
+    right: -2px;
+    bottom: -2px;
+    min-width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 20px;
+  }
+
+  .mobile-nav-drawer__face {
+    height: 3.1rem;
+    width: 3.1rem;
+    flex: 0 0 3.1rem;
+  }
+
+  .mobile-nav-drawer__identity-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  .mobile-nav-drawer__identity--you .mobile-nav-drawer__identity-name {
+    font-size: 1.15rem;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-line {
+    gap: 0.4rem;
+    margin-top: 0.3rem;
+    border-bottom: 0;
+    padding: 0;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-name {
+    display: none;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-row {
+    font-size: 0.78rem;
+    color: rgba(235, 231, 222, 0.56);
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-row b {
+    color: #ebe7de;
+    font-weight: 650;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-bar {
+    height: 3px;
+    margin-top: 0;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: visible;
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-bar i {
+    border-radius: 3px;
+    background: #f0c674;
+    box-shadow: 0 0 9px rgba(240, 198, 116, 0.65);
+  }
+
+  .mobile-nav-drawer__identity--you .eco-level-line + .mobile-nav-drawer__identity-meta {
+    display: none;
+  }
+
+  .mobile-nav-drawer__close {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* Create is the one thing to do here, so it is the one button: glass, with the lamp on its mark. */
+  .mobile-nav-drawer__create {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 3.4rem;
+    margin-top: auto;
+    margin-bottom: 0.4rem;
+    border-radius: 1.1rem;
+    background: rgba(255, 255, 255, 0.11);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+      0 18px 30px -18px rgba(0, 0, 0, 1);
+    color: #ebe7de;
+    font-size: 1.02rem;
+    font-weight: 650;
+  }
+
+  .mobile-nav-drawer__create:active {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .mobile-nav-drawer__create svg {
+    color: #f0c674;
+    filter: drop-shadow(0 0 7px rgba(240, 198, 116, 0.55));
+  }
+
+  .mobile-nav-drawer__utilities {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 0;
+    border-top: 0;
+    padding: 0 0.4rem;
+  }
+
+  .mobile-nav-drawer__utility {
+    flex-direction: row;
+    min-width: auto;
+    font-size: 0.8rem;
+  }
+
+  .mobile-nav-drawer__utility svg {
+    display: none;
   }
 
   .topbar-account-help,
@@ -3675,6 +4143,10 @@ html.dm-mobile-selection-locked body * {
     overflow: visible;
   }
 
+  .editor-shell-mobile .entries-section-root,
+  .editor-shell-mobile .entries-section-body,
+  .editor-shell-mobile .entries-section-list,
+  .editor-shell-mobile .entries-section-detail,
   .mobile-studio-shell .entries-section-root,
   .mobile-studio-shell .entries-section-body,
   .mobile-studio-shell .entries-section-list,
@@ -3684,14 +4156,31 @@ html.dm-mobile-selection-locked body * {
     overflow: hidden;
   }
 
-  .mobile-studio-shell .entries-section-list > div {
-    min-height: 0;
+  /* One scroll on a phone: the entries and the token footer under them move
+     together. With the footer pinned below its own scroller, an opened token
+     breakdown took a third of a short screen and left two or three rows of
+     the lorebook to look at. At the end of the list it costs nothing; with a
+     short list it still sits at the bottom. */
+  .editor-shell-mobile .entries-section-list,
+  .mobile-studio-shell .entries-section-list {
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
   }
 
+  .editor-shell-mobile .entries-section-list > div,
+  .mobile-studio-shell .entries-section-list > div {
+    flex: none;
+    overflow: visible;
+  }
+
+  .editor-shell-mobile .entries-section-list > div:last-child,
+  .mobile-studio-shell .entries-section-list > div:last-child {
+    margin-top: auto;
+  }
+
+  .editor-shell-mobile .entries-section-detail,
   .mobile-studio-shell .entries-section-detail {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -3804,6 +4293,11 @@ html.dm-mobile-selection-locked body * {
     font-size: 0.92rem;
     line-height: 1.65;
     overflow-x: hidden;
+  }
+
+  .play-message-after {
+    font-size: var(--yc-text-size, 0.92rem);
+    line-height: var(--yc-line-height, 1.65);
   }
 
   .play-message-content > div {
@@ -4716,6 +5210,75 @@ html.compat-lite [data-immersive-bg] img {
   mix-blend-mode: normal !important;
 }
 
+/* ═══ Firefox for Android (ff-android) ═══
+   Firefox's phone compositor redraws every backdrop-filter, and every layer
+   under a mask that holds a running animation, on each scrolled frame; on a
+   phone GPU that is where Discover's scrolling lag came from (Discord report
+   2026-11-29: "hella lags" on Firefox, smooth in Edge on the same phone).
+   Headless Firefox at 412x915 (2026-11-29), per scroll pass over a loaded
+   Discover: frames over 33ms ~62 → ~16; scrolling the card preview 27-43 →
+   0; an idle Discover page 14-33 per 3s → 0-2. index.html tags
+   only Firefox on Android; every other browser keeps the full treatment.
+   Glass becomes its own translucent tint (as in compat-lite), and purely
+   decorative loops hold still. Loading spinners keep turning. */
+html.ff-android *,
+html.ff-android *::before,
+html.ff-android *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.ff-android [data-immersive-bg] img {
+  mix-blend-mode: normal !important;
+}
+
+/* Without the frost a 45% veil lets the page behind read sharply; a little
+   more shade keeps a dialog's surroundings as quiet as before. */
+html.ff-android .modal-backdrop:not(.thanksgiving-gift-overlay) {
+  background-color: rgb(0 0 0 / 60%);
+}
+
+/* The skeleton sweep also runs under Discover's hero slides for as long as
+   the page is open, inside the hero's mask: the masked hero had to be redrawn
+   on every frame although the sweep is never seen there. */
+html.ff-android .skeleton-shimmer::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* Every Discover card carries three or four soft (blurred) text shadows:
+   title, blurb and each stat. Firefox draws each one as its own blur pass,
+   so a screenful of cards meant ~200 blurs as rows scrolled in; shadows were
+   the largest remaining cost once the glass was gone. A sharp 1px shadow
+   keeps the same lift off the artwork for a fraction of the work. */
+html.ff-android :is(.discover-poster-card, .discover-featured-world) :is(h3, p, span) {
+  text-shadow: 0 1px 1px rgb(8 8 16 / 55%);
+}
+
+/* The shell's ambient glow (chat and other non-wallpaper pages) is three
+   140-180px blurs, each larger than the screen. A radial fade draws the same
+   soft light without a filter pass. */
+html.ff-android [data-atmosphere-glow] > div {
+  filter: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000, transparent);
+  mask-image: radial-gradient(closest-side, #000, transparent);
+}
+
+/* Holiday dress-up: the falling leaves (a full-screen fixed layer over the
+   feed) are skipped, and the garland charms rest at their middle pose. */
+html.ff-android .thanksgiving-fall {
+  display: none;
+}
+
+html.ff-android :is(
+  .thanksgiving-logo-turkey,
+  .thanksgiving-vine__charm,
+  .thanksgiving-vine__mushie,
+  .thanksgiving-empty-turkey
+) {
+  animation: none;
+}
+
 /* Mobile reading pages use the document scrollport. This lets browser chrome
    composite over actual page content and lets the browser reveal focused
    fields in one native keyboard animation. Chat/editor retain their panels.
@@ -4828,6 +5391,20 @@ html[data-mobile-page-scroll="dm-page-conversation-list"] :is(.dm-page-frame, .d
    inline on <html>. */
 html[data-mobile-page-scroll="dm-page-conversation-list"] {
   --reading-canvas-veil: linear-gradient(rgba(17, 17, 22, 0.88), rgba(17, 17, 22, 0.88)) !important;
+}
+
+/* An open conversation on a phone reads the same way. Its own pane started
+   under the top bar, so the bar sat on a lighter band of the bare wallpaper
+   above the darker pane. (The attribute is only set on a phone.) */
+html[data-mobile-message-canvas]:not([data-mobile-page-scroll]) {
+  --reading-canvas-veil: linear-gradient(rgba(17, 17, 22, 0.88), rgba(17, 17, 22, 0.88)) !important;
+}
+html[data-mobile-message-canvas]:not([data-mobile-page-scroll]) :is(.dm-page-frame, .dm-page-sidebar) {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 html[data-mobile-page-scroll="create-picker"] .create-mobile-grid {
@@ -5143,42 +5720,34 @@ html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar
   pointer-events: none;
 }
 
-/* On very narrow phones, keep the five circles together and place credits
-   beside search, instead of letting the menu occupy a row by itself. */
+/* On the smallest phones only, place the wallet beside search. A zero-height
+   break separates the rows regardless of which optional shortcuts are present. */
 @media (max-width: 359px) {
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(44px, 1fr));
-    column-gap: 4px;
+  .topbar-shell .topbar-row:has([data-credit-plan]) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0;
   }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]):has(a[href="/app/partner"]) {
-    grid-template-columns: repeat(6, minmax(44px, 1fr));
-  }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) :is(.topbar-end, .topbar-account-controls) {
+  .topbar-shell .topbar-row:has([data-credit-plan]) :is(.topbar-end, .topbar-account-controls) {
     display: contents;
   }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) .topbar-start {
-    grid-area: 1 / 1;
-    justify-self: start;
+  .topbar-shell .topbar-row:has([data-credit-plan])::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
   }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) .topbar-account-controls > * {
-    grid-row: 1;
-    justify-self: center;
-  }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) .topbar-account-controls > :last-child {
-    grid-column: -2 / -1;
-    justify-self: end;
-  }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) .topbar-account-controls > :has(> [data-credit-plan]) {
-    grid-row: 2;
-    grid-column: -3 / -1;
-    align-self: center;
-    justify-self: end;
-  }
-  html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-row:has([data-credit-plan]) .topbar-search-region {
-    grid-row: 2;
-    grid-column: 1 / -3;
+  .topbar-shell .topbar-row:has([data-credit-plan]) .topbar-search-region {
+    order: 2;
+    flex: 1 1 1px;
     min-width: 0;
+    margin-top: 5px;
+  }
+  .topbar-shell .topbar-row:has([data-credit-plan]) .topbar-account-controls > :has(> [data-credit-plan]) {
+    order: 3;
+    min-width: 0;
+    max-width: 48%;
+    margin: 5px 0 0 6px;
   }
 }
 
@@ -5234,7 +5803,10 @@ html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar
   z-index: 0;
   border-radius: 999px;
   color: #f5f3ee;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.22);
+  /* The lighter glass of Community's search (owner, 11/30): no drop shadow, a faint fill and hairline. The blur
+     stays, because this bar also sits over the feed when it returns on a scroll up, and words must not show
+     through the placeholder. */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-glass::before {
@@ -5244,7 +5816,7 @@ html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar
   z-index: -1;
   pointer-events: none;
   clip-path: inset(32px 0 round 999px);
-  background: rgba(var(--cloudy-surface-rgb), 0.68);
+  background: rgba(var(--cloudy-surface-rgb), 0.3);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   backdrop-filter: blur(20px) saturate(140%);
 }
@@ -5255,7 +5827,7 @@ html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 html:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-input--glass {
@@ -5330,12 +5902,16 @@ html[data-mobile-page-scroll]:has(:is(textarea, input, [contenteditable="true"])
 }
 
 html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-glass,
-html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level) {
+html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level),
+html.ff-android:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-glass,
+html.ff-android:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level) {
   background: #262936;
 }
 
 html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-glass::before,
-html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level)::before {
+html.compat-lite:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level)::before,
+html.ff-android:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-search-glass::before,
+html.ff-android:is([data-mobile-page-scroll], [data-mobile-app-canvas="wallpaper"]) .topbar-shell :is(.topbar-mobile-trigger, .topbar-hit-target, .topbar-profile-button, .topbar-sign-in-button, .topbar-content-level)::before {
   display: none;
 }
 
@@ -5624,14 +6200,44 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   .community-feed-card .community-action { min-height: 2.125rem; }
 }
 
-/* The generation page has no search: on a phone its empty search region would
-   still take a second row under the account controls (a blank dark band). */
-@media (max-width: 767px) {
-  .topbar-shell--generate .topbar-search-region:empty { display: none; }
-}
-
-/* The generation page is its own header at every width: on a phone the site's mark in that header opens the menu. */
-.topbar-shell--generate { display: none; }
-
 /* Where the messages side panel starts: just under the top bar, level with the page content. */
 :root { --dm-panel-top: calc(var(--topbar-height) + 0.65rem); }
+
+/* ═══ List editor on the Studio's desk (features/editor/editor-shell.tsx) ═══
+   The List editor stands on the same night painting as the canvas
+   (.studio-desk) and its panels are the same glass sheets. The sections were
+   drawn for a flat black page; these rules let the sheet show through the
+   fills they bring with them. Desktop shell only. */
+.editor-shell-root.studio-desk .editor-shell-assistant > .bg-background {
+  background-color: transparent;
+}
+/* A section's list column: a slightly deeper pane of the same sheet. */
+.editor-shell-root.studio-desk .editor-shell-section-surface .bg-sidebar {
+  background-color: rgba(10, 11, 16, 0.22);
+  border-color: rgba(255, 255, 255, 0.05);
+}
+/* A section's title row (and the tab row under it): part of the sheet, set off by a hairline. */
+.editor-shell-root.studio-desk .editor-shell-section-surface .shrink-0.border-b.bg-card {
+  background-color: transparent;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+/* The play page on a wide screen: the game has its own frame beside the sidebar, and nothing lies over it.
+   For a day the game ran full width under the sidebar; that covered whatever a game drew in its leftmost 100px
+   and took the clicks there. Web game portals keep their chrome off the game, and so do we again (owner, 12/3).
+   So that the sidebar is not a black slab beside the game, it stands on the app's own painting, blurred and
+   darkened, with one faint hairline at its right edge. In full screen the sidebar is not on the page at all. */
+@media (min-width: 768px) {
+  /* the game starts exactly where the sidebar ends: the usual 8px gap showed as a dark seam between the two */
+  .app-shell-root[data-play-page="true"]:has(> .desktop-sidebar-rail) .app-shell-content { padding-left: var(--sidebar-collapsed-width); }
+  .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail { overflow: hidden; box-shadow: 1px 0 0 rgba(253, 230, 138, 0.07); }
+  .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail::before {
+    content: ""; position: absolute; inset: -24px; z-index: 0; pointer-events: none;
+    background: linear-gradient(rgba(12, 11, 16, 0.62), rgba(12, 11, 16, 0.62)), var(--menu-painting, none) left center / cover no-repeat;
+    filter: blur(16px) saturate(1.1);
+  }
+}
+
+/* The avatar chip in the top bar: where the level ring circles the avatar, the chip has no outline of its own.
+   Two outlines, one inside the other, read as a box in a box (owner, 12/2). Without a ring the chip keeps its outline. */
+.topbar-profile-button:has(.eco-level) { border-color: transparent; }

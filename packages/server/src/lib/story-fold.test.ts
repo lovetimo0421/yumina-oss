@@ -6,6 +6,7 @@ import { asc, eq } from "drizzle-orm";
 import { SESSION_MEMORY_EXTENSION_KEY } from "@yumina/shared";
 import { db } from "../db/index.js";
 import { creditWallets, messages, modelPrices, playSessions, user, worlds } from "../db/schema.js";
+import { DEFAULT_SUMMARY_RUN_MODEL } from "./background-model-defaults.js";
 import { env } from "./env.js";
 import { invalidateModelPriceCache } from "./model-price-cache.js";
 import { OpenRouterProvider } from "./llm/openrouter.js";
@@ -61,6 +62,8 @@ test("default story summary folds ahead of the overflow and recaps only the carr
   const oldDefault = env.STORY_SUMMARY_DEFAULT_ON;
   env.YUMINA_OPENROUTER_KEY = "test-only-key-never-sent";
   await db.insert(modelPrices).values({ modelId: model, inputPricePerM: 0.1, outputPricePerM: 0.4 }).onConflictDoNothing();
+  // The summary AI runs on the platform default when the chat has no pick of its own.
+  await db.insert(modelPrices).values({ modelId: DEFAULT_SUMMARY_RUN_MODEL, inputPricePerM: 0.1, outputPricePerM: 0.4 }).onConflictDoNothing();
   await invalidateModelPriceCache();
   try {
     await t.test("folds once the history passes the fold point, keeping the tail", async st => {

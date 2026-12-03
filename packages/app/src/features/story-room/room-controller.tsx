@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { feedback } from "@/lib/feedback";
 import { kimiRepetitionOverride } from "@/lib/kimi-repetition";
+import { reasoningEffortForModel } from "@/features/local-model/thinking";
 import { useChatStore } from "@/stores/chat";
 import { useConfigStore } from "@/stores/config";
 import { storyRoomApi, type SendProfile } from "./api";
@@ -72,7 +73,7 @@ export function buildSendProfile(): SendProfile {
       presencePenalty: config.presencePenalty,
       topK: config.topK,
       minP: config.minP,
-      reasoningEffort: config.reasoningEffort,
+      reasoningEffort: reasoningEffortForModel(model, config.reasoningEffort),
       streaming: config.streaming,
       ...kimiRepetitionOverride(model, config.repetitionPenalty),
     },

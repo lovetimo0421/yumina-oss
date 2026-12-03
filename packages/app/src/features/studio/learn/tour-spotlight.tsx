@@ -204,27 +204,27 @@ export function TourSpotlight({ id, motionKey, title, eyebrow, big, dim, getTarg
   // never blocks a required app dialog.
   const shown = phase === "shown";
   const lessonCard = <div ref={card} role="region" aria-labelledby="creator-tour-step-title" data-learning="coach" data-onboarding-step={id} data-learning-phase={phase} hidden={modal}
-      className={`studio-glass studio-lamp-ring pointer-events-auto fixed z-[80] overflow-y-auto rounded-2xl border p-3 text-foreground motion-safe:transition-[opacity,transform] motion-safe:ease-[cubic-bezier(.2,.8,.2,1)] ${shown ? "opacity-100 translate-y-0 motion-safe:duration-[260ms]" : "opacity-0 translate-y-2 motion-safe:duration-[120ms]"}`}
+      className={`studio-glass studio-dlg studio-dlg-card pointer-events-auto fixed z-[80] overflow-y-auto rounded-2xl border p-4 text-foreground motion-safe:transition-[opacity,transform] motion-safe:ease-[cubic-bezier(.2,.8,.2,1)] ${shown ? "opacity-100 translate-y-0 motion-safe:duration-[260ms]" : "opacity-0 translate-y-2 motion-safe:duration-[120ms]"}`}
       style={{ maxHeight: Math.max(64, viewportHeight - 24) }}>
       <div className="flex items-center gap-2.5">
         <img src="/mushie-stand.png" alt="" draggable={false} className={compact ? "h-10 w-8 shrink-0 object-contain" : big ? "h-20 w-16 shrink-0 object-contain" : "h-14 w-11 shrink-0 object-contain"} />
         <button type="button" onClick={() => onCompact(!compact)} className="min-w-0 flex-1 text-left" aria-expanded={!compact} aria-controls="creator-tour-body">
-          <span className="block text-[10px] font-medium tracking-wide text-[#f0c674]/85">{eyebrow}</span>
+          <span className="block text-[12px] font-medium text-foreground/50">{eyebrow}</span>
           <span id="creator-tour-step-title" className={big && !compact ? "mt-0.5 block text-base font-semibold leading-snug" : "mt-0.5 block text-sm font-semibold leading-snug"}>{title}</span>
         </button>
-        <button type="button" onClick={() => onCompact(!compact)} aria-label={t(compact ? "expand" : "collapse")} className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent">
+        <button type="button" onClick={() => onCompact(!compact)} aria-label={t(compact ? "expand" : "collapse")} className="studio-dlg-close inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent">
           <ChevronDown className={`h-4 w-4 ${compact ? "rotate-180" : ""}`} />
         </button>
-        <button type="button" onClick={onClose} aria-label={t("pause")} className="inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent"><X className="h-4 w-4" /></button>
+        <button type="button" onClick={onClose} aria-label={t("pause")} className="studio-dlg-close inline-flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent"><X className="h-4 w-4" /></button>
       </div>
-      <div id="creator-tour-body" hidden={compact} className="mt-2">{children}</div>
-      {footer && !compact && <div className="mt-3 border-t border-white/[0.07] pt-2.5">{footer}</div>}
+      <div id="creator-tour-body" hidden={compact} className="mt-3">{children}</div>
+      {footer && !compact && <div className="mt-4">{footer}</div>}
     </div>;
   return <>
     {createPortal(<div hidden={modal} className="pointer-events-none fixed inset-0 z-[80]">
       {/* The dim is always drawn and only its strength changes, easing
           between steps: switching it on and off flashed the whole screen. */}
-      <div ref={halo} style={{ display: "none", borderColor: dim ? "rgba(240,198,116,0.95)" : undefined, boxShadow: dim ? "0 0 0 9999px rgba(5,4,8,0.62), 0 0 22px 6px rgba(240,198,116,0.5)" : "0 0 0 9999px rgba(5,4,8,0), 0 0 22px 6px rgba(240,198,116,0)" }} data-onboarding-highlight className={`studio-lamp-highlight absolute rounded-xl border motion-safe:transition-[opacity,box-shadow] ${shown ? "opacity-100 motion-safe:duration-[320ms]" : "opacity-0 motion-safe:duration-[120ms]"}`} />
+      <div ref={halo} style={{ display: "none", borderColor: dim ? "rgba(240,198,116,0.95)" : undefined, boxShadow: dim ? "0 0 0 9999px rgba(5,4,8,0.62), 0 0 22px 6px rgba(240,198,116,0.5)" : "0 0 0 9999px rgba(5,4,8,0), 0 0 22px 6px rgba(240,198,116,0)" }} data-onboarding-highlight data-dim={dim || undefined} className={`studio-lamp-highlight absolute rounded-xl border motion-safe:transition-[opacity,box-shadow] ${shown ? "opacity-100 motion-safe:duration-[320ms]" : "opacity-0 motion-safe:duration-[120ms]"}`} />
     </div>, document.body)}
     {createPortal(lessonCard, document.body)}
   </>;

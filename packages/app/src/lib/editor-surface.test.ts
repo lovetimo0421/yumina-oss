@@ -34,9 +34,9 @@ test("a phone that never chose lands on the canvas too (the phone studio)", () =
   assert.equal(shouldOpenVisual({ ...base, phone: true, last: "classic" }), false);
 });
 
-test("on a computer the canvas is the editor, whatever was chosen before", () => {
+test("the switch is where they left it", () => {
   assert.equal(shouldOpenVisual({ ...base, last: "visual" }), true);
-  assert.equal(shouldOpenVisual({ ...base, last: "classic" }), true);
+  assert.equal(shouldOpenVisual({ ...base, last: "classic" }), false);
 });
 
 test("simple mode is its own editor and is left alone", () => {

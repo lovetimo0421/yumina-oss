@@ -1,6 +1,6 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { agentRuns, studioConversations } from "../db/schema.js";
+import { agentRuns, generationJobs, imageBatches, imageBatchItems, studioConversations } from "../db/schema.js";
 import type { ChatMessage, ContentPart, MessageContent, ToolCall } from "./llm/types.js";
 import { readPersistedImageBatchProposal } from "./studio-tools/image-batch-proposal.js";
 import { isStudioBuildProposal, type StudioBuildProposal } from "@yumina/shared";
@@ -127,6 +127,16 @@ const SERVER_NOTICE = /^Stopped: |^\[System[:\]]/;
  *  display filter must treat it specially (see matchesDisplayMessage). */
 const WRITE_SUMMARY_PREFIX = "〔本轮改动：";
 
+/** Prefix of the server-synthesized note on a picture batch the run proposed.
+ *  Confirming a batch never resumes the model (routes/agent.ts), so without this
+ *  the next run never learned which file was which: one creator had to paste six
+ *  asset ids by hand after the assistant found 191 look-alike files. */
+const BATCH_SUMMARY_PREFIX = "〔批量生图结果";
+/** Same for workshop tools (3D, music, voices…) a run started: a deploy that ends
+ *  the run's wait does not end the job, and the next run should not pay twice. */
+const MEDIA_SUMMARY_PREFIX = "〔工坊结果";
+const SERVER_SUFFIX_PREFIXES = [WRITE_SUMMARY_PREFIX, BATCH_SUMMARY_PREFIX, MEDIA_SUMMARY_PREFIX];
+
 type CommittedTurn = NonNullable<AgentRun["committedTurns"]>[number];
 
 /** Lane of a committed turn. Prefers the explicit `lane` (structural fact stamped
@@ -143,6 +153,12 @@ function committedLane(turn: CommittedTurn): "answer" | "step" | "notice" {
 function toolCallTarget(call: ToolCall): string | undefined {
   try {
     const args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
+    // A concept board is named by its title: a brainstorm that drew boards
+    // must read as done to the next run, or the build draws them again.
+    if (call.function.name === "sketch_concept") {
+      const title = typeof args.title === "string" && args.title.trim() ? args.title.trim() : typeof args.kind === "string" ? args.kind : "";
+      return title ? `构思板「${title}」${args.remove === true ? "（已删）" : ""}` : undefined;
+    }
     const direct = args.name ?? args.id ?? args.entryId ?? args.query;
     if (typeof direct === "string" && direct.trim() !== "") return direct;
     if (Array.isArray(args.ids) && args.ids.length > 0) return args.ids.filter((x) => typeof x === "string").join("、");
@@ -352,7 +368,7 @@ function isStandaloneWriteSummary(message: ChatMessage): boolean {
   return (
     message.role === "assistant" &&
     typeof message.content === "string" &&
-    message.content.startsWith(WRITE_SUMMARY_PREFIX) &&
+    SERVER_SUFFIX_PREFIXES.some((prefix) => (message.content as string).startsWith(prefix)) &&
     message.content.endsWith("〕")
   );
 }
@@ -360,10 +376,17 @@ function isStandaloneWriteSummary(message: ChatMessage): boolean {
 /** Strip the trailing "\n〔本轮改动：…〕" suffix from a write-run answer.
  *  Returns null when no suffix is present. */
 function stripWriteSummarySuffix(content: string): string | null {
-  if (!content.endsWith("〕")) return null;
-  const start = content.lastIndexOf(`\n${WRITE_SUMMARY_PREFIX}`);
-  if (start === -1) return null;
-  return content.slice(0, start);
+  let rest = content;
+  let stripped = false;
+  // A run can carry both notes (what it changed, then its picture batch).
+  for (;;) {
+    if (!rest.endsWith("〕")) break;
+    const start = Math.max(...SERVER_SUFFIX_PREFIXES.map((prefix) => rest.lastIndexOf(`\n${prefix}`)));
+    if (start === -1) break;
+    rest = rest.slice(0, start);
+    stripped = true;
+  }
+  return stripped ? rest : null;
 }
 
 /** Display equality that tolerates the server-appended write summary. The
@@ -527,7 +550,8 @@ export async function deleteStudioConversationForWorld(
 }
 
 export function serverOwnedStudioRunsToAgentHistory(
-  runs: Pick<AgentRun, "context" | "committedTurns">[]
+  runs: Array<Pick<AgentRun, "context" | "committedTurns"> & { id?: string }>,
+  batchNotes: ReadonlyMap<string, string> = new Map(),
 ): ChatMessage[] {
   const history: ChatMessage[] = [];
 
@@ -546,7 +570,14 @@ export function serverOwnedStudioRunsToAgentHistory(
       return text ? [{ iteration, message: { role: "user" as const, content: text } as ChatMessage }] : [];
     });
     let next = 0;
-    for (const answer of runCommittedAssistantTurns(run)) {
+    const answers = runCommittedAssistantTurns(run);
+    const batchNote = run.id ? batchNotes.get(run.id) : undefined;
+    if (batchNote) {
+      const last = answers[answers.length - 1]?.message;
+      if (last && typeof last.content === "string") last.content = `${last.content}\n${batchNote}`.trim();
+      else answers.push({ iteration: Number.POSITIVE_INFINITY, message: { role: "assistant" as const, content: batchNote } });
+    }
+    for (const answer of answers) {
       while (next < steers.length && steers[next]!.iteration <= answer.iteration) history.push(steers[next++]!.message);
       history.push(answer.message);
     }
@@ -564,6 +595,7 @@ export async function loadAgentHistoryForConversation(
 
   const runs = await db
     .select({
+      id: agentRuns.id,
       context: agentRuns.context,
       committedTurns: agentRuns.committedTurns,
       updatedAt: agentRuns.updatedAt,
@@ -578,7 +610,15 @@ export async function loadAgentHistoryForConversation(
     )
     .orderBy(asc(agentRuns.createdAt), asc(agentRuns.id));
 
-  const serverHistory = serverOwnedStudioRunsToAgentHistory(runs);
+  const notes = await batchNotesForRuns(
+    scope.userId,
+    runs.filter((run) => isRecord(run.context) && run.context.imageBatchSubmitted === true).map((run) => run.id),
+  );
+  for (const [runId, line] of await mediaNotesForRuns(scope.userId, runs)) {
+    const prior = notes.get(runId);
+    notes.set(runId, prior ? `${prior}\n${line}` : line);
+  }
+  const serverHistory = serverOwnedStudioRunsToAgentHistory(runs, notes);
   const latestRunUpdatedAt = runs.reduce<Date | null>((latest, run) => {
     if (!run.updatedAt) return latest;
     return !latest || run.updatedAt > latest ? run.updatedAt : latest;
@@ -589,4 +629,91 @@ export async function loadAgentHistoryForConversation(
   }
 
   return filterServerOwnedHistoryByDisplayMessages(serverHistory, conversation.messages);
+}
+
+/** One line per picture batch: each item's label with the file it became, so
+ *  the next run can use it (`@asset:<id>`, the form media-tool results use). */
+export function describeImageBatchForHistory(batch: {
+  purpose?: string | null;
+  items: Array<{ label: string; status: string; assetId?: string | null; errorCode?: string | null }>;
+}): string {
+  const parts = batch.items.map((item) => {
+    if (item.status === "succeeded" && item.assetId) return `${item.label} → @asset:${item.assetId}`;
+    if (["queued", "running", "pending", "awaiting_credits"].includes(item.status)) return `${item.label}：还在生成`;
+    return `${item.label}：没有生成（${item.errorCode ?? item.status}）`;
+  });
+  const purpose = batch.purpose?.trim() ? `（${batch.purpose.trim()}）` : "";
+  return `${BATCH_SUMMARY_PREFIX}${purpose}：${parts.join("；")}〕`;
+}
+
+async function batchNotesForRuns(userId: string, runIds: string[]): Promise<Map<string, string>> {
+  const notes = new Map<string, string>();
+  if (runIds.length === 0) return notes;
+  const batches = await db
+    .select({ id: imageBatches.id, runId: imageBatches.runId, proposal: imageBatches.proposal })
+    .from(imageBatches)
+    .where(and(eq(imageBatches.userId, userId), inArray(imageBatches.runId, runIds)))
+    .orderBy(asc(imageBatches.createdAt));
+  if (batches.length === 0) return notes;
+  const items = await db
+    .select({
+      batchId: imageBatchItems.batchId, label: imageBatchItems.label, status: imageBatchItems.status,
+      assetId: imageBatchItems.assetId, errorCode: imageBatchItems.errorCode,
+    })
+    .from(imageBatchItems)
+    .where(inArray(imageBatchItems.batchId, batches.map((batch) => batch.id)))
+    .orderBy(asc(imageBatchItems.position));
+  for (const batch of batches) {
+    const purpose = isRecord(batch.proposal) && typeof batch.proposal.purpose === "string" ? batch.proposal.purpose : null;
+    const line = describeImageBatchForHistory({ purpose, items: items.filter((item) => item.batchId === batch.id) });
+    const prior = notes.get(batch.runId);
+    notes.set(batch.runId, prior ? `${prior}\n${line}` : line);
+  }
+  return notes;
+}
+
+/** One line for the workshop jobs a run started, each with what it became. */
+export function describeMediaJobsForHistory(jobs: Array<{
+  id: string; templateId: string | null; status: string; assetId?: string | null; assetIds?: string[] | null; errorCode?: string | null;
+}>): string {
+  const parts = jobs.map((job) => {
+    const tool = job.templateId ?? "tool";
+    const assets = job.assetIds?.length ? job.assetIds : job.assetId ? [job.assetId] : [];
+    if (job.status === "succeeded") return `${tool} → ${assets.map((id) => `@asset:${id}`).join("、") || "完成"}`;
+    if (job.status === "queued" || job.status === "running") return `${tool}：还在做（get_media_job ${job.id}），不要重做`;
+    return `${tool}：没有做成（${job.errorCode ?? job.status}，已退款）`;
+  });
+  return `${MEDIA_SUMMARY_PREFIX}：${parts.join("；")}〕`;
+}
+
+async function mediaNotesForRuns(
+  userId: string,
+  runs: Array<{ id: string; context: unknown }>,
+): Promise<Map<string, string>> {
+  const notes = new Map<string, string>();
+  const wanted = new Map<string, string>();
+  for (const run of runs) {
+    const jobs = isRecord(run.context) && Array.isArray(run.context.mediaJobs) ? run.context.mediaJobs : [];
+    for (const job of jobs) {
+      if (isRecord(job) && typeof job.jobId === "string" && /^[0-9a-f-]{36}$/i.test(job.jobId)) wanted.set(job.jobId, run.id);
+    }
+  }
+  if (wanted.size === 0) return notes;
+  const rows = await db
+    .select({
+      id: generationJobs.id, templateId: generationJobs.templateId, status: generationJobs.status,
+      assetId: generationJobs.assetId, assetIds: generationJobs.assetIds, errorCode: generationJobs.errorCode,
+    })
+    .from(generationJobs)
+    .where(and(eq(generationJobs.userId, userId), inArray(generationJobs.id, [...wanted.keys()])));
+  const byRun = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const runId = wanted.get(row.id)!;
+    byRun.set(runId, [...(byRun.get(runId) ?? []), row]);
+  }
+  for (const run of runs) {
+    const jobs = byRun.get(run.id);
+    if (jobs?.length) notes.set(run.id, describeMediaJobsForHistory(jobs));
+  }
+  return notes;
 }

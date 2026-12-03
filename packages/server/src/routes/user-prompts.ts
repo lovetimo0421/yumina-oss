@@ -163,6 +163,8 @@ userPromptsRoutes.post("/", async (c) => {
   if (!kind.ok) return c.json({ error: "Invalid kind" }, 400);
   if (!apiRole.ok) return c.json({ error: "Invalid apiRole" }, 400);
   if (!autoModels.ok) return c.json({ error: "Invalid autoModels" }, 400);
+  const folder = await ownFolderId(userId, body.folderId);
+  if (!folder.ok) return c.json({ error: "Invalid folderId" }, 400);
 
   const [prompt] = await db
     .insert(userPrompts)
@@ -173,7 +175,7 @@ userPromptsRoutes.post("/", async (c) => {
       section: (body.section ?? "system-presets") as typeof userPrompts.$inferInsert.section,
       depth: body.depth ?? null,
       position: body.position ?? null,
-      folderId: body.folderId ?? null,
+      folderId: folder.value,
       kind: kind.value ?? null,
       apiRole: apiRole.value ?? null,
       autoModels: autoModels.value ?? null,
@@ -182,6 +184,15 @@ userPromptsRoutes.post("/", async (c) => {
 
   return c.json({ data: prompt }, 201);
 });
+
+/** A prompt may only go into one of its owner's own folders; null takes it out. */
+async function ownFolderId(userId: string, folderId: unknown): Promise<{ ok: true; value: string | null } | { ok: false }> {
+  if (folderId == null) return { ok: true, value: null };
+  if (typeof folderId !== "string") return { ok: false };
+  const [folder] = await db.select({ id: promptFolders.id }).from(promptFolders)
+    .where(and(eq(promptFolders.id, folderId), eq(promptFolders.userId, userId))).limit(1);
+  return folder ? { ok: true, value: folder.id } : { ok: false };
+}
 
 // PATCH /api/user-prompts/:id — update prompt
 userPromptsRoutes.patch("/:id", async (c) => {
@@ -219,7 +230,11 @@ userPromptsRoutes.patch("/:id", async (c) => {
   if ("enabled" in body) updates.enabled = body.enabled;
   if ("depth" in body) updates.depth = body.depth;
   if ("position" in body) updates.position = body.position;
-  if ("folderId" in body) updates.folderId = body.folderId;
+  if ("folderId" in body) {
+    const folder = await ownFolderId(userId, body.folderId);
+    if (!folder.ok) return c.json({ error: "Invalid folderId" }, 400);
+    updates.folderId = folder.value;
+  }
   if ("kind" in body) {
     const kind = parseKind(body.kind);
     if (!kind.ok) return c.json({ error: "Invalid kind" }, 400);

@@ -84,7 +84,7 @@ export function VoicePanelButton() {
   );
 }
 
-function VoicePanel({ onClose }: { onClose: () => void }) {
+export function VoicePanel({ onClose }: { onClose: () => void }) {
   const api = useYumina();
   const t = useMemo(() => makeChatT(api.language), [api.language]);
   const tts = api.ttsState;

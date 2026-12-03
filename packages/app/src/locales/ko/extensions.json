@@ -110,8 +110,8 @@
     },
     "live-canon": {
       "name": "Lore Shift (베타)",
-      "shortDescription": "플레이하는 동안 크리에이터가 승인한 스토리 상태와 로어를 업데이트해요. 변경 사항은 이 플레이에만 적용돼요.",
-      "longDescription": "Lore Shift는 진행 중인 스토리에 크리에이터가 제어하는 작은 편집 레이어를 더해줘요. 나이, 위치, 카운터, 플래그 같은 사실은 스토리 상태에 입력하면 카드의 기존 규칙이 반응할 수 있어요. 서술형 사실과 크리에이터가 승인한 로어 수정은 플레이 로어에 입력하세요.\n\n모든 변경은 현재 플레이에만 적용돼요. 크리에이터의 원본 카드와 다른 플레이어의 스토리는 바뀌지 않아요. 크리에이터가 편집을 닫아 두면 Lore Shift는 편집기나 데이터를 보여 주지 않고 안내 문구를 표시해요.",
+      "shortDescription": "플레이 중 작가가 허용한 변수와 설정을 바꿔요. 변경은 이 세션에만 남아요.",
+      "longDescription": "Lore Shift로 작가가 정한 범위 안에서 진행 중인 이야기를 바꿀 수 있어요. 나이, 장소, 카운터, 플래그 같은 건 '변수'에서 바꾸고, 카드 규칙이 그대로 반응해요. 서술형 사실과 설정 수정은 '세션 설정'에서 다뤄요.\n\n변경은 현재 세션에만 속하고, 작가의 원본 카드나 다른 플레이어에게는 영향을 주지 않아요. 작가가 편집을 닫으면 Lore Shift는 안내만 보여줘요.",
       "tags": {
         "lore": "로어",
         "state": "상태",
@@ -120,11 +120,11 @@
       },
       "explanations": [
         {
-          "title": "Story State",
-          "body": "Change approved typed facts such as age or location so existing rules can react."
+          "title": "변수",
+          "body": "나이, 장소처럼 작가가 허용한 변수를 바꿔요. 카드 규칙은 그대로 반응해요."
         },
         {
-          "title": "Session Lore",
+          "title": "세션 설정",
           "body": "Correct approved lore or add a new fact without touching the original card."
         },
         {

@@ -61,6 +61,9 @@ export const MODEL_ACCESS_POLICY: Record<string, ModelAccessPolicy> = {
   "lib/changelog-translate.ts": { kind: "platform-model" }, // admin update log, fixed model
   "lib/world-ai-review.ts": { kind: "platform-model" }, // card AI review: WORLD_REVIEW_MODELS + fallback, fixed
   "lib/studio-web-search.ts": { kind: "platform-model" }, // Studio web_search carrier, fixed cheapest model
+  "lib/care-check.ts": { kind: "platform-model" }, // self-harm care check: CARE_SCREEN_MODEL then CARE_CONFIRM_MODEL, the platform pays for every player
+  "lib/rig/edit-plan.ts": { kind: "platform-model" }, // a live character edit described in words: RIG_EDIT_PLAN_MODEL on the platform's key
+  "lib/tts/voice-describe.ts": { kind: "platform-model" }, // a voice description for a character: VOICE_DESCRIBE_MODEL, the platform pays, per-account window
 
   // ── Player's own key only ──
   "lib/memory-extractor.ts": { kind: "byok-only" },

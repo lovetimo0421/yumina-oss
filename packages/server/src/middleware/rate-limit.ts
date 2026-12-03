@@ -279,25 +279,41 @@ export async function claimTurnImageDaily(max: number): Promise<boolean> {
 
 /** Counts one card-asked picture against this save's daily allowance
  *  (CARD_IMAGE_SESSION_DAILY_CAP): a card's code looping on api.images.generate
- *  stops there. False once used up; 0 means no cap. */
-export async function claimCardImageSessionDaily(sessionId: string, max: number): Promise<boolean> {
-  if (max <= 0) return true;
-  const key = `card-image:day:${new Date().toISOString().slice(0, 10)}:${sessionId}`;
+ *  stops there. False once used up; 0 means no cap. A refused picture is not
+ *  counted. `extend` (sent only after the player confirmed in the host's own
+ *  dialog) adds one more block of `max` once the current allowance is used up. */
+export async function claimCardImageSessionDaily(sessionId: string, max: number, options: { extend?: boolean } = {}): Promise<{ ok: boolean; used: number }> {
+  if (max <= 0) return { ok: true, used: 0 };
+  const day = new Date().toISOString().slice(0, 10);
+  const key = `card-image:day:${day}:${sessionId}`;
+  const extKey = `card-image:ext:${day}:${sessionId}`;
   if (redis) {
     try {
+      const [count, ext] = (await redis.mget(key, extKey)).map((v) => Number(v ?? 0) || 0);
+      let blocks = ext;
+      if (options.extend && count! >= max * (1 + blocks!)) {
+        blocks = await redis.incr(extKey);
+        await redis.expire(extKey, 2 * 86_400);
+      }
       const results = await redis.multi().incr(key).expire(key, 2 * 86_400).exec();
       if (!results) throw new Error("pipeline returned null");
       if (results[0]?.[0]) throw results[0][0];
-      return ((results[0]![1] as number) ?? 1) <= max;
+      const used = (results[0]![1] as number) ?? 1;
+      if (used <= max * (1 + blocks!)) return { ok: true, used };
+      await redis.decr(key);
+      return { ok: false, used: used - 1 };
     } catch (err) {
       alertRedisFallback("cardImageDaily", err);
     }
   }
-  const today = key.slice(0, "card-image:day:".length + 10);
-  for (const k of memCardDaily.keys()) if (!k.startsWith(today)) memCardDaily.delete(k);
-  const next = (memCardDaily.get(key) ?? 0) + 1;
-  memCardDaily.set(key, next);
-  return next <= max;
+  const today = `card-image:day:${day}`;
+  for (const k of memCardDaily.keys()) if (!k.startsWith(today) && !k.startsWith(`card-image:ext:${day}`)) memCardDaily.delete(k);
+  const count = memCardDaily.get(key) ?? 0;
+  let blocks = memCardDaily.get(extKey) ?? 0;
+  if (options.extend && count >= max * (1 + blocks)) memCardDaily.set(extKey, ++blocks);
+  if (count + 1 > max * (1 + blocks)) return { ok: false, used: count };
+  memCardDaily.set(key, count + 1);
+  return { ok: true, used: count + 1 };
 }
 const memCardDaily = new Map<string, number>();
 
@@ -336,27 +352,77 @@ export function effectiveRateLimit(tier: RateLimitTier, skipReview: boolean | un
   return RATE_LIMITS[tier];
 }
 
+/** Sent by the app only after the creator chose to keep going in Yumina's own
+ *  dialog: opens one more block of the Atelier's hourly allowance. */
+export const MEDIA_LIMIT_CONTINUE_HEADER = "x-yumina-continue-limit";
+
+/** Extra blocks of the Atelier's hourly allowance a creator opened themselves.
+ *  The count lives for one window after the last block was opened. */
+async function mediaLimitBlocks(userId: string, open: boolean, windowSeconds: number): Promise<number> {
+  const key = `rl-ext:media-generation:${userId}`;
+  if (redis) {
+    try {
+      if (!open) return Number(await redis.get(key)) || 0;
+      const blocks = await redis.incr(key);
+      await redis.expire(key, windowSeconds);
+      return blocks;
+    } catch (err) {
+      alertRedisFallback("mediaLimitBlocks", err);
+    }
+  }
+  const now = Date.now();
+  const entry = memMediaBlocks.get(key);
+  const live = entry && entry.until > now ? entry.blocks : 0;
+  if (!open) return live;
+  memMediaBlocks.set(key, { blocks: live + 1, until: now + windowSeconds * 1000 });
+  return live + 1;
+}
+const memMediaBlocks = new Map<string, { blocks: number; until: number }>();
+
+/** One request counted against a person's tier; the refusal when they are over it.
+ *  The Atelier's refusal says `extendable`: past its hourly allowance the creator
+ *  may open one more block of the same size, and `continuePastLimit` (their own
+ *  choice in the app's dialog) does that. */
+export async function tierRateLimit(
+  tier: RateLimitTier,
+  user: { id: string; skipReview?: boolean | null; role?: string | null },
+  options: { continuePastLimit?: boolean } = {},
+): Promise<{ error: string; code: string; retryAfter: number; extendable?: boolean } | null> {
+  // Staff making pictures and clips in bulk (demo footage, model checks) are not a submit storm. The
+  // active-job cap and the cost still apply to them.
+  if (tier === "media-generation" && user.role === "admin") return null;
+  // Same Redis key regardless of trust level, so toggling skip_review
+  // changes the allowance without resetting the counted window.
+  const config = effectiveRateLimit(tier, user.skipReview ?? undefined);
+  const key = `rl:${tier}:${user.id}`;
+  const windowMs = config.windowSeconds * 1000;
+  if (tier !== "media-generation") return slidingWindowCheck(key, config.max, windowMs);
+  let blocks = await mediaLimitBlocks(user.id, false, config.windowSeconds);
+  let refused = await slidingWindowCheck(key, config.max * (1 + blocks), windowMs);
+  if (refused && options.continuePastLimit) {
+    blocks = await mediaLimitBlocks(user.id, true, config.windowSeconds);
+    refused = await slidingWindowCheck(key, config.max * (1 + blocks), windowMs);
+  }
+  return refused ? { ...refused, extendable: true } : null;
+}
+
+/** The Atelier's limit on paid submissions (POST /generation/jobs, /generation/tools/:id), for a
+ *  submission made on the creator's behalf somewhere that middleware does not run: the Studio
+ *  assistant's proposal card. The same key and allowance, so both doors count together. */
+export function mediaGenerationRateLimit(user: { id: string; skipReview?: boolean | null; role?: string | null }) {
+  return tierRateLimit("media-generation", user);
+}
+
 export function rateLimitMiddleware(tier: RateLimitTier): MiddlewareHandler {
   return async (c: Context, next: Next) => {
     const user = c.get("user") as { id: string; skipReview?: boolean; role?: string } | undefined;
-    const userId = user?.id;
-    if (!userId) return next();
-    // Staff making pictures and clips in bulk (demo footage, model checks) are not a submit storm. The
-    // active-job cap and the cost still apply to them.
-    if (tier === "media-generation" && user?.role === "admin") return next();
-
-    // Same Redis key regardless of trust level, so toggling skip_review
-    // changes the allowance without resetting the counted window.
-    const config = effectiveRateLimit(tier, user?.skipReview);
-    const result = await slidingWindowCheck(
-      `rl:${tier}:${userId}`,
-      config.max,
-      config.windowSeconds * 1000,
-    );
+    if (!user?.id) return next();
+    const continuePastLimit = tier === "media-generation" && c.req.header(MEDIA_LIMIT_CONTINUE_HEADER) === "1";
+    const result = await tierRateLimit(tier, user, { continuePastLimit });
 
     if (result) {
       c.header("Retry-After", String(result.retryAfter));
-      return c.json({ error: result.error, code: result.code }, 429);
+      return c.json({ error: result.error, code: result.code, ...(result.extendable ? { extendable: true } : {}) }, 429);
     }
 
     return next();

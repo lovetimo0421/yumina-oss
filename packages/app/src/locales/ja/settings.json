@@ -180,7 +180,12 @@
         "quests": "ミッション",
         "cards": "カードの編集",
         "profile": "名前"
-      }
+      },
+      "lastUsed": "最終使用 {{date}}",
+      "accountToken": "アカウントトークン · すべてのカード",
+      "cardTokenFor": "カードトークン · {{card}}",
+      "revoke": "失効",
+      "developerLink": "ゲーム連携：ゲームのキャラを作る、または自分のゲームに Yumina を組み込む →"
     },
     "validation": {
       "usernameMinLength": "ユーザー名は3文字以上にしてください",
@@ -305,7 +310,9 @@
       "library": "ライブラリ",
       "libraryDesc": "ライブラリ内のワールドの更新。",
       "community": "コミュニティ",
-      "communityDesc": "コミュニティ投稿への返信、いいね、アクティビティ。"
+      "communityDesc": "コミュニティ投稿への返信、いいね、アクティビティ。",
+      "games": "マルチプレイ",
+      "gamesDesc": "離れている間にあなたの番が来たときや、ゲームであなたが呼ばれたとき。"
     }
   },
   "display": {
@@ -319,6 +326,7 @@
       "title": "ストーリー挿絵",
       "description": "返信の下に「この場面を描く」ボタンが付きます。",
       "auto": "返信ごとに自動で挿絵",
+      "autoDesc": "返信が書き終わると、その内容の絵が自動で描かれます。「この場面を描く」を押す必要はありません。料金は手動で描く場合と同じです。",
       "free": "あと {{count}} 枚無料、その後は1枚 {{price}} mushies",
       "price": "1枚 {{price}} mushies",
       "unlimited": "プランに含まれています",
@@ -439,6 +447,10 @@
     "halloween": {
       "title": "季節の飾り",
       "description": "ハロウィン期間中は Mushies とロゴが仮装し、ときどきコウモリが飛んでいきます。各ワールドの画面は変わりません。"
+    },
+    "thanksgiving": {
+      "title": "季節の飾り",
+      "description": "サンクスギビング期間中、ロゴのそばに小さな七面鳥が立ち、ページにやわらかなろうそくの灯りがともり、Mushies もおめかしします。カード自体の画面は変わりません。"
     }
   },
   "wallpaper": {

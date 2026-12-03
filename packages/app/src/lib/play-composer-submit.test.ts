@@ -29,7 +29,7 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
   let promptsPanelOpens = 0;
   let imagePicks = 0;
   const api = {
-    mode: "session", sessionId: "session", messageButtonColor: "default",
+    mode: "session", sessionId: "session", playSettings: [], messageButtonColor: "default",
     setMessageButtonColor(color: string) { this.messageButtonColor = color; },
     pickChatImage: async () => { imagePicks++; return null; },
     playerPrompts: null as null | { boundPromptName: string | null; prompts: unknown[] },
@@ -59,7 +59,6 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
       useIsNarrow: () => narrow,
     },
     "./player-prompts": {
-      PromptsQuickSheet: empty,
       openPromptsPanel: () => { promptsPanelOpens++; },
       usePromptsAvailable: () => promptsAvailable,
       usePromptsStatus: () => "status",
@@ -78,11 +77,16 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
     },
     "./voice-input": { MicButton: empty, VoiceRecordingOverlay: empty, useHoldToTalkKey: noop, useVoiceInput: () => ({}) },
     // Per-turn pictures: off here, so the menu has no auto switch.
+    "./turn-image-controls": { TurnImageControls: empty },
+    "./composer-settings-actions": { ComposerSettingsActions: empty },
+    "./reading-options": require("../../sandbox/chat/reading-options.ts"),
     "./turn-images": { useTurnImageSettings: () => ({ settings: null, setAuto: async () => false, refresh: noop }) },
     "../protocol": { postToParentWindow: noop, wrapMessage: (value: unknown) => value },
     "./story-room": { RoundStrip: empty, RoomMemberComposer: empty, useRoomComposerPresence: noop },
     // The real note lifecycle (message-input restores/settles the open note around a send).
     "./player-note-draft": require("../../sandbox/chat/player-note-draft.ts"),
+    "./composer-events": require("../../sandbox/chat/composer-events.ts"),
+    "./auto-grow": require("../../sandbox/chat/auto-grow.ts"),
     "../../src/lib/chat-image-input": require("./chat-image-input.ts"),
     "../../src/lib/composer-message-limit": {
       clampComposerMessage: (value: string) => value,
@@ -176,17 +180,19 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
               .find(b => b.textContent?.startsWith(label));
             await act(async () => plus().click());
             assert.ok(item("sendImage") && item("prompts"));
-            const picker = win.document.querySelector<HTMLButtonElement>('button[aria-label="messageButtonColor"]')!;
-            assert.ok(picker.querySelector("svg"), "the color row has a leading icon");
+            // Control color lives in the one "Reading" row (text size joins it on a card).
+            const picker = win.document.querySelector<HTMLButtonElement>('button[aria-label="readingSettings"]')!;
+            assert.ok(picker.querySelector("svg"), "the reading row has a leading icon");
+            assert.equal(win.document.querySelector('button[aria-label="messageButtonColor"]'), null, "no separate color row");
             for (const color of ["lighter", "darker", "default"]) {
               await act(async () => {
                 picker.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
               });
-              const menu = win.document.querySelector<HTMLElement>('[role="menu"][aria-label="messageButtonColor"]')!;
+              const menu = win.document.querySelector<HTMLElement>('[role="menu"][aria-label="readingSettings"]')!;
               assert.equal(menu.dataset.messageButtonColor, undefined);
               assert.equal(toolbar.closest("[data-message-button-color]"), null);
               assert.ok(menu.classList.contains("border-current/65"));
-              const options = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+              const options = Array.from(menu.querySelectorAll<HTMLElement>('[data-reading-option="color"]'));
               assert.equal(options.length, 3);
               assert.equal(options.find(el => el.getAttribute("aria-checked") === "true")?.textContent?.toLowerCase(),
                 "buttoncolor" + api.messageButtonColor);
@@ -213,6 +219,35 @@ test("the play composer honors keyboard settings on touch-capable desktops", asy
         }
       });
     }
+    narrow = false;
+    await t.test("an item pinned beside + leaves the menu; Edit shortcuts brings it back to unpin", async () => {
+      const pinApi = api as typeof api & { composerPins?: string[]; setComposerPins?: (ids: string[]) => void };
+      pinApi.composerPins = ["continue"];
+      pinApi.setComposerPins = (ids) => { pinApi.composerPins = ids; };
+      try {
+        await withComposer({}, async (_input, rerender) => {
+          const plus = () => win.document.querySelector<HTMLButtonElement>('button[title="actions"]')!;
+          const row = (id: string) => win.document.querySelector(`[data-composer-action="${id}"]`);
+          assert.ok(win.document.querySelector('[data-composer-pin="continue"]'), "continue sits beside +");
+          await act(async () => plus().click());
+          assert.equal(row("continue"), null, "a pinned item is not repeated in the menu");
+          assert.ok(row("persona"), "unpinned items stay");
+          const edit = win.document.querySelector<HTMLButtonElement>("[data-composer-edit-pins]")!;
+          assert.ok(edit, "Edit shortcuts shows when something is pinned");
+          await act(async () => edit.click());
+          assert.ok(row("continue"), "editing lists the pinned item again");
+          assert.equal(win.document.querySelector('[aria-label="readingSettings"]'), null, "editing lists only pinnable items");
+          const toggle = win.document.querySelector<HTMLButtonElement>('[data-composer-pin-toggle="continue"]')!;
+          assert.equal(toggle.getAttribute("aria-pressed"), "true");
+          await act(async () => toggle.click());
+          assert.deepEqual(pinApi.composerPins, []);
+          await rerender();
+        });
+      } finally {
+        pinApi.composerPins = undefined;
+        pinApi.setComposerPins = undefined;
+      }
+    });
     narrow = false;
     await t.test("image paste keeps the original plus actions and survives model gating and send failure", async () => withComposer({}, async (input, rerender) => {
       const plus = win.document.querySelector<HTMLButtonElement>('button[title="actions"]')!;

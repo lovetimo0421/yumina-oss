@@ -41,7 +41,7 @@ test("opening and closing the phone menu shares the popup blur and retains the r
       assert.equal(style(backdrop).getPropertyValue("backdrop-filter"), "blur(12px)");
       assert.equal(style(backdrop).backgroundColor, "rgba(0, 0, 0, 0.45)", "menu uses the shared popup dimming");
       assert.equal(style(drawer).getPropertyValue("backdrop-filter"), "none", "drawer remains sharp and opaque");
-      assert.equal(style(drawer).backgroundColor, "rgb(17, 17, 20)", "preserve the approved menu surface");
+      assert.equal(style(drawer).backgroundColor, "rgb(14, 15, 22)", "preserve the approved menu surface");
       assert.equal(style(doc.querySelector('[role="banner"]')!).backgroundColor, "rgba(0, 0, 0, 0)");
       assert.equal(style(doc.documentElement).overflowY, opened ? "hidden" : "auto", "closing must restore document scrolling");
     }

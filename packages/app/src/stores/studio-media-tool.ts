@@ -1,4 +1,4 @@
-import type { MediaToolOutput } from "@yumina/shared";
+import type { MediaPlacement, MediaPlacementId, MediaToolOutput } from "@yumina/shared";
 import type { StudioChatMessage } from "@/features/studio/lib/types";
 
 /** The assistant's run_media_tool card: one workbench tool, its inputs, its price; then the run and what it made. */
@@ -33,23 +33,25 @@ export const RUN_MEDIA_TOOL_NAME = "run_media_tool";
 export interface MediaToolProposalEvent {
   runId: string; toolCallId: string; textContent: string; tool: string; inputs: Record<string, unknown>;
   output: MediaToolOutput; seconds: number; amount?: number; priceUsd?: number; estimatedMushies: number | null;
+  /** What it makes (a voice line, music…) and where the assistant means it to go. */
+  kind?: string; placement?: MediaPlacement;
 }
 /** SSE media_tool_progress. */
 export interface MediaToolProgressEvent { runId?: string; toolCallId: string; jobId: string; status: string; elapsed: number }
 /** SSE media_tool_result. */
 export interface MediaToolResultEvent {
   runId?: string; toolCallId: string; jobId?: string | null; status: "done" | "failed" | "pending";
-  assetIds?: string[]; costMushies?: number; errorCode?: string;
+  assetIds?: string[]; costMushies?: number; errorCode?: string; refundMushies?: number; refunded?: boolean;
 }
 
 /** Hang the card on the bubble that already holds the assistant's sentence for this run, or add one. */
 export function withMediaToolProposal(messages: StudioChatMessage[], data: MediaToolProposalEvent, newId: () => string): StudioChatMessage[] {
-  const { textContent, amount: _amount, priceUsd: _priceUsd, ...rest } = data;
+  const { textContent, amount: _amount, priceUsd: _priceUsd, kind: _kind, ...rest } = data;
   const proposal: StudioMediaToolProposal = { ...rest, status: "pending" };
   const existing = messages.findIndex((m) => m.mediaToolProposal?.toolCallId === data.toolCallId);
   if (existing >= 0) return messages.map((m, i) => (i === existing ? { ...m, mediaToolProposal: proposal } : m));
   const back = [...messages].reverse().findIndex((m) => m.role === "assistant" && m.agentRunId === data.runId
-    && !m.mediaToolProposal && !m.imageProposal && !m.imageBatchProposal && m.content === textContent);
+    && !m.mediaToolProposal && !m.imageProposal && !m.videoProposal && !m.imageBatchProposal && m.content === textContent);
   const at = back >= 0 ? messages.length - 1 - back : -1;
   return at >= 0
     ? messages.map((m, i) => (i === at ? { ...m, mediaToolProposal: proposal } : m))
@@ -72,6 +74,8 @@ export function withMediaToolResult(messages: StudioChatMessage[], data: MediaTo
     ...(data.assetIds ? { assetIds: data.assetIds } : {}),
     ...(typeof data.costMushies === "number" ? { costMushies: data.costMushies } : {}),
     ...(data.errorCode ? { error: data.errorCode } : {}),
+    ...(typeof data.refundMushies === "number" ? { refundMushies: data.refundMushies } : {}),
+    ...(data.refunded ? { refunded: true } : {}),
   }));
 }
 
@@ -83,12 +87,14 @@ export function withMediaToolAnswer(messages: StudioChatMessage[], toolCallId: s
 }
 
 /** A parked run_media_tool call (a reload): its tool and inputs, or null when it is not one. */
-export function parkedMediaTool(call: { function?: { name?: string; arguments?: string } } | undefined): { tool: string; inputs: Record<string, unknown> } | null {
+export function parkedMediaTool(call: { function?: { name?: string; arguments?: string } } | undefined): { tool: string; inputs: Record<string, unknown>; placement: MediaPlacement } | null {
   if (call?.function?.name !== RUN_MEDIA_TOOL_NAME) return null;
   try {
-    const args = JSON.parse(call.function.arguments || "{}") as { tool?: unknown; inputs?: unknown };
+    const args = JSON.parse(call.function.arguments || "{}") as { tool?: unknown; inputs?: unknown; placement?: unknown; placementEntryId?: unknown };
     if (typeof args.tool !== "string") return null;
-    return { tool: args.tool, inputs: args.inputs && typeof args.inputs === "object" ? args.inputs as Record<string, unknown> : {} };
+    return { tool: args.tool, inputs: args.inputs && typeof args.inputs === "object" ? args.inputs as Record<string, unknown> : {},
+      placement: { where: (typeof args.placement === "string" ? args.placement : "library") as MediaPlacementId,
+        ...(typeof args.placementEntryId === "string" ? { entryId: args.placementEntryId } : {}) } };
   } catch {
     return null;
   }

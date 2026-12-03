@@ -1,0 +1,409 @@
+/**
+ * Creator clubs: the rules the server and the app both count with, and the shapes the routes answer in.
+ * Rules: docs/billing/2026-11-18-economy-rulebook.md section 8. Design: docs/billing/2026-12-01-economy-clubs.md.
+ * Pure: no database, no clock of its own.
+ */
+
+// ── Opening a club (8.1) ──
+/** The account level a creator needs. */
+export const CLUB_OPEN_LEVEL = 2;
+/** One public world must have this many players. */
+export const CLUB_OPEN_PLAYERS = 10;
+/** A player is another account with this many seconds in the world. */
+export const CLUB_OPEN_PLAY_SECONDS = 600;
+
+// ── Ranks (8.2, 8.3) ──
+/** What a rank can open. Each is something the platform does; a creator cannot type one of their own. */
+export const CLUB_PERKS = ["badge", "chat", "worlds", "page", "number"] as const;
+export type ClubPerk = (typeof CLUB_PERKS)[number];
+/** The four standard prices in cents a month, and the list the one custom rank is picked from. */
+export const CLUB_RANK_PRICES = [299, 499, 999, 2499] as const;
+export const CLUB_CUSTOM_PRICES = [1499, 1999, 4999, 9999] as const;
+export const CLUB_MAX_RANKS = 5;
+export const CLUB_NAME_MAX = 40;
+export const CLUB_RANK_NAME_MAX = 24;
+
+/**
+ * A rank's price is the creator's to set, in whole cents within these bounds (owner, 2026-12-03). Ranks sit at
+ * least CLUB_PRICE_GAP_CENTS apart, so a move up always costs at least the card minimum (CLUB_UPGRADE_MIN_CENTS).
+ * The listed prices above are the suggestions offered first.
+ */
+export const CLUB_PRICE_MIN_CENTS = 99;
+export const CLUB_PRICE_MAX_CENTS = 99_999;
+export const CLUB_PRICE_GAP_CENTS = 50;
+/** Why a price can't be a new rank's, or null when it can: out of bounds, not whole cents, or too near a rank already there. */
+export function clubPriceProblem(price: number, taken: readonly number[]): "range" | "near" | null {
+  if (!Number.isInteger(price) || price < CLUB_PRICE_MIN_CENTS || price > CLUB_PRICE_MAX_CENTS) return "range";
+  return taken.some((other) => Math.abs(other - price) < CLUB_PRICE_GAP_CENTS) ? "near" : null;
+}
+/** How long a rank's description may be: a few lines. */
+export const CLUB_RANK_DESCRIPTION_MAX = 300;
+
+/** The prices a club can still open a rank at: one rank to a price, five at most, one of them custom. */
+export function clubPricesLeft(taken: readonly number[]): { fixed: number[]; custom: number[] } {
+  if (taken.length >= CLUB_MAX_RANKS) return { fixed: [], custom: [] };
+  const hasCustom = taken.some((price) => (CLUB_CUSTOM_PRICES as readonly number[]).includes(price));
+  return { fixed: CLUB_RANK_PRICES.filter((price) => !taken.includes(price)), custom: hasCustom ? [] : [...CLUB_CUSTOM_PRICES] };
+}
+
+// ── Money (7, 8.2, 8.5) ──
+/** A subscription runs this many days at a time. */
+export const CLUB_PERIOD_DAYS = 30;
+/** After a failed renewal the member has this long to fix the card. */
+export const CLUB_GRACE_DAYS = 7;
+/** The creator keeps 80% of what is left once card fees and tax have come off. */
+export const CLUB_CREATOR_SHARE_PERCENT = 80;
+
+/** One charge divided: fees and tax come off first, and the 80% and 20% are of what is left. */
+export function clubSplit(amountCents: number, feeCents = 0, taxCents = 0): { netCents: number; creatorCents: number; platformCents: number } {
+  const netCents = Math.max(0, Math.floor(amountCents) - Math.max(0, Math.floor(feeCents)) - Math.max(0, Math.floor(taxCents)));
+  const creatorCents = Math.floor((netCents * CLUB_CREATOR_SHARE_PERCENT) / 100);
+  return { netCents, creatorCents, platformCents: netCents - creatorCents };
+}
+
+const DAY_MS = 86_400_000;
+
+/** Whole days of the paid month still to run, at least 0. */
+export function clubDaysLeft(periodEnd: Date | string, now: Date): number {
+  return Math.max(0, Math.ceil((new Date(periodEnd).getTime() - now.getTime()) / DAY_MS));
+}
+
+/**
+ * The least a move up is charged: 50 cents. A card charge under that is refused by the provider (Stripe's
+ * minimum for US dollars), so $2.99 to $4.99 with 7 days left, 47 cents by the days, is charged 50.
+ */
+export const CLUB_UPGRADE_MIN_CENTS = 50;
+
+/**
+ * Moving up takes effect at once and costs the difference for the days left, and never under
+ * CLUB_UPGRADE_MIN_CENTS (nor over the whole difference). With no day left it costs nothing.
+ */
+export function clubUpgradeCents(fromCents: number, toCents: number, periodEnd: Date | string, now: Date): number {
+  if (toCents <= fromCents) return 0;
+  const byDays = Math.ceil(((toCents - fromCents) * Math.min(CLUB_PERIOD_DAYS, clubDaysLeft(periodEnd, now))) / CLUB_PERIOD_DAYS);
+  return byDays <= 0 ? 0 : Math.min(toCents - fromCents, Math.max(CLUB_UPGRADE_MIN_CENTS, byDays));
+}
+
+// ── What a creator may change, and how fast (8.6) ──
+/** Removing a perk or a rank, and closing the club, take effect this long after members are told. */
+export const CLUB_NOTICE_DAYS = 30;
+/** The club name, a rank's name and the badge name can each change once in this many days. */
+export const CLUB_RENAME_DAYS = 30;
+/** A club world can open to everyone on a date set when it is published: in 7 or 30 days, or never. */
+export const CLUB_WORLD_OPEN_DAYS = [7, 30] as const;
+
+// ── The badge (8.7) ──
+/** The points a badge needs in total to reach each level, from 1 to 20. */
+export const BADGE_LEVELS = [0, 60, 150, 300, 500, 900, 1500, 2400, 3600, 5000, 8000, 12000, 18000, 27000, 40000, 65000, 100000, 150000, 215000, 300000] as const;
+/** Points for each day subscribed, by rank from the cheapest; a rank past the third earns as the third does. */
+export const BADGE_DAILY = [10, 15, 25] as const;
+export const BADGE_PER_HOUR = 10;
+export const BADGE_PER_DOLLAR = 20;
+/** Hours in the creator's worlds that pay in one day: 100 points. */
+export const BADGE_HOURS_A_DAY = 10;
+/** Dollars spent on the creator that pay in one day, in cents, for badge levels 1 to 5, 6 to 10, 11 to 15 and 16 to 20. */
+export const BADGE_SPEND_CAPS = [1_000, 5_000, 25_000, 100_000] as const;
+
+/** The level some points have reached, how far into it, and what the next costs. The last level has no next. */
+export function badgeLevel(points: number): { level: number; into: number; need: number } {
+  const have = Math.max(0, Math.floor(points));
+  let level = 1;
+  while (level < BADGE_LEVELS.length && BADGE_LEVELS[level]! <= have) level += 1;
+  const base = BADGE_LEVELS[level - 1]!;
+  const next = BADGE_LEVELS[level];
+  return { level, into: have - base, need: next === undefined ? 0 : next - base };
+}
+
+/** What a member has earned toward their badge: the days subscribed at their rank, hours played, and dollars spent on the creator. */
+export function badgePoints(earned: { rank: number; days: number; hours?: number; dollars?: number }): number {
+  return Math.round(Math.max(0, earned.days) * badgeDaily(earned.rank) + Math.max(0, earned.hours ?? 0) * BADGE_PER_HOUR + Math.max(0, earned.dollars ?? 0) * BADGE_PER_DOLLAR);
+}
+
+/** Points for one subscribed day at this rank, counted from 0 at the cheapest. */
+export function badgeDaily(rank: number): number {
+  return BADGE_DAILY[Math.min(Math.max(0, Math.floor(rank)), BADGE_DAILY.length - 1)]!;
+}
+
+/** The most cents a day that pay points at this badge level. */
+export function badgeSpendCap(level: number): number {
+  return BADGE_SPEND_CAPS[Math.min(BADGE_SPEND_CAPS.length - 1, Math.max(0, Math.floor((level - 1) / 5)))]!;
+}
+
+/**
+ * Points for money spent on the creator: 20 for each whole dollar of the day's running total, up to the
+ * day's limit for this badge level. `beforeCents` is what the member already spent on them today.
+ */
+export function badgeSpendPoints(beforeCents: number, cents: number, level: number): number {
+  const cap = badgeSpendCap(level);
+  const before = Math.min(cap, Math.max(0, beforeCents));
+  const after = Math.min(cap, Math.max(0, beforeCents) + Math.max(0, cents));
+  return (Math.floor(after / 100) - Math.floor(before / 100)) * BADGE_PER_DOLLAR;
+}
+
+// ── The chat (8.8) and posts (8.9) ──
+export const CLUB_REPORT_REASONS = ["spam", "harass", "sexual", "hate", "scam", "harm", "other"] as const;
+export type ClubReportReason = (typeof CLUB_REPORT_REASONS)[number];
+export const CLUB_CHAT_LINE_MAX = 2000;
+export const CLUB_POST_MAX = 2000;
+export const CLUB_POLL_OPTIONS_MAX = 6;
+export const CLUB_REPORT_NOTE_MAX = 300;
+/** The creator's mute lasts a day. */
+export const CLUB_MUTE_HOURS = 24;
+
+// ── Shapes the routes answer in ──
+/** `none` is a creator who never applied; it has no row. */
+export type ClubState = "none" | "applied" | "approved" | "refused" | "closed";
+
+/** The creator's payout account on their dashboard: none, opened but unfinished, or verified by Stripe. */
+export type ClubPayoutAccount = "none" | "onboarding" | "active";
+
+export interface ClubEligibility {
+  level: { need: number; have: number; met: boolean };
+  /** The creator's public world with the most players, and how many it has. */
+  world: { need: number; have: number; worldId: string | null; worldName: string | null; met: boolean };
+  /**
+   * Met once staff verified the payout destination by hand (provider "manual") or the creator's payout account
+   * is verified by Stripe (provider "stripe"). `account` is that payout account: none opened, opened but not
+   * finished, or verified.
+   */
+  /** Met by a verified Stripe account, a PayPal address kept for payouts (`paypal`), or staff marking it verified. */
+  payout: { met: boolean; provider: string | null; account?: ClubPayoutAccount; paypal?: string | null };
+  approval: { state: ClubState; met: boolean; reason: string | null };
+  /** Everything but the approval is met, so an admin can approve. */
+  ready: boolean;
+  /** Every requirement is met: the club can bill. */
+  open: boolean;
+}
+
+export interface ClubRankView {
+  id: string;
+  /** Cents a month. Never changes. */
+  price: number;
+  name: string;
+  /** The perks ticked on this rank. */
+  perks: ClubPerk[];
+  /** What a member of this rank gets: its own perks and those of every cheaper rank. */
+  gets: ClubPerk[];
+  /** A few lines about the rank, in the creator's words. Empty when there are none. */
+  description: string;
+  /** The rank's own image (its badge), uploaded by the creator; null shows the painted flowers. */
+  image: string | null;
+  /** That image's upload id, which the creator sends back when they send the rank again. */
+  imageId?: string | null;
+  /** Closed to new members; those on it stay. */
+  closed: boolean;
+  /** When the rank goes, if the creator has given notice. */
+  removesAt: string | null;
+  /** A perk removal that has been announced: what the rank keeps, and from when. */
+  pending: { perks: ClubPerk[]; at: string } | null;
+  members: number;
+}
+
+export interface ClubWorldView {
+  id: string; name: string; cover: string | null;
+  /** The lowest rank that can play it. */
+  rankId: string;
+  /** The day it opens to everyone, if it does. */
+  opensAt: string | null;
+  /** Whether the viewer can play it now. */
+  open: boolean;
+  /** What a world card shows, so a club world sits in the creator's own grid like any other world. */
+  card?: { description: string | null; ageRating: string | null; isNsfw: boolean | null; blurCover: boolean | null; downloadCount: number; messageCount: number };
+}
+
+/** paused: a renewal failed, the 7 days of grace are over, access is off and renewals are still tried until `retryUntil`. */
+export type ClubMemberState = "active" | "grace" | "paused" | "ended";
+
+export interface ClubMembershipView {
+  clubId: string; creatorId: string; clubName: string;
+  rankId: string; rankName: string; price: number;
+  state: ClubMemberState;
+  /** The start of this unbroken run of months. */
+  since: string;
+  periodStart: string; periodEnd: string;
+  /** What happens at renewal when it is not "the same again": a cheaper rank, or `null` rank to end. */
+  next: { rankId: string | null } | null;
+  /** Seven days after a failed renewal, when the membership is marked paused. Access is already off from the failure (owner, 2026-12-02). */
+  graceUntil: string | null;
+  /** Why an ended membership ended: cancelled, lapsed, payment_failed, refunded, removed, and so on. Null while it holds. */
+  endReason: string | null;
+  /** A failed renewal can be paid until then (30 days from its due date); after it the membership ends. */
+  retryUntil?: string | null;
+  /** The patron's number, in the order they joined, when their rank gives one. */
+  number: number | null;
+  badge: { points: number; level: number; into: number; need: number; worn: boolean };
+  /**
+   * Set when the month was bought by itself and does not renew (WeChat Pay): `from` is when the next month can
+   * be bought (14 days before the end), `paid` whether it already is. Without `paid`, `next` says it ends.
+   */
+  oneMonth?: { way: "wechat"; from: string; paid: boolean };
+}
+
+export interface ClubView {
+  id: string; creatorId: string; name: string; badgeName: string | null;
+  state: ClubState;
+  /** When the club closes, if the creator has given notice. */
+  closesAt: string | null;
+  members: number;
+  ranks: ClubRankView[];
+  worlds: ClubWorldView[];
+  /** How many club posts there are. Their text is only in the posts route, for those who can read it. */
+  posts: number;
+  /** The viewer's membership, when they have or had one. */
+  mine: ClubMembershipView | null;
+  /** The viewer is the creator. */
+  self: boolean;
+  /** The ways to pay for a membership this server has connected besides the card. Left out when there are none. */
+  ways?: ClubOtherWay[];
+}
+
+/** How a member pays for a club: by card (the server's own provider), or one of the other ways it has connected. */
+export type ClubWay = "card" | ClubOtherWay;
+export type ClubOtherWay = "paypal" | "wechat";
+
+/** The creator's own view: the club with what is still missing to open it. */
+export interface ClubMine {
+  club: ClubView | null;
+  eligibility: ClubEligibility;
+  /** Prices a new rank can still take. */
+  prices: { fixed: number[]; custom: number[] };
+  /** When each name can next be changed. */
+  renameAt: string | null;
+}
+
+export interface ClubPostView { id: string; text: string; at: string; rankId: string }
+export interface ClubPosts {
+  /** The posts the viewer's rank opens, newest first. */
+  posts: ClubPostView[];
+  /** The rest, as one count and the nearest rank that opens any of them. No text. */
+  locked: { count: number; rankId: string } | null;
+}
+
+export interface ClubChatMember {
+  id: string; name: string | null; username: string | null; image: string | null;
+  /** The rank's place among the club's ranks, cheapest first; null for the creator. */
+  rank: number | null;
+  level: number; number: number | null;
+  mutedUntil: string | null;
+}
+
+export type ClubChatLine =
+  | { id: string; by: string; at: string; replyTo: string | null; says: string }
+  | { id: string; by: string; at: string; replyTo: null; poll: { asks: string; options: { id: string; says: string; votes: number }[]; mine: string | null } };
+
+export interface ClubChatView {
+  clubId: string; club: string; creatorId: string;
+  members: number;
+  /** Oldest first. */
+  lines: ClubChatLine[];
+  pinned: { id: string; by: string; says: string } | null;
+  me: { mutedUntil: string | null; notifications: boolean; pinned: boolean };
+}
+
+/** One member in the creator's own list: who holds a rank now, and the ones the creator removed. */
+export interface ClubMemberView {
+  id: string; name: string | null; username: string | null; image: string | null;
+  rankId: string; rankName: string; price: number;
+  state: ClubMemberState;
+  /** The start of this unbroken run of months, and the end of the paid month. */
+  since: string; periodEnd: string;
+  /** Cancelled: they keep the rank to the end of the paid month. */
+  cancelling: boolean;
+  /** The creator took them out; they cannot join again until let back in. */
+  removed: boolean;
+  number: number | null;
+}
+
+/** A name on the creator's page: a member whose rank gives `page`, in the order they joined. */
+export interface ClubPatronView { id: string; name: string | null; username: string | null; image: string | null; number: number | null }
+
+/** A room in the viewer's list of conversations. */
+export interface ClubRoomView {
+  clubId: string; club: string; creatorId: string; creatorName: string | null; creatorImage: string | null;
+  self: boolean; lastAt: string | null; lastSays: string | null; pinned: boolean; notifications: boolean;
+}
+
+/** The badge a player wears beside their name across the site. */
+export interface ClubWornBadge {
+  clubId: string; creatorId: string; club: string; badgeName: string | null;
+  /** The rank's place among the club's ranks, cheapest first. */
+  rank: number;
+  level: number; number: number | null;
+  /** The player no longer subscribes: the level is kept and the badge is grey. */
+  grey: boolean;
+  /** The rank's own image, when the creator gave it one. */
+  image?: string | null;
+}
+
+/** Whether a viewer may play a world, and what to offer when they may not. */
+export type ClubWorldAccess =
+  | { allowed: true }
+  | { allowed: false; reason: "club_only"; clubId: string; club: string; creatorId: string; rankId: string; rankName: string; price: number; opensAt: string | null };
+
+export interface ClubAdminRow {
+  id: string; creatorId: string; creatorName: string | null; creatorUsername: string | null;
+  name: string; state: ClubState; appliedAt: string | null;
+  /** The setup the creator applied with: what approval opens. */
+  badgeName: string | null;
+  ranks: { id: string; price: number; name: string; perks: ClubPerk[]; gets: ClubPerk[]; description: string; image: string | null; closed: boolean }[];
+  decidedBy: string | null; decidedAt: string | null; reason: string | null;
+  members: number;
+  eligibility: ClubEligibility;
+}
+
+export interface ClubReportRow {
+  id: string; clubId: string; club: string; at: string;
+  reporterId: string; targetId: string; reason: ClubReportReason; note: string | null;
+  /** The reported line as it was written, when the report is about one. */
+  line: { id: string; says: string } | null;
+  state: "open" | "resolved";
+}
+
+/** Every `code` a club route can answer with when a rule says no. */
+export type ClubRefusal =
+  | "economy_off" | "bad_request" | "bad_name" | "bad_price" | "bad_state" | "reason_required"
+  | "club_not_found" | "club_not_open" | "club_closing" | "own_club" | "not_eligible" | "too_soon"
+  | "rank_not_found" | "rank_closed" | "price_taken" | "too_many_ranks"
+  /** An application's setup: no valid ranks, a description or image this server cannot keep yet, no ranks to approve, a dropped rank someone holds, an image that is not the creator's. */
+  | "bad_ranks" | "rank_words_unavailable" | "no_ranks" | "rank_has_members" | "price_too_near" | "bad_description" | "bad_image"
+  | "already_member" | "not_member" | "payment_failed" | "payment_pending" | "billing_off"
+  | "world_not_found" | "not_your_world" | "already_public" | "club_only"
+  | "creator_only" | "muted" | "removed" | "left" | "post_not_found" | "report_not_found"
+  | "payment_overdue" | "payment_processing" | "refund_window_passed" | "already_refunded" | "bad_amount" | "charge_not_found"
+  /** A month at a time (WeChat Pay): the next month opens 14 days before the end (`daysRemaining`, `from`), is paid already, or is where another rank is picked. */
+  | "cannot_resume" | "renew_too_early" | "next_month_paid" | "rank_next_month";
+
+/** The member's club billing: the card renewals use, and each charge that needs them and why (GET /clubs/billing). */
+export interface ClubBillingStatus {
+  provider: string;
+  card: { brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null } | null;
+  issues: ClubBillingIssue[];
+}
+export interface ClubBillingIssue {
+  paymentId: string; clubId: string; clubName: string;
+  kind: "join" | "renew" | "upgrade";
+  amountCents: number;
+  /** card_declined, expired_card, insufficient_funds, authentication_required, no_card, processing, provider_unavailable... */
+  code: string;
+  /** The provider's own words, in English. */
+  message: string | null;
+  attemptedAt: string | null;
+  graceUntil: string | null;
+  /** The member has to act: confirm the payment on the provider's page, or save a card. */
+  needsAction: boolean;
+  /** The 7 days of grace are over: access is off while the payment is still tried, until `retryUntil`. */
+  paused?: boolean;
+  retryUntil?: string | null;
+}
+
+/** A charge the creator can see and refund (GET /clubs/mine/charges): the last 90 days, newest first. */
+export interface ClubChargeView {
+  id: string; userId: string; userName: string | null;
+  kind: "join" | "renew" | "upgrade";
+  amountCents: number; currency: string;
+  periodStart: string; periodEnd: string; chargedAt: string;
+  /** Still inside the creator's 90 days and not refunded yet. */
+  refundable: boolean;
+  /** `status` is "refunded", or "failed" for a refund that is still owed and can be tried again. */
+  refund: { amountCents: number; status: string; reason: string } | null;
+}

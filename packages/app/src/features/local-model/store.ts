@@ -22,6 +22,7 @@ import {
 } from "./detect";
 import { LocalBridge, type BridgeStatus } from "./bridge";
 import { isLocalModelArmed, setLocalModelArmed } from "./enabled-flag";
+import { useLocalThinkingStore } from "./thinking";
 
 /** Pickers key everything off `local/`; the runtime knows the bare id. */
 function toModelInfo(runtime: RuntimeCandidate, model: DetectedModel): ModelInfo {
@@ -41,7 +42,15 @@ function publishModels(runtimes: RuntimeModels[]): void {
   const seen = new Set<string>();
   const infos = runtimes.flatMap((r) => r.models.map((m) => toModelInfo(r.runtime, m)));
   useModelsStore.getState().setLocalModels(infos.filter((m) => !seen.has(m.id) && Boolean(seen.add(m.id))));
+  // What each runtime said about thinking, for the composer and settings.
+  useLocalThinkingStore.getState().setModels(runtimes.flatMap((r) => r.models));
 }
+
+// A changed thinking setting decides whether the server may turn thinking on
+// for that model, so it has to reach the server before the next turn.
+useLocalThinkingStore.subscribe((state, prev) => {
+  if (state.settings !== prev.settings) void bridge?.refreshAnnouncement();
+});
 
 interface LocalModelState {
   /** The courier is live: the connection is up and the models are published. */

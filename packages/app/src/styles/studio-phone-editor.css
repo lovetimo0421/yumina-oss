@@ -1,0 +1,861 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   The List editor and the editor's section pages on a phone.
+
+   Two scopes, both only under 768px:
+   - `.editor-shell-mobile`: the phone List editor's own chrome (the bar, the
+     page title that opens the list of pages, the thumb's bar, its sheets).
+   - `.studio-section-surface`: the section pages themselves, whichever host
+     shows them (the phone List editor or the phone canvas shell).
+
+   Same material as the wide Studio (studio-material.css): the night painting,
+   glass over it, ink in four levels, gold once per screen.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 767px) {
+  /* ── The shell ─────────────────────────────────────────────────────── */
+  .editor-shell-mobile {
+    isolation: isolate;
+    color: var(--studio-ink);
+  }
+  /* One veil of glass over the painting; the bars and the page all sit on it. */
+  .editor-shell-mobile::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(15, 16, 23, 0.52);
+    backdrop-filter: blur(28px) saturate(1.15);
+    pointer-events: none;
+  }
+
+  /* A round 44px button: back, ⋯, close. */
+  .editor-shell-mobile .studio-phone-round,
+  .studio-section-surface .studio-phone-round {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    color: var(--studio-ink-2);
+    transition: background-color 120ms;
+  }
+  .editor-shell-mobile .studio-phone-round:active,
+  .studio-section-surface .studio-phone-round:active { background-color: rgba(255, 255, 255, 0.1); }
+
+  /* The bar: 52px under the notch. */
+  .editor-shell-mobile .esm-bar {
+    display: flex;
+    align-items: center;
+    height: calc(52px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 8px 0 4px;
+  }
+  .editor-shell-mobile .esm-name {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .editor-shell-mobile .esm-name-sizer,
+  .editor-shell-mobile .esm-name input {
+    grid-area: 1 / 1;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 44px;
+    letter-spacing: -0.005em;
+  }
+  .editor-shell-mobile .esm-name-sizer {
+    visibility: hidden;
+    overflow: hidden;
+    white-space: pre;
+  }
+  .editor-shell-mobile .esm-name input {
+    width: 100%;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--studio-ink);
+    text-overflow: ellipsis;
+    outline: none;
+  }
+  .editor-shell-mobile .esm-name input::placeholder { color: var(--studio-ink-4); }
+  .editor-shell-mobile .esm-name input:focus { background: rgba(255, 255, 255, 0.06); }
+  .editor-shell-mobile .esm-save {
+    width: 28px;
+    height: 44px;
+    border-radius: 9999px;
+  }
+  .editor-shell-mobile .esm-save svg { width: 15px; height: 15px; }
+  /* Play: the one filled thing in the bar. Ink, not gold: gold is the page's action. */
+  .editor-shell-mobile .esm-play {
+    display: inline-flex;
+    position: relative;
+    width: 36px;
+    height: 36px;
+    margin: 0 6px 0 8px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background: rgba(235, 231, 222, 0.92);
+    color: #14151e;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 18px -10px rgba(0, 0, 0, 0.9);
+  }
+  /* 36px to look at, 44px to land on. */
+  .editor-shell-mobile .esm-play::after { content: ""; position: absolute; inset: -4px; }
+  .editor-shell-mobile .esm-play svg { width: 15px; height: 15px; margin-left: 2px; }
+  .editor-shell-mobile .esm-play:active { transform: scale(0.96); }
+  .editor-shell-mobile .esm-play:disabled { opacity: 0.5; }
+  .editor-shell-mobile .esm-more { position: relative; width: 36px; height: 36px; margin: 0 4px 0 2px; background-color: rgba(255, 255, 255, 0.07); }
+  .editor-shell-mobile .esm-more::after { content: ""; position: absolute; inset: -4px; }
+
+  /* The page's name, which opens the list of pages. */
+  .editor-shell-mobile .esm-title { padding: 2px 8px 6px; }
+  .editor-shell-mobile .esm-title-button {
+    display: inline-flex;
+    max-width: 100%;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    border-radius: 12px;
+    color: var(--studio-ink);
+    font-size: 24px;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .editor-shell-mobile .esm-title-button:active { background-color: rgba(255, 255, 255, 0.07); }
+  .editor-shell-mobile .esm-title-count {
+    color: var(--studio-ink-3);
+    font-size: 15px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+  /* A row's form is open: it has its own header, and the page's Add steps aside. */
+  /* One header a screen, and its arrow goes back one step: a row's form brings its own header (back to
+     the list, the row's name, its menu), so the editor's bar steps aside with the page title and Add.
+     Two bars stacked put two back arrows on the screen, the upper one leaving the editor (owner, 11/26). */
+  .editor-shell-mobile:has([data-phone-detail-head]) .esm-bar,
+  .editor-shell-mobile:has([data-phone-detail-head]) .esm-title,
+  .editor-shell-mobile:has([data-phone-detail-head]) .esm-primary { display: none; }
+  .editor-shell-mobile [data-phone-detail-head] { padding-top: env(safe-area-inset-top); box-sizing: content-box; }
+
+  /* The thumb's bar. */
+  .editor-shell-mobile .esm-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(20, 21, 30, 0.6);
+    backdrop-filter: blur(22px) saturate(1.2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .editor-shell-mobile .esm-foot:not(:has(button)) { display: none; }
+  /* The bar is one height on every page, with the ＋ or without it. */
+  .editor-shell-mobile .esm-foot { min-height: calc(72px + env(safe-area-inset-bottom)); }
+  .editor-shell-mobile .esm-ask {
+    display: flex;
+    min-width: 0;
+    height: 48px;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 10px;
+    padding: 0 18px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: var(--studio-ink-3);
+    font-size: 16px;
+    text-align: left;
+  }
+  .editor-shell-mobile .esm-ask:active { background: rgba(255, 255, 255, 0.11); }
+  /* The page's one gold action: a round ＋, the same place on every page. Its words are its name
+     (aria-label and title, set in PhonePrimary), so the question beside it is always readable. */
+  .editor-shell-mobile .esm-primary { display: flex; flex: 0 0 auto; }
+  .editor-shell-mobile .esm-primary:empty { display: none; }
+  .editor-shell-mobile .esm-primary > button {
+    display: inline-flex;
+    width: 56px;
+    height: 56px;
+    min-height: 56px;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: #d9ad5c;
+    color: #1a160e;
+    font-size: 0;
+    line-height: 0;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 22px -12px rgba(217, 173, 92, 0.8);
+  }
+  .editor-shell-mobile .esm-primary > button svg { width: 24px; height: 24px; flex-shrink: 0; color: currentColor; stroke-width: 2.25; }
+  .editor-shell-mobile .esm-primary > button:active { background: #e3ba6d; transform: scale(0.96); }
+  .editor-shell-mobile .esm-primary > button:disabled { opacity: 0.5; }
+  /* Without the question (a guest, a read-only look) the ＋ keeps to the thumb's side. */
+  .editor-shell-mobile .esm-foot:not(:has(.esm-ask)) { justify-content: flex-end; }
+
+  /* ── Sheets ────────────────────────────────────────────────────────── */
+  .editor-shell-mobile .studio-phone-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .editor-shell-mobile .studio-phone-sheet[data-open="false"] { display: none; }
+  .editor-shell-mobile .studio-phone-sheet-shade,
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-shade {
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 7, 11, 0.56);
+    animation: studio-phone-fade 180ms ease-out;
+  }
+  .editor-shell-mobile .studio-phone-sheet-panel,
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-panel {
+    position: relative;
+    display: flex;
+    max-height: 88%;
+    flex-direction: column;
+    border-radius: 26px 26px 0 0;
+    background: rgba(27, 29, 40, 0.96);
+    backdrop-filter: blur(30px) saturate(1.25);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 -28px 60px -24px rgba(0, 0, 0, 1);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation: studio-phone-rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .editor-shell-mobile .studio-phone-sheet-grip,
+  .studio-section-surface.studio-phone-actions .studio-phone-sheet-grip {
+    display: flex;
+    height: 22px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+  }
+  .editor-shell-mobile .studio-phone-sheet-grip > span,
+  .studio-section-surface.studio-phone-actions .studio-phone-sheet-grip > span {
+    width: 36px;
+    height: 4px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.2);
+  }
+  .editor-shell-mobile .studio-phone-sheet-title {
+    padding: 4px 22px 6px;
+    color: var(--studio-ink);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .editor-shell-mobile .studio-phone-sheet-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 8px 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .editor-shell-mobile .studio-phone-group {
+    padding: 14px 14px 4px;
+    color: var(--studio-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .editor-shell-mobile .studio-phone-group:first-child { padding-top: 4px; }
+  .editor-shell-mobile .studio-phone-group:empty { height: 12px; padding: 0; }
+  .editor-shell-mobile .studio-phone-row,
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > :is(button, a) {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    gap: 14px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--studio-ink);
+    font-size: 16px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .editor-shell-mobile .studio-phone-row:active,
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > :is(button, a):active { background-color: rgba(255, 255, 255, 0.08); }
+  .editor-shell-mobile .studio-phone-row[data-active="true"] { background-color: rgba(255, 255, 255, 0.09); }
+  .editor-shell-mobile .studio-phone-row:disabled { opacity: 0.4; }
+  .editor-shell-mobile .studio-phone-row-icon { display: inline-flex; flex-shrink: 0; color: var(--studio-ink-2); }
+  .editor-shell-mobile .studio-phone-row-count {
+    flex-shrink: 0;
+    color: var(--studio-ink-3);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A row whose control has nothing to show (no versions, nobody to invite) is not a row. */
+  .editor-shell-mobile .studio-phone-row:has(> [data-phone-row-control]:empty) { display: none; }
+  /* The controls a row carries: the same buttons as the wide bar, quiet, a full finger tall. */
+  .editor-shell-mobile [data-phone-row-control] button {
+    min-height: 40px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--studio-ink-2);
+    font-size: 14px;
+  }
+  /* Gold is the page's action, not a language tag. */
+  .editor-shell-mobile [data-phone-row-control] [class*="bg-primary/"] { background-color: rgba(255, 255, 255, 0.08); color: var(--studio-ink-2); }
+  /* The row already says "Collaborate" with the same mark; the faces of who is on the card stay. */
+  .editor-shell-mobile [data-phone-row-control] button:has(> .lucide-users:only-child) { display: none; }
+  /* Canvas / List: one track across the sheet. */
+  .editor-shell-mobile .esm-surface-switch { padding: 2px 6px 12px; }
+  .editor-shell-mobile .esm-surface-switch > * { width: 100%; }
+  .editor-shell-mobile .esm-surface-switch [role="switch"] {
+    width: 100%;
+    padding: 3px;
+    border: 0;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+    font-size: 15px;
+  }
+  .editor-shell-mobile .esm-surface-switch [role="switch"] > [data-surface-seg] {
+    height: 42px;
+    flex: 1 1 0;
+    justify-content: center;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--studio-ink-3);
+  }
+  /* The one you are in is lit. */
+  .editor-shell-mobile .esm-surface-switch [role="switch"] > [data-surface-seg].cursor-default {
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    color: var(--studio-ink);
+  }
+
+  /* A page over the whole shell: the assistant, a playtest, a change to compare. */
+  .editor-shell-mobile .studio-phone-sheet[data-full="true"] .studio-phone-sheet-panel {
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    background: rgba(17, 18, 26, 0.96);
+    padding-top: env(safe-area-inset-top);
+    animation-duration: 200ms;
+  }
+  .editor-shell-mobile .studio-phone-sheet-head {
+    display: flex;
+    height: 52px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px 0 18px;
+    color: var(--studio-ink);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .editor-shell-mobile .studio-phone-sheet[data-full="true"] .studio-phone-sheet-body {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+  }
+  .editor-shell-mobile .studio-phone-sheet[data-full="true"] .studio-phone-sheet-body > * { min-height: 0; flex: 1 1 0; }
+  .editor-shell-mobile .editor-shell-assistant > .bg-background { background: transparent; }
+
+  /* ── A row's actions (Duplicate, Delete), from the ⋯ of its form ───── */
+  .studio-section-surface.studio-phone-actions {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-title {
+    overflow: hidden;
+    padding: 2px 22px 8px;
+    color: var(--sec-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list {
+    display: flex;
+    flex-direction: column;
+    padding: 0 8px 12px;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > :is(button, a) svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > .text-destructive { color: var(--sec-danger); }
+  /* Armed (the first of Delete's two taps): the same row, lit red. */
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > .bg-destructive {
+    background-color: rgba(229, 138, 132, 0.14);
+    color: var(--sec-danger);
+  }
+
+  /* ══ The section pages, in either phone host ═════════════════════════ */
+
+  /* A row's form: back, its name, ⋯. It stays at the top while the form scrolls. */
+  .studio-section-surface .studio-phone-detail-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    height: 52px;
+    align-items: center;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 0 4px;
+    background: rgba(19, 20, 28, 0.86);
+    backdrop-filter: blur(22px);
+  }
+  .studio-section-surface .studio-phone-detail-title {
+    min-width: 0;
+    flex: 1 1 0;
+    overflow: hidden;
+    color: var(--sec-ink);
+    font-size: 17px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* In a padded form the header still runs edge to edge. */
+  .studio-section-surface .studio-phone-bleed > .studio-phone-detail-head { margin-inline: -16px; margin-bottom: 0; flex-shrink: 0; }
+
+  /* A row's form is open: the page's own header, tabs and toolbar step aside. */
+  .studio-section-surface:has([data-phone-detail-head]) .studio-phone-list-only { display: none; }
+
+  /* Type: 16px in every field (iOS zooms the page below that), 15px body, 14px labels. */
+  .studio-section-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  .studio-section-surface textarea,
+  .studio-section-surface select { font-size: 16px; }
+  .studio-section-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  .studio-section-surface select { min-height: 46px; }
+  .studio-section-surface .text-sm:not(input, textarea, select) { font-size: 15px; }
+  .studio-section-surface label,
+  .studio-section-surface .studio-sec-field-label { font-size: 14px; }
+
+  /* Nothing under 12px. */
+  .studio-section-surface [class*="text-[9px]"],
+  .studio-section-surface [class*="text-[10px]"],
+  .studio-section-surface [class*="text-[10.5px]"],
+  .studio-section-surface [class*="text-[11px]"],
+  .studio-section-surface [class*="text-[11.5px]"] { font-size: 12px; }
+  .studio-section-surface .text-xs { font-size: 13px; }
+  /* A field that takes the focus scrolls clear of the form's header and the thumb's bar. */
+  .studio-section-surface :is(input, textarea, select) { scroll-margin-block: 76px 112px; }
+
+  /* Touch: a button with words is a finger tall; a small mark (an ⓘ, a pencil, a chevron) keeps its
+     size and gets a 44px place to land on instead. Switches, ticks and marks pinned to a corner are left alone. */
+  .studio-section-surface button[class*="px-"]:not([role="switch"]):not([role="checkbox"]):not(.studio-sec-check):not(.studio-phone-round),
+  .studio-section-surface a[class*="rounded"][class*="px-"] { min-height: 44px; }
+  .studio-section-surface button:not([class*="px-"]):not([role="switch"]):not([role="checkbox"]):not(.studio-sec-check):not(.absolute):not(.fixed):not(.sticky):not(.studio-phone-round) { position: relative; }
+  .studio-section-surface button:not([class*="px-"]):not([role="switch"]):not([role="checkbox"]):not(.studio-sec-check):not(.absolute):not(.fixed):not(.sticky):not(.studio-phone-round)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
+  /* A list's row: the name at 16px, one quiet line of what it is, a chevron. 56px to land on. */
+  .studio-section-surface .studio-phone-list-row {
+    min-height: 56px;
+    gap: 12px;
+    padding: 8px 8px 8px 14px;
+    border-color: transparent;
+    border-radius: 14px;
+    background: transparent;
+    box-shadow: none;
+  }
+  .studio-section-surface .studio-phone-list-row:active { background-color: rgba(255, 255, 255, 0.07); }
+  .studio-section-surface .studio-phone-list-row .font-bold:not(.studio-phone-row-meta) {
+    color: var(--sec-ink);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .studio-section-surface .studio-phone-list-row .studio-phone-row-meta {
+    display: block;
+    overflow: hidden;
+    margin-top: 2px;
+    color: var(--sec-ink-3);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .studio-section-surface .studio-phone-row-chevron {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--sec-ink-4);
+  }
+
+  /* A row that opens what a phone keeps shut: a form's optional settings, a page's rules. */
+  .studio-section-surface .studio-phone-fold {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 4px;
+    border: 0;
+    border-top: 1px solid var(--sec-line);
+    border-radius: 0;
+    background: transparent;
+    color: var(--sec-ink);
+    font-size: 16px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .studio-section-surface .studio-phone-fold:active { background-color: rgba(255, 255, 255, 0.05); }
+  .studio-section-surface .studio-phone-fold-icon { display: inline-flex; flex-shrink: 0; color: var(--sec-ink-3); }
+  .studio-section-surface .studio-phone-fold-label { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .studio-section-surface .studio-phone-fold-value {
+    max-width: 55%;
+    flex-shrink: 0;
+    overflow: hidden;
+    color: var(--sec-ink-3);
+    font-size: 14px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .studio-section-surface .studio-phone-fold-chevron {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--sec-ink-4);
+    transition: transform 160ms;
+  }
+
+  /* A group that already folds (a behaviour's limits) reads as the same row, not as a card. */
+  .studio-section-surface .studio-phone-foldcard {
+    border: 0;
+    border-top: 1px solid var(--sec-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .studio-section-surface .studio-phone-foldcard > button {
+    min-height: 48px;
+    padding: 0 4px;
+    background: transparent;
+  }
+  .studio-section-surface .studio-phone-foldcard > button > span { font-size: 16px; font-weight: 500; }
+  .studio-section-surface .studio-phone-foldcard > button > svg { width: 18px; height: 18px; color: var(--sec-ink-4); }
+  .studio-section-surface .studio-phone-foldcard > div { border-top: 0; padding: 4px 4px 16px; }
+
+  /* A page's quieter tools behind one button (the Lorebook's filter, view, settings and tags). */
+  .studio-section-surface .studio-phone-tools {
+    display: inline-flex;
+    min-height: 44px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 0 12px;
+    border-radius: 9999px;
+    background: var(--sec-fill-1);
+    color: var(--sec-ink-2);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .studio-section-surface .studio-phone-tools:active { background: var(--sec-fill-3); }
+  .studio-section-surface .studio-phone-tools-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 9999px;
+    background: var(--sec-lit);
+    color: var(--sec-ink);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+    text-align: center;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list { overflow-y: auto; overscroll-behavior: contain; }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-group {
+    padding: 12px 14px 4px;
+    color: var(--sec-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-group:empty { height: 1px; margin: 6px 14px; padding: 0; background: var(--sec-line); }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-group:first-child { padding-top: 0; }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-count {
+    flex-shrink: 0;
+    color: var(--sec-ink-3);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > button > svg { color: var(--sec-ink-2); }
+  .studio-section-surface.studio-phone-actions .studio-phone-actions-list > button > svg.invisible { visibility: hidden; }
+
+  /* ── Lorebook list: groups are a name and a quiet count; a row is 48px with a 16px name ── */
+  .studio-section-surface .entries-section-list .entries-sh {
+    min-height: 44px;
+    gap: 8px;
+    padding: 0 4px;
+  }
+  .studio-section-surface .entries-section-list .entries-sh-label {
+    color: var(--sec-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .studio-section-surface .entries-section-list .entries-sh-count {
+    padding: 0;
+    background: transparent;
+    color: var(--sec-ink-4);
+    font-size: 13px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .studio-section-surface .entries-section-list .entries-sh > button svg { width: 18px; height: 18px; }
+  .studio-section-surface .entries-section-list .ml-5 { margin-left: 0; }
+  .studio-section-surface .entries-section-list .studio-sec-row {
+    min-height: 48px;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 12px;
+  }
+  .studio-section-surface .entries-section-list .studio-sec-row > span.font-bold.flex-1 { font-size: 16px; font-weight: 500; }
+  .studio-section-surface .entries-section-list .studio-sec-row > svg { width: 16px; height: 16px; }
+  .studio-section-surface .entries-section-list [class*="text-[9px]"] { font-size: 12px; font-weight: 500; }
+  /* An empty group's header already says 0. */
+  .studio-section-surface .entries-section-list .italic { display: none; }
+  .studio-section-surface .entries-section-list .entries-context-row,
+  .studio-section-surface .entries-section-list .entries-scaffold > button {
+    min-height: 48px;
+    gap: 10px;
+    padding: 0 10px;
+  }
+  .studio-section-surface .entries-section-list .entries-context-row { border-style: solid; border-color: transparent; background: var(--sec-fill-1); border-radius: 12px; }
+  .studio-section-surface .entries-section-list .entries-context-row > span:first-of-type {
+    color: var(--sec-ink);
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .studio-section-surface .entries-section-list .entries-context-row > span:nth-of-type(2) { font-size: 13px; text-align: right; color: var(--sec-ink-3); }
+  .studio-section-surface .entries-section-list .entries-context-row > svg { width: 18px; height: 18px; }
+  .studio-section-surface .entries-section-list .entries-scaffold { border-color: transparent; background: transparent; }
+  .studio-section-surface .entries-section-list .entries-scaffold > button { font-size: 15px; color: var(--sec-ink-2); }
+  .studio-section-surface .entries-section-list .entries-scaffold > button > span.font-semibold { font-weight: 500; flex: 1 1 0; }
+  .studio-section-surface .entries-section-list .entries-scaffold > button > span.tabular-nums { font-size: 13px; }
+  .studio-section-surface .entries-section-list .entries-scaffold > button > svg { width: 18px; height: 18px; order: 3; color: var(--sec-ink-4); }
+  .studio-section-surface .entries-section-list [class*="text-[11px]"] { font-size: 12px; }
+
+  /* ── Scenarios: a scenario's parts, one row each (its name, how many, a chevron) ── */
+  .studio-section-surface .studio-phone-parts { display: flex; flex-direction: column; margin: 0 -4px; }
+  .studio-section-surface .studio-phone-part { display: flex; align-items: center; }
+  .studio-section-surface .studio-phone-part-open {
+    display: flex;
+    min-width: 0;
+    min-height: 48px;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 14px;
+    padding: 0 6px 0 10px;
+    border-radius: 12px;
+    color: var(--sec-ink);
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .studio-section-surface .studio-phone-part-open:active { background-color: rgba(255, 255, 255, 0.07); }
+  .studio-section-surface .studio-phone-part-open > svg:first-child { color: var(--sec-ink-3); }
+  .studio-section-surface .studio-phone-part-count {
+    flex-shrink: 0;
+    color: var(--sec-ink-3);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A small caps heading over a group reads as a quiet 13px line. */
+  .studio-section-surface h3.uppercase.text-\[11px\] {
+    color: var(--sec-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* ── An empty page is its one action: a calm tile in the middle that adds or uploads ── */
+  .studio-section-surface .studio-phone-empty,
+  .studio-section-surface .studio-phone-empty-card {
+    display: flex;
+    width: 100%;
+    min-height: 168px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px 16px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--sec-fill-1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    color: var(--sec-ink);
+    font-size: 16px;
+    font-weight: 500;
+    text-align: center;
+  }
+  .studio-section-surface .studio-phone-empty:active,
+  .studio-section-surface .studio-phone-empty-card:active { background: var(--sec-fill-3); }
+  .studio-section-surface .studio-phone-empty:disabled { opacity: 0.5; }
+  .studio-section-surface .studio-phone-empty > svg,
+  .studio-section-surface .studio-phone-empty-card > svg { width: 28px; height: 28px; margin: 0; color: var(--sec-ink-3); stroke-width: 1.5; }
+  /* The older empty card says "none yet" and then the action; a phone keeps the action. */
+  .studio-section-surface .studio-phone-empty-card > p { display: none; }
+  .studio-section-surface .studio-phone-empty-card > span { margin: 0; color: var(--sec-ink); font-size: 16px; font-weight: 500; }
+  .studio-section-surface .studio-phone-empty-card > span > svg { display: none; }
+  /* The quiet second under it (Use the cover). */
+  .studio-section-surface .studio-phone-quiet {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    color: var(--sec-ink-2);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .studio-section-surface .studio-phone-quiet:active { background: var(--sec-fill-2); }
+  .studio-section-surface .studio-phone-quiet:disabled { opacity: 0.4; }
+  .studio-section-surface .studio-phone-quiet > img { width: 28px; height: 28px; border-radius: 8px; object-fit: cover; }
+
+  /* A row with a picture: the picture, then the name and its line. */
+  .studio-section-surface .studio-phone-thumb-row {
+    min-height: 64px;
+    gap: 12px;
+    padding: 8px;
+    border-color: transparent;
+    border-radius: 14px;
+    background: transparent;
+  }
+  .studio-section-surface .studio-phone-thumb-row:active { background-color: rgba(255, 255, 255, 0.07); }
+  .studio-section-surface .studio-phone-thumb-row > div:first-child { width: 72px; height: 48px; border-radius: 10px; }
+  .studio-section-surface .studio-phone-thumb-row .font-medium,
+  .studio-section-surface .studio-phone-thumb-row .font-bold { color: var(--sec-ink); font-size: 16px; font-weight: 600; }
+  .studio-section-surface .studio-phone-thumb-row [class*="text-[10.5px]"] { margin-top: 2px; color: var(--sec-ink-3); font-size: 13px; }
+
+  /* ── Player interface: what the player sees, the way to the builder, the code one row down ── */
+  .studio-section-surface .studio-phone-screen {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 4px 16px 0;
+  }
+  .studio-section-surface .studio-phone-screen-tile {
+    position: relative;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 22px;
+    background: #0b0c12;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 48px -24px rgba(0, 0, 0, 0.9);
+  }
+  .studio-section-surface .studio-phone-screen-cta {
+    display: inline-flex;
+    width: 100%;
+    max-width: 320px;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .studio-section-surface .studio-phone-screen > .studio-phone-fold { margin-top: 4px; }
+
+  /* ── The rules notice (shared component): one quiet line; a tap opens it in place ── */
+  .studio-section-surface aside[role="note"] {
+    position: relative;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 36px 8px 12px;
+    border-color: transparent;
+    background: var(--sec-fill-1);
+    cursor: pointer;
+  }
+  .studio-section-surface aside[role="note"] > svg { margin-top: 0; color: var(--sec-ink-3); }
+  .studio-section-surface aside[role="note"] > div > p:first-child { color: var(--sec-ink-2); font-size: 14px; font-weight: 500; }
+  .studio-section-surface aside[role="note"]:not([data-phone-open]) > div > :not(p:first-child) { display: none; }
+  .studio-section-surface aside[role="note"]::after {
+    content: "";
+    position: absolute;
+    top: 17px;
+    right: 16px;
+    width: 8px;
+    height: 8px;
+    border-right: 1.5px solid var(--sec-ink-4);
+    border-bottom: 1.5px solid var(--sec-ink-4);
+    transform: rotate(45deg);
+    transition: transform 160ms;
+  }
+  .studio-section-surface aside[role="note"][data-phone-open] { align-items: flex-start; padding-bottom: 12px; }
+  .studio-section-surface aside[role="note"][data-phone-open] > svg { margin-top: 4px; }
+  .studio-section-surface aside[role="note"][data-phone-open]::after { top: 20px; transform: rotate(-135deg); }
+  .studio-section-surface aside[role="note"][data-phone-open] > div { font-size: 13px; line-height: 1.5; }
+
+  /* Room: 16px gutters, no boxes inside boxes. */
+  .studio-section-surface .p-8 { padding: 4px 16px 40px; }
+  .studio-section-surface .px-6 { padding-inline: 16px; }
+  .studio-section-surface .p-5 { padding: 8px 12px 12px; }
+  .studio-section-surface .py-10 { padding-block: 4px 32px; }
+  .studio-section-surface .mb-8 { margin-bottom: 16px; }
+  .studio-section-surface .p-6 { padding: 16px; }
+  .studio-section-surface .studio-phone-list-only { border-bottom-width: 0; }
+  .studio-section-surface .studio-phone-list-only.py-4 { padding-block: 0 6px; }
+  .studio-section-surface .bg-sidebar,
+  .studio-section-surface .bg-sidebar > .border-b { border-bottom-width: 0; }
+
+  /* A toolbar scrolls sideways under the thumb, without a bar of its own. */
+  .studio-section-surface .studio-phone-toolbar {
+    gap: 8px;
+    padding: 4px 12px 8px;
+    scrollbar-width: none;
+  }
+  .studio-section-surface .studio-phone-toolbar > .flex { height: auto; }
+
+  /* In the phone List editor the page's name is in the shell, so the page does not say it again. */
+  .editor-shell-mobile .esm-page h1.text-\[22px\],
+  .editor-shell-mobile .esm-page .studio-phone-page-title,
+  .editor-shell-mobile .esm-page [data-wb-home-title] { display: none; }
+  /* Nor the link to the guide: ⋯ → Creator Guide opens this page's chapter. */
+  .editor-shell-mobile .esm-page .studio-phone-guide { display: none; }
+
+  @keyframes studio-phone-rise {
+    from { transform: translateY(28px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes studio-phone-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .editor-shell-mobile .studio-phone-sheet-panel,
+    .editor-shell-mobile .studio-phone-sheet-shade,
+    .studio-section-surface.studio-phone-actions > * { animation: none; }
+  }
+}

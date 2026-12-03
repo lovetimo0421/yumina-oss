@@ -22,8 +22,21 @@ export function isOAuthResumeReturnTo(value: string): boolean {
   return value.startsWith("/api/auth/oauth2/authorize?") && value.length <= 2000 && !/[\s\\#]/.test(value);
 }
 
+/** A club renewal the bank wants confirmed (the link in a club_payment_failed notice or email): a signed-out member
+ *  signs in and goes on to the server's confirm endpoint, which sends them to the payment page. The bare path only,
+ *  left by full navigation (it is a server endpoint). */
+export function isClubPaymentReturnTo(value: string): boolean {
+  return /^\/api\/clubs\/billing\/payments\/[A-Za-z0-9-]{1,64}\/confirm$/.test(value);
+}
+
+/** The club pages card billing returns to: the payments page (?card=saved) and a club (?billing=done|cancelled). */
+export function isClubPageReturnTo(value: string): boolean {
+  return /^\/app\/clubs\/(billing(\?card=saved)?|[A-Za-z0-9-]{1,64}(\?billing=(done|cancelled))?)$/.test(value);
+}
+
 export function isGameReturnTo(value: string): boolean {
   if (isOAuthResumeReturnTo(value)) return true;
+  if (isClubPaymentReturnTo(value)) return true;
   // The experiment entry is a static game document, outside the SPA router.
   if (value === "/experiments/unperson/" || value === "/experiments/unperson/?voice=1"
     || value === "/experiments/unperson/?voice=1&new=1") return true;
@@ -35,7 +48,7 @@ export function isGameReturnTo(value: string): boolean {
 
 /**
  * A card a guest was looking at when they hit "sign up to play": the preview,
- * the card page or a chat. Signing up used to drop them on Discover, and they
+ * the card page or a chat, or the create page. Signing up used to drop them on Discover, and they
  * had to find the card again (launch QA). SPA paths only — the same-origin
  * checks of parseSafeInternalReturnUrl, then an allowlist so auth can never be
  * used to bounce someone into arbitrary app pages (admin, settings…).
@@ -43,7 +56,9 @@ export function isGameReturnTo(value: string): boolean {
 export function isCardReturnTo(value: string): boolean {
   const safe = parseSafeInternalReturnUrl(value);
   if (safe !== value) return false;
-  return /^\/app\/(preview|hub|chat|room)(\/[^/?#]+)?\/?([?#]|$)/.test(value) || isJoinReturnTo(value);
+  return /^\/app\/(preview|hub|chat|room)(\/[^/?#]+)?\/?([?#]|$)/.test(value) || isJoinReturnTo(value) || isClubPageReturnTo(value)
+    // The create page: ads send people here to make or import a character.
+    || /^\/app\/worlds\/create\/?([?#]|$)/.test(value);
 }
 
 /** A card's invite link (/app/join/<token>): a guest who opens it signs in or

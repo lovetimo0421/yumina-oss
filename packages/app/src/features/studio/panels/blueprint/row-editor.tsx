@@ -47,7 +47,9 @@ export function BlueprintRowEditor({ onMeasure, hostId, ...props }: {
     observer.observe(row);
     return () => observer.disconnect();
   }, [props.objectId, onMeasure, hostId]);
-  return <div ref={ref} className="flex flex-1 flex-col"><RowEditorForm {...props} /></div>;
+  // studio-section-surface: the fields a row opens into wear the section pages' dress (styles/studio-sections.css),
+  // so a row edited on the board and the same row on its full page are one design.
+  return <div ref={ref} className="studio-section-surface flex flex-1 flex-col"><RowEditorForm {...props} /></div>;
 }
 
 function RowEditorForm({ readOnly, ...props }: {

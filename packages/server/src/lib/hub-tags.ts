@@ -9,6 +9,7 @@ export interface HubTagQueryOptions {
   lang?: string;
   contentLevel?: string;
   includeOtherLanguages?: boolean;
+  onlyLanguage?: string | null;
   nsfwOnly?: boolean;
   limit?: number;
 }
@@ -26,7 +27,7 @@ function escapeLike(value: string): string {
 
 /** Search the eligible catalog before limiting results, never the popular shelf. */
 export function buildHubTagQuery(options: HubTagQueryOptions): SQL {
-  const lang = resolveHubLanguageScope(options.lang, options.includeOtherLanguages);
+  const lang = resolveHubLanguageScope(options.lang, options.includeOtherLanguages, options.onlyLanguage);
   const viewer = options.currentUserId;
   const safeOnly = !viewer || parseContentLevelParam(options.contentLevel) !== "r18";
   const query = options.query?.trim();

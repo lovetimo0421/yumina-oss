@@ -41,13 +41,13 @@ export function AssistantModeSwitch({ disabled }: { disabled?: boolean }) {
         onClick={() => setOpen((v) => !v)}
         // Plain text in the composer's row, like the model beside the send
         // button: a gold chip there was the loudest thing in the box.
-        className="inline-flex h-7 items-center gap-0.5 rounded-full pl-2 pr-1.5 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground disabled:opacity-50"
+        className="sa-text"
       >
         {t(`studio.aiChat.mode.${mode}` as never)}
-        <ChevronDown className={cn("h-3 w-3 transition-transform", open && "rotate-180")} aria-hidden="true" />
+        <ChevronDown className={cn("h-3.5 w-3.5 opacity-60 transition-transform", open && "rotate-180")} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" className="absolute bottom-[calc(100%+6px)] left-0 z-50 min-w-[96px] rounded-lg border border-border bg-popover p-1 shadow-xl">
+        <div role="menu" className="sa-menu absolute bottom-[calc(100%+8px)] left-0 z-50 min-w-[188px]">
           {MODES.map((value) => (
             <button
               key={value}
@@ -55,30 +55,24 @@ export function AssistantModeSwitch({ disabled }: { disabled?: boolean }) {
               role="menuitemradio"
               aria-checked={mode === value}
               onClick={() => { setMode(value); setOpen(false); }}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted",
-                mode === value ? "text-foreground" : "text-muted-foreground",
-              )}
+              className={cn("sa-menu-item", mode === value && "!text-[var(--studio-ink)]")}
             >
               <span className="flex-1">{t(`studio.aiChat.mode.${value}` as never)}</span>
-              {mode === value && <Check className="h-3 w-3 text-primary" aria-hidden="true" />}
+              {mode === value && <Check className="h-4 w-4 shrink-0 text-[var(--studio-ink)]" aria-hidden="true" />}
             </button>
           ))}
-          <div className="my-1 h-px bg-border" role="separator" />
+          <div className="sa-menu-rule" role="separator" />
           <button
             type="button"
             role="menuitemcheckbox"
             aria-checked={web}
             onClick={() => setWeb(!web)}
             title={t("studio.aiChat.web.hint")}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted",
-              web ? "text-foreground" : "text-muted-foreground",
-            )}
+            className={cn("sa-menu-item", web && "!text-[var(--studio-ink)]")}
           >
-            <Globe className="h-3 w-3" aria-hidden="true" />
+            <Globe className="h-4 w-4 shrink-0 text-[var(--studio-ink-3)]" aria-hidden="true" />
             <span className="flex-1 whitespace-nowrap">{t("studio.aiChat.web.label")}</span>
-            {web && <Check className="h-3 w-3 text-primary" aria-hidden="true" />}
+            {web && <Check className="h-4 w-4 shrink-0 text-[var(--studio-ink)]" aria-hidden="true" />}
           </button>
         </div>
       )}

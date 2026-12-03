@@ -5,13 +5,17 @@ import {
   ChevronRight,
   Plus,
   Pencil,
+  Copy,
   Trash2,
   User,
   UserX,
   Sparkles,
   Loader2,
+  List,
+  Check,
 } from "lucide-react";
 import { usePersonasStore, type Persona } from "@/stores/personas";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { resolveImageUrl, cardImageUrl } from "@/lib/asset-url";
 import { FieldError } from "@/components/ui/field-error";
 
@@ -63,6 +67,7 @@ export function PersonaCarousel({ onEdit, sessionSelection, disabled = false }: 
     activatePersona,
     deactivatePersonas,
     deletePersona,
+    createPersona,
   } = usePersonasStore();
 
   const personas = sessionSelection
@@ -111,6 +116,20 @@ export function PersonaCarousel({ onEdit, sessionSelection, disabled = false }: 
     if (savingSelection || !personas.some((p) => p.isActive)) return;
     setSaveFailed(false);
     setSaveFailed(!await deactivatePersonas());
+  };
+
+  // A near-identical persona starts from a copy, opened straight in the editor.
+  const handleDuplicate = async (persona: Persona) => {
+    const copy = await createPersona({
+      name: persona.name,
+      avatarUrl: persona.avatarUrl,
+      appearance: persona.appearance,
+      personality: persona.personality,
+      backstory: persona.backstory,
+      entries: persona.entries,
+      note: persona.note,
+    });
+    if (copy) onEdit(copy);
   };
 
   const handleDelete = async (persona: Persona) => {
@@ -175,6 +194,34 @@ export function PersonaCarousel({ onEdit, sessionSelection, disabled = false }: 
           <div className="h-4 w-1 rounded-full bg-gold" />
           {t("persona.title")}
         </h2>
+        {/* With many personas the carousel is one step at a time: the whole list, to jump straight to one
+            (brad, 12/1). Below four, the arrows already reach every one in a step or two. */}
+        {total >= 4 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                data-persona-list=""
+                className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-sub/80 transition-all hover:border-gold/40 hover:bg-gold/10 hover:text-gold"
+              >
+                <List className="h-3.5 w-3.5" />
+                {t("persona.all", { count: total })}
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-[min(60vh,420px)] w-64 overflow-y-auto">
+              {personas.map((persona, i) => (
+                <DropdownMenuItem key={persona.id} onSelect={() => setActiveIndex(i)} className="gap-2.5 py-2">
+                  <PersonaAvatar persona={persona} size={40} className="!h-8 !w-8 shrink-0 !rounded-lg" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{persona.name}</span>
+                    {persona.note && <span className="block truncate text-[11px] text-muted-foreground">{persona.note}</span>}
+                  </span>
+                  {persona.isActive && <Check className="h-4 w-4 shrink-0 text-gold" aria-label={t("persona.active")} />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {/* Glass card */}
@@ -223,6 +270,7 @@ export function PersonaCarousel({ onEdit, sessionSelection, disabled = false }: 
                 newLabel={t("persona.new")}
                 activeLabel={t("persona.active")}
                 editLabel={t("persona.edit")}
+                duplicateLabel={t("persona.duplicate")}
                 deleteLabel={t("persona.delete")}
                 onNew={() => onEdit(null)}
                 onDeactivate={handleDeactivate}
@@ -230,6 +278,7 @@ export function PersonaCarousel({ onEdit, sessionSelection, disabled = false }: 
                 selectionHasPersona={sessionSelection?.hasPersona}
                 allowReselect={!!sessionSelection}
                 onActivate={handleActivate}
+                onDuplicate={handleDuplicate}
                 onDelete={handleDelete}
               />
             </div>
@@ -376,11 +425,13 @@ interface CenterCardProps {
   newLabel: string;
   activeLabel: string;
   editLabel: string;
+  duplicateLabel: string;
   deleteLabel: string;
   onNew: () => void;
   onDeactivate: () => void;
   onEdit: (persona: Persona | null) => void;
   onActivate: (persona: Persona) => void;
+  onDuplicate: (persona: Persona) => void;
   onDelete: (persona: Persona) => void;
 }
 
@@ -398,11 +449,13 @@ function CenterCard({
   newLabel,
   activeLabel,
   editLabel,
+  duplicateLabel,
   deleteLabel,
   onNew,
   onDeactivate,
   onEdit,
   onActivate,
+  onDuplicate,
   onDelete,
 }: CenterCardProps) {
   if (isNoPersonaSlot) {
@@ -526,6 +579,17 @@ function CenterCard({
           className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-sub/60 transition-all hover:border-gold/40 hover:bg-gold/10 hover:text-gold active:scale-95"
         >
           <Pencil className="h-3 w-3" />
+        </button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDuplicate(persona);
+          }}
+          aria-label={duplicateLabel}
+          title={duplicateLabel}
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-sub/60 transition-all hover:border-gold/40 hover:bg-gold/10 hover:text-gold active:scale-95"
+        >
+          <Copy className="h-3 w-3" />
         </button>
         <button
           onClick={(e) => {

@@ -32,8 +32,9 @@ export function StyledCheckbox({
       )}
     >
       <div
+        data-checked={checked}
         className={cn(
-          "flex h-5 w-5 items-center justify-center rounded border shadow-inner transition-colors",
+          "studio-sec-check flex h-5 w-5 items-center justify-center rounded border shadow-inner transition-colors",
           checked
             ? "border-primary/50 bg-primary/10"
             : disabled

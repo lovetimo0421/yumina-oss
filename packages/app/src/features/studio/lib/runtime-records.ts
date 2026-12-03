@@ -1,4 +1,4 @@
-import type { GameState } from "@yumina/engine";
+import type { EntryLinkTrace, GameState } from "@yumina/engine";
 
 export interface RuntimeChange { variableId: string; oldValue: unknown; newValue: unknown }
 export type ChangeSourceKind = "setup" | "ai" | "judge" | "rule" | "settle";
@@ -38,6 +38,10 @@ export interface RuntimeRecord {
    *  canvas dims what was not used, and dimming everything because the server
    *  said nothing would be a lie about the card. */
   injectedEntryIds: string[] | null;
+  /** What the creator's drawn links changed in this turn's lore: entries
+   *  pulled in (一起加载), held back (依赖), placed ahead (先于). Absent when
+   *  links changed nothing, or on an older server. */
+  entryLinkTrace?: EntryLinkTrace;
   changes: RuntimeChange[];
   /** Who wrote what. Null on an older server — then nothing is attributed. */
   trace: RuntimeTrace | null;
@@ -75,6 +79,7 @@ export function appendRuntimeRecord(
     ? rawChanges.filter((item): item is RuntimeChange => record(item) && typeof item.variableId === "string" && "oldValue" in item && "newValue" in item)
     : [];
   const snapshot = record(payload.state) ? payload.state : null;
+  const entryLinkTrace = parseLinkTrace(payload.entryLinkTrace);
   const next: RuntimeRecord = {
     id: crypto.randomUUID(), sessionId, kind, at: new Date().toISOString(),
     turnCount: typeof snapshot?.turnCount === "number" ? snapshot.turnCount : null,
@@ -87,6 +92,7 @@ export function appendRuntimeRecord(
     injectedEntryIds: Array.isArray(payload.injectedEntryIds)
       ? [...new Set(payload.injectedEntryIds.filter((id): id is string => typeof id === "string"))]
       : null,
+    ...(entryLinkTrace ? { entryLinkTrace } : {}),
     changes,
     trace: parseTrace(payload.changeTrace),
     prompt: parsePrompt(payload.promptTrace),
@@ -95,6 +101,16 @@ export function appendRuntimeRecord(
     state: snapshot as GameState | null,
   };
   return [...rows, next].slice(-40);
+}
+
+function parseLinkTrace(raw: unknown): EntryLinkTrace | null {
+  if (!record(raw)) return null;
+  const list = <K extends string>(value: unknown, a: "id", b: K) => Array.isArray(value)
+    ? value.filter((item): item is Record<"id" | K, string> => record(item) && typeof item[a] === "string" && typeof item[b] === "string")
+      .map((item) => ({ id: item.id, [b]: item[b] }) as { id: string } & Record<K, string>)
+    : [];
+  const trace = { pulled: list(raw.pulled, "id", "with"), dropped: list(raw.dropped, "id", "waitingFor"), ordered: list(raw.ordered, "id", "before") };
+  return trace.pulled.length || trace.dropped.length || trace.ordered.length ? trace : null;
 }
 
 const strings = (value: unknown): string[] =>

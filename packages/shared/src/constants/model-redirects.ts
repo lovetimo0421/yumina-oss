@@ -23,16 +23,18 @@ export const DEPRECATED_MODEL_REDIRECTS: Record<string, string> = {
   // Euryale goes to the other community roleplay finetune.
   "nousresearch/hermes-3-llama-3.1-405b": "nousresearch/hermes-4-405b",
   "sao10k/l3.3-euryale-70b": "thedrummer/unslopnemo-12b",
+  // OpenRouter shut Kimi K2.5 down on 2026-11-18 (it was a scheduled redirect
+  // until then). K2.6 is on the free plan too. Left in the picker after the
+  // date, it showed as chosen while every reply was written by K2.6 (zxchj, 11/24).
+  "moonshotai/kimi-k2.5": "moonshotai/kimi-k2.6",
 };
 
 /**
  * Models that still work today but have an announced shutdown. They stay selectable
  * until `at`, then move to `to` like the redirects above, with no deploy needed.
+ * Once `at` has passed, move the entry up and take the model out of the registry.
  */
-export const SCHEDULED_MODEL_REDIRECTS: Record<string, { to: string; at: string }> = {
-  // OpenRouter shuts Kimi K2.5 down on 2026-11-18. K2.6 is on the free plan too.
-  "moonshotai/kimi-k2.5": { to: "moonshotai/kimi-k2.6", at: "2026-11-18T00:00:00Z" },
-};
+export const SCHEDULED_MODEL_REDIRECTS: Record<string, { to: string; at: string }> = {};
 
 /** One argument only: it is passed straight to zod `.transform`, which would fill a second. */
 export function applyModelRedirect(model: string): string {

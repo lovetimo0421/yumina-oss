@@ -1,3 +1,4 @@
+import { PhonePrimary } from "../components/phone-chrome";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, Trash2, MessageCircle, BookOpen } from "lucide-react";
@@ -151,7 +152,7 @@ export function FirstMessageSection({ compact, onOpenGuide }: { compact?: boolea
             <div className="mb-4 flex justify-end">
               <button
                 onClick={handleCreate}
-                className="flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                className="studio-sec-primary flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 <Plus className="h-3 w-3" /> {t("firstMessage.addGreeting")}
               </button>
@@ -163,17 +164,19 @@ export function FirstMessageSection({ compact, onOpenGuide }: { compact?: boolea
               <h1 className="text-[22px] font-bold tracking-tight text-foreground">
                 {t("firstMessage.title")}
               </h1>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="studio-phone-guide mt-1 text-xs text-muted-foreground">
                 {onOpenGuide ? <button type="button" onClick={onOpenGuide} className="transition-colors hover:text-foreground">{t("firstMessage.learnMore")}</button> : <a href={DOCS_URLS.beginnerGuide} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-foreground">{t("firstMessage.learnMore")}</a>}
               </p>
             </div>
             {greetings.length > 0 && (
+              <PhonePrimary>
               <button
                 onClick={handleCreate}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+                className="studio-sec-primary flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
               >
                 <Plus className="h-3.5 w-3.5" /> {t("firstMessage.addGreeting")}
               </button>
+              </PhonePrimary>
             )}
           </div>
         )}
@@ -332,7 +335,7 @@ export function FirstMessageSection({ compact, onOpenGuide }: { compact?: boolea
               <button
                 onClick={handleCreate}
                 data-tour="fm-empty-cta"
-                className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+                className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
               >
                 <Plus className="h-4 w-4" /> {t("firstMessage.createFirstMessage")}
               </button>

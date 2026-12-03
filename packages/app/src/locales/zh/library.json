@@ -381,7 +381,7 @@
     "deleteTypeConfirm": "输入 <strong>{{name}}</strong> 以确认：",
     "deleteAction": "删除",
     "deletePermanently": "永久删除",
-    "deleteIrreversible": "此操作无法撤销。",
+    "deleteIrreversible": "卡里的一切都会一起删掉，包括 AI 助手做的内容和你们的对话。此操作无法撤销。",
     "authorDoesNotAllowEditing": "作者不允许编辑",
     "deleteProjectConsequenceFiles": "可编辑项目及其本地数据会被永久删除。",
     "deletePublishedConsequence": "已收藏这个世界的玩家将失去访问权限。",
@@ -394,6 +394,7 @@
     "editAsMyProject": "编辑为我的项目",
     "favorite": "收藏",
     "unfavorite": "取消收藏",
+    "more": "更多",
     "update": "更新",
     "lastPlayed": "上次游玩 {{date}}",
     "neverPlayed": "还没玩过"
@@ -466,7 +467,8 @@
     "aiCard": {
       "title": "工坊",
       "desc": "给你的角色做图片、视频、音频"
-    }
+    },
+    "forGame": "正在为「{{game}}」写角色：选一个起点，游戏已经替你设好了。"
   },
   "time": {
     "justNow": "刚刚",
@@ -488,7 +490,9 @@
     "multiplayerCampaign": "多人战役",
     "multiplayerCampaignDesc": "2-4 名玩家的协作冒险。自定义你的游戏系统和世界。",
     "imageGeneration": "工坊",
-    "imageGenerationDesc": "一句话生图、生音乐：角色立绘、场景、封面，还有卡的 BGM。"
+    "imageGenerationDesc": "一句话生图、生音乐：角色立绘、场景、封面，还有卡的 BGM。",
+    "gameCharacter": "游戏角色",
+    "gameCharacterDesc": "给接入了 Yumina 的游戏写角色，玩家在游戏里就能跟它聊。"
   },
   "newSubFolder": "新建子文件夹",
   "allAssetsLabel": "所有素材",
@@ -607,21 +611,21 @@
     },
     "models": {
       "title": "我的模型",
-      "hint": "可以粘贴 Civitai 链接导入，也可以从素材库里的 .safetensors 文件导入。模型需要同步到各地生成服务器后才能使用，通常几分钟。",
+      "hint": "可以粘贴模型链接导入，也可以从素材库里的 .safetensors 文件导入。模型需要同步到各地生成服务器后才能使用，通常几分钟。",
       "importCivitai": "导入",
       "importLibrary": "从素材库导入",
       "libraryEmpty": "素材库里还没有 .safetensors 文件，先上传到素材库。",
       "syncing": "同步中",
       "failed": "失败",
       "importedToast": "已导入，正在同步到生成服务器",
-      "importingToast": "正在从 Civitai 下载，可能需要几分钟",
+      "importingToast": "正在下载模型，可能需要几分钟",
       "errorNotSafetensors": "只能导入 .safetensors 文件",
       "errorTooLarge": "模型文件太大了",
-      "errorUrl": "这不像是 Civitai 的模型链接",
+      "errorUrl": "这不像是模型链接",
       "errorLicense": "该模型的授权不允许用于生成服务",
       "errorBase": "目前只支持 SDXL 系列模型",
       "errorType": "只能导入 LoRA 和底模",
-      "errorFetch": "无法从 Civitai 获取该模型",
+      "errorFetch": "无法获取该模型",
       "errorQuota": "套餐存储空间不足",
       "errorImport": "导入失败",
       "tabMine": "我的",
@@ -847,7 +851,7 @@
       "LORA_NEEDS_SDXL": "这是 SDXL 的 LoRA：换成 SDXL 底模，或移除它",
       "LORA_FAMILY_UNSUPPORTED": "只支持 Anima 和 SDXL（Illustrious、NoobAI、Pony）的 LoRA",
       "LORA_NOT_ANIMA": "只支持 Anima 的 LoRA",
-      "CIVITAI_SIGN_IN": "Civitai 要登录才能下载这个文件，请下载后上传",
+      "CIVITAI_SIGN_IN": "这个文件要登录才能下载，请下载后上传",
       "CIVITAI_LICENSE": "作者不允许在生成服务上使用这个 LoRA",
       "NOT_SAFETENSORS": "只能导入 .safetensors 文件"
     },
@@ -889,8 +893,8 @@
         "nanoBanana21": "最新 · 改图强",
         "nanoBanana2": "有 512",
         "nanoBananaPro": "高质",
-        "gptImage25Flare": "精致 · 快",
-        "gptImage25Sunburst": "最强 · 慢",
+        "gptImage26Flare": "精致 · 快",
+        "gptImage26Sunburst": "最强 · 慢",
         "gptImage2": "上一代 · 慢",
         "flux2Pro": "性价比",
         "flux2Max": "细节多",
@@ -1037,7 +1041,6 @@
     },
     "liveChar": {
       "picture": "角色图",
-      "pictureHint": "一个角色，正面、居中、半身，不要用宽幅图。背景要干净，颜色和头发分得开（浅色或细碎的头发配深色背景，不然边缘会留一圈白边）。手臂露在画面里，别藏在身后或插兜，她才能挥手、做动作。",
       "minutes": "约 {{count}} 分钟",
       "unavailable": "暂时不能用",
       "emptyTitle": "还没有角色",
@@ -1081,7 +1084,16 @@
         "PICTURE_EYES": "这张图里眼睛被挡住了（帽檐、面具或墨镜），请换一张能看到眼睛的图。没有扣蘑菇币。",
         "PICTURE_SKETCH": "这张像是没上色的线稿，衣服和纸是同一种白，分不出哪里是背景。请换一张上了色的图。没有扣蘑菇币。",
         "PICTURE_PHOTO": "这张看起来是真人照片。动态立绘只能用画出来的角色做，请换一张插画。没有扣蘑菇币。",
-        "PICTURE_3D": "这张看起来是 3D 渲染风格。动态立绘要用 2D 的画，请换一张 2D 插画。没有扣蘑菇币。"
+        "PICTURE_3D": "这张看起来是 3D 渲染风格。动态立绘要用 2D 的画，请换一张 2D 插画。没有扣蘑菇币。",
+        "BAD_EDIT": "这样改不了，换个说法试试",
+        "EDIT_CANNOT": "这个改不了",
+        "PLAN_FAILED": "没想出怎么改，换个说法试试",
+        "TOO_MANY_EDITS": "这个角色改的次数到上限了",
+        "RATE_LIMITED": "太快了，稍等一下再试",
+        "NOT_READY": "角色还没做好",
+        "FREE_TRIAL_USED": "免费的那次已经用过了",
+        "PICTURE_EYES_CLOSED": "她在图里是闭着眼的，会动的角色需要睁开的眼睛。在动态立绘里放这张图，可以先给她画一双。这次不收蘑菇币。",
+        "EYES_NOT_FOUND": "没在图里找到眼睛，换一张脸更清楚的图试试。没有扣蘑菇币。"
       },
       "redraw": "重画某个部位",
       "redrawHint": "只重画一个部位，生成新版本，这一版会保留",
@@ -1105,12 +1117,13 @@
         "laugh": "画上大笑",
         "heart": "画上心动"
       },
-      "redrawIntro": "正在只重画这一个部位，其余不变（约 {{count}} 分钟）",
       "versions": {
         "original": "原版",
         "inUse": "在用",
         "use": "用这个版本",
-        "switched": "卡片已改用这个版本"
+        "switched": "卡片已改用这个版本",
+        "edited": "改了动作",
+        "n": "版本 {{n}}"
       },
       "layers": {
         "open": "图层",
@@ -1175,14 +1188,55 @@
         "draw": "画出来",
         "remove": "删除",
         "ownBusy": "正在画一个",
-        "ownFull": "最多 4 个自己的表情",
+        "ownFull": "最多 12 个自己的表情",
         "ownExpired": "新表情要在角色生成后一天内画",
         "moves": "表情和动作",
         "movesHint": "点一下打开或关掉。关掉的不会出现，卡里用到时会换成温和的动作。",
         "face": "表情",
         "body": "动作",
         "drawOn": "画上",
-        "redrawLabel": "重画表情："
+        "redrawLabel": "重画表情：",
+        "change": "用一句话改动作",
+        "changePh": "比如：让耳朵会动、尾巴摆得更大、胸前的蝴蝶结会晃",
+        "plan": "看看怎么改",
+        "apply": "就这么改",
+        "free": "免费",
+        "applied": "改好了，卡里已经用上新版本",
+        "op": {
+          "swing": "摆动",
+          "flap": "扇动",
+          "spring": "弹动",
+          "split": "拆出",
+          "add": "加入",
+          "remove": "去掉"
+        },
+        "part": {
+          "frontHair": "前发",
+          "backHair": "后发",
+          "topwear": "上衣",
+          "bottomwear": "裙子/裤子",
+          "headwear": "头饰",
+          "handwear": "袖子",
+          "ears": "耳朵",
+          "tail": "尾巴",
+          "wings": "翅膀",
+          "neck": "脖子",
+          "neckwear": "领饰",
+          "earwear": "耳饰",
+          "legwear": "袜子",
+          "footwear": "鞋子",
+          "objects": "手里的东西",
+          "ornament": "饰品",
+          "lock": "垂下的一缕",
+          "piece": "零碎部分"
+        },
+        "side": {
+          "left": "左",
+          "right": "右"
+        },
+        "inUse": "启用",
+        "notDrawn": "还没画",
+        "play": "播放"
       },
       "mood": {
         "calm": "平静",
@@ -1193,20 +1247,30 @@
       },
       "make": {
         "moves": "表情",
-        "addOwn": "加一个自己的表情"
+        "put": "放一张图",
+        "rule": {
+          "one": "只有一个角色",
+          "front": "正脸，看得到双手",
+          "plain": "半身或全身，纯色背景"
+        },
+        "example": "看示例",
+        "own": "自己加",
+        "more": "还有 {{count}} 个",
+        "ownAdd": "加上",
+        "freeLite": "首个轻量版免费",
+        "metered": "通常 {{lo}}–{{hi}}，按实际用量",
+        "go": "生成"
       },
-      "go": "生成（按实际用量）",
-      "metered": "一般 {{lo}}–{{hi}} 蘑菇币，按实际用量结算，多扣的退回",
+      "firstFree": "首个免费",
       "charged": "{{count}} 蘑菇币",
       "chargedHint": "按实际用量结算后的花费",
       "tier": {
         "label": "版本",
         "lite": "轻量版",
         "full": "完整版",
-        "liteNote": "转头是平面的，不补画被画面切掉的手",
-        "fullNote": "AI 先画出转头，再逐层校准，转头更立体"
+        "liteWhat": "头部平面转动",
+        "fullWhat": "转头更立体，补画被切掉的手"
       },
-      "liteIntro": "把图片做成动态立绘（轻量版，约 {{count}} 分钟）",
       "feedback": {
         "open": "反馈问题",
         "title": "反馈动态立绘的问题",
@@ -1229,7 +1293,109 @@
         "sent": "已收到，谢谢！我们会尽快查看。",
         "failed": "没发出去，请再试一次。"
       },
-      "howTo": "怎么放进卡里"
+      "psd": {
+        "open": "导出 PSD",
+        "working": "正在导出图层…",
+        "failed": "图层导出失败"
+      },
+      "camera": {
+        "open": "用摄像头试试",
+        "title": "你的脸带着她动",
+        "start": "打开摄像头",
+        "stop": "关闭摄像头",
+        "calibrate": "看正前方",
+        "background": "背景",
+        "popout": "弹出窗口",
+        "bg": {
+          "clear": "透明",
+          "green": "绿幕",
+          "blue": "蓝幕",
+          "magenta": "品红"
+        },
+        "state": {
+          "loading": "正在打开摄像头…",
+          "tracking": "正在跟随你的脸",
+          "lost": "看不到你的脸"
+        },
+        "error": {
+          "unsupported": "这个浏览器在这里用不了摄像头",
+          "denied": "没有获得摄像头权限",
+          "nocamera": "没有找到摄像头",
+          "load": "面部追踪没能加载"
+        }
+      },
+      "video": {
+        "open": "导出视频",
+        "title": "导出视频",
+        "act": "她做什么",
+        "idle": "待机",
+        "length": "时长",
+        "seconds": "{{count}} 秒",
+        "size": "尺寸",
+        "sizes": {
+          "square": "方形",
+          "portrait": "手机竖屏",
+          "landscape": "横屏"
+        },
+        "background": "背景",
+        "bg": {
+          "clear": "透明",
+          "light": "浅色",
+          "dark": "深色",
+          "blush": "粉紫",
+          "sky": "天蓝",
+          "mint": "薄荷"
+        },
+        "markText": "Made with Yumina",
+        "export": "导出",
+        "working": "正在渲染 {{percent}}%",
+        "done": "视频已保存",
+        "failed": "视频没能做出来"
+      },
+      "live2d": {
+        "open": "导出到 VTube Studio",
+        "working": "正在生成 Live2D 模型…",
+        "failed": "Live2D 模型生成失败",
+        "done": "已下载 · 解压到 Live2DModels",
+        "where": "怎么放"
+      },
+      "voice": {
+        "title": "她的声音",
+        "open": "声音",
+        "tab": {
+          "design": "AI 设计",
+          "mine": "我的声音",
+          "clone": "克隆"
+        },
+        "withPlaza": "含声音广场",
+        "later": "以后再说",
+        "swap": "换",
+        "remove": "不用这个声音",
+        "listen": "听一下",
+        "unnamed": "她的声音",
+        "use": "用这个",
+        "hers": "在用"
+      },
+      "step": {
+        "start": "拆层",
+        "draw": "画表情",
+        "finish": "组装",
+        "turn": "画转头",
+        "fit": "校准"
+      },
+      "making": "生成中 · 约 {{count}} 分钟",
+      "eyes": {
+        "title": "她的眼睛是闭着的",
+        "body": "会动的角色要能眨眼、看你，先给她画一双睁开的眼睛。只改眼睛，其他地方保持原图。",
+        "wordsPh": "眼睛的样子，可不填（比如：蓝色、下垂眼）",
+        "draw": "画睁开的眼睛",
+        "drawing": "正在画，大约半分钟…",
+        "pick": "挑一双眼睛",
+        "again": "再画两张",
+        "asDrawn": "眼睛其实是睁着的？直接做",
+        "own": "用我自己的睁眼图"
+      },
+      "yours": "你的角色"
     },
     "live": {
       "waiting": "等待 GPU",
@@ -1323,7 +1489,7 @@
       "loras": "LoRA",
       "loraPrice": "每个 +2",
       "addLora": "加一个 Wan LoRA",
-      "civitaiPlaceholder": "粘贴 Civitai 上 Wan LoRA 的链接",
+      "civitaiPlaceholder": "粘贴 Wan LoRA 的链接",
       "civitaiImport": "导入",
       "loraHint": "只能用 Wan 2.2 / Wan Video 的 LoRA，图片用的 SDXL LoRA 放不进视频。",
       "howText": "只用文字生成",
@@ -1642,7 +1808,16 @@
         "model": "模型",
         "heightM": "真实高度",
         "detail": "精细度",
-        "motions": "动作"
+        "motions": "动作",
+        "turn": "角度",
+        "height": "高度",
+        "distance": "远近",
+        "effect": "特效",
+        "quality": "清晰度",
+        "length": "时长",
+        "size": "尺寸",
+        "count": "张数",
+        "tier": "方式"
       },
       "light": {
         "sunset": "夕阳",
@@ -1650,7 +1825,16 @@
         "studio": "影棚",
         "neon": "霓虹",
         "candle": "烛光",
-        "overcast": "阴天"
+        "overcast": "阴天",
+        "golden_hour": "黄金时刻",
+        "blue_hour": "蓝调时刻",
+        "moonlight": "月光",
+        "natural": "自然光",
+        "candlelight": "烛光",
+        "dramatic": "戏剧光",
+        "soft": "柔光",
+        "backlight": "逆光",
+        "rim_light": "轮廓光"
       },
       "mask": {
         "brush": "画笔",
@@ -1760,6 +1944,15 @@
           "name": "改光线",
           "desc": "换光线。"
         },
+        "image-set": {
+          "name": "成套差分",
+          "desc": "同一个角色，一次出一整套。",
+          "placeholder": "每张是什么，例如：开心、生气、害羞、哭、惊讶、得意 六种表情"
+        },
+        "angles": {
+          "name": "换机位",
+          "desc": "同一张图，换个角度看。"
+        },
         "lipsync": {
           "name": "对口型",
           "desc": "让角色说一句话。"
@@ -1834,6 +2027,10 @@
           "name": "动作迁移",
           "desc": "让人物照着参考视频动。",
           "placeholder": "补充说明（可不填）"
+        },
+        "effect": {
+          "name": "特效",
+          "desc": "一张图，做成一段特效视频。"
         }
       },
       "running": "处理中 · 约 {{seconds}} 秒",
@@ -1889,6 +2086,46 @@
         "vi": "越南语",
         "hi": "印地语",
         "tr": "土耳其语"
+      },
+      "angles": {
+        "turn": {
+          "front": "正面",
+          "left-45": "左 45°",
+          "right-45": "右 45°",
+          "left-90": "左侧面",
+          "right-90": "右侧面",
+          "back": "背面"
+        },
+        "height": {
+          "low": "仰拍",
+          "eye": "平视",
+          "high": "俯拍",
+          "top": "正上方"
+        },
+        "distance": {
+          "wide": "远景",
+          "medium": "中景",
+          "close": "近景"
+        },
+        "size": {
+          "standard": "标准",
+          "high": "高清"
+        }
+      },
+      "setCount": "{{count}} 张",
+      "setTier": {
+        "plain": {
+          "name": "普通",
+          "hint": "每张照原图改，构图不变，约 1 分钟"
+        },
+        "clear": {
+          "name": "更清楚",
+          "hint": "细节更清楚，构图不变，约 1 分钟"
+        },
+        "reframe": {
+          "name": "整套换构图",
+          "hint": "整套一起换构图（比如都改成全身），约 6 分钟"
+        }
       }
     },
     "quick": {
@@ -1922,6 +2159,28 @@
       "retryAnime": "用我们的动漫模型重试 · {{count}} 蘑菇币",
       "refsOn": "带参考图",
       "refsOff": "这个模型不带参考图"
+    },
+    "spot": {
+      "describe": "描述一下",
+      "more": "更多选项",
+      "again": "再来一次",
+      "use": {
+        "cover": "用作封面",
+        "scene": "加入场景图",
+        "sceneReplace": "用这张图",
+        "background": "用作背景",
+        "portrait": "用作立绘",
+        "board": "放到画布上"
+      },
+      "chip": {
+        "place": "场景本身",
+        "closeUp": "特写",
+        "night": "夜晚",
+        "indoors": "室内",
+        "dim": "柔和昏暗",
+        "fullBody": "全身",
+        "smiling": "微笑"
+      }
     },
     "wb": {
       "style": "画风",
@@ -1958,7 +2217,7 @@
         },
         "expressions": {
           "name": "表情全套",
-          "prompt": "同一个角色的表情九宫格：开心、生气、难过、惊讶、害羞、平静、得意、哭、困。服装不变，纯色背景"
+          "prompt": "同一个角色的表情九宫格，3×3 九格一样大，格子之间用细白线隔开。从左到右、从上到下：开心、生气、难过、惊讶、害羞、平静、得意、哭、困。服装不变，每格都是同样的头肩构图，纯色背景，画面里不要写字"
         },
         "canvas": {
           "name": "新建空白画布"
@@ -2096,9 +2355,21 @@
             "name": "扩图",
             "desc": "把画面往外延伸"
           },
+          "angles": {
+            "name": "换机位",
+            "desc": "同一张图，换个角度看。"
+          },
+          "image-set": {
+            "name": "成套差分",
+            "desc": "同一个角色，一次出一整套。"
+          },
           "sfx": {
             "name": "音效",
             "desc": "写一句话做出音效"
+          },
+          "effects": {
+            "name": "特效",
+            "desc": "一张图，做成一段特效视频。"
           }
         },
         "whose": "给哪个角色做？",
@@ -2130,7 +2401,10 @@
             "clone": "十秒录音，做出她的声音",
             "lipsync": "给视频里的她配上台词",
             "remove-bg": "一键抠出角色",
-            "expand": "把画面往外延伸"
+            "expand": "把画面往外延伸",
+            "angles": "同一张图换个角度",
+            "effects": "一张图做成特效短片",
+            "image-set": "同一个角色一次出一整套"
           }
         },
         "live": {
@@ -2145,7 +2419,8 @@
         "voice": "存为角色声音",
         "say": "说一段话",
         "extend": "延长",
-        "join": "接成一条"
+        "join": "接成一条",
+        "effect": "换个特效"
       },
       "card": {
         "search": "搜索我的卡",
@@ -2155,7 +2430,12 @@
         "open": "打开",
         "landed": "已放进「{{name}}」· {{slot}}",
         "landedHere": "已放进 · {{slot}}",
-        "look": "去看看"
+        "look": "去看看",
+        "hasVoice": "「{{name}}」已经有声音了",
+        "keepVoice": "保留原来的",
+        "useHerVoice": "换成她的声音",
+        "newName": "她的名字",
+        "create": "新建"
       },
       "char": {
         "unnamed": "未命名角色",
@@ -2220,10 +2500,6 @@
         "try": "试一句",
         "tryPh": "输入一句台词，回车",
         "say": "念",
-        "toCharacter": "给角色",
-        "noCharacters": "还没有角色",
-        "given": "已给 @{{name}}",
-        "copyName": "复制 @名字",
         "copied": "已复制",
         "rename": "重命名",
         "delete": "删除",
@@ -2273,7 +2549,10 @@
         "lastFrame": "尾帧",
         "characterRefs": "角色参考",
         "referenceVideo": "参考视频",
-        "camera": "镜头"
+        "camera": "镜头",
+        "look": "镜头感",
+        "effect": "特效",
+        "quality": "清晰度"
       },
       "newKind": {
         "character": "新角色",
@@ -2319,9 +2598,9 @@
         "useStyle": "换成画风生成"
       },
       "slot": {
-        "portrait": "{{name}} 的立绘",
-        "clip": "{{name}} 视频立绘 · {{clip}}",
-        "live": "{{name}} 的动态立绘",
+        "portrait": "{{name}}的立绘",
+        "clip": "{{name}}的视频立绘 · {{clip}}",
+        "live": "{{name}}的动态立绘",
         "scene": "场景图",
         "background": "聊天背景",
         "cover": "封面",
@@ -2331,7 +2610,9 @@
           "bgm": "配乐",
           "ambient": "环境音",
           "sfx": "音效"
-        }
+        },
+        "liveNew": "新建角色「{{name}}」",
+        "liveNewAsk": "新建角色"
       },
       "download": "下载",
       "hide": "删除",
@@ -2432,9 +2713,9 @@
           "community": "社区",
           "link": "导入"
         },
-        "noMine": "还没有 LoRA，去社区挑一个或粘贴 Civitai 链接",
+        "noMine": "还没有 LoRA，去社区挑一个或粘贴 LoRA 链接",
         "noCommunity": "社区里还没有 LoRA",
-        "linkHint": "粘贴 Civitai 模型链接，下载同步要几分钟",
+        "linkHint": "粘贴 LoRA 链接，下载同步要几分钟",
         "size": "尺寸",
         "advanced": "高级",
         "weight": "权重",
@@ -2461,7 +2742,25 @@
         "orbit": "环绕",
         "follow": "跟随",
         "pan": "摇镜",
-        "static": "固定"
+        "static": "固定",
+        "zoom-in": "变焦推近",
+        "zoom-out": "变焦拉远",
+        "crash-zoom": "急推",
+        "dolly-zoom": "希区柯克变焦",
+        "whip-pan": "甩镜",
+        "tilt-up": "上摇",
+        "tilt-down": "下摇",
+        "truck-left": "左移",
+        "truck-right": "右移",
+        "crane-up": "升镜",
+        "crane-down": "降镜",
+        "aerial-pullback": "航拍拉远",
+        "drone-orbit": "航拍环绕",
+        "handheld": "手持",
+        "pov": "第一人称",
+        "snorricam": "绑身镜头",
+        "rack-focus": "转焦",
+        "bullet-time": "子弹时间"
       },
       "topUp": "去充值",
       "join": {
@@ -2911,7 +3210,7 @@
         "confirmDelete": "删除「{{name}}」？用到它的卡之后会不带它画。",
         "confirmRemove": "把「{{name}}」移出我的 LoRA？",
         "attach": "用到角色",
-        "draw": "用它画图",
+        "draw": "用它画一张",
         "remove": "移出",
         "pickShots": "训练图画好了，去挑选",
         "openTraining": "打开",
@@ -2929,6 +3228,181 @@
         "before": "没有 LoRA",
         "after": "用了 LoRA",
         "emptyLine": "没有 LoRA 时同一个角色每张都不一样；用了 LoRA 就是同一个人"
+      },
+      "ask": {
+        "placeholder": "说出你想做的东西",
+        "attach": "添加图片或音频",
+        "go": "继续",
+        "fileKind": "这里只能添加图片和音频",
+        "uploadFailed": "文件没加上，再试一次。",
+        "need3dPicture": "3D 模型要从一张图片做起，先添加一张。",
+        "auto": "自动",
+        "kindLabel": "要做的是：{{kind}}",
+        "other": "其他",
+        "q": {
+          "image_video": "图片，还是视频？",
+          "image_model3d": "图片，还是 3D 模型？",
+          "video_audio": "视频，还是音频？",
+          "image_audio": "图片，还是音频？",
+          "other": "要做成什么？"
+        },
+        "pick": {
+          "image": "图片",
+          "video": "视频",
+          "audio": "音频",
+          "model3d": "3D 模型"
+        }
+      },
+      "look": {
+        "clear": "清除",
+        "panel": {
+          "film": "影片",
+          "camera": "摄影机",
+          "light": "光线",
+          "color": "调色"
+        },
+        "key": {
+          "genre": "类型",
+          "era": "年代",
+          "body": "机身",
+          "lens": "镜头",
+          "focal": "焦段",
+          "aperture": "光圈",
+          "lighting": "光线",
+          "palette": "色调"
+        },
+        "option": {
+          "genre": {
+            "drama": "剧情",
+            "noir": "黑色电影",
+            "comedy": "喜剧",
+            "horror": "恐怖",
+            "action": "动作",
+            "epic": "史诗",
+            "scifi": "科幻",
+            "western": "西部",
+            "romance": "爱情",
+            "anime": "动画电影"
+          },
+          "era": {
+            "1920s": "1920 年代",
+            "1950s": "1950 年代",
+            "1970s": "1970 年代",
+            "1980s": "1980 年代",
+            "1990s": "1990 年代",
+            "present": "现代",
+            "future": "近未来"
+          },
+          "body": {
+            "digital8k": "8K 数字",
+            "fullframe": "全画幅数字",
+            "film70": "70mm 胶片",
+            "film16": "16mm 胶片",
+            "vhs": "VHS 录像",
+            "phone": "手机"
+          },
+          "lens": {
+            "anamorphic": "变形宽银幕",
+            "vintage": "复古镜头",
+            "halation": "高光光晕",
+            "sharp": "锐利现代",
+            "swirl": "旋转焦外",
+            "tiltshift": "移轴",
+            "macro": "微距"
+          },
+          "focal": {
+            "14mm": "14 mm",
+            "24mm": "24 mm",
+            "35mm": "35 mm",
+            "50mm": "50 mm",
+            "85mm": "85 mm"
+          },
+          "aperture": {
+            "f1.4": "f/1.4 浅景深",
+            "f4": "f/4 适中",
+            "f11": "f/11 全清晰"
+          },
+          "lighting": {
+            "window": "窗边侧光",
+            "golden": "黄金时刻",
+            "backlight": "逆光",
+            "silhouette": "剪影",
+            "lowkey": "低调光",
+            "overhead": "顶光",
+            "practical": "场景灯光",
+            "neon": "霓虹",
+            "moonlight": "月光"
+          },
+          "palette": {
+            "tealorange": "青橙",
+            "bleach": "漂白",
+            "amber": "暖琥珀",
+            "cold": "冷蓝",
+            "emerald": "翡翠金",
+            "pastel": "粉彩",
+            "neon": "霓虹紫",
+            "faded": "褪色胶片",
+            "mono": "黑白",
+            "sepia": "复古棕",
+            "crimson": "深红"
+          }
+        }
+      },
+      "effect": {
+        "none": "无",
+        "all": "全部 {{count}}",
+        "category": {
+          "transform": "变身",
+          "toy": "玩具手办",
+          "action": "动作",
+          "fun": "搞怪",
+          "camera": "运镜"
+        },
+        "item": {
+          "holy-wings": "圣光之翼",
+          "thunder-god": "雷神降临",
+          "dragon": "召唤巨龙",
+          "liquid-metal": "液态金属",
+          "robot": "变机甲",
+          "mermaid": "变美人鱼",
+          "werewolf": "狼人变身",
+          "skeleton": "骷髅舞伴",
+          "succubus": "召唤魅魔",
+          "long-hair": "长发魔法",
+          "muscle": "肌肉暴涨",
+          "hero": "游戏英雄卡",
+          "beast": "召唤神兽",
+          "dust": "化作尘埃",
+          "street-art": "漫画速写",
+          "figurine": "变成手办",
+          "squeeze-toy": "捏捏玩具",
+          "perler": "拼豆挂件",
+          "pixel-world": "像素方块",
+          "mini-makeover": "迷你洗头",
+          "wonderpop": "惊喜蛋玩具",
+          "sticker-chef": "贴纸小厨师",
+          "kiss-me": "飞吻",
+          "fly": "飞起来",
+          "beam-up": "被光束吸走",
+          "leggy-run": "大长腿奔跑",
+          "subject-3": "科目三",
+          "suit-swagger": "西装登场",
+          "bicep": "秀肌肉",
+          "abs": "摸腹肌",
+          "tearful-gunman": "含泪举枪",
+          "hug": "拥抱",
+          "punch-face": "一拳打脸",
+          "arrested": "被逮捕",
+          "boom": "身后爆炸",
+          "huge-cutie": "变巨人",
+          "shark": "鲨鱼来袭",
+          "i-quit": "老子不干了",
+          "cheat-day": "偷吃被抓",
+          "earth-zoom": "从太空拉近",
+          "dolly-zoom": "希区柯克变焦",
+          "eye-zoom": "推进瞳孔",
+          "smell-lens": "凑近镜头"
+        }
       }
     },
     "loraTrain": {
@@ -2995,6 +3469,38 @@
       "fromMine": "从我的图片选",
       "uploadOne": "上传",
       "change": "换一张"
+    },
+    "assistant": {
+      "make": "生成",
+      "makePrice": "生成，{{count}} 蘑菇币",
+      "notNow": "先不用",
+      "editWords": "修改描述",
+      "making": "生成中",
+      "stillMaking": "还在生成，好了会出现在这里。",
+      "elsewhere": "用在别处",
+      "copyRef": "复制引用",
+      "notMade": "未生成",
+      "refunded": "蘑菇币已退还。",
+      "refundedAmount": "已退还 {{amount}} 蘑菇币。",
+      "notCharged": "没有扣款。",
+      "play": "播放",
+      "pause": "暂停",
+      "seek": "播放位置",
+      "recent": "最近的图片",
+      "use": {
+        "portraitOf": "用作{{name}}的立绘",
+        "movingPortrait": "用作动态立绘",
+        "movingPortraitOf": "用作{{name}}的动态立绘",
+        "bgm": "加为音乐",
+        "ambient": "加为环境音",
+        "sfx": "加为音效"
+      },
+      "placed": "已放好"
+    },
+    "moreLimit": {
+      "title": "继续生成？",
+      "body": "这一小时你已经生成了很多次，要继续吗？每次照常扣蘑菇。",
+      "confirm": "继续"
     }
   },
   "media": {

@@ -26,7 +26,7 @@ import {
   type ChatStringKey,
 } from "./i18n";
 import type { SandboxMessage } from "./types";
-import { classifyChatError, errorDetail, type ChatErrorCode } from "./error-codes";
+import { API_KEY_SETTINGS_PATH, classifyChatError, errorDetail, type ChatErrorCode } from "./error-codes";
 import { aiFrameIds, resolveSpeaker, stripLeadingSpeakerTag, isPartialLeadingSpeakerTag } from "./speaker";
 import { splitBySpeaker } from "./speaker-split";
 import { CutBar, RefusalBar, isRefusedReply, replyCutOf } from "./player-prompts";
@@ -36,6 +36,7 @@ import { PortraitViewer, usePortraitViewer } from "./portrait-viewer";
 import { splitTurnImages, splitTurnVideos } from "./turn-image-embeds";
 import { cleanDisplayText } from "@yumina/engine";
 import { RoomTurnBubbles } from "./story-room";
+import { useAutoGrow } from "./auto-grow";
 
 /**
  * Rendered message text. React 19 rewrites `dangerouslySetInnerHTML` whenever
@@ -95,9 +96,21 @@ interface MessageBubbleProps {
   isSavingEdit?: boolean;
   editContent?: string;
   onEditContentChange?: (content: string) => void;
+  /** 给 AI 的话 in the edit box (null = none); the setter only on a player line. */
+  editNote?: string | null;
+  onEditNoteChange?: (note: string | null) => void;
   onSaveEdit?: () => void;
+  /** Save without answering the line again; only on the player's last line. */
+  onSaveEditOnly?: () => void;
   onCancelEdit?: () => void;
 }
+
+/** The composer's note icon (lucide MessageSquareDashed), inline like the others here. */
+const NoteIcon = ({ className }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 17H7l-4 4v-7" /><path d="M14 17h1" /><path d="M14 3h1" /><path d="M19 3a2 2 0 0 1 2 2" /><path d="M21 14v1a2 2 0 0 1-2 2" /><path d="M21 9v1" /><path d="M3 9v1" /><path d="M5 3a2 2 0 0 0-2 2" /><path d="M9 3h1" />
+  </svg>
+);
 
 /** Localized copy for a classified failure (see error-codes.ts). */
 const FAILURE_TEXT_KEYS: Record<ChatErrorCode, ChatStringKey> = {
@@ -140,7 +153,10 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
   isSavingEdit,
   editContent,
   onEditContentChange,
+  editNote,
+  onEditNoteChange,
   onSaveEdit,
+  onSaveEditOnly,
   onCancelEdit,
 }: MessageBubbleProps) {
   const api = useYumina();
@@ -182,8 +198,13 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
     return { content: splitTurnVideos(shown.text).text, rawContent: splitTurnVideos(splitTurnImages(rawContent).text).text, embeds: shown.embeds };
   }, [displayContent, rawContent]);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
+  // The saved thinking of a finished reply: undefined until first opened.
+  const [savedThought, setSavedThought] = useState<string | null | undefined>(undefined);
+  const savedThoughtFor = useRef<string>("");
   const [rawExpanded, setRawExpanded] = useState(false);
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const editNoteRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(editNoteRef, editNote);
   // A failed turn is recorded on the USER row, not as a synthetic assistant
   // row (see server/src/lib/turn-failure.ts for why). Before 2026-07-30 this
   // only checked assistant rows, and since nothing ever wrote `failed` the
@@ -309,6 +330,23 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
   // ── Thinking section ─────────────────────────────────────────────
 
   const showThinking = isStreaming && !!streamingReasoning;
+  // A finished reply keeps its thinking one click away (server lib/message-reasoning.ts).
+  const thoughtKey = `${message.id}:${activeSwipeIdx}`;
+  const showSavedThought = !isStreaming && !isUser && activeSwipe?.thought === true;
+  const thoughtText = savedThoughtFor.current === thoughtKey ? savedThought : undefined;
+  // Open only for the swipe it was opened on; swiping away closes it.
+  const savedOpen = thinkingExpanded && savedThoughtFor.current === thoughtKey;
+  const toggleSavedThought = () => {
+    if (savedOpen) { setThinkingExpanded(false); return; }
+    setThinkingExpanded(true);
+    if (savedThoughtFor.current === thoughtKey) return;
+    savedThoughtFor.current = thoughtKey;
+    setSavedThought(undefined);
+    api.getReasoning(message.id, activeSwipeIdx).then(
+      (text) => { if (savedThoughtFor.current === thoughtKey) setSavedThought(text); },
+      () => { if (savedThoughtFor.current === thoughtKey) setSavedThought(null); },
+    );
+  };
 
   // ── Metadata ─────────────────────────────────────────────────────
 
@@ -335,6 +373,27 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
   ) : null;
 
   // ── Render ───────────────────────────────────────────────────────
+
+  const rendererProps = {
+    content: rendererText.content,
+    rawContent: rendererText.rawContent,
+    stateSnapshot: message.stateSnapshot ?? null,
+    role: message.role,
+    messageIndex,
+    renderMarkdown,
+    isStreaming: !!isStreaming,
+    variables: variables ?? {},
+    // Additive: renderers that predate these ignore them. They let a renderer
+    // key per-message state (a revealed thought) to the message and swipe,
+    // and act only on the newest turn.
+    messageId: message.id,
+    swipeIndex: activeSwipeIdx,
+    isLastMessage: !!isLastMessage,
+    isGreeting: !!isGreeting,
+  };
+  // A renderer may draw part of the message below the bubble (designed-message
+  // DesignRenderer); a card's own renderer never does.
+  const RendererAfter = RendererComp ? (RendererComp as { Choices?: React.ComponentType<Record<string, unknown>> }).Choices : undefined;
 
   // A story room's round: each player's line as their own bubble.
   if (isUser && message.contributions?.length && !isEditing) {
@@ -427,6 +486,30 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
           </p>
         )}
 
+        {showSavedThought && (
+          <div className="mb-2">
+            <button
+              onClick={toggleSavedThought}
+              aria-expanded={savedOpen}
+              className="flex items-center gap-1.5 text-xs text-muted-foreground/60 transition-colors hover:text-muted-foreground/80"
+            >
+              <svg
+                className={cn("h-3 w-3 transition-transform duration-200", savedOpen && "rotate-90")}
+                viewBox="0 0 12 12"
+                fill="currentColor"
+              >
+                <path d="M4.5 2l4 4-4 4V2z" />
+              </svg>
+              <span className="italic">{t("thought")}</span>
+            </button>
+            {savedOpen && (
+              <div className="mt-1.5 ml-4.5 max-h-80 overflow-y-auto border-l-2 border-muted-foreground/15 pl-3 text-xs leading-relaxed text-muted-foreground/50 whitespace-pre-wrap">
+                {thoughtText === undefined ? <span className="animate-pulse">...</span> : thoughtText || t("thoughtMissing")}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Thinking/reasoning collapsible section */}
         {showThinking && (
           <div className="mb-2">
@@ -471,6 +554,43 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
         >
           {isEditing ? (
             <div>
+              {/* 给 AI 的话 sent with this line, editable with it: the same field as the composer's. */}
+              {onEditNoteChange && editNote != null && (
+                <div data-edit-note-field="" className="play-composer-note mb-2 flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/[0.07] py-1.5 pl-3 pr-1.5">
+                  <NoteIcon className="mt-1 h-4 w-4 shrink-0 text-primary/80" />
+                  <textarea
+                    ref={editNoteRef}
+                    rows={1}
+                    value={editNote}
+                    maxLength={500}
+                    disabled={isSavingEdit}
+                    autoFocus={!message.playerNote}
+                    aria-label={t("note")}
+                    placeholder={t("notePlaceholder")}
+                    onChange={(e) => onEditNoteChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSaveEdit?.(); return; }
+                      if (e.key === "Escape") { e.preventDefault(); if (editNote.trim()) onCancelEdit?.(); else onEditNoteChange(null); return; }
+                      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); editTextareaRef.current?.focus({ preventScroll: true }); }
+                    }}
+                    className="min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={() => onEditNoteChange(null)}
+                    aria-label={t("noteRemove")}
+                    title={t("noteRemove")}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground [@media(hover:none)]:h-8 [@media(hover:none)]:w-8"
+                  >
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+              )}
               <textarea
                 ref={editTextareaRef}
                 autoFocus
@@ -491,11 +611,23 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
                 }}
                 className="play-message-editor w-full resize-y rounded-md border border-primary/30 bg-white/5 p-2 text-sm leading-relaxed text-foreground focus:border-primary/50 focus:ring-1 focus:ring-primary/30 focus:outline-none"
               />
-              <div className="mt-2 flex items-center justify-end gap-2">
+              <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+                {onEditNoteChange && editNote == null && (
+                  <button
+                    type="button"
+                    data-edit-note-add=""
+                    onClick={() => onEditNoteChange("")}
+                    disabled={isSavingEdit}
+                    className="mr-auto flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-dashed border-primary/35 px-2 text-xs text-primary/85 transition-colors hover:bg-primary/[0.07] disabled:pointer-events-none disabled:opacity-40 [@media(hover:none)]:min-h-10"
+                  >
+                    <NoteIcon className="h-3.5 w-3.5 shrink-0" />
+                    {t("noteAdd")}
+                  </button>
+                )}
                 <button
                   onClick={onCancelEdit}
                   disabled={isSavingEdit}
-                  className="hover-surface flex h-7 items-center gap-1.5 rounded-md px-3 text-xs text-muted-foreground disabled:pointer-events-none disabled:opacity-40 [@media(hover:none)]:min-h-10"
+                  className="hover-surface flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-xs text-muted-foreground disabled:pointer-events-none disabled:opacity-40 [@media(hover:none)]:min-h-10"
                 >
                   {/* X icon (inline SVG to avoid lucide-react dependency) */}
                   <svg
@@ -515,10 +647,22 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
                     Esc
                   </kbd>
                 </button>
+                {onSaveEditOnly && (
+                  <button
+                    type="button"
+                    data-edit-save-only=""
+                    onClick={onSaveEditOnly}
+                    disabled={isSavingEdit || api.isStreaming}
+                    title={t("saveOnlyHint")}
+                    className="hover-surface flex h-7 shrink-0 items-center whitespace-nowrap rounded-md px-3 text-xs text-muted-foreground disabled:pointer-events-none disabled:opacity-40 [@media(hover:none)]:min-h-10"
+                  >
+                    {t("saveOnly")}
+                  </button>
+                )}
                 <button
                   onClick={onSaveEdit}
                   disabled={isSavingEdit || api.isStreaming}
-                  className="flex h-7 items-center gap-1.5 rounded-md bg-primary/15 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/25 active:bg-primary/25 disabled:pointer-events-none disabled:opacity-60 [@media(hover:none)]:min-h-10"
+                  className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary/15 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/25 active:bg-primary/25 disabled:pointer-events-none disabled:opacity-60 [@media(hover:none)]:min-h-10"
                 >
                   {/* Check icon (inline SVG) */}
                   <svg
@@ -558,23 +702,7 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
                   );
                 }}
               >
-                <RendererComp
-                  content={rendererText.content}
-                  rawContent={rendererText.rawContent}
-                  stateSnapshot={message.stateSnapshot ?? null}
-                  role={message.role}
-                  messageIndex={messageIndex}
-                  renderMarkdown={renderMarkdown}
-                  isStreaming={!!isStreaming}
-                  variables={variables ?? {}}
-                  // Additive: renderers that predate these ignore them. They
-                  // let a renderer key per-message state (a revealed thought)
-                  // to the message and swipe, and act only on the newest turn.
-                  messageId={message.id}
-                  swipeIndex={activeSwipeIdx}
-                  isLastMessage={!!isLastMessage}
-                  isGreeting={!!isGreeting}
-                />
+                <RendererComp {...rendererProps} />
               </MessageRendererBoundary>
               {rendererText.embeds.length > 0 && (
                 <div className="play-turn-images">
@@ -624,6 +752,20 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
           <TurnImageState message={message} api={api} t={t} />
         )}
 
+        {/* What the renderer draws below the bubble: a designed reply's choice
+            buttons, the player's turn rather than more of the story. Inside,
+            the same shell as the bubble's renderer, so the player's font size
+            reaches both alike. */}
+        {RendererAfter && !isEditing && (
+          <div className="play-message-after" data-message-after="">
+            <div className="play-custom-component-shell">
+              <MessageRendererBoundary resetKeys={[RendererAfter, displayContent, !!isStreaming, activeSwipeIdx]} fallback={null}>
+                <RendererAfter {...rendererProps} />
+              </MessageRendererBoundary>
+            </div>
+          </div>
+        )}
+
         {blockedTurn && (
           <RefusalBar kind="blocked" dismissKey={`blocked:${message.id}`} onRetry={() => api.continueLastMessage()} />
         )}
@@ -637,8 +779,18 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
         {generationFailed && !blockedTurn && (
           <div className="play-turn-error mt-2 w-full min-w-0 self-stretch rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             <div className="play-turn-error__text">{failureText}</div>
-            {(canRetryTurn || failure.code === "FREE_POOL_EXHAUSTED") && (
+            {(canRetryTurn || failure.code === "FREE_POOL_EXHAUSTED" || failure.code === "NO_API_KEY") && (
               <div className="play-turn-error__actions mt-2 flex flex-wrap gap-2">
+                {failure.code === "NO_API_KEY" && (
+                  <button
+                    type="button"
+                    data-error-action="settings"
+                    onClick={() => api.navigate(API_KEY_SETTINGS_PATH)}
+                    className="play-turn-error__action rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1 font-medium transition-colors hover:bg-destructive/20"
+                  >
+                    {t("openSettings")}
+                  </button>
+                )}
                 {canRetryTurn && (
                   <button
                     type="button"
@@ -750,6 +902,10 @@ export function messageBubblePropsEqual(prev: MessageBubbleProps, next: MessageB
   if (prev.showRoleLabel !== next.showRoleLabel) return false;
   if (prev.isEditing !== next.isEditing) return false;
   if (prev.editContent !== next.editContent) return false;
+  if (prev.editNote !== next.editNote) return false;
+  if (!prev.onEditNoteChange !== !next.onEditNoteChange) return false;
+  if (!prev.onSaveEditOnly !== !next.onSaveEditOnly) return false;
+  if (prev.message.playerNote !== next.message.playerNote) return false;
   if (prev.rendererComponent !== next.rendererComponent) return false;
   // A card's renderer reads both: game state through `variables`, its own
   // component state through the closure behind `rendererEpoch`. Without them a

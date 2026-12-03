@@ -19,6 +19,8 @@ export const regexRuleSchema = z.object({
   isRegex: z.boolean(),
   /** Regex flags (g is always added). Plain-text rules use "i" here for "ignore case". */
   flags: z.string().regex(/^[imsu]*$/).max(4).optional(),
+  /** Plain-text rules only: whole words, so hiding "ass" leaves "class" alone. */
+  wholeWord: z.boolean().optional(),
   /** Whose messages: the AI's replies, the player's own, or both. */
   ai: z.boolean(),
   user: z.boolean(),
@@ -36,10 +38,12 @@ export const regexRulesSchema = z.array(regexRuleSchema).max(REGEX_RULES_MAX);
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The rule as a RegExp, or null when the pattern does not compile. */
-export function compileRegexRule(rule: Pick<RegexRule, 'find' | 'isRegex' | 'flags'>): RegExp | null {
+export function compileRegexRule(rule: Pick<RegexRule, 'find' | 'isRegex' | 'flags' | 'wholeWord'>): RegExp | null {
   const flags = 'g' + [...new Set((rule.flags ?? '').replace(/[^imsu]/g, ''))].join('');
   try {
-    return new RegExp(rule.isRegex ? rule.find : escapeRegExp(rule.find), flags);
+    if (rule.isRegex) return new RegExp(rule.find, flags);
+    const literal = escapeRegExp(rule.find);
+    return new RegExp(rule.wholeWord ? `\\b${literal}\\b` : literal, flags);
   } catch {
     return null;
   }
@@ -67,15 +71,49 @@ export function rulesFor(rules: readonly RegexRule[] | null | undefined, target:
   });
 }
 
-/** Apply the rules that match this message. A rule that does not compile is skipped. */
+/** Link and image targets, HTML tags and bare web addresses: what a plain-text rule must not edit.
+ *  A rule hiding "2" once removed it from every image link in the story, and the pictures broke. */
+// Bounded and never re-entering "<" or "(": a reply full of stray "<" stays linear to scan.
+const MARKUP = /\]\([^()]{0,2048}\)|<[^<>]{0,500}>|https?:\/\/[^\s<>()"']{1,2048}/g;
+/** A rule whose own text is markup ("<br>", a link) is aimed at it, and applies as written. */
+const AIMS_AT_MARKUP = /[<>]|\]\(|https?:\/\//;
+
+function replaceOutsideMarkup(text: string, re: RegExp, replacement: string): string {
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(MARKUP)) {
+    out += text.slice(last, m.index).replace(re, replacement) + m[0];
+    last = (m.index ?? 0) + m[0].length;
+  }
+  return out + text.slice(last).replace(re, replacement);
+}
+
+/** Apply the rules that match this message. A rule that does not compile is skipped. Regex rules see the
+ *  raw text (imported SillyTavern scripts rewrite tags on purpose); plain-text rules leave markup alone. */
 export function applyRegexRules(text: string, rules: readonly RegexRule[] | null | undefined, target: RegexTarget): string {
   let out = text;
   for (const rule of rulesFor(rules, target)) {
     const re = compileRegexRule(rule);
     if (!re) continue;
-    out = out.replace(re, replacementFor(rule));
+    out = rule.isRegex || AIMS_AT_MARKUP.test(rule.find)
+      ? out.replace(re, replacementFor(rule))
+      : replaceOutsideMarkup(out, re, replacementFor(rule));
   }
   return out;
+}
+
+/** What "Never show this" may hide: a short phrase on one line with at least two letters. A lone digit,
+ *  symbol or single character would be erased everywhere it appears. */
+export function canNeverShow(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && t.length <= 200 && !t.includes('\n') && (t.match(/\p{L}/gu)?.length ?? 0) >= 2;
+}
+
+/** The rule "Never show this" adds: plain text, any case, and whole words when it starts and ends like a
+ *  word, so hiding "ass" leaves "class" alone. */
+export function makeNeverShowRule(text: string): RegexRule {
+  const find = text.trim();
+  return { ...makeTextRule(find), flags: 'i', ...(/^\w(.*\w)?$/.test(find) ? { wholeWord: true } : {}) };
 }
 
 /** Make a plain-text rule (the default kind, and what "never show this again" creates). */

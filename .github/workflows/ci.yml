@@ -48,6 +48,17 @@ jobs:
           restore-keys: |
             pnpm-${{ runner.os }}-
 
+      - name: Cover encoding test dependencies
+        run: |
+          # The cover tests encode real images and videos (see CONTRIBUTING.md).
+          # Avoid slow downloads from the runner's Azure archive mirror.
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 -m pip install 'Pillow>=9.4,<13'
+
       - name: Install
         run: pnpm install --frozen-lockfile
 

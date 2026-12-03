@@ -176,3 +176,19 @@ test("muted output cannot animate speech even while the element is advancing", (
   assert.equal(x.frames.at(-1)?.audioLevel, 0);
   x.monitor.dispose();
 });
+
+test("word timings shut the mouth between words and open it on each", async () => {
+  const { gateByWords } = await import("./voice-playback-performance");
+  const words: [number, number][] = [[0, 0.3], [0.3, 0.6], [1.2, 1.5]];
+  // inside a word the measured level and vowel pass through
+  assert.deepEqual(gateByWords(words, 0.2, 0.7, 2), { level: 0.7, vowel: 2 });
+  // a word's start opens the mouth even before the meter hears it
+  assert.equal(gateByWords(words, 1.21, 0.05, 0).level, 0.5);
+  assert.equal(gateByWords(words, 1.18, 0, -1).level, 0.5);
+  // between words: shut, no vowel
+  assert.deepEqual(gateByWords(words, 0.9, 0.4, 1), { level: 0, vowel: -1 });
+  assert.deepEqual(gateByWords(words, 2, 0.4, 1), { level: 0, vowel: -1 });
+  assert.deepEqual(gateByWords(words, -0.5, 0.4, 1), { level: 0, vowel: -1 });
+  // a word's tail runs a beat past its end
+  assert.equal(gateByWords(words, 0.62, 0.3, 0).level, 0.3);
+});

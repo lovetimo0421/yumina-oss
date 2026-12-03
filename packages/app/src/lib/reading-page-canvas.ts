@@ -23,6 +23,9 @@ export function clearReadingPageBootstrap(document: Document, pathname: string):
  * Canvas ownership is independent of scrolling: games/editors keep their panes
  * while sharing Discover's document paint and transparent outer wrappers.
  */
+/** The picture last painted on the document, kept across installs so the next page can hold it while its own loads. */
+let paintedImage: string | null = null;
+
 export function installReadingPageCanvas(document: Document, canvas: ReadingPageCanvas | null): () => void {
   const root = document.documentElement;
   const mobileQuery = document.defaultView?.matchMedia?.("(max-width: 767px)");
@@ -57,16 +60,26 @@ export function installReadingPageCanvas(document: Document, canvas: ReadingPage
   // growing document. No viewport listeners or scroll/layout writes are needed.
   const probe = document.defaultView ? new document.defaultView.Image() : null;
   let disposed = false;
-  const updateAspect = () => {
-    if (!disposed && probe && probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+  const showOwnPicture = () => {
+    if (disposed) return;
+    style.setProperty("--reading-canvas-image", properties["--reading-canvas-image"]);
+    paintedImage = properties["--reading-canvas-image"];
+    if (probe && probe.naturalWidth > 0 && probe.naturalHeight > 0) {
       style.setProperty("--reading-canvas-aspect", String(probe.naturalWidth / probe.naturalHeight));
     }
   };
   if (probe) {
-    probe.onload = updateAspect;
+    probe.onload = showOwnPicture;
     probe.src = canvas.imageUrl;
-    if (probe.complete) updateAspect();
-  }
+    if (probe.complete) showOwnPicture();
+    // Going to a page with a different picture: the browser has to fetch and decode it, and until then the
+    // document painted its bare colour. For those few frames the page was flat dark under a header that kept
+    // its own shade, which showed as a line under the header (owner, 11/30). The picture already on screen
+    // stays until the new one can be drawn.
+    else if (paintedImage && paintedImage !== properties["--reading-canvas-image"]) {
+      style.setProperty("--reading-canvas-image", paintedImage);
+    }
+  } else paintedImage = properties["--reading-canvas-image"];
   return () => {
     releaseMode();
     disposed = true;

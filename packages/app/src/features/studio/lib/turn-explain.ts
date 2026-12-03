@@ -65,7 +65,21 @@ export interface RuleProgress {
   eta: number | null;
 }
 
-export interface RuleRow { id: string; name: string; status: RuleStatus; progress: RuleProgress | null }
+export interface RuleRow {
+  id: string; name: string; status: RuleStatus; progress: RuleProgress | null;
+  /** For an unmet behavior: the conditions that were false. */
+  failing: Condition[];
+}
+
+/** A value by id or dot-path, for showing what a condition compared. */
+export function readPath(state: GameState, path: string): unknown {
+  let node: unknown = state.variables;
+  for (const key of path.split(".")) {
+    if (typeof node !== "object" || node === null) return undefined;
+    node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
 
 export interface TurnExplanation {
   changed: ChangedRow[];
@@ -228,8 +242,9 @@ const statusRank: Record<RuleStatus["kind"], number> = {
   fired: 0, chance: 1, cooldown: 2, timing: 3, unmet: 4, stopped: 5, maxed: 6, inactive: 7, disabled: 8,
 };
 
-export function explainTurn(world: WorldDefinition, record: RuntimeRecord, history: RuntimeRecord[]): TurnExplanation {
-  const changed: ChangedRow[] = record.changes.map((change, index) => {
+/** What one result moved, each change with who moved it. */
+export function changedRows(record: RuntimeRecord): ChangedRow[] {
+  return record.changes.map((change, index) => {
     const rootId = rootOf(change.variableId);
     return {
       rootId,
@@ -240,6 +255,10 @@ export function explainTurn(world: WorldDefinition, record: RuntimeRecord, histo
       source: sourceFor(record, index, rootId),
     };
   });
+}
+
+export function explainTurn(world: WorldDefinition, record: RuntimeRecord, history: RuntimeRecord[]): TurnExplanation {
+  const changed = changedRows(record);
 
   const movedRoots = new Set(changed.map((c) => c.rootId));
   const held: HeldRow[] = [];
@@ -258,7 +277,12 @@ export function explainTurn(world: WorldDefinition, record: RuntimeRecord, histo
     for (const behavior of behaviors(world, state.turnCount ?? 0)) {
       const status = statusOf(behavior, record, world, state);
       if (status.kind === "disabled") continue;
-      rules.push({ id: behavior.id, name: behavior.name, status, progress: status.kind === "unmet" ? progressOf(behavior, state, [...history, record]) : null });
+      const unmet = status.kind === "unmet";
+      rules.push({
+        id: behavior.id, name: behavior.name, status,
+        progress: unmet ? progressOf(behavior, state, [...history, record]) : null,
+        failing: unmet ? behavior.conditions.filter((c) => !evaluateCondition(state, c)) : [],
+      });
     }
     rules.sort((a, b) => statusRank[a.status.kind] - statusRank[b.status.kind]
       || Math.abs(a.progress?.remaining ?? Infinity) - Math.abs(b.progress?.remaining ?? Infinity));

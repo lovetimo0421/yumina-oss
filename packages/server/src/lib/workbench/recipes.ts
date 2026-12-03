@@ -4,7 +4,7 @@
 import { and, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  MEDIA_TOOL_IDS, WORKBENCH_SKILL_PROMPT_MAX, WORKBENCH_SKILL_SLOTS_MAX, WORKBENCH_SKILL_STEPS_MAX, WORKBENCH_SLOT_KINDS,
+  MEDIA_TOOL_IDS, VIDEO_EFFECT_TOOL, WORKBENCH_SKILL_PROMPT_MAX, WORKBENCH_SKILL_SLOTS_MAX, WORKBENCH_SKILL_STEPS_MAX, WORKBENCH_SLOT_KINDS,
   WORKBENCH_STEP_MODES, mediaTool,
   type WorkbenchRecipe, type WorkbenchRecipeStep, type WorkbenchSkillMode, type WorkbenchSkillSlot,
 } from "@yumina/shared";
@@ -67,7 +67,9 @@ export function checkRecipe(mode: WorkbenchSkillMode, recipe: WorkbenchRecipe, s
   if (mode === "chain" ? recipe.steps.length < 2 : recipe.steps.length !== 1) fail("RECIPE_STEPS", mode === "chain" ? "a chain has 2 or more steps" : "one step for this mode");
   recipe.steps.forEach((step, index) => {
     if (mode !== "chain" && step.mode !== mode) fail("RECIPE_MODE", `step ${index + 1} must be ${mode}`);
-    if (step.mode === "tool" || step.mode === "audio") {
+    // A video step names a tool only for the video studio's own (特效); every other video step is a model.
+    const studioTool = step.mode === "video" && step.toolId === VIDEO_EFFECT_TOOL;
+    if (step.mode === "tool" || step.mode === "audio" || studioTool) {
       const tool = step.toolId ? mediaTool(step.toolId) : undefined;
       if (!tool) fail("RECIPE_TOOL", `step ${index + 1} needs a toolId`);
       if (step.mode === "audio" && tool!.group !== "audio") fail("RECIPE_TOOL", `step ${index + 1}: ${tool!.id} is not an audio tool`);
@@ -135,7 +137,8 @@ export function recipeFromJob(job: { kind: string; templateId: string; params: P
         inputs[input.key] = given[input.key] as string | number | boolean;
       }
     }
-    const mode = tool.group === "audio" ? "audio" : "tool";
+    // 特效 is made in the video studio: its recipe is a video one, so it can be shared as a 做法 like any clip.
+    const mode = tool.group === "audio" ? "audio" : tool.id === VIDEO_EFFECT_TOOL ? "video" : "tool";
     return { mode, slots, recipe: { steps: [{ mode, toolId: tool.id, ...(given.prompt !== undefined ? { prompt } : {}), inputs }] } };
   }
   if (job.kind === "video") {
@@ -152,6 +155,6 @@ export function recipeFromJob(job: { kind: string; templateId: string; params: P
   const advanced = (p.advanced ?? null) as Params | null;
   return { mode: "image", slots, recipe: { steps: [{ mode: "image", templateId: job.templateId,
     ...(str(cloud?.model) ?? str(p.model) ? { model: str(cloud?.model) ?? str(p.model) } : {}), prompt,
-    settings: { ...plain(cloud, ["aspectRatio", "resolution"]), ...plain(p, ["style", "quality", "aspectId"]),
+    settings: { ...plain(cloud, ["aspectRatio", "resolution", "split"]), ...plain(p, ["style", "quality", "aspectId"]),
       ...plain(advanced, ["width", "height", "steps", "cfg", "sampler", "negativePrompt"]) } }] } };
 }

@@ -8,6 +8,7 @@ import { migrateWorldDefinition, type WorldDefinition } from "@yumina/engine";
 import { db } from "../db/index.js";
 import { user, worlds, playSessions, messages, creditWallets, creditTransactions, usageLogs, modelPrices } from "../db/schema.js";
 import { messageRoutes } from "./messages.js";
+import { muteCare } from "../lib/care-check.js";
 import { storeChatImages } from "../lib/chat-images.js";
 import { deleteObject } from "../lib/s3.js";
 import { OpenRouterProvider } from "../lib/llm/openrouter.js";
@@ -38,6 +39,9 @@ test("history-image rejection removes only the new turn, releases admission, and
   const schema = migrateWorldDefinition({ id: worldId, version: "19.0.0", name: "Image route test", description: "", author: "test", entries: [], variables: [], rules: [], reactions: [], components: [], audioTracks: [], customUI: [], settings: { maxTokens: 4000, temperature: 1, playerName: "User" } } as unknown as WorldDefinition);
   await db.insert(worlds).values({ id: worldId, creatorId: id, name: schema.name, status: "draft", schema: schema as unknown as Record<string, unknown> });
   const [session] = await db.insert(playSessions).values({ userId: id, worldId }).returning();
+  // This test counts the story's own model calls: the care check (lib/care-check.ts) reads each player message on
+  // the same provider beside the turn, so it is muted for this session the way a player mutes it.
+  await muteCare(session!.id);
   const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).png().toBuffer();
   const attachments = await storeChatImages(id, [{ type: "image", mimeType: "image/png", name: "original.png", data: png.toString("base64") }]);
   t.after(async () => { await deleteObject(attachments[0]!.storageKey); await db.delete(user).where(eq(user.id, id)); });

@@ -12,7 +12,7 @@ import { CardContextForm, CardNarratorForm, HistoryWindowControl } from "./conte
 import { StoryAiSettings } from "./story-ai-settings";
 import { resolveImageUrl } from "@/lib/asset-url";
 import { feedback } from "@/lib/feedback";
-import { ANY_MODULE, UNPLACED_WORLDBOOK_ID, deriveSectionDefaultsForEntry, isAlwaysSendEntry, isVariableBoundEntry, sceneImageEmbed, seedKeyOf, type WorkerTrigger } from "@yumina/engine";
+import { ANY_MODULE, CARD_AI, UNPLACED_WORLDBOOK_ID, deriveSectionDefaultsForEntry, isAlwaysSendEntry, isVariableBoundEntry, sceneImageEmbed, seedKeyOf, type WorkerTrigger } from "@yumina/engine";
 import type { CardGraph, Condition, GraphNode, GraphPatch, ModuleContextInput, SceneImage, Variable, WorldDefinition, WorldEntry } from "@yumina/engine";
 import { AssetPicker } from "@/features/editor/asset-picker";
 import { uploadSceneImageFiles } from "@/features/editor/sections/scene-image-upload";
@@ -29,6 +29,9 @@ import { hideVariableOnScreen, showVariableOnScreen } from "../../lib/show-on-sc
 import { isVariableOnScreen } from "../../lib/variable-on-screen";
 import { ConditionSentences, EffectSentences, WhenSentence } from "./behavior-sentence";
 import { VariableValueField } from "./variable-value-field";
+import { KeywordChips } from "./keyword-chips";
+import { NumberScale, ValueCards } from "./value-views";
+import { shapeOf } from "./value-shape";
 import { VariableActivationEditor } from "@/features/editor/components/variable-activation-editor";
 import { VariableIdEditor, VariableNameReferenceHint } from "@/features/editor/components/variable-id-editor";
 import { gameInterfaceOf, gameNameOf, gameSide } from "@/features/editor/lib/game-interface";
@@ -44,7 +47,7 @@ import { CodeAiForm } from "./code-ai-form";
 import type { PlaceAiRow } from "./place-ais";
 import { AiCustomForm } from "./ai-custom-form";
 import { ReplyRulesForm } from "./reply-rules-form";
-import { LiveCanonGroup, useLiveCanonAllowed } from "./live-canon";
+import { LiveCanonGroup, useLiveCanonAllState, useLiveCanonAllowed } from "./live-canon";
 import { MultiplayerGroup } from "./multiplayer-group";
 import type { AiType } from "./add-ai";
 import { ModuleActivationEditor } from "@/features/editor/components/module-activation-editor";
@@ -52,12 +55,12 @@ import { ModuleContents } from "@/features/editor/components/module-contents";
 import { ShareModuleButton } from "@/edition/slots";
 import { EntryPortraitField } from "@/features/editor/components/entry-portrait-field";
 import { EntryPortraitVideoField } from "@/features/editor/components/entry-portrait-video-field";
-import { EntryLiveCharacterField } from "@/features/editor/components/entry-live-character-field";
+import { liveCharacterPatch } from "@/features/editor/components/live-character-patch";
 import { VoiceField } from "@/features/editor/components/voice-field";
-import { IllustrationLoraField } from "@/edition/slots";
+import { EntryLiveCharacterField, IllustrationLoraField } from "@/edition/slots";
 import { OverviewSection } from "@/features/editor/sections/overview";
-import { ReadOnlyForm } from "./read-only-form";
 import { textFieldKey } from "@yumina/engine";
+import { ReadOnlyForm } from "./read-only-form";
 
 /** Emit-chain edges are derived from an upstream behavior's emit effect plus
  *  the downstream WHEN pattern — they carry no payload of their own and are
@@ -479,6 +482,7 @@ export function EntryForm({ entryId }: { entryId: string }) {
   const { t } = useTranslation("editor");
   const entry = useEditorStore((s) => s.worldDraft.entries.find((e) => e.id === entryId));
   const updateEntry = useEditorStore((s) => s.updateEntry);
+  const cardLanguage = useEditorStore((s) => s.worldDraft.language);
   // The same per-entry guidance the board and the classic editor show.
   const guidance = useTemplateContentPlaceholder(entry ?? { tags: undefined });
   const liveCanonOn = useLiveCanonAllowed(useEditorStore((s) => s.serverWorldId));
@@ -532,15 +536,12 @@ export function EntryForm({ entryId }: { entryId: string }) {
               onChange={(alwaysSend) => updateEntry(entryId, isVariableBoundEntry(entry) ? { alwaysSend, variableBound: false } : { alwaysSend })}
             />
             <Field label={t("blueprint.insp.keywords")} hint={t("blueprint.tips.keywords")}>
-              <DebouncedInput
-                aria-label={t("blueprint.insp.keywords")}
-                value={(entry.keywords ?? []).join(", ")}
-                onCommit={(raw) =>
-                  updateEntry(entryId, { keywords: raw.split(/[,，]/).map((k) => k.trim()).filter(Boolean) })
-                }
-                syncKey={entryId}
-                placeholder={t("blueprint.insp.keywordsPlaceholder")}
-                className={inputClass}
+              <KeywordChips
+                label={t("blueprint.insp.keywords")}
+                value={entry.keywords ?? []}
+                onChange={(keywords) => updateEntry(entryId, { keywords })}
+                placeholder={t("blueprint.insp.keywordAdd")}
+                removeLabel={(word) => t("blueprint.insp.keywordRemove", { word })}
               />
             </Field>
             {(entry.conditions?.length ?? 0) > 0 && (
@@ -574,16 +575,12 @@ export function EntryForm({ entryId }: { entryId: string }) {
               </select>
             </Row>
             <Field label={t("entries.secondaryKeywords")} hint={t("blueprint.tips.secondary")}>
-              <DebouncedInput
-                value={(entry.secondaryKeywords ?? []).join(", ")}
-                onCommit={(raw) =>
-                  updateEntry(entryId, {
-                    secondaryKeywords: raw.split(/[,，]/).map((k) => k.trim()).filter(Boolean),
-                  })
-                }
-                syncKey={entryId}
-                placeholder={t("entries.secondaryKeywordsPlaceholder")}
-                className={inputClass}
+              <KeywordChips
+                label={t("entries.secondaryKeywords")}
+                value={entry.secondaryKeywords ?? []}
+                onChange={(secondaryKeywords) => updateEntry(entryId, { secondaryKeywords })}
+                placeholder={t("blueprint.insp.keywordAdd")}
+                removeLabel={(word) => t("blueprint.insp.keywordRemove", { word })}
               />
             </Field>
             {(entry.secondaryKeywords?.length ?? 0) > 0 && (
@@ -670,7 +667,7 @@ export function EntryForm({ entryId }: { entryId: string }) {
       {entry.role === "character" && (
         <EntryLiveCharacterField
           value={entry.portraitLive}
-          onChange={(portraitLive) => updateEntry(entryId, { portraitLive })}
+          onChange={(portraitLive, picked) => updateEntry(entryId, liveCharacterPatch(entry, portraitLive, picked))}
         />
       )}
       {entry.role === "character" && (
@@ -679,6 +676,7 @@ export function EntryForm({ entryId }: { entryId: string }) {
           title={t("blueprint.voice.character", { name: entry.name })}
           value={entry.voice}
           onChange={(voice) => updateEntry(entryId, { voice })}
+          about={{ name: entry.name, text: entry.content, picture: entry.portrait, lang: cardLanguage }}
         />
       )}
       {entry.role === "character" && (
@@ -729,6 +727,7 @@ export function settingsLeftBehind(variable: Variable, type: Variable["type"]): 
 
 export function VariableForm({ variableId }: { variableId: string }) {
   const { t } = useTranslation("editor");
+  const liveCanonAllState = useLiveCanonAllState(useEditorStore((s) => s.serverWorldId));
   const worldDraft = useEditorStore((s) => s.worldDraft);
   const index = useEditorStore((s) => s.worldDraft.variables.findIndex((v) => v.id === variableId));
   const variable = useEditorStore((s) => s.worldDraft.variables.find((v) => v.id === variableId));
@@ -791,6 +790,7 @@ export function VariableForm({ variableId }: { variableId: string }) {
       )}
       {/* On a card that declares its game: which side of it this value is on. */}
       <GameSideControl variableId={variable.id} />
+      {variable.type === "number" && <NumberScale variable={variable} world={worldDraft} />}
       {/* What it is: the kind, in a row of four so the other three are seen;
           where it starts; the range a number lives in. */}
       <div data-learn="var-basics"><Group title="">
@@ -805,7 +805,16 @@ export function VariableForm({ variableId }: { variableId: string }) {
             }}
           />
         </Row>
-        <VariableValueField key={variable.id} variable={variable} onCommit={(defaultValue) => commit({ defaultValue })} compact />
+        {variable.type === "json" && shapeOf(variable.defaultValue) ? (
+          <>
+            <ValueCards key={variable.id} variable={variable} onCommit={(defaultValue) => commit({ defaultValue, ...(variable.defaultValueText !== undefined ? { defaultValueText: JSON.stringify(defaultValue, null, 2) } : {}) })} />
+            <More key={`raw:${variable.id}`} label={t("blueprint.viz.raw")}>
+              <VariableValueField key={variable.id} variable={variable} onCommit={(defaultValue) => commit({ defaultValue })} compact />
+            </More>
+          </>
+        ) : (
+          <VariableValueField key={variable.id} variable={variable} onCommit={(defaultValue) => commit({ defaultValue })} compact />
+        )}
         {variable.type === "number" && (
           <Row label={t("blueprint.insp.range", { defaultValue: "Range" })} hint={t("blueprint.tips.range")}>
             {numberField(variable.min, (min) => commit({ min }), t("variables.min"))}
@@ -934,7 +943,8 @@ export function VariableForm({ variableId }: { variableId: string }) {
         <Check
           label={t("blueprint.insp.liveCanonVariableEditable")}
           hint={t("blueprint.insp.liveCanonVariableEditableHint")}
-          checked={variable.liveCanonEditable === true}
+          checked={variable.liveCanonEditable === true || (liveCanonAllState && !variable.internal)}
+          disabled={liveCanonAllState}
           onChange={(editable) => commit({ liveCanonEditable: editable || undefined })}
         />
         <Check
@@ -995,7 +1005,8 @@ export function BehaviorForm({ reactionId }: { reactionId: string }) {
               onClick={() => { if (!on) updateReaction(reactionId, { custom: k === "custom" ? true : undefined }); }}
               className={cn(
                 "rounded-md border px-2 py-1.5 text-[11.5px] font-semibold transition-colors",
-                on ? "border-orange-400/60 bg-orange-400/[0.12] text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground",
+                // The chosen side is lit glass, as every other switch on the desk; orange is the behaviour's own mark, on its head.
+                on ? "border-transparent bg-white/[0.12] text-foreground" : "border-transparent bg-white/[0.04] text-muted-foreground hover:text-foreground",
               )}
             >
               {t(`blueprint.custom.mode_${k}`)}
@@ -1161,7 +1172,9 @@ function WorldForm({ onDrill }: { onDrill: (panel: string) => void }) {
 
       <ReplyRulesForm />
 
+
       <GameInterfaceGroup />
+
 
       <LiveCanonGroup />
 
@@ -1288,7 +1301,9 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
     const trigger: WorkerTrigger = next === "ui" ? { on: "ui" }
       : next === "turns" ? { on: "turns", every: 3 }
       : next === "conditions" ? { on: "conditions", conditions: [] }
-      : next === "after" ? { on: "after", from: (allBooks ?? []).find((b) => b.id !== worldbookId && b.station?.kind === "narrator")?.id ?? "" }
+      // Another AI that answers, else the card's own: every card has one, so
+      // the choice is never empty (dylerious, 11/24).
+      : next === "after" ? { on: "after", from: (allBooks ?? []).find((b) => b.id !== worldbookId && b.station?.kind === "narrator")?.id ?? CARD_AI }
       : { on: "module-closed", from: ANY_MODULE };
     // Behind the scenes it has nothing to work from but what is wired in; the
     // conversation is wired in unless something already is. One a button

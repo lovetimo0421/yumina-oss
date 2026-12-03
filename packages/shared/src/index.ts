@@ -340,6 +340,9 @@ export {
   SMART_IMAGE_FAMILIES,
   SMART_IMAGE_FAMILY_INFO,
   SMART_IMAGE_MODEL_IDS,
+  RETIRED_SMART_IMAGE_MODELS,
+  smartImageRetired,
+  smartImageServedModelId,
   getSmartImageModel,
   getSmartImageCapabilities,
   resolveSmartImageAspect,
@@ -402,6 +405,9 @@ export {
   VIDEO_ASPECTS,
   VIDEO_MODELS,
   VIDEO_MODEL_IDS,
+  REMOVED_VIDEO_MODELS,
+  videoServedModelId,
+  fitVideoRequest,
   VIDEO_FAMILY_INFO,
   VIDEO_PARTNER_MARKUP,
   VIDEO_FAMILIES,
@@ -421,6 +427,8 @@ export {
   estimateVideoSeconds,
   videoUsesFast,
   VIDEO_CAMERA_MOVES,
+  VIDEO_CAMERA_MAIN,
+  VIDEO_CAMERA_MORE,
   VIDEO_CAMERA_PROMPTS,
   videoCameraNative,
   videoCameraPrompt,
@@ -509,6 +517,7 @@ export {
   TTS_PRICE_USD_PER_UTF8_BYTE,
   STUDIO_TTS_MODEL,
   TTS_MODEL_PRICES,
+  TTS_PROMO_PRICES,
   ttsPricePerByte,
   TTS_MARKUP,
   TTS_MAX_TEXT_CHARS,
@@ -519,6 +528,7 @@ export {
   RETIRED_TTS_VOICES,
   resolveTtsVoiceAlias,
   isTtsOptedIn,
+  TTS_LIVE_ASKED_PREF,
   TTS_VOICE_POOL_MAX,
   sanitizeTtsVoicePool,
   readTtsVoicePool,
@@ -540,12 +550,21 @@ export {
   MEDIA_TOOLS, MEDIA_TOOL_IDS, MEDIA_TOOL_MARKUP, MEDIA_TOOL_USD_PER_MUSHIE, MEDIA_TOOL_VOICES, MAX_ACTIVE_TOOL_JOBS,
   MAX_ACTIVE_LONG_TOOL_JOBS, LONG_TOOL_SECONDS, mediaTool, mediaToolAmount, mediaToolEndpoint, mediaToolPriceUsd, mediaToolMushies,
   MODEL_3D_CHOICES, MODEL_3D_ENDPOINTS, MODEL_3D_USD, MODEL_3D_DETAILS, MODEL_3D_BUDGET,
-  fitVideoSides, estimateSpeechSeconds, sayPrice, DUBBING_LANGUAGES,
+  fitVideoSides, estimateSpeechSeconds, sayPrice, DUBBING_LANGUAGES, OPENROUTER_TOOL_ENDPOINT, openRouterToolModel,
+  ANGLES_TURN, ANGLES_HEIGHT, ANGLES_DISTANCE, ANGLES_MAX_PIXELS, ANGLES_MAX_PIXELS_HIGH,
 } from "./constants/media-tools.js";
 export type {
   MediaTool, MediaToolId, MediaToolGroup, MediaToolInput, MediaToolOutput, MediaToolPrice, MediaToolAmount,
   MediaToolMeasure, MediaToolMediaLimits, MediaToolVoiceId,
 } from "./constants/media-tools.js";
+export { CINEMA_LOOK_GROUPS, CINEMA_LOOK_PANELS, cinemaLookKeys, cinemaLookOptions, cleanCinemaLook, cinemaLookPrompt, withCinemaLook, cinemaLookCount } from "./constants/cinema-look.js";
+export type { CinemaLook, CinemaLookKey, CinemaLookPanel } from "./constants/cinema-look.js";
+export { VIDEO_EFFECTS, VIDEO_EFFECT_IDS, VIDEO_EFFECT_CATEGORIES, VIDEO_EFFECT_TOOL, VIDEO_EFFECT_QUALITIES, VIDEO_EFFECT_LENGTHS, videoEffect } from "./constants/video-effects.js";
+export type { VideoEffect, VideoEffectCategory } from "./constants/video-effects.js";
+export {
+  ASSISTANT_MEDIA_KINDS, MEDIA_PLACEMENTS, MEDIA_KIND_PLACEMENTS, placementNeedsEntry, mediaKindOfTool, normalizeMediaPlacement,
+} from "./constants/media-placement.js";
+export type { AssistantMediaKind, MediaPlacementId, MediaPlacement } from "./constants/media-placement.js";
 export {
   DIALOGUE_SCAN_START,
   extractDialogueSpans,
@@ -560,6 +579,7 @@ export type {
   StreamCut,
   StreamCutResult,
 } from "./utils/tts-dialogue.js";
+export { stripMarkupForTts, hasSpeakableText } from "./utils/tts-text.js";
 export { MAX_IMAGE_BATCH_ITEMS } from "./types/image-batch.js";
 export { CHAT_IMAGE_MIME_TYPES, MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGE_TOTAL_BYTES } from "./types/chat-images.js";
 export type { ChatImageInput, ImageMessageContent, ImageCompletionMessage } from "./types/chat-images.js";
@@ -580,6 +600,7 @@ export type { KrewPublicConfig } from "./krew-config.js";
 
 export { detectLang, type DetectedLang } from "./utils/detect-lang.js";
 export * from "./featured-collections.js";
+export * from "./featured-pool.js";
 export * from "./discover-editorial.js";
 
 export {
@@ -617,7 +638,15 @@ export type { DiagnosticPhase, CodeDiagnostic } from "./card-code/diagnostics.js
 export * from "./constants/creator-payouts.js";
 export * from "./constants/library.js";
 export * from "./constants/image-posts.js";
-export { REGEX_RULES_MAX, REGEX_FIND_MAX, REGEX_REPLACE_MAX, regexRuleSchema, regexRulesSchema, compileRegexRule, rulesFor, applyRegexRules, makeTextRule, parseSillyTavernRegex } from './regex-rules.js';
+export { REGEX_RULES_MAX, REGEX_FIND_MAX, REGEX_REPLACE_MAX, regexRuleSchema, regexRulesSchema, compileRegexRule, rulesFor, applyRegexRules, makeTextRule, canNeverShow, makeNeverShowRule, parseSillyTavernRegex } from './regex-rules.js';
 export type { RegexRule, RegexTarget } from './regex-rules.js';
 
 export * from "./multiplayer.js";
+export * from "./jam.js";
+
+export * from "./economy.js";
+
+export * from "./club.js";
+export * from "./yume.js";
+
+export * from "./cosmetics.js";

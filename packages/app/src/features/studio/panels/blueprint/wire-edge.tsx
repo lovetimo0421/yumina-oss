@@ -1,4 +1,6 @@
-import { BaseEdge, Position, getBezierPath, useInternalNode, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Position, getBezierPath, useInternalNode, type EdgeProps } from "@xyflow/react";
+import type { EntryLinkKind } from "@yumina/engine";
+import { LinkBar } from "./link-bar";
 
 /**
  * A wire that does not cut through the blocks it joins.
@@ -17,8 +19,9 @@ import { BaseEdge, Position, getBezierPath, useInternalNode, type EdgeProps } fr
  */
 export function WireEdge({
   id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
-  markerEnd, style, label, labelStyle, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth,
+  markerEnd, style, label, labelStyle, labelBgStyle, labelBgPadding, labelBgBorderRadius, interactionWidth, data,
 }: EdgeProps) {
+  const link = (data as { link?: { from: string; to: string; kind: EntryLinkKind; selected?: boolean } } | undefined)?.link;
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   let sx = sourceX;
@@ -40,8 +43,17 @@ export function WireEdge({
   }
   // Two abutting tiles leave no gap for a curve; a straight dash across
   // the seam, with the label just off it, says the same thing.
-  const [path, labelX, labelY] = getBezierPath({ sourceX: sx, sourceY, sourcePosition: sp, targetX: tx, targetY, targetPosition: tp, curvature: Math.abs(tx - sx) < 40 ? 0 : 0.25 });
-  return (
+  let [path, labelX, labelY] = getBezierPath({ sourceX: sx, sourceY, sourcePosition: sp, targetX: tx, targetY, targetPosition: tp, curvature: Math.abs(tx - sx) < 40 ? 0 : 0.25 });
+  // Two rows of the same list (a drawn link between two entries): an arc out
+  // of the list's right side and back in, rather than a wire looping round
+  // to the left edge across every row in between.
+  if (source === target) {
+    const bulge = 36 + Math.min(Math.abs(targetY - sourceY) * 0.2, 80);
+    path = `M ${sourceX} ${sourceY} C ${sourceX + bulge} ${sourceY}, ${sourceX + bulge} ${targetY}, ${sourceX} ${targetY}`;
+    labelX = sourceX + bulge * 0.75;
+    labelY = (sourceY + targetY) / 2;
+  }
+  const edge = (
     <BaseEdge
       id={id}
       path={path}
@@ -56,5 +68,17 @@ export function WireEdge({
       style={style}
       interactionWidth={interactionWidth}
     />
+  );
+  if (!link?.selected) return edge;
+  // A selected link carries its bar where its label was.
+  return (
+    <>
+      {edge}
+      <EdgeLabelRenderer>
+        <div className="absolute" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all", zIndex: 3000 }}>
+          <LinkBar from={link.from} to={link.to} kind={link.kind} />
+        </div>
+      </EdgeLabelRenderer>
+    </>
   );
 }

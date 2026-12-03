@@ -16,8 +16,8 @@ The setting is `update_settings({ multiplayer: {...} })`:
   "ai": { "names": ["老崩", "素梨"], "model": "<catalog model id>" } }
 ```
 
-- Seats: 2 to 12; default 2 to 6. Only the keys you pass change; `multiplayer: null` turns it off and keeps the rest.
-- Who pays is the host's choice per room: the host treats (pays every AI call), or the room splits each story round equally among the players who acted in it (public rooms default to split). AI seat moves in a rules game are the host's. Adult cards: every player must be 18+ with their birth year on file.
+- Seats: 2 to 12; default 2 to 6. `minSeats` is what a story room waits for, but its host can start anyway with fewer: the AI then plays the roles nobody took. Only the keys you pass change; `multiplayer: null` turns it off and keeps the rest.
+- Who pays is the host's choice per room: the host treats (pays every AI call), or the room splits each story round equally among the players who acted in it (public rooms default to split). A rules table has the same choice (the host's own controls on the platform; card code cannot switch it or agree for anyone). Adult cards: every player must be 18+ with their birth year on file.
 - A story room lives as long as its host: the host leaving, or being gone over 2 minutes, closes it. On a published card, players can open public rooms that anyone can join from the card page. These are platform features; the card does nothing for them.
 - Ask the creator before turning it on; never turn it on as a side effect of other work.
 
@@ -86,24 +86,42 @@ module.exports = {          // or: export default { ... }
   view(state, seat) { /* what this seat may see; seat === null is a spectator */ return {...}; },
   result(state) { return { winners: ["<seat id>"], summary: "..." }; /* or null while playing */ },
   aiPrompt(view, seat) { return "How to play well, in a few lines"; },
+
+  // Optional, for tables people drop in and out of:
+  takeOver: true,             // a watcher may take an AI seat, or a seat whose person has been gone 2 minutes
+  canTake(state, seat, who) { return true; },   // decides seat by seat instead of takeOver (who = { id, name })
+  onSeat(state, change, rng) { return { state }; /* or null: nothing changes */ },
+  onTimer(state, name, payload, rng) { return { state, events: [] }; },
+  onAi(state, id, result, rng) { return { state }; },  // the answer to an `ai` request: { text } or { error }
 };
 ```
 
 Required: `setup`, `turn`, `apply`, `view`, `minSeats`, `maxSeats`. The rest is optional but expected: without `timeout()` a deadline plays a random move from `legal()`, which then has to be a list; without `result()` the end screen has no winners.
 
+What `apply` (and `onSeat`, `onTimer`, `onAi`) may return: `{ state, events?, timers?, ai?, notify? }` or `{ error }`.
+- `ai: [{ id: "night-3", prompt: "..." }]` (or `messages: [{ role, content }]`, optional `system`, `maxTokens` 16 to 8192 and at most what the model can write, default 1000) asks for a text: narration, a game master's lines, a summary. The server makes the call with the card's AI model (`multiplayer.ai.model`), billed to the host (or split, when the host picked splitting) and counted toward the table's spending limit, in line with the AI seats. The answer comes to `onAi(state, id, { text })`; when there is none it comes as `{ error }`: `spend-limit`, `no-payer` (a new host has not agreed to pay yet), `nobody-here` (everyone left), `rate-limited` (over 60 a minute per table), `too-many` (over 8 per result or 24 waiting), `prompt-too-long` (more than the model can read), `busy`, `timeout`, `no-onAi`. Always have a fallback line for an error; never let the game wait on the answer forever. Everything sent is at most 200,000 characters and must fit the model's context. These limits only stop a runaway; what a table spends is held by its spending limit. Only the rules on the server can start one: card code in the browser cannot spend the host's mushies.
+- `notify: [{ seat, kind: "turn" | "mention", text }]` sends the person in that seat a notification, only if they are away (not at the table, or the tab hidden), at most once per table and kind every 10 minutes, `text` plain and cut at 140 characters. Players can turn these off ("Games" in notification settings). "Your turn" also goes out on its own: a person on turn who has been away a minute gets one, so most cards need `notify` only for mentions.
+- `timers: { tick: 25000, ring: { ms: 5000, payload: { k: 1 } }, old: null }` sets (or restarts) named server timers, 200 ms to 1 h, at most 16; `null` clears one. When one is due the server calls `onTimer(state, name, payload)`. Timers keep running whatever else happens (a move, a chat line), pause while nobody is connected, and end with the game. Use them for anything on a clock that is not "this seat's move is due": a beat at a third of a discussion, a bell, a reveal.
+- `turn()` may add `clock: "<string>"`: the deadline then stays the same for as long as `turn()` returns that string, however many moves (chat lines, a vote changed) seats on turn make. Without it, a seat that moves and is still on turn gets a fresh deadline. Use `clock` for a timed phase where people keep acting (talk, then vote): e.g. `clock: "talk-" + state.day`.
+- `onSeat(state, change)` hears who comes and goes once the game has started: `change = { kind, seat, who, from? }`, `kind` one of `join` / `leave` (a watcher, `seat: null`), `offline` / `online` (a person's seat), `take` (a watcher took `seat`; `from` = who played it, null for an AI), `release` (gave it back to an AI), `kick`, `host` (`who` hosts now). `who` / `from` = `{ id, name }` with the person's player id. Keep names in the state up to date here (a taken AI seat is now that person).
+
 Rules for the file:
 - Pure: no timers, fetch, DOM, console or clock. State in, state out. `state` must be plain JSON (no functions, Maps, Dates, undefined in arrays), under 1 MB.
-- Random only through the `rng` argument (setup, apply, timeout). `Math.random` is the same seeded stream, so a replay is identical.
+- Random only through the `rng` argument (setup, apply, timeout, onSeat, onTimer, onAi). `Math.random` is the same seeded stream, so a replay is identical.
 - Each call has 250 ms and the sandbox 24 MB. A file is at most 256 KB.
 - `apply` must validate everything: the seat, the phase, the move's shape. Anything a client can send will be sent. Return `{ error }` and leave the state as it was.
 - `turn()` names who may move now: one seat for turn order, several for simultaneous moves (votes, sealed bids). Give `deadlineMs` whenever a person is on turn (1 s to 1 h), or a player who walks away stalls the table.
-- Seat ids: people's ids are their account ids, AI seats are `ai-1`, `ai-2`... Never show raw ids; use the `name` from setup.
+- Seat ids: a person's seat id is their player id on this card (`p` + 12 letters/digits, the same at every table of this card and in every language version, never their account id; it equals their `playerId` on the card's leaderboards), AI seats are `ai-1`, `ai-2`... A seat keeps its id when someone else takes it over. Never show ids; use the `name` from setup (and onSeat).
 - Hidden information lives in `state` and only reaches a seat through `view(state, seat)`. Each seat's view holds its own secrets and the public facts, nothing else. Reveals (the showdown, the end of the game) are part of the view once they happen. `events` with `to` reach only those seats; events without `to` reach everyone, so never put secrets there.
 - A person who is kicked mid-game keeps their seat as an AI seat, so every seat must be playable from `view` + `legal`.
 
 ### AI seats
 
 For an AI seat on turn the server sends the model: the seat's `view`, `legal(state, seat)`, and `aiPrompt(view, seat)` (cut at 4000 characters). The model must reply with JSON only: `{"action": <move>}`. If `legal` returned a non-empty list, the action must be exactly one of its items. A move that fails (bad JSON, illegal, `apply` refused it, a timeout) falls back to `timeout()`, then to a random `legal()` move. An AI seat's view must stay under 24,000 characters and `legal` under 8,000.
+
+Any number of AI seats may be on turn at once (a vote of nine bots is fine): the host's AI plays four at a time and the rest wait their turn in line, until their deadline. No need to stagger bots in the rules.
+
+The host pays for AI seats and game-master calls, or, when the host switches the table to **split** (the platform's invite sheet), each call is shared evenly by everyone at the table: those who agreed pay their part from their own mushies, the host pays the rest (their own part, and the part of anyone who declined or could not cover it). AI seats write a short reply by default (300 tokens, a move); set `multiplayer.ai.maxTokens` (up to 8192) when the card's AI seats should also talk. Either way the table's total stays under its **spending limit**: 5,000 mushies per 24 hours by default, like a story room. At the limit AI seats stop calling the model and play `timeout()` moves when their deadline comes (at once on a turn without a deadline); the platform shows the host a one-tap "raise the limit". If the host leaves for over 2 minutes, the next person at the table hosts; AI seats again play `timeout()` moves until the new host agrees to pay. So `timeout()` should be a sensible move for an AI seat, not only for a person who walked away.
 
 Write `aiPrompt` as the rules in a few lines, what the view's fields mean, and a sensible strategy. If `legal` is a hint object rather than a list, put the exact move shape in `aiPrompt` (e.g. `{"action":{"type":"play","cards":[0,2]}}`). AI seat names and the model come from `multiplayer.ai`.
 
@@ -123,23 +141,33 @@ await api.room.sendCommand("addAi", { name: "素梨" }); // host, before start
 await api.room.sendCommand("removeAi", { seatId });    // host, before start
 await api.room.sendCommand("start", { aiSeats: 0, opts: { target: 3 } }); // host: setup() runs
 await api.room.act({ type: "play", cards: [0, 2] });   // same as sendCommand("act", { action })
-await api.room.sendCommand("kick", { seatId });        // host
+await api.room.sendCommand("kick", { seatId });        // host (a seat, or a watcher's id)
+await api.room.sendCommand("take", { seatId });        // a watcher takes a seat marked takeable
+await api.room.sendCommand("release");                 // give my seat back to an AI
 await api.room.sendCommand("sync");                    // ask for a fresh snapshot
 api.room.invite({ roomId: "rules:" + code });          // the platform's invite sheet: friends, link, code (call it from a click)
 const invited = await api.room.pendingTable();         // on load: the table code this player was invited to, read once, or null
+const list = await api.room.listTables();               // { ok, tables: [{ code, hostName, hostImage, phase, seated, maxSeats, online, ai, watchers, joinable, you }] }
+await api.room.setPublic(true);                        // host: list this table on the card page (tables start private); false takes it off
 api.room.leave();
 ```
 
 Every change sends each seat its own snapshot frame:
 
 ```
-{ t: "snap", tick, body: { kind: "rules", phase: "lobby" | "play" | "over", you, host,
-  seats: [{ id, name, ai, online }], turn: { seats, deadlineAt } | null, view, result, error? } }
+{ t: "snap", tick, body: { kind: "rules", phase: "lobby" | "play" | "over", you, me, host,
+  seats: [{ id, name, ai, online, takeable? }], watchers: [{ id, name }],
+  turn: { seats, deadlineAt } | null, view, result, aiPaused: null | "cap" | "payer",
+  spend?: { spent, cap, accepted }, error? } }
 ```
 
-`you` is your seat id (null for a spectator, e.g. someone who joined after the start). `view` is `view(state, you)`; it is null in the lobby. `turn.deadlineAt` is an epoch ms for a countdown. A command answers `{ ok: false, reason }` on refusal (`not-your-turn`, `host-only`, `not-enough-seats`, `already-started`, or the `error` your `apply` returned): show the reason as one short line.
+`you` is your seat id (null for a spectator, e.g. someone who joined after the start); `me` is your player id on this card, the same whether you sit or watch. `takeable` marks, in a watcher's own snapshot, the seats they may `take` now: draw a "take this seat" button on those. `watchers` lists who is watching. `spend` is in the host's snapshot only. Platform events arrive on `onFrame` as `{ t: "event", name: "$ai", body: { paused } }` and `{ t: "event", name: "$host", body: { host, from } }`; the rules' own event names can't start with `$`. `view` is `view(state, you)`; it is null in the lobby. `turn.deadlineAt` is an epoch ms for a countdown. A command answers `{ ok: false, reason }` on refusal (`not-your-turn`, `host-only`, `not-enough-seats`, `already-started`, or the `error` your `apply` returned): show the reason as one short line.
 
-Build the lobby (seats, add/remove AI, start, an invite button), the table drawn from `view`, and the end screen from `result`. The invite link opens the card's page with the table code; when the friend presses Play, `pendingTable()` returns it: join that table instead of showing the lobby. Joining with a code nobody uses creates an empty table with you as host: if that was a typo, leave and say there is no such table.
+Build the lobby (seats, add/remove AI, start, an invite button), the table drawn from `view`, and the end screen from `result`. The invite link opens the card's page with the table code; when the friend presses Play, `pendingTable()` returns it: join that table instead of showing the lobby. The same happens when a player picks a public table on the card page's Multiplayer tab.
+
+Public tables: a table starts private. The host lists it from the invite sheet's switch or with `api.room.setPublic(true)` (only the host, only on a published card, two listed tables per person; refusals: `not-host`, `card-not-published`, `too-many-public-tables`). Listed tables show on the card page with quick-join, and `api.room.listTables()` returns them for a lobby of the card's own: free seats first (`joinable`), then games in play (joining one watches it), `you` when the player already sits there. Never keep a table list on a leaderboard or poll anything to find tables: call `listTables()` when the lobby opens and on a refresh button.
+
+Before publishing, a card's tables seat its creator, editors and the testers on its tester list, so a full game can be tried together. Joining with a code nobody uses creates an empty table with you as host: if that was a typo, leave and say there is no such table.
 
 ## Workflow
 

@@ -10,6 +10,7 @@ import { estimateTokens, estimateTokensByChars } from "./token-utils.js";
 import { filterEntriesByActiveWorldbooks } from "../lorebook/worldbook.js";
 import { filterEntriesByActiveLoreSlots } from "../lorebook/lore-slot.js";
 import { isStandbyOn, isVariableBoundEntry } from "../lorebook/entry-triggers.js";
+import { hasEntryLinks, isLinkGatedEntry, orderEntriesByLinks } from "../lorebook/entry-links.js";
 import { isAiReadable, isAiWritable, isContinuityOwned, isSceneImageJudgeOn } from "../state/variable-activation.js";
 import { getAiAudioTracks } from "../audio/ai-audio.js";
 import { getAiSceneImages, buildSceneImagePromptBlock, resolveSceneImageDirectives } from "../parser/scene-image-directives.js";
@@ -192,6 +193,21 @@ function entrySort(a: WorldEntry, b: WorldEntry): number {
   return aPos - bPos;
 }
 
+/** Prompt order: position, then the creator's "runs before" links (a no-op,
+ *  returning the same array, for a card without any). */
+function promptOrder(entries: WorldEntry[]): WorldEntry[] {
+  return orderEntriesByLinks(entries.sort(entrySort));
+}
+
+/** Entries held back by a drawn "depends" link: they reach the prompt through
+ *  the matcher's result only, like variable-bound entries. Null when the card
+ *  has no links, so link-free cards skip the check entirely. */
+function linkGate(world: WorldDefinition): ((e: WorldEntry) => boolean) | null {
+  if (!hasEntryLinks(world.entries)) return null;
+  const known = new Set(world.entries.map((e) => e.id));
+  return (e) => isLinkGatedEntry(e, known);
+}
+
 // ─── Variable-value sanitization for prompt injection ───────────────────────
 // Game-state variables are echoed into every prompt's <game-state> block so the
 // model can see current state. But a customUI can write arbitrary blobs into a
@@ -356,9 +372,8 @@ export class PromptBuilder {
     preCollected?: WorldEntry[]
   ): { content: string; depth: number; apiRole: "system" | "user" | "assistant" }[] {
     const allEntries = preCollected ?? this.collectEntries(world, matchedEntries, userPrompts, toggledEntries, state);
-    const fromEntries = allEntries
-      .filter((e) => e.section === "chat-history" && e.depth !== undefined)
-      .sort(entrySort)
+    const fromEntries = promptOrder(allEntries
+      .filter((e) => e.section === "chat-history" && e.depth !== undefined))
       .map((e) => ({
         content: this.interpolate(e.content, world, state),
         depth: e.depth!,
@@ -400,9 +415,8 @@ export class PromptBuilder {
     preCollected?: WorldEntry[]
   ): { content: string; apiRole: "system" | "user" | "assistant" }[] {
     const allEntries = preCollected ?? this.collectEntries(world, matchedEntries, userPrompts, undefined, state);
-    return allEntries
-      .filter((e) => e.section === "post-history")
-      .sort(entrySort)
+    return promptOrder(allEntries
+      .filter((e) => e.section === "post-history"))
       .map((e) => ({
         content: this.interpolate(e.content, world, state),
         apiRole: (e.apiRole ?? "system") as "system" | "user" | "assistant",
@@ -668,13 +682,12 @@ export class PromptBuilder {
       .map((d) => this.interpolate(d.content, world, state));
 
     // Collect system-presets entries (not chat-history, post-history, or examples with keyword triggers)
-    const systemEntries = entries
+    const systemEntries = promptOrder(entries
       .filter((e) => {
         if (e.section === "chat-history" || e.section === "post-history") return false;
         if (e.role === "example" || e.role === "greeting") return false;
         return true;
-      })
-      .sort(entrySort);
+      }));
 
     const systemParts: string[] = [];
 
@@ -730,18 +743,19 @@ export class PromptBuilder {
       return e.enabled;
     };
 
-    const systemTriggered = triggeredEntries
+    const gated = linkGate(world);
+    const systemTriggered = promptOrder(triggeredEntries
       .filter((e) => {
         if (!isEnabled(e)) return false;
         // Variable-bound entries are condition-gated by the matcher; a stale
         // alwaysSend=true on them (e.g. clobbered by an old bundle import)
-        // must not drop a legitimately triggered entry here.
-        if ((e.alwaysSend || isStandbyOn(e, toggledEntries, world.loreUiBindings)) && !isVariableBoundEntry(e)) return false;
+        // must not drop a legitimately triggered entry here. An always-send
+        // entry held by a drawn "depends" link arrives here the same way.
+        if ((e.alwaysSend || isStandbyOn(e, toggledEntries, world.loreUiBindings)) && !isVariableBoundEntry(e) && !gated?.(e)) return false;
         if (e.section === "chat-history" || e.section === "post-history") return false;
         if (e.role === "example" || e.role === "greeting") return false;
         return true;
-      })
-      .sort(entrySort);
+      }));
 
     if (systemTriggered.length === 0) return [];
 
@@ -784,9 +798,8 @@ export class PromptBuilder {
     preCollected?: WorldEntry[]
   ): ChatMessage[] {
     const entries = preCollected ?? this.collectEntries(world, matchedEntries, userPrompts, toggledEntries, state);
-    const exampleEntries = entries
-      .filter((e) => e.role === "example")
-      .sort(entrySort);
+    const exampleEntries = promptOrder(entries
+      .filter((e) => e.role === "example"));
 
     if (exampleEntries.length === 0) return [];
 
@@ -894,9 +907,11 @@ export class PromptBuilder {
     maxTokens?: number,
     pinnedPrefix?: number,
     pinnedSuffix?: number,
-    modelId?: string
+    modelId?: string,
+    /** Separate ceiling on the trimmable history alone ("story memory"); see buildMessageHistoryAsync. */
+    maxHistoryTokens?: number,
   ): ChatMessage[] {
-    const steps = this.messageHistorySteps(messages, maxTokens, pinnedPrefix, pinnedSuffix, modelId);
+    const steps = this.messageHistorySteps(messages, maxTokens, pinnedPrefix, pinnedSuffix, modelId, maxHistoryTokens);
     let step = steps.next();
     while (!step.done) step = steps.next();
     return step.value;
@@ -1023,6 +1038,7 @@ export class PromptBuilder {
       return e.enabled;
     };
 
+    const gated = linkGate(world);
     const alwaysSend = world.entries.filter(
       (e) =>
         isEnabled(e) &&
@@ -1033,6 +1049,9 @@ export class PromptBuilder {
         // (bundle import used to do this) bypasses its conditions every turn
         // — mirror of lorebook-matcher.ts's alwaysSend bucket check.
         !isVariableBoundEntry(e) &&
+        // Same for an entry held by a drawn "depends" link: the matcher
+        // decides it, from whether its target was sent this turn.
+        !gated?.(e) &&
         e.role !== "greeting"
     );
 
@@ -1112,13 +1131,12 @@ export class PromptBuilder {
     parts.push(...getDirectivesForPosition("before_char"));
 
     // Collect system-presets entries (not chat-history, post-history, or greeting/example roles)
-    const systemEntries = entries
+    const systemEntries = promptOrder(entries
       .filter((e) => {
         if (e.section === "chat-history" || e.section === "post-history") return false;
         if (e.role === "greeting" || e.role === "example") return false;
         return true;
-      })
-      .sort(entrySort);
+      }));
 
     for (const entry of systemEntries) {
       parts.push(this.interpolate(entry.content, world, state));

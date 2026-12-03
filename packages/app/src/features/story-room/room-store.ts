@@ -193,6 +193,17 @@ export async function sendRoomNow(sessionId: string | undefined): Promise<void> 
   }
 }
 
+/** 人不够也开始: the host stops waiting for the card's minimum; rounds then go as they would with everyone here. */
+export async function startRoomAnyway(sessionId: string | undefined): Promise<void> {
+  const room = openRoomFor(sessionId);
+  if (!room) return;
+  try {
+    await storyRoomApi.start(room.code);
+  } catch {
+    feedback.error(i18n.t("common:storyRoom.updateFailed"));
+  }
+}
+
 /** The round stopped at the spending limit: the host raises it one step and the round goes. */
 export async function raiseRoomCapAndSend(sessionId: string | undefined, to: number | null): Promise<void> {
   const room = openRoomFor(sessionId);

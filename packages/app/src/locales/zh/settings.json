@@ -180,7 +180,12 @@
         "quests": "任务",
         "cards": "读写你的卡",
         "profile": "昵称"
-      }
+      },
+      "lastUsed": "最近使用 {{date}}",
+      "accountToken": "账号令牌 · 所有卡",
+      "cardTokenFor": "单卡令牌 · {{card}}",
+      "revoke": "作废",
+      "developerLink": "游戏接入：给游戏写角色，或把 Yumina 接进你的游戏 →"
     },
     "validation": {
       "usernameMinLength": "用户名至少需要 3 个字符",
@@ -305,7 +310,9 @@
       "library": "库",
       "libraryDesc": "你收藏的世界的更新和状态变更。",
       "community": "社区",
-      "communityDesc": "你的论坛帖子的回复、点赞和奖励。"
+      "communityDesc": "你的论坛帖子的回复、点赞和奖励。",
+      "games": "联机对局",
+      "gamesDesc": "你不在桌前时轮到你了，或游戏里提到了你。"
     }
   },
   "display": {
@@ -319,6 +326,7 @@
       "title": "剧情插图",
       "description": "回复下方会有「画出这一幕」按钮。",
       "auto": "每条回复自动画插图",
+      "autoDesc": "每条回复写完，自动按内容画一张图，不用再点「画出这一幕」。每张和手动画一样计费。",
       "free": "还能免费画 {{count}} 张，之后每张 {{price}} 蘑菇币",
       "price": "每张 {{price}} 蘑菇币",
       "unlimited": "包含在你的套餐里",
@@ -439,6 +447,10 @@
     "halloween": {
       "title": "节日装饰",
       "description": "万圣节期间 Mushies 和 Logo 换上节日装扮，偶尔飞过一只小蝙蝠。卡片自己的画面不受影响。"
+    },
+    "thanksgiving": {
+      "title": "节日装饰",
+      "description": "感恩节期间 Logo 旁边站一只小火鸡，页面多一层暖暖的烛光，蘑菇币也换上节日装扮。卡片自己的画面不受影响。"
     }
   },
   "wallpaper": {

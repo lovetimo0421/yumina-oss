@@ -155,7 +155,9 @@ export function FloatingEditor({ container, anchor, onClose, width = FLOATING_WI
       role={dialog ? "dialog" : undefined}
       aria-label={dialog ? label : undefined}
       tabIndex={dialog ? -1 : undefined}
-      className={`nowheel flex flex-col overflow-hidden rounded-xl border border-white/[0.09] bg-[#131118] shadow-[0_18px_50px_rgba(0,0,0,0.55)] ${dialog ? "relative h-full min-h-0 w-full max-w-[840px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-400/50" : "absolute left-0 top-0 z-40"}`}
+      // The desk's glass, and the section pages' own dress inside (styles/studio-sections.css): it was a
+      // slab of near-black with the site's old fields in it, the one dark box on a board of glass.
+      className={`studio-section-surface nowheel flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[rgba(22,23,31,0.82)] shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_24px_60px_-18px_rgba(0,0,0,0.85)] backdrop-blur-2xl ${dialog ? "relative h-full min-h-0 w-full max-w-[840px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-amber-400/50" : "absolute left-0 top-0 z-40"}`}
       style={dialog ? undefined : { width }}
       onWheel={(event) => event.stopPropagation()}
     >

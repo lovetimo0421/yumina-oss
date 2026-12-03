@@ -1,5 +1,6 @@
 import type { AiGenerationConfig, CompletionResponseFormat, ImageCompletionMessage, SideCompletionWorldbookIds } from "@yumina/shared";
 import { kimiRepetitionOverride } from "@/lib/kimi-repetition";
+import { reasoningEffortForModel } from "@/features/local-model/thinking";
 
 export interface SideCompletionParams {
   messages: ImageCompletionMessage[];
@@ -43,7 +44,7 @@ export function buildSideCompletionRequest(params: SideCompletionParams, prefere
       presencePenalty: preferences.presencePenalty,
       topK: preferences.topK,
       minP: preferences.minP,
-      reasoningEffort: preferences.reasoningEffort,
+      reasoningEffort: preferences.reasoningEffort === undefined ? undefined : reasoningEffortForModel(model, preferences.reasoningEffort),
       streaming: preferences.streaming,
       ...(preferences.repetitionPenalty !== undefined && kimiRepetitionOverride(model ?? "", preferences.repetitionPenalty)),
     } }),

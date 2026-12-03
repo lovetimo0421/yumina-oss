@@ -30,8 +30,8 @@ export function BuildHandoff({ proposal, worldId, conversationId, available, onB
   if (!proposal || !key || !available) return null;
   return (
     <>
-      <button type="button" onClick={() => setOpenKey(key)} className="flex items-center gap-1.5 py-2 text-xs text-primary hover:underline">
-        {t("studio.aiChat.mode.reviewBuild")}<ArrowRight className="h-3 w-3" aria-hidden="true" />
+      <button type="button" onClick={() => setOpenKey(key)} className="sa-btn sa-turn self-start">
+        {t("studio.aiChat.mode.reviewBuild")}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
       <Dialog open={open} onOpenChange={value => setOpenKey(value ? key : null)}>
         <DialogContent mobileSheet hideClose className="gap-0 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:max-w-sm">

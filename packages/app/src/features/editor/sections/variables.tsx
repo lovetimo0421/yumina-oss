@@ -15,6 +15,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { NumberInput } from "@/components/ui/number-input";
 import { DebouncedInput, DebouncedTextarea } from "../components/debounced-field";
+import { PhoneDetailHead, PhoneFoldRow, PhonePrimary } from "../components/phone-chrome";
 import { OpeningValuesMatrix } from "../components/opening-values-matrix";
 import { VariableActivationEditor } from "../components/variable-activation-editor";
 import { VariableIdEditor, VariableNameReferenceHint } from "../components/variable-id-editor";
@@ -134,6 +135,8 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
   const [expandedJsonId, setExpandedJsonId] = useState<string | null>(null);
   // Whether the "Technical information" <details> is open (see below).
   const [technicalOpenFor, setTechnicalOpenFor] = useState<string | null>(null);
+  // On a phone the form is name, type and starting value; the rest opens from one row.
+  const [phoneMoreFor, setPhoneMoreFor] = useState<string | null>(null);
   const selectVariable = (idx: number | null) =>
     setSelectedId(idx === null ? null : useEditorStore.getState().worldDraft.variables[idx]?.id ?? null);
   const greetingCount = worldDraft.entries.filter((e) => e.role === "greeting").length;
@@ -174,28 +177,69 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
     return record ?? null;
   }, [selected, worldDraft.installedBundles, worldDraft.rootComponent]);
   const preciseOwned = selected ? isContinuityOwned(worldDraft, selected) : false;
+  const phoneMore = !!selected && phoneMoreFor === selected.id;
+  /** A phone's row, second line: "Number · 0–100 · precise". */
+  const phoneMeta = (v: Variable): string => {
+    const parts: string[] = [t(`variables.types.${v.type}` as any)];
+    if (v.type === "number") {
+      if (v.min !== undefined && v.max !== undefined) parts.push(`${v.min}–${v.max}`);
+      else if (v.min !== undefined) parts.push(`≥ ${v.min}`);
+      else if (v.max !== undefined) parts.push(`≤ ${v.max}`);
+      else parts.push(t("phone.startsAt", { value: String(v.defaultValue ?? 0) }));
+    } else if (v.type === "boolean") {
+      parts.push(v.defaultValue ? t("variables.booleanTrue") : t("variables.booleanFalse"));
+    } else if (v.type === "string" && typeof v.defaultValue === "string" && v.defaultValue.trim()) {
+      parts.push(v.defaultValue.trim().slice(0, 24));
+    }
+    if (isContinuityOwned(worldDraft, v)) parts.push(t("variables.badges.precise"));
+    else if (v.aiAccess === "read" || v.aiAccess === "none") parts.push(t(`variables.badges.${v.aiAccess}` as any));
+    if (v.activation && v.activation.mode !== "always") parts.push(t(`variables.badges.${v.activation.mode}` as any));
+    return parts.join(" · ");
+  };
   useEditorFocus("variable", selected?.id, worldDraft);
+
+  // The form's Delete: in its title row on a wide screen, behind ⋯ on a phone.
+  const deleteButton = (
+    <TwoTapDeleteButton
+      onConfirm={() => {
+        if (owningApp) removeInstalledBundle(owningApp.installId);
+        else {
+          const at = useEditorStore.getState().worldDraft.variables.findIndex((v) => v.id === selectedVarId);
+          if (at >= 0) removeVariableAt(at);
+        }
+        const vars =
+          useEditorStore.getState().worldDraft.variables;
+        selectVariable(vars.length > 0 ? 0 : null);
+      }}
+      className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+      armedChildren={<><Trash2 className="h-4 w-4" /> {t("twoTapConfirm")}</>}
+    >
+      <Trash2 className="h-4 w-4" /> {t("variables.delete")}
+    </TwoTapDeleteButton>
+  );
 
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
       {/* Header (full editor only) */}
       {!compact && (
-        <div className="shrink-0 border-b border-border bg-card px-6 py-4">
+        <div className="studio-phone-list-only shrink-0 border-b border-border bg-card px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-xl">
               <h1 className="text-[22px] font-bold tracking-tight text-foreground">
                 {t("variables.title")}
               </h1>
-              <a href={DOCS_URLS.variables} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("variables.learnMore")}</a>
+              <a href={DOCS_URLS.variables} target="_blank" rel="noopener noreferrer" className="studio-phone-guide mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("variables.learnMore")}</a>
             </div>
             <div className="relative">
+              <PhonePrimary>
               <button
                 onClick={addNew}
                 data-tour="vars-add"
-                className="flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+                className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
               >
                 <Plus className="h-3.5 w-3.5" /> {t("variables.addVariable")}
               </button>
+              </PhonePrimary>
             </div>
           </div>
         </div>
@@ -203,7 +247,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
 
       {/* View toggle — per-variable editing vs the per-opening initial-value matrix */}
       {showOpeningsToggle && (
-        <div className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-4 py-2">
+        <div className="studio-phone-list-only flex shrink-0 items-center gap-1 border-b border-border bg-card px-4 py-2">
           {(["list", "openings"] as const).map((mode) => (
             <button
               key={mode}
@@ -236,13 +280,15 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
           {compact && (
             <div className="mb-3 flex items-center justify-end">
               <div className="relative">
+                <PhonePrimary>
                 <button
                   onClick={addNew}
                   data-tour="vars-add"
-                  className="flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  className="studio-sec-primary flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                 >
                   <Plus className="h-3 w-3" /> {t("variables.add")}
                 </button>
+                </PhonePrimary>
               </div>
             </div>
           )}
@@ -281,16 +327,16 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                     key={idx}
                     onClick={() => selectVariable(idx)}
                     className={cn(
-                      "flex items-center justify-between rounded-xl p-4 text-left transition-all",
+                      "studio-phone-list-row flex items-center justify-between rounded-xl p-4 text-left transition-all",
                       isActive
                         ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_15px_hsl(var(--primary)/0.08)]"
                         : "border border-transparent hover:bg-accent"
                     )}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <div
                         className={cn(
-                          "flex h-6 w-6 items-center justify-center rounded-lg border font-mono text-xs font-bold",
+                          "flex h-6 w-6 items-center justify-center rounded-lg border font-mono text-xs font-bold max-md:hidden",
                           isActive ? indicator.activeColors : indicator.colors
                         )}
                       >
@@ -298,23 +344,25 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                       </div>
                       <span
                         className={cn(
-                          "text-sm font-bold",
+                          "text-sm font-bold max-md:min-w-0 max-md:truncate",
                           isActive ? "text-primary" : "text-foreground"
                         )}
                       >
                         {v.name || t("variables.unnamed")}
+                        {/* A phone's row: the name, and one quiet line of what it is. */}
+                        <span className="studio-phone-row-meta md:hidden">{phoneMeta(v)}</span>
                       </span>
                       {isContinuityOwned(worldDraft, v) ? (
-                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground max-md:hidden">
                           {t("variables.badges.precise")}
                         </span>
                       ) : (v.aiAccess === "read" || v.aiAccess === "none") && (
-                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground max-md:hidden">
                           {t(`variables.badges.${v.aiAccess}` as any)}
                         </span>
                       )}
                       {v.activation && v.activation.mode !== "always" && (
-                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground max-md:hidden">
                           {t(`variables.badges.${v.activation.mode}` as any)}
                         </span>
                       )}
@@ -322,6 +370,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                     {isActive && (
                       <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.8)]" />
                     )}
+                    <ChevronRight className="studio-phone-row-chevron md:hidden" />
                   </button>
                 );
               })}
@@ -335,31 +384,24 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
           clampedIdx === null && "hidden @[640px]:flex"
         )}>
           {selected && clampedIdx !== null ? (
+            <>
+            <PhoneDetailHead
+              key={selected.id}
+              title={selected.name || t("variables.unnamed")}
+              onBack={() => selectVariable(null)}
+              backLabel={t("variables.back")}
+              actions={() => deleteButton}
+            />
             <div className="p-4 @[900px]:p-6">
               <button
                 onClick={() => selectVariable(null)}
-                className="mb-4 flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground @[640px]:hidden"
+                className="mb-4 flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground max-md:hidden @[640px]:hidden"
               >
                 <ArrowLeft className="h-4 w-4" /> {t("variables.back")}
               </button>
-              <div className="mb-5 flex max-w-3xl items-center justify-between">
+              <div className="mb-5 flex max-w-3xl items-center justify-between max-md:hidden">
                 <h2 className="text-xl font-bold text-foreground">{t("variables.editVariable")}</h2>
-                <TwoTapDeleteButton
-                  onConfirm={() => {
-                    if (owningApp) removeInstalledBundle(owningApp.installId);
-                    else {
-                      const at = useEditorStore.getState().worldDraft.variables.findIndex((v) => v.id === selectedVarId);
-                      if (at >= 0) removeVariableAt(at);
-                    }
-                    const vars =
-                      useEditorStore.getState().worldDraft.variables;
-                    selectVariable(vars.length > 0 ? 0 : null);
-                  }}
-                  className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
-                  armedChildren={<><Trash2 className="h-4 w-4" /> {t("twoTapConfirm")}</>}
-                >
-                  <Trash2 className="h-4 w-4" /> {t("variables.delete")}
-                </TwoTapDeleteButton>
+                {deleteButton}
               </div>
               {owningApp && (
                 <p className="-mt-3 mb-5 max-w-3xl text-xs leading-relaxed text-muted-foreground">
@@ -370,9 +412,9 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 </p>
               )}
 
-              <div className={cn("max-w-3xl space-y-8", expandedJsonId === selected.id && selected.type === "json" && "[&>div:not([data-json-default])]:hidden")} data-tour="vars-form">
+              <div className={cn("max-w-3xl space-y-8 max-md:flex max-md:flex-col max-md:gap-7 max-md:space-y-0 max-md:[&>*]:order-4", expandedJsonId === selected.id && selected.type === "json" && "[&>div:not([data-json-default])]:hidden")} data-tour="vars-form">
                 {/* Name */}
-                <div className="space-y-3">
+                <div className="space-y-3 max-md:!order-1">
                   <label className="text-sm font-bold text-foreground">
                     {t("variables.displayName")}
                   </label>
@@ -387,7 +429,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* Type */}
-                <div className="space-y-3">
+                <div className="space-y-3 max-md:!order-1">
                   <label className="text-sm font-bold text-foreground">{t("variables.type")}</label>
                   <Select
                     value={selected.type}
@@ -403,7 +445,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* Default value */}
-                <div data-json-default className="space-y-3">
+                <div data-json-default className="space-y-3 max-md:!order-1">
                   <label className="text-sm font-bold text-foreground">
                     {t("variables.defaultValue")}
                   </label>
@@ -451,8 +493,15 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                   )}
                 </div>
 
+                <PhoneFoldRow
+                  className="max-md:!order-3"
+                  label={t("phone.more")}
+                  open={phoneMore}
+                  onToggle={() => setPhoneMoreFor(phoneMore ? null : selected.id)}
+                />
+
                 {/* Activation — when this variable is "in play" */}
-                <div role="group" className="space-y-3 border-t border-border/60 pt-5" aria-label={t("variables.activationLabel")}>
+                <div role="group" className={cn("space-y-3 border-t border-border/60 pt-5", !phoneMore && "max-md:hidden")} aria-label={t("variables.activationLabel")}>
                   <h3 className="text-sm font-semibold text-foreground">{t("variables.activationLabel")}</h3>
                   <VariableActivationEditor key={selected.id} variable={selected} variables={conditionVars} greetings={greetings}
                     onChange={(updates) => updateSelected(updates)} />
@@ -460,7 +509,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
 
                 {/* Number-specific: min/max */}
                 {selected.type === "number" && (
-                  <div className="grid grid-cols-2 gap-6">
+                  <div className={cn("grid grid-cols-2 gap-6", !phoneMore && "max-md:hidden")}>
                     <div className="space-y-3">
                       <label className="text-sm font-bold text-foreground">{t("variables.min")}</label>
                       <NumberInput
@@ -491,7 +540,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 {/* String-specific: the fixed set of values it may take. Not
                     adding any = the AI writes it freely, as before. */}
                 {selected.type === "string" && (
-                  <div className="space-y-3">
+                  <div className={cn("space-y-3", !phoneMore && "max-md:hidden")}>
                     <label className="flex items-center gap-1 text-sm font-bold text-foreground">{t("variables.optionsLabel")}<InfoTip text={t("variables.optionsHint")} /></label>
                     <OptionsEditor
                       key={selected.id}
@@ -509,11 +558,13 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 {(selected.type === "number" ||
                   selected.type === "boolean" ||
                   (selected.type === "string" && (selected.options?.length ?? 0) > 0)) && (
-                  <PreciseTrackingEditor key={selected.id} variable={selected} onChange={(u) => updateSelected(u)} />
+                  <div className={cn(!phoneMore && "max-md:hidden")}>
+                    <PreciseTrackingEditor key={selected.id} variable={selected} onChange={(u) => updateSelected(u)} />
+                  </div>
                 )}
 
-                {/* Behavior Rules */}
-                <div className="space-y-3">
+                {/* Behavior Rules: how the AI changes it. On a phone it follows the starting value. */}
+                <div className="space-y-3 max-md:!order-2">
                   <label className="flex items-center gap-1 text-sm font-bold text-foreground">
                     {t("variables.behaviorRules")}
                     <InfoTip text={t("variables.behaviorRulesHint")} />
@@ -537,7 +588,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
 
                 {/* Module membership — inactive worldbook gates the variable */}
                 {(worldDraft.worldbooks?.length ?? 0) > 0 && (
-                  <div className="space-y-2">
+                  <div className={cn("space-y-2", !phoneMore && "max-md:hidden")}>
                     <label className="flex items-center gap-1 text-sm font-bold text-foreground">
                       {t("variables.worldbookLabel")}
                       <InfoTip text={t("variables.worldbookHint")} />
@@ -559,7 +610,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
 
                 {/* AI access — what the AI may do with this variable. Last on
                     purpose: most authors never change it. */}
-                <div className="space-y-3 border-t border-border/60 pt-5">
+                <div className={cn("space-y-3 border-t border-border/60 pt-5", !phoneMore && "max-md:hidden")}>
                   <label className="flex items-center gap-1 text-sm font-bold text-foreground">
                     {t("variables.aiAccessLabel")}
                     <InfoTip
@@ -590,7 +641,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
 
                 <details
                   key={`technical-${clampedIdx}`}
-                  className="group/technical rounded-xl border border-border/60"
+                  className={cn("group/technical rounded-xl border border-border/60", !phoneMore && "max-md:hidden")}
                   onToggle={(e) => setTechnicalOpenFor(e.currentTarget.open ? selected.id : null)}
                 >
                   <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -619,6 +670,7 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                 <div className="pb-12" />
               </div>
             </div>
+            </>
           ) : conditionVars.length > 0 ? (
             // The list on the left already says when there are none.
             <div className="flex flex-1 flex-col items-center justify-center pb-20 text-center opacity-50">

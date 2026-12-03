@@ -1,11 +1,11 @@
 import { ConnectAiDialog } from "./components/connect-ai-dialog";
-import { ConnectAiButton } from "./components/connect-ai-button";
 import { CollabBar } from "@/features/collab/collab-bar";
+import { ConnectAiButton } from "./components/connect-ai-button";
 import { VariantTranslateBanner } from "@/features/editor/variant-translate-banner";
 import { VariantTabBar } from "@/features/editor/variant-tab-bar";
 import { changeReviewTitle } from "./components/change-review";
 import { StudioChangeReviewPanel } from "./components/studio-change-review-panel";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useRouter } from "@tanstack/react-router";
 import {
@@ -14,16 +14,25 @@ import {
   History,
   GraduationCap,
   BookOpen,
-  MoreVertical,
+  MoreHorizontal,
   Download,
   Upload,
-  Workflow,
   Smartphone,
-  Sparkles,
   Square,
+  Plug,
   SlidersHorizontal,
   Undo2,
   Redo2,
+  List,
+  MessageCircle,
+  MessageSquare,
+  Variable as VariableIcon,
+  Zap,
+  Boxes,
+  PanelsTopLeft,
+  Music,
+  Image as ImageIcon,
+  FileUp,
 } from "lucide-react";
 import { LEARNING_OPEN_EVENT } from "./learn/learning-catalog";
 import { feedback } from "@/lib/feedback";
@@ -35,6 +44,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { navigateBackSafely } from "@/lib/safe-back";
 import { generatedInterfaceUnsaved, useEditorStore } from "@/stores/editor";
@@ -47,6 +59,7 @@ import { PublishChecklist } from "./publish-checklist";
 import { markPlaytested } from "./lib/playtested";
 import { MobileStudioShell } from "./mobile-studio-shell";
 import { rememberEditorChoice } from "@/features/editor/lib/editor-mode";
+import { VisualSurfaceSwitch } from "@/features/editor/visual-surface-switch";
 import { setCardEditorMode } from "@/features/editor/lib/card-editor-mode";
 import { isScreenFirst } from "@/lib/editor-surface";
 import { BlueprintStage } from "./blueprint-stage";
@@ -65,9 +78,11 @@ import "dockview-react/dist/styles/dockview.css";
 import "./studio-theme.css";
 import { captureHubEvent } from "@/lib/analytics";
 import { ownsTypingUndo } from "./lib/text-entry-target";
-import { STUDIO_OPEN_AI_CHANGES_EVENT, STUDIO_OPEN_VERSIONS_EVENT, stepBack } from "./lib/studio-back";
+import { STUDIO_OPEN_AI_CHANGES_EVENT, STUDIO_OPEN_PANEL_EVENT, STUDIO_OPEN_VERSIONS_EVENT, STUDIO_PLAY_EVENT, stepBack } from "./lib/studio-back";
 import { SaveStatus } from "@/features/editor/save-status";
 import { TemplateBlanksChip } from "./components/template-blanks-chip";
+import { useBodyClass } from "./lib/body-class";
+import { useStudioDialogTags } from "./lib/dialog-scope";
 
 function useIsMobileStudio() {
   const [isMobile, setIsMobile] = useState(() => {
@@ -95,10 +110,30 @@ export interface GuestStudioExits {
   onLeaveCanvas: () => void;
 }
 
+/** ⋮ → full lists: the stage's whole-page editors, opened by id. */
+const FULL_LISTS = [
+  { id: "first-message", titleKey: "studio.panels.firstMessage", icon: MessageCircle },
+  { id: "lorebook", titleKey: "studio.panels.lorebook", icon: BookOpen },
+  { id: "variables", titleKey: "studio.panels.variables", icon: VariableIcon },
+  { id: "rules", titleKey: "studio.panels.behaviors", icon: Zap },
+  { id: "modules", titleKey: "studio.panels.modules", icon: Boxes },
+  { id: "components", titleKey: "studio.panels.interfaceCode", icon: PanelsTopLeft },
+  { id: "audio", titleKey: "studio.panels.audio", icon: Music },
+  { id: "scene-images", titleKey: "studio.panels.sceneImages", icon: ImageIcon },
+] as const;
+
 export function StudioShell({ guest }: { guest?: GuestStudioExits } = {}) {
   const isMobileStudio = useIsMobileStudio();
+  // The phone studio has its own board (MobileBoard). The full desktop canvas
+  // stays one ⋮ entry away on a phone, and comes back to the phone pages.
+  const [mobileCanvas, setMobileCanvas] = useState(false);
   useStreamBaseProbe();
-  return <LearningWorkspaceProvider>{isMobileStudio ? <MobileStudioShell guest={guest} /> : <StudioDesktopShell guest={guest} />}<StudioLearningCenter /></LearningWorkspaceProvider>;
+  return <LearningWorkspaceProvider canvasOnPhone={isMobileStudio && mobileCanvas}>
+    {isMobileStudio && !mobileCanvas
+      ? <MobileStudioShell guest={guest} onOpenCanvas={() => setMobileCanvas(true)} />
+      : <StudioDesktopShell guest={guest} onReturnToPhone={isMobileStudio ? () => setMobileCanvas(false) : undefined} />}
+    <StudioLearningCenter />
+  </LearningWorkspaceProvider>;
 }
 
 /**
@@ -139,8 +174,10 @@ function useCanvasTakesTheWindow() {
   }, []);
 }
 
-function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
+function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExits; onReturnToPhone?: () => void }) {
   useCanvasTakesTheWindow();
+  useBodyClass("in-studio");
+  useStudioDialogTags();
   const { t } = useTranslation("editor");
   const { t: tc } = useTranslation("common");
   const { t: tLearning } = useTranslation("learning");
@@ -152,8 +189,6 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
   const cardStatus = useEditorStore(s => s.worldStatus);
   const canPublishCard = !cardAccess || cardAccess.role === "owner" || (cardAccess.canPublish && cardStatus === "published");
   const ownsCard = !cardAccess || cardAccess.role === "owner";
-  // A viewer (or an admin inspecting) has nothing to save, so no "saved" either.
-  const viewOnly = useEditorStore(s => s.readOnlyInspect);
   const router = useRouter();
   const worldDraft = useEditorStore(s => s.worldDraft);
   const serverWorldId = useEditorStore(s => s.serverWorldId);
@@ -171,6 +206,8 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
   const setMode = useStudioStore(s => s.setMode);
   const stagePage = useStudioStore(s => s.stagePage);
   const setStagePage = useStudioStore(s => s.setStagePage);
+  // Handed up by the stage, which owns whether the assistant is open.
+  const stageAssistant = useStudioStore(s => s.stageAssistant);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const { features } = useEdition();
   const [showImportModal, setShowImportModal] = useState(false);
@@ -204,6 +241,21 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
     },
     [t],
   );
+
+  // The 画布 switch, off: the classic (完整) editor. Taken away on 11/19 as
+  // "the canvas is the editor"; creators who build in the classic editor
+  // found themselves locked out of it (Discord, 11/22), so it is back.
+  const leaveVisualSurface = useCallback(() => {
+    if (guest) { guest.onLeaveCanvas(); return; }
+    // Remembered before navigating, or /edit reads "visual" and sends them
+    // straight back to the canvas they just left.
+    rememberEditorChoice(serverWorldId, "classic");
+    if (serverWorldId) {
+      void router.navigate({ to: "/app/worlds/$worldId/edit", params: { worldId: serverWorldId } });
+    } else {
+      navigateBackSafely(router.history, "/app/library");
+    }
+  }, [serverWorldId, router, guest]);
 
   // 简单模式 in the ⋮ menu: the same /edit route, which renders the simple editor
   // once this card's mode says so. The field goes into the draft too, so the
@@ -276,6 +328,22 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
   }, []);
 
   const isPlaytest = mode === "playtest";
+  const pageBeforePlay = useRef<"blueprint" | "frontend" | "generation" | null>(null);
+  const togglePlay = useCallback(() => {
+    // Playtesting needs a saved card, which a guest cannot have yet.
+    if (guest && !isPlaytest) { requireAuth("create worlds"); return; }
+    // The card runs under the Player interface tab; stopping goes back to the page it was started from.
+    if (isPlaytest) { setStagePage(pageBeforePlay.current ?? (isScreenFirst() ? "frontend" : "blueprint")); pageBeforePlay.current = null; }
+    else { pageBeforePlay.current = useStudioStore.getState().stagePage; setStagePage("frontend"); }
+    handleModeSwitch(isPlaytest ? "edit" : "playtest");
+  }, [guest, isPlaytest, requireAuth, setStagePage, handleModeSwitch]);
+  // The side preview's click: start playing (never stops a playtest).
+  useEffect(() => {
+    const play = () => { if (!isPlaytest) togglePlay(); };
+    window.addEventListener(STUDIO_PLAY_EVENT, play);
+    return () => window.removeEventListener(STUDIO_PLAY_EVENT, play);
+  }, [isPlaytest, togglePlay]);
+
 
   return (
     <div className="studio-desk flex h-full min-h-0 w-full flex-col overflow-hidden overscroll-none bg-background">
@@ -285,17 +353,24 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
         // covers it: hidden behind a fullscreen layer but still focusable is
         // how a keyboard ends up somewhere the eye cannot follow.
         data-studio-topbar=""
+        // Left, centre, right as a grid (styles/studio-topbar.css): the page tabs sit in the middle
+        // when there is room and move over, never on top, when there is not; on a tablet they take
+        // a row of their own. The phone's canvas keeps its scrolling row.
+        data-bar-grid={onReturnToPhone ? undefined : ""}
         className={cn(
-          "flex shrink-0 items-center gap-2 whitespace-nowrap border-b px-3 py-2 transition-colors duration-200",
+          "relative flex shrink-0 items-center gap-2 whitespace-nowrap border-b px-3 py-2.5 transition-colors duration-200",
+          onReturnToPhone && "overflow-x-auto [&>*]:shrink-0",
           isPlaytest
-            ? "border-emerald-500/40 bg-emerald-950/10"
-            : "border-border"
+            ? "border-transparent"
+            : "border-transparent"
         )}
       >
+        <div data-bar-left="" className="flex min-w-0 items-center gap-2">
         {/* LEFT: Navigation. The site's rail is gone on the canvas, so its
             mark comes along: one click home to Discover (the library where
             the edition has no hub). */}
-        <Link
+        {/* On a wide screen the arrow is the one way out (two marks side by side read as two exits). */}
+        {onReturnToPhone && <Link
           to={features.hub ? HOSTED_ROUTES.hub : "/app/library"}
           preload="intent"
           aria-label={features.hub ? tc("nav.discover") : tc("nav.library")}
@@ -304,7 +379,10 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
           className="hover-surface flex shrink-0 items-center rounded-lg p-1"
         >
           <img src="/logo.png" alt="" className="h-6 w-6 object-contain" />
-        </Link>
+        </Link>}
+        {onReturnToPhone && <button type="button" onClick={onReturnToPhone} data-mobile-canvas-return className="flex min-h-10 items-center gap-1.5 rounded-lg border border-border px-2 text-xs">
+          <Smartphone className="h-4 w-4" />{t("studio.mobile.phoneEditor")}
+        </button>}
         <button
           onClick={() => {
             // One step back: a page over the board closes first (see
@@ -332,12 +410,10 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        {/* No 画布 switch: on a computer the canvas is the editor (a block
-            opens its own form with a click), so there is nothing to leave to. */}
         {/* As wide as the name, so the language chip sits right after it; a
             hidden copy of the text sets the width (an input cannot). */}
         <span className="inline-grid min-w-[96px] max-w-[300px] shrink">
-          <span aria-hidden className="invisible col-start-1 row-start-1 overflow-hidden whitespace-pre px-2 py-1 text-sm font-medium">{(worldDraft.name || t("shell.untitledWorld", { defaultValue: "Untitled World" })) + " "}</span>
+          <span aria-hidden className="invisible col-start-1 row-start-1 overflow-hidden whitespace-pre px-2 py-1 text-[15px] font-semibold">{(worldDraft.name || t("shell.untitledWorld", { defaultValue: "Untitled World" })) + " "}</span>
           <input
             type="text"
             data-onboarding="name"
@@ -351,13 +427,10 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
             placeholder={t("shell.untitledWorld", { defaultValue: "Untitled World" })}
             title={t("shell.namePlaceholder")}
             readOnly={readOnlyInspect}
-            className="col-start-1 row-start-1 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-medium text-foreground placeholder:text-muted-foreground/50 transition-colors hover:border-border/70 focus:border-border focus:bg-background/40 focus:outline-none"
+            className="col-start-1 row-start-1 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold text-foreground placeholder:text-muted-foreground/50 transition-colors hover:border-border/70 focus:border-border focus:bg-background/40 focus:outline-none"
           />
         </span>
 
-        {/* Variants — the same menu as the full editor's bar: switch, add a
-            language, rename, delete, set the primary. */}
-        <VariantTabBar header readOnly={readOnlyInspect} destination="/app/studio/$worldId" />
 
         {/* The card's own controls, beside its name: whether it is saved, a
             step back or forward, and its menu (history, help, packs). They
@@ -366,10 +439,12 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
         <div className="ml-1 flex shrink-0 items-center gap-0.5">
             {/* Saved / saving / offline: the card saves itself. Counts a
                 tidied canvas too (`layoutDirty`). */}
-            {!viewOnly && <SaveStatus onSave={handleSave} iconOnly data-onboarding="save" />}
+            {!readOnlyInspect && <SaveStatus onSave={handleSave} iconOnly data-onboarding="save" />}
             {/* The keys work everywhere, but a creator who has never heard of
-                them needs to see that a step can be taken back. */}
-            {!readOnlyInspect && !isPlaytest && <>
+                them needs to see that a step can be taken back. A playtest
+                sits beside a live board, so they stay; over a phone-sized
+                frame it covers the board, so they go. */}
+            {!readOnlyInspect && !(isPlaytest && onReturnToPhone) && (stagePage !== "blueprint" || !!onReturnToPhone) && <>
               <button type="button" onClick={() => useEditorStore.getState().undo()} disabled={!canUndo} data-studio-undo
                 className="hover-surface rounded-lg p-1.5 text-muted-foreground disabled:pointer-events-none disabled:opacity-30" title={t("studio.undo")} aria-label={t("studio.undo")}>
                 <Undo2 className="h-3.5 w-3.5" />
@@ -379,14 +454,143 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
                 <Redo2 className="h-3.5 w-3.5" />
               </button>
             </>}
+        </div>
+        {/* 画布, on. The simple and 完整 editors carry the same pill in the
+            same place, off; turning it off here goes to 完整. */}
+        <div className="relative shrink-0">
+          <VisualSurfaceSwitch on onToggle={leaveVisualSurface} />
+        </div>
+        {/* Variants — the same menu as the full editor's bar: switch, add a
+            language, rename, delete, set the primary. */}
+        <VariantTabBar header readOnly={readOnlyInspect} destination="/app/studio/$worldId" />
+        </div>
+
+        {onReturnToPhone && <div className="flex-1" />}
+
+        {/* CENTER: the big switch — which part of the card you are working
+            on. Running the card is not one of them: 试玩 stands with 保存 and
+            发布 on the right. The guide lives in the canvas's own row: it
+            teaches the page, it is not a page. */}
+          <div data-bar-center="" className="flex shrink-0 items-center gap-2">
+            <div role="tablist" className="flex items-center gap-1">
+              {([
+                ["blueprint", "studio.stage.tabBlueprint", undefined],
+                ["frontend", "studio.stage.tabFrontend", "player-page"],
+                // The Atelier is a tab again (owner, 11/25): in ⋯ its video, voice, music and 3D went unfound;
+                // the board's Make is only the quick picture.
+                ...(features.imageGeneration ? [["generation", "studio.stage.tabGeneration", "generation"] as const] : []),
+              ] as const).map(([page, label, onboarding]) => {
+                // A playtest runs under the Player interface tab; the board is a tab away while it runs.
+                const on = page === "generation" ? stagePage === "generation" && !isPlaytest
+                  : isPlaytest ? (page === "blueprint") === (stagePage === "blueprint") : stagePage === page;
+                return (
+                  <button
+                    key={page}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    data-stage-page={page}
+                    data-onboarding={onboarding}
+                    onClick={() => { if (page === "generation" && isPlaytest) handleModeSwitch("edit"); setStagePage(page); }}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13.5px] transition-colors duration-200",
+                      on ? "bg-white/[0.08] font-semibold text-foreground" : "font-medium text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {t(label)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+        {onReturnToPhone && <div className="flex-1" />}
+
+        {/* RIGHT: who works on the card (outside AIs, people), then shipping
+            it. Only the publish control is outlined: one strong thing. */}
+        <div data-bar-right="" className="flex shrink-0 items-center gap-1.5">
+          {/* Finding things on the board (search, the list of modules): the board's, but looked for up
+              here. Its container is narrow on purpose, so the tools stay marks. */}
+          {!onReturnToPhone && <div data-studio-toolbar-host="" className="@container flex w-[5.5rem] items-center justify-end overflow-visible" />}
+          {/* 连接你的 AI: marks, no words. The bar was a dozen words wide
+              before the newcomer found 试玩, so this adds none; it also says
+              which AI is signed in and when one is writing to this card.
+              Connecting an outside AI is the author's call (it acts as them).
+              Kept in the bar (owner, 11/22): it is how people find MCP. */}
+          {/* Who works on the card with you, outside AIs and people, as one soft group. */}
+          {/* A guest has no one to invite and no AI to connect: no empty pill. */}
+          {!guest && <div data-studio-people className="flex h-9 items-center gap-1 rounded-full bg-white/[0.05] px-1.5 [&_button]:!border-transparent [&_button]:!bg-transparent">
+            {serverWorldId && !readOnlyInspect && ownsCard && <ConnectAiButton onOpen={() => setOutsideAiOpen(true)} refreshKey={outsideAiOpen} />}
+            <CollabBar />
+          </div>}
+          <TemplateBlanksChip />
+          {/* What making things here is paid with, and only that: mushies. The other balances are not
+              spent on this page. */}
+          {!guest && !onReturnToPhone && features.imageGeneration && <MushieBalance />}
+          <div className="ml-1.5 flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5 [&_button]:!rounded-full [&_button]:!border-transparent">
+
+
+          {/* 试玩: running the card, beside saving and publishing it. */}
+          <button
+            type="button"
+            onClick={togglePlay}
+            data-onboarding="playtest-switch"
+            aria-pressed={isPlaytest}
+            // Its word steps out on a narrower bar: the name stays for hover and screen readers.
+            title={t(isPlaytest ? "studio.stopPlay" : "studio.play")}
+            aria-label={t(isPlaytest ? "studio.stopPlay" : "studio.play")}
+            className={cn(
+              "flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition-colors duration-200",
+              // Plain and solid, as a transport button is: a filled mark and the word. Green only while it runs.
+              isPlaytest
+                ? "bg-emerald-500/15 text-emerald-300"
+                : "text-foreground hover:bg-white/[0.08]",
+            )}
+          >
+            {isPlaytest ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
+            <span data-bar-label="play">{t(isPlaytest ? "studio.stopPlay" : "studio.play")}</span>
+          </button>
+          {/* Publish + review state in one control — the only review entry point
+              in Studio. Green "Publish update" when live & clean; otherwise the
+              button shows the state (not live / changes to submit / in review /
+              rejected) and opens a popover with the matching action. */}
+          {!readOnlyInspect && canPublishCard && features.publishing && (
+            <span data-learn="publish" className="contents"><ReviewStateControl onPublish={handlePublishClick} size="sm" disabled={saving || !serverWorldId} draftExtra={(close) => <PublishChecklist onDone={close} />} /></span>
+          )}
+          {!readOnlyInspect && ownsCard && !features.publishing && (
+            <ExportCardMenu worldId={serverWorldId} size="sm" disabled={saving || !serverWorldId} />
+          )}
+          </div>
+          {/* The creation assistant, open or put away, from the bar (AERO:
+              every Studio door one tap from the board). It was a button in
+              the board's own row (only while away) and another on the
+              player's screen; this is the one switch now. The
+              column's own close still puts it away. Not while playing: a
+              playtest has one place to type (blueprint-stage). */}
+          {stageAssistant && !isPlaytest && (
+            <button
+              type="button"
+              onClick={stageAssistant.toggle}
+              aria-pressed={stageAssistant.open}
+              data-studio-assistant-toggle=""
+              title={t("studio.panels.aiAssistant")}
+              aria-label={t("studio.panels.aiAssistant")}
+              className={cn(
+                "ml-1 flex h-8 w-8 items-center justify-center rounded-full transition-colors",
+                stageAssistant.open ? "bg-white/[0.1] text-foreground" : "text-muted-foreground hover:bg-white/[0.07] hover:text-foreground",
+              )}
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+          )}
             {/* More actions: bundle import/export (hosted-only), 简单模式 */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
-                  className="hover-surface rounded-lg p-1.5 text-muted-foreground"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   title={t("studio.moreActions")}
                 >
-                  <MoreVertical className="h-3.5 w-3.5" />
+                  <MoreHorizontal className="h-4 w-4" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -397,6 +601,24 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
                   <History className="h-3.5 w-3.5 text-muted-foreground" />
                   {t("studio.versionHistory")}
                 </DropdownMenuItem>
+                {/* The same things the board shows, as whole-page lists for
+                    bulk work (folders, imports): opened only by someone looking. */}
+                {!onReturnToPhone && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="text-xs gap-2" data-studio-full-lists="">
+                      <List className="h-3.5 w-3.5 text-muted-foreground" />
+                      {t("studio.workspace.fullLists")}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-52">
+                      {FULL_LISTS.map(({ id, titleKey, icon: Icon }) => (
+                        <DropdownMenuItem key={id} onClick={() => window.dispatchEvent(new CustomEvent(STUDIO_OPEN_PANEL_EVENT, { detail: id }))} className="text-xs gap-2">
+                          <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+                          {t(titleKey as never)}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 {/* The lessons, beside the written guide: they had a toolbar slot of their own on every visit. */}
                 <DropdownMenuItem onClick={() => window.dispatchEvent(new Event(LEARNING_OPEN_EVENT))} className="text-xs gap-2" data-learning="help">
                   <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
@@ -424,6 +646,26 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
                     )}
                   </>
                 )}
+                {/* On an upright tablet the bar has no room for the outside-AI link: it waits here. */}
+                {serverWorldId && ownsCard && !readOnlyInspect && !onReturnToPhone && (
+                  <DropdownMenuItem data-bar-narrow-only="" onClick={() => setOutsideAiOpen(true)} className="text-xs gap-2">
+                    <Plug className="h-3.5 w-3.5 text-muted-foreground" />
+                    {t("studio.connectAi.menu")}
+                  </DropdownMenuItem>
+                )}
+                {serverWorldId && ownsCard && !readOnlyInspect && !onReturnToPhone && !isPlaytest && (
+                  <DropdownMenuItem
+                    data-studio-import-json=""
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent(STUDIO_OPEN_PANEL_EVENT, { detail: "overview" }));
+                      window.setTimeout(() => document.querySelector("[data-import-json]")?.scrollIntoView({ block: "center", behavior: "smooth" }), 400);
+                    }}
+                    className="text-xs gap-2"
+                  >
+                    <FileUp className="h-3.5 w-3.5 text-muted-foreground" />
+                    {t("overview.importJson")}
+                  </DropdownMenuItem>
+                )}
                 {features.bundles && serverWorldId && <DropdownMenuSeparator />}
                 {serverWorldId && (
                   <DropdownMenuItem onClick={leaveToSimple} className="text-xs gap-2" data-editor-menu-mode="simple">
@@ -433,93 +675,9 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-        </div>
-
-        <div className="flex-1" />
-
-        {/* CENTER: the big switch — which part of the card you are working
-            on. Running the card is not one of them: 试玩 stands with 保存 and
-            发布 on the right. The guide lives in the canvas's own row: it
-            teaches the page, it is not a page. */}
-          <div className="flex shrink-0 items-center gap-2">
-            <div role="tablist" className="flex items-center rounded-lg border border-border bg-muted/50 p-0.5">
-              {([
-                ["blueprint", Workflow, "studio.stage.tabBlueprint", undefined],
-                ["frontend", Smartphone, "studio.stage.tabFrontend", "player-page"],
-                ["generation", Sparkles, "studio.stage.tabGeneration", "generation"],
-              ] as const).map(([page, Icon, label, onboarding]) => {
-                if (page === "generation" && !features.imageGeneration) return null;
-                // A playtest runs beside the canvas, so the canvas is the page.
-                const on = isPlaytest ? page === "blueprint" : stagePage === page;
-                return (
-                  <button
-                    key={page}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    data-stage-page={page}
-                    data-onboarding={onboarding}
-                    onClick={() => { if (isPlaytest && page !== "blueprint") handleModeSwitch("edit"); setStagePage(page); }}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all duration-200",
-                      on ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    {t(label)}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-        <div className="flex-1" />
-
-        {/* RIGHT: who works on the card (outside AIs, people), then shipping
-            it. Only the publish control is outlined: one strong thing. */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* 连接你的 AI: marks, no words. The bar was a dozen words wide
-              before the newcomer found 试玩, so this adds none; it also says
-              which AI is signed in and when one is writing to this card.
-              Connecting an outside AI is the author's call (it acts as them). */}
-          {serverWorldId && !readOnlyInspect && ownsCard && <ConnectAiButton onOpen={() => setOutsideAiOpen(true)} refreshKey={outsideAiOpen} />}
-          <CollabBar />
-          <span aria-hidden className="mx-1.5 h-5 w-px bg-border/70" />
-          <TemplateBlanksChip />
-
-
-          {/* 试玩: running the card, beside saving and publishing it. */}
-          <button
-            type="button"
-            onClick={() => {
-              // Playtesting needs a saved card, which a guest cannot have yet.
-              if (guest && !isPlaytest) { requireAuth("create worlds"); return; }
-              setStagePage(isPlaytest && isScreenFirst() ? "frontend" : "blueprint"); handleModeSwitch(isPlaytest ? "edit" : "playtest");
-            }}
-            data-onboarding="playtest-switch"
-            aria-pressed={isPlaytest}
-            className={cn(
-              "flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors duration-200",
-              isPlaytest
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "text-emerald-300/90 hover:bg-emerald-500/10 hover:text-emerald-300",
-            )}
-          >
-            {isPlaytest ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3" />}
-            {t(isPlaytest ? "studio.stopPlay" : "studio.play")}
-          </button>
-          {/* Publish + review state in one control — the only review entry point
-              in Studio. Green "Publish update" when live & clean; otherwise the
-              button shows the state (not live / changes to submit / in review /
-              rejected) and opens a popover with the matching action. */}
-          {!readOnlyInspect && canPublishCard && features.publishing && (
-            <span data-learn="publish" className="contents"><ReviewStateControl onPublish={handlePublishClick} size="sm" disabled={saving || !serverWorldId} draftExtra={(close) => <PublishChecklist onDone={close} />} /></span>
-          )}
-          {!readOnlyInspect && ownsCard && !features.publishing && (
-            <ExportCardMenu worldId={serverWorldId} size="sm" disabled={saving || !serverWorldId} />
-          )}
-          {/* The balance, as on the rest of the site: the site's bar is not shown here. */}
-          {!guest && <span className="ml-1"><CreditIndicator /></span>}
+          {/* No balance here: the bar is about this card. The Atelier shows
+              it where pictures and sound are bought, and the assistant says
+              what each turn cost. */}
         </div>
       </div>
 
@@ -527,7 +685,7 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
 
       {/* The workstation: the stage (canvas floor + floating docks) by
           default, classic dockview panels one toggle away. */}
-      <BlueprintStage renderReviewPanel={renderReviewPanel} />
+      <BlueprintStage compact={!!onReturnToPhone} renderReviewPanel={renderReviewPanel} />
 
       {/* Bundle modals */}
       {showBundleCreator && (
@@ -570,4 +728,9 @@ function StudioDesktopShell({ guest }: { guest?: GuestStudioExits }) {
       </Suspense>
     </div>
   );
+}
+
+/** The mushie balance, as a quiet number in the bar (the coloured pill was the loudest thing in it); it opens the wallet. */
+function MushieBalance() {
+  return <span data-studio-mushies className="ml-0.5 inline-flex"><CreditIndicator quiet /></span>;
 }

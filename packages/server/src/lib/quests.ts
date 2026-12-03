@@ -46,7 +46,7 @@
  * counted from play_sessions → messages, which is complete, and aggregated
  * ACROSS a world's sessions — reopening a save must not reset progress.
  */
-import { and, eq, gt, gte, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, gte, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { getCheckInWindow } from "./check-ins.js";
 import {
@@ -270,7 +270,11 @@ async function turnsPerWorld(
         // disagree about what counts as playing, and a creator clears the
         // 10-turn daily and the 50-turn weekly inside their own draft.
         eq(playSessions.ephemeral, false),
-        eq(messages.role, "user"),
+        // A turn is the player's row, or, when they sent only a note for the AI
+        // (「给 AI 的话」 with an empty message), the reply that carries it: such
+        // a turn has no user row, and a player who plays that way never cleared
+        // the 10-turn daily (a player's report, 11/30).
+        or(eq(messages.role, "user"), and(eq(messages.role, "assistant"), isNotNull(messages.playerNote))),
         gte(messages.createdAt, from),
         lt(messages.createdAt, to),
       ))
@@ -478,7 +482,7 @@ export async function questBonusUsedThisCycle(userId: string, periodStart: Date,
     .where(and(
       eq(questClaims.userId, userId),
       gte(questClaims.claimedAt, periodStart),
-      // Event rewards (Halloween pumpkins) share the table but never the budget.
+      // Event rewards (Halloween pumpkins, Thanksgiving pies) share the table but never the budget.
       ne(questClaims.periodKind, "event"),
       sql`${questClaims.questKey} NOT IN (${sql.join(FIXED_QUEST_KEYS.map((k) => sql`${k}`), sql`, `)})`,
     ));

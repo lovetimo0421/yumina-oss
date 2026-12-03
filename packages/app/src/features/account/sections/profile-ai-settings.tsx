@@ -321,7 +321,7 @@ export function ProfileAiSettings({ embedded = false }: { embedded?: boolean } =
                   <button
                     type="button"
                     onClick={() => setConfig("storyMemory", Math.min(16000, storyMemoryMax))}
-                    className="shrink-0 rounded-md bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold/80 transition-colors hover:bg-gold/25 hover:text-gold"
+                    className="relative after:absolute after:inset-x-0 after:content-[''] after:-inset-y-3.5 shrink-0 rounded-md bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold/80 transition-colors hover:bg-gold/25 hover:text-gold"
                   >
                     {t("summary.memoryRecommended", { value: "16,000" })}
                   </button>
@@ -357,7 +357,7 @@ export function ProfileAiSettings({ embedded = false }: { embedded?: boolean } =
               onClick={canSwitchProvider ? requestProviderToggle : undefined}
               disabled={switching}
               aria-disabled={!canSwitchProvider}
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition-all disabled:opacity-60 ${
+              className={`relative after:absolute after:inset-x-0 after:content-[''] after:-inset-y-2.5 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium transition-all disabled:opacity-60 ${
                 canSwitchProvider ? "hover:brightness-110" : "cursor-default"
               } ${
                 provider === "official"
@@ -378,7 +378,7 @@ export function ProfileAiSettings({ embedded = false }: { embedded?: boolean } =
             {!embedded && <button
               type="button"
               onClick={() => navigate({ to: "/app/settings", hash: "ai-config" })}
-              className="flex items-center gap-1 text-[10px] font-medium text-white/30 transition-colors hover:text-white/50"
+              className="relative after:absolute after:inset-x-0 after:content-[''] after:-inset-y-4 flex items-center gap-1 text-[10px] font-medium text-white/30 transition-colors hover:text-white/50"
             >
               <Settings2 className="h-3 w-3" />
               <span>{t("summary.advanced")}</span>

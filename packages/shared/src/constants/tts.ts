@@ -21,15 +21,29 @@ export const TTS_PRICE_USD_PER_UTF8_BYTE = 15 / 1_000_000;
 
 /** The audio studio's 配音 (and its 试一句): Fish Audio Drama 3, which acts bracketed cues like [哽咽] / [whispers]
  *  without reading them out, in the same Fish voices (catalog, designed, cloned). Artificial Analysis speech arena
- *  #7 against S2.1 Pro's #24 (11/2026), and $2 per million UTF-8 bytes on OpenRouter against $15. */
+ *  #7 against S2.1 Pro's #24 (11/2026). */
 export const STUDIO_TTS_MODEL = "fish-audio/drama-3";
 
-/** Per-UTF-8-byte price of each voice model we call (OpenRouter pricing.prompt, checked 2026-11-08). */
+/** Per-UTF-8-byte LIST price of each voice model we call. Drama 3 lists at $50 per million bytes on Fish's own
+ *  pricing page (docs.fish.audio pricing-and-rate-limits, checked 2026-11-26), and OpenRouter passes Fish's price
+ *  through. The $2 carried here from 2026-11-08 billed a fifth of the launch price and a 25th of the list price. */
 export const TTS_MODEL_PRICES: Readonly<Record<string, number>> = {
   [TTS_MODEL]: TTS_PRICE_USD_PER_UTF8_BYTE,
-  [STUDIO_TTS_MODEL]: 2 / 1_000_000,
+  [STUDIO_TTS_MODEL]: 50 / 1_000_000,
 };
-export const ttsPricePerByte = (model: string): number => TTS_MODEL_PRICES[model] ?? TTS_PRICE_USD_PER_UTF8_BYTE;
+
+/** Time-boxed provider promotions. Drama 3 launched at $10 per million bytes (80% off) until 2026-12-01 00:00 PT,
+ *  per Fish's pricing page; an OpenRouter generation record on 2026-11-26 billed 101 bytes at $0.00101. After
+ *  `until` the list price applies without a deploy. */
+export const TTS_PROMO_PRICES: Readonly<Record<string, { perByte: number; until: number }>> = {
+  [STUDIO_TTS_MODEL]: { perByte: 10 / 1_000_000, until: Date.parse("2026-12-01T08:00:00Z") },
+};
+
+export const ttsPricePerByte = (model: string, now: number = Date.now()): number => {
+  const promo = TTS_PROMO_PRICES[model];
+  if (promo && now < promo.until) return promo.perByte;
+  return TTS_MODEL_PRICES[model] ?? TTS_PRICE_USD_PER_UTF8_BYTE;
+};
 
 /** The platform markup on the provider's charge — the same 1.2 every chat
  *  model carries in model_prices. Voice is billed per byte with no price row,
@@ -145,6 +159,10 @@ export function isTtsOptedIn(preferences: unknown): boolean {
   if (!preferences || typeof preferences !== "object") return false;
   return (preferences as Record<string, unknown>).ttsEnabled === true;
 }
+
+/** `preferences[TTS_LIVE_ASKED_PREF] === true`: the player answered the one-time "hear her?" ask on a card whose
+ *  live character has a voice (either way), so it is not asked again. */
+export const TTS_LIVE_ASKED_PREF = "ttsLiveAsked";
 
 /** Most voices a player's pool keeps (the curated catalog plus a few custom ids). */
 export const TTS_VOICE_POOL_MAX = 40;

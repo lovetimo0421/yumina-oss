@@ -50,7 +50,7 @@ export function BulkActionsBar({
       <button
         onClick={onToggle}
         disabled={totalCount === 0}
-        className={cn("flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/[0.09] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30", selectClassName)}
+        className={cn("relative flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-muted-foreground after:absolute after:inset-x-0 after:content-[''] after:-inset-y-2.5 transition-colors hover:bg-white/[0.09] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30", selectClassName)}
       >
         <CheckSquare size={14} strokeWidth={2} />
         {selectLabel ?? t("bulk.select")}

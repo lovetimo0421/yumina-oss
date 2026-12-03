@@ -119,7 +119,7 @@ function groupPrompts(prompts: PanelPrompt[]): { name: string | null; items: Pan
   return out;
 }
 
-/** Mount once per chat surface (message-input does). */
+/** Mount once in the sandbox host so every composer and card settings page can open it. */
 export function PromptsQuickSheet() {
   useStoreVersion();
   const api = useYumina();

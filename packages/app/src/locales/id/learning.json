@@ -66,8 +66,8 @@
     "interface": {
       "title": "Layar pemain",
       "goal": "Apa yang benar-benar dilihat pemain.",
-      "body": "Ini yang dilihat pemain saat bermain, dan tampilannya mengikuti pesan pembukamu saat kamu edit. Ponsel / Desktop di bawah untuk beralih antara keduanya; untuk mengubah tata letak dan warna, klik Edit antarmuka lalu pilih template.",
-      "bodyMobile": "Halaman Layar pemain menampilkan apa yang dilihat pemain saat bermain. Kamu bisa beralih antara ponsel dan desktop di sana; pilih template untuk mengubah tata letak dan warna.",
+      "body": "Ini yang dilihat pemain saat bermain, dan tampilannya mengikuti pesan pembukamu saat kamu edit. Ponsel / Desktop di bawah untuk beralih antara keduanya; untuk mengubah tata letak dan warna, klik Edit antarmuka lalu pilih template. Saat membuat navigasi, Studio menambahkan tombol Pengaturan di layar permainan yang langsung membuka panel bersama. Minta Studio membuat tombol atau halaman khusus jika kamu menginginkannya.",
+      "bodyMobile": "Halaman Layar pemain menampilkan apa yang dilihat pemain saat bermain. Kamu bisa beralih antara ponsel dan desktop di sana; pilih template untuk mengubah tata letak dan warna. Saat membuat navigasi, Studio menambahkan tombol Pengaturan di layar permainan yang langsung membuka panel bersama. Minta Studio membuat tombol atau halaman khusus jika kamu menginginkannya.",
       "beats": {
         "pages": {
           "title": "Beri kartumu sebuah layar",
@@ -277,7 +277,7 @@
       "title": "Cara bergerak di kanvas",
       "goal": "Geser, zoom, cari sesuatu.",
       "body": "Kanvas adalah seluruh kartumu; setiap blok berisi satu jenis konten. Klik satu baris untuk memilihnya, lalu klik lagi atau pakai panahnya untuk membuka pengaturan di bawahnya. Ganti namanya di header. Audio dan Konteks juga terbuka di sini. Klik dua kali baris konten untuk membuka editor lengkapnya; tahan Ctrl lalu klik atau seret kotak untuk memilih beberapa sekaligus.",
-      "bodyMobile": "Di ponsel, papannya sama: geser dengan satu jari, cubit untuk zoom. Ketuk blok mana pun untuk membuka halamannya; tombol kembali membawamu ke posisi yang sama. Pojok kiri atas untuk menambah sesuatu dan mencari skenariomu.",
+      "bodyMobile": "Di ponsel, papannya sama: geser dengan satu jari, cubit untuk zoom. Ketuk blok mana pun untuk membuka halamannya; tombol kembali membawamu ke posisi yang sama. ＋ di bawah untuk menambah sesuatu; ⋯ di atas berisi pencarian dan lainnya.",
       "beats": {
         "fit": {
           "title": "Lihat semuanya",

@@ -21,7 +21,7 @@ import type {
 import { nextBundleColorKey } from "@/lib/entry-constants";
 import { remapBundleAssets, remapSettings, remapVariableIdsInCode, writeSettingValue, type MergeBundleOptions } from "@/lib/bundle-install";
 export type { MergeBundleOptions, VariableConflictChoice } from "@/lib/bundle-install";
-import { syncMessageRulesEntry, nextBackgroundId, COVER_BACKGROUND_URL, migrateWorldDefinition, deriveSectionDefaults, deriveSectionDefaultsForEntry, officialPresetsFor, customUIToRootFiles, normalizeFolders, mergeWorldDefinition, mergeWorldValue, diffWorld, applyWorldChanges, rebaseWorldDetailed, annotateChangeBase, writeTextField, isWorldChangeList, deepEqual, WORLD_ROW_COLLECTIONS, type WorldEdit, type WorldMergeConflict, remapReactionReferences, applyGraphEdit, compileUiDoc, buildUiTheme, getUiTemplate, getUiPageTemplate, insertPageTemplate, fitTextBox, refreshConfirmSummary, carryOpeningChain, detectUiTemplate, withPreciseTrackingDefault, suggestedContinuityDelta, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions, PromptBuilder, UNPLACED_WORLDBOOK_ID, revertTurn } from "@yumina/engine";
+import { syncMessageRulesEntry, adoptStockChatDesign, nextBackgroundId, COVER_BACKGROUND_URL, migrateWorldDefinition, deriveSectionDefaults, deriveSectionDefaultsForEntry, officialPresetsFor, customUIToRootFiles, normalizeFolders, mergeWorldDefinition, mergeWorldValue, diffWorld, applyWorldChanges, rebaseWorldDetailed, annotateChangeBase, writeTextField, isWorldChangeList, deepEqual, WORLD_ROW_COLLECTIONS, type WorldEdit, type WorldMergeConflict, remapReactionReferences, applyGraphEdit, compileUiDoc, buildUiTheme, getUiTemplate, getUiPageTemplate, insertPageTemplate, fitTextBox, refreshConfirmSummary, carryOpeningChain, detectUiTemplate, withPreciseTrackingDefault, suggestedContinuityDelta, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions, PromptBuilder, UNPLACED_WORLDBOOK_ID, revertTurn, keywordAutoFilePatch, removeLinksTo, remapLinkTargets } from "@yumina/engine";
 import { materializeBehaviors } from "@/features/editor/lib/editable-behaviors";
 import type { OfficialPreset } from "@yumina/engine";
 import { classifyInterface, startingUiDoc } from "@/features/studio/lib/ui-doc-takeover";
@@ -709,6 +709,8 @@ export function mergeBundleIntoWorld(
         ...c,
         variableId: remapVarId(c.variableId),
       })),
+      // A link between two of the pack's entries follows their new ids.
+      ...(Array.isArray(e.links) && e.links.length > 0 ? { links: e.links.map((l) => ({ ...l, to: remapEntryId(l.to) })) } : {}),
     };
     // Don't override greeting entries
     if (base.role === "greeting") return base;
@@ -1402,6 +1404,10 @@ interface EditorState {
    *  word used in the copy's name — passed in because the store has no t(). */
   duplicateEntry: (id: string, copySuffix?: string) => string | null;
   removeEntry: (id: string) => void;
+  /** Entries copied together (a paste, a duplicated selection): a link
+   *  between two originals is pointed at the two copies. `copies` maps each
+   *  original id to its copy's id. */
+  relinkCopies: (copies: Record<string, string>) => void;
   /** Renumber positions for EXACTLY the passed ids (per-section dense, in the
    *  given order); entries not listed keep their current position. */
   reorderEntries: (entryIds: string[]) => void;
@@ -2382,11 +2388,31 @@ function withOpeningStepsRecounted(prev: WorldDefinition, next: WorldDefinition)
 }
 
 
+/** What on the board is the creator's own content: notes and their words and pictures, areas, the
+ *  构思区's boards. Where any of it stands (x, y, size, folded) is not: that is the view. */
+function boardContentKey(layout: import("@yumina/engine").GraphLayout | undefined): string {
+  const notes = (layout?.notes ?? []).map(({ x: _x, y: _y, w: _w, h: _h, collapsed: _c, ...rest }) => rest);
+  return JSON.stringify([notes, layout?.concepts ?? null]);
+}
+
 /** A history snapshot with the board layout it is stepping onto taken from
- *  the draft it leaves: the layout is not part of history (setGraphLayout),
- *  so undo and redo leave frames and sticky notes as they are. */
+ *  the draft it leaves: where blocks and notes stand is not history
+ *  (setGraphLayout), so undo and redo leave them where they are. What the
+ *  creator put on the board (notes, areas, pictures, the 构思区's boards) is:
+ *  those come back from the snapshot, each note where it stands now. */
 function withLayoutOf(snapshot: WorldDefinition, current: WorldDefinition): WorldDefinition {
-  if (current.graphLayout !== undefined) return { ...snapshot, graphLayout: current.graphLayout };
+  if (current.graphLayout !== undefined) {
+    const cur = current.graphLayout;
+    const snap = snapshot.graphLayout;
+    const now = new Map((cur.notes ?? []).map((n) => [n.id, n]));
+    const notes = (snap?.notes ?? []).map((n) => {
+      const c = now.get(n.id);
+      return c ? { ...n, x: c.x, y: c.y, w: c.w, h: c.h, ...(c.collapsed !== undefined ? { collapsed: c.collapsed } : {}) } : n;
+    });
+    const { concepts: _drop, ...rest } = cur;
+    void _drop;
+    return { ...snapshot, graphLayout: { ...rest, notes, ...(snap?.concepts ? { concepts: snap.concepts } : {}) } };
+  }
   if (!("graphLayout" in snapshot)) return snapshot;
   const { graphLayout: _dropped, ...rest } = snapshot;
   void _dropped;
@@ -3462,11 +3488,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...s.worldDraft,
         entries: s.worldDraft.entries.map((e) => {
           if (e.id !== id) return e;
-          const next = { ...e, ...updates };
-          const folderWasSet = Object.prototype.hasOwnProperty.call(updates, "folderId");
+          // Given keywords, an entry files itself under 「提到时才给 AI」 —
+          // here, once, so the canvas, the inspector and the full editor all
+          // agree (keywordAutoFilePatch).
+          const patch = { ...updates, ...keywordAutoFilePatch(e, updates) };
+          const next = { ...e, ...patch };
+          const folderWasSet = Object.prototype.hasOwnProperty.call(patch, "folderId");
           const scopeOrSectionChanged =
-            Object.prototype.hasOwnProperty.call(updates, "worldbookId") ||
-            Object.prototype.hasOwnProperty.call(updates, "section");
+            Object.prototype.hasOwnProperty.call(patch, "worldbookId") ||
+            Object.prototype.hasOwnProperty.call(patch, "section");
 
           if (folderWasSet && next.folderId) {
             const folder = (s.worldDraft.entryFolders ?? []).find((f) => f.id === next.folderId);
@@ -3525,9 +3555,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return newId;
   },
 
+  relinkCopies: (copies) => {
+    const map = new Map(Object.entries(copies));
+    if (map.size < 2) return;
+    set((s) => {
+      const entries = remapLinkTargets(s.worldDraft.entries, map, new Set(map.values()));
+      if (entries === s.worldDraft.entries || entries.every((e, i) => e === s.worldDraft.entries[i])) return s;
+      return commitDraft(s, { ...s.worldDraft, entries });
+    });
+  },
+
   removeEntry: (id) => {
     set((s) => {
-      const filtered = s.worldDraft.entries.filter((e) => e.id !== id);
+      // Links drawn to it go with it: the engine ignores a dangling link,
+      // but the other entry's linked list should not name a ghost.
+      const filtered = removeLinksTo(s.worldDraft.entries.filter((e) => e.id !== id), id);
       const loreUiBindings = normalizeLoreUiBindings(s.worldDraft.loreUiBindings).filter(
         (b) => b.entryId !== id,
       );
@@ -4220,9 +4262,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  setGraphLayout: (layout) =>
+  setGraphLayout: (incoming) =>
     set((s) => {
+      // The board rewrites its layout from positions and notes in many places;
+      // the 构思区 rides along unless a write names it.
+      const prev = s.worldDraft.graphLayout;
+      const layout = {
+        ...incoming,
+        ...(incoming.concepts === undefined && prev?.concepts ? { concepts: prev.concepts } : {}),
+        ...(incoming.conceptZone === undefined && prev?.conceptZone ? { conceptZone: prev.conceptZone } : {}),
+        // So does the card frame's own title: a note or an area write that does not name it kept wiping
+        // a renamed frame. Clearing it names it, as undefined.
+        ...(!("cardTitle" in incoming) && prev?.cardTitle ? { cardTitle: prev.cardTitle } : {}),
+      };
       const newDraft = { ...s.worldDraft, graphLayout: layout };
+      // What the creator put on the board (a note, its words, a picture, an area, a 构思区 board) is a
+      // step Ctrl+Z takes back; moving things is not. The board's own Undo undid an unrelated edit instead.
+      const contentStep = !s.readOnlyInspect && !s.guestMode && s.access?.role !== "viewer" && s._batchDepth === 0
+        && boardContentKey(prev) !== boardContentKey(layout)
+        ? { _past: [...s._past, s.worldDraft].slice(-MAX_HISTORY), _future: [], canUndo: true, canRedo: false }
+        : {};
       // Persist node positions (crash-recovery + server autosave) without adding
       // to undo history — dragging nodes should not pollute the undo stack.
       //
@@ -4235,10 +4294,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (s.readOnlyInspect || s.guestMode) return { worldDraft: newDraft };
       // A board unmounting as the editor closes may still write its layout:
       // keep it in the draft, but do not start timers for an editor that left.
-      if (persistenceDetached) return { worldDraft: newDraft, layoutDirty: true };
+      if (persistenceDetached) return { worldDraft: newDraft, layoutDirty: true, ...contentStep };
       scheduleDraftSave(newDraft, s.serverWorldId);
       if (s.serverWorldId) startServerAutosave({ layoutOnly: !s.isDirty });
-      return { worldDraft: newDraft, layoutDirty: true };
+      return { worldDraft: newDraft, layoutDirty: true, ...contentStep };
     }),
 
   setUiDoc: (incoming, opts) => {
@@ -4250,7 +4309,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const reconciled = reconcileAutoVariables({
         world: s.worldDraft, nextDoc: incoming, pending: s.pendingAutoVariables, keep: opts?.keepAutoVariables,
       });
-      const doc = reconciled.doc;
+      // A card that now places its own chat takes the platform chat's design
+      // with it onto that chat, rather than leaving it on a layer nobody sees.
+      const doc = reconciled.doc ? adoptStockChatDesign(reconciled.doc) : reconciled.doc;
       // 特殊写法 rules are also instructions: the 「界面约定」 entry follows
       // them in the same commit, so an undo takes both back together. Same
       // array back when nothing changed — most edits touch no rule.
@@ -5070,7 +5131,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!id) return; // save failed — saveDraft already surfaced the error
 
     try {
-      const file = new File([blob], "cover.png", { type: "image/png" });
+      // Named for what it is: a picture from the assistant is often a JPEG or
+      // WebP, and the upload refuses a file whose name says otherwise.
+      const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+      const type = head[0] === 0xff && head[1] === 0xd8 ? "image/jpeg"
+        : head[0] === 0x52 && head[1] === 0x49 && head[8] === 0x57 && head[9] === 0x45 ? "image/webp"
+        : head[0] === 0x47 && head[1] === 0x49 ? "image/gif" : "image/png";
+      const ext = type === "image/jpeg" ? "jpg" : type.slice("image/".length);
+      const file = new File([blob], `cover.${ext}`, { type });
       const data = await uploadAssetWithPresignedUrl<{ thumbnailUrl: string; previousUpdatedAt?: string | null; updatedAt?: string }>({
         file,
         preferredType: "image",
@@ -5511,7 +5579,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           // The server tells us whether a material change to this published
           // world was held back from the live card for re-review.
           const body = await res.json().catch(() => ({ data: {} }));
-          const updated = (body as { data?: { pendingEdit?: WorldPendingEditSummary | null; heldForReview?: string[]; supersededReview?: boolean; updatedAt?: string; previousUpdatedAt?: string | null } })?.data ?? {};
+          const updated = (body as { data?: { pendingEdit?: WorldPendingEditSummary | null; heldForReview?: string[]; supersededReview?: boolean; updatedAt?: string; previousUpdatedAt?: string | null; inlineAssets?: { saved?: number } } })?.data ?? {};
           if (!isCurrentSession() || !canApplyServerSnapshot(updated.updatedAt, started, get())) return false;
           dismissSaveError?.();
           const noDriftDuringSave = hasNoDrift();
@@ -5601,6 +5669,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           set({ lastSavedAt: Date.now() });
           saved = true;
           reviewNoticeShown = false;
+          // The server moved files pasted into the card as data URIs into the
+          // library and stored refs in their place. Fetch the card so this
+          // editor holds the refs too: kept here, the pictures would go out
+          // again with the next save. The creator didn't see that happen, so
+          // it is said once.
+          const inlineSaved = Number(updated.inlineAssets?.saved) || 0;
+          if (inlineSaved > 0) {
+            // What was sent is not what the server holds, so neither may
+            // stand as the base the next change set is checked against.
+            serverSyncedBase = null;
+            lastSentRoot = null;
+            set({ _pendingServerRefresh: true });
+            feedback.notice(tr("editor:save.inlineAssetsSaved", "Saved {{count}} embedded images to your assets", { count: inlineSaved }));
+          }
           // Saves from elsewhere that arrived while this one was out: merge
           // them in now (unsaved edits made meanwhile survive the merge).
           if (get()._pendingServerRefresh) {

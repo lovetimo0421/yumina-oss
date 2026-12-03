@@ -89,7 +89,7 @@ test("outside AIs get the Studio's core rules with only the Studio-only parts sw
   const text = outsideCorePrompt();
   assert.doesNotMatch(text, /You are Yumina Studio/);
   assert.match(text, /none of the skills are preloaded for you/);
-  assert.match(text, /generates at once, charges the creator/);
+  assert.match(text, /generates via workbench jobs and costs the creator mushies/);
   assert.match(text, /Ask the creator in your own chat instead/);
   assert.match(text, /<reference-integrity>/);
   assert.match(text, /<error-recovery>/);

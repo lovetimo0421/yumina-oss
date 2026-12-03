@@ -21,6 +21,8 @@ import { db } from "../db/index.js";
 import { assetReferences, worldReviewSubmissions, worlds } from "../db/schema.js";
 import { CARD_TRANSLATE_LANGS, isTruncation, translateCard, type CardLang, type ChatFn, type ChatResult, type TranslateProblem } from "./card-translate.js";
 import { hasVisibleProse } from "./card-translate-tsx.js";
+import { CUSTOM_HEAD, CUSTOM_TAIL, uiDocTexts } from "./card-translate-uidoc.js";
+import { uiDocOwnedFiles } from "./studio-tools/ui-doc-tools.js";
 import { checkBalance, deductCredits, deductCreditsUpToBalance, ensureWallet, refundCredits, STUDIO_AGENT_MARKUP } from "./credit-service.js";
 import { env } from "./env.js";
 import { notify } from "./notify.js";
@@ -305,7 +307,14 @@ export function translatableChars(row: { name: string; description: string | nul
   for (const v of schema.variables ?? []) prose += String(v.description ?? "").length + String(v.behaviorRules ?? "").length;
   if (schema.settings?.greeting && !(schema.entries ?? []).some((e: any) => e.content === schema.settings.greeting)) prose += String(schema.settings.greeting).length;
   let code = 0;
-  for (const f of Object.values(schema.rootComponent?.files ?? {}) as any[]) {
+  // An interface built in the visual editor is translated as its document's texts, and its files are compiled
+  // again from it rather than sent as code.
+  const ui = uiDocTexts(schema.uiDoc);
+  for (const l of ui.leaves) prose += l.text.length;
+  for (const c of ui.custom) if (hasVisibleProse(CUSTOM_HEAD + c.code + CUSTOM_TAIL, sourceLang)) code += c.code.length;
+  const owned = schema.uiDoc && schema.rootComponent?.generatedFrom === "uiDoc" ? uiDocOwnedFiles(schema as any) : new Set<string>();
+  for (const [name, f] of Object.entries(schema.rootComponent?.files ?? {}) as Array<[string, any]>) {
+    if (owned.has(name)) continue;
     const text = typeof f === "string" ? f : f?.content ?? "";
     if (hasVisibleProse(text, sourceLang)) code += text.length;
   }

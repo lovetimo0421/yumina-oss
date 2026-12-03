@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "游玩设置",
+    "shared": "共享面板",
+    "custom": "自定义页面",
+    "page": "设置页面",
+    "create": "创建设置页面",
+    "preview": "预览页面",
+    "hint": "请在试玩中体验实际控件。"
+  },
   "twoTapConfirm": "再点一次确认",
   "shell": {
     "namePlaceholder": "给这张卡起个名字",
     "moreActions": "更多操作",
     "importBundle": "导入资源包",
     "exportBundle": "导出资源包",
+    "exportCard": "导出卡片",
     "enterStudio": "画布",
     "save": "保存",
     "saveTooltip": "保存 (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "保存中…",
     "offline": "离线",
     "offlineTitle": "改动先存在本机，联网后会自动保存",
-    "autosaveTitle": "改动会自动保存"
+    "autosaveTitle": "改动会自动保存",
+    "listSwitch": "列表",
+    "playOwnChat": "在自己的对话里游玩"
   },
   "sections": {
     "firstMessage": "开场白",
@@ -1234,6 +1246,10 @@
     "messageRendererOverwrite": "将替换你当前的消息渲染器",
     "messageRendererNew": "将设置为你的消息渲染器",
     "unrecognizedFileFormat": "无法识别的文件格式",
+    "incompletePack": "这个资源包文件缺少或写错了这些字段：{{fields}}。没有导入任何内容。",
+    "wholeCardFile": "这是一整张卡，不是资源包。导入会替换掉这张卡的全部内容。",
+    "keepThisCard": "保留这张卡",
+    "replaceThisCard": "替换这张卡",
     "failedParseFile": "无法解析文件，请检查 JSON 格式",
     "failedLoadBundleContent": "无法加载资源包内容",
     "unrecognizedBundleFormat": "无法识别的资源包格式",
@@ -1270,7 +1286,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "已生成 · 90 天内有效",
       "connectedTitle": "已连接的 AI",
@@ -1289,7 +1313,15 @@
           "chatgpt": "设置 → Plugins，删掉 yumina，再按上面的步骤加一次。",
           "cursor": "Cursor 设置 → MCP，删掉 yumina，再按上面的步骤加一次。",
           "claudeCode": "输入 /mcp，选 yumina → Re-authenticate（或 Authenticate），在浏览器里点 允许。",
-          "codex": "在终端运行，然后在浏览器里点 允许："
+          "codex": "在终端运行，然后在浏览器里点 允许：",
+          "antigravity": "在 Antigravity 的 MCP 服务器里，对 yumina 点 Authenticate，点允许，再把新的代码贴回去。",
+          "vscode": "运行 MCP: List Servers，选 yumina 卸载，再按上面的步骤加一次。",
+          "geminiCli": "在 gemini 里输入 /mcp auth yumina，然后在浏览器里点允许。",
+          "grok": "在 grok.com/connectors 删掉 Yumina，再按上面的步骤加一次。",
+          "kiro": "在 Kiro 的 MCP 服务器里删掉 yumina，再按上面的步骤加一次。",
+          "windsurf": "在 Customize → MCPs 里删掉 yumina，再按上面的步骤加一次。",
+          "perplexity": "在 Plugins 里删掉 yumina，再按上面的步骤加一次。",
+          "lechat": "在 Connectors 里删掉 yumina，再按上面的步骤加一次。"
         }
       },
       "stage": {
@@ -1315,7 +1347,12 @@
         "addUnder": "加到",
         "inBrowser": "浏览器里点",
         "saveAs": "存成",
-        "inPage": "网页里"
+        "inPage": "网页里",
+        "inApp": "在 {{app}} 里",
+        "orAddTo": "或者加到",
+        "addTo": "加到",
+        "tickThen": "勾选确认框，再点",
+        "inChat": "在对话里点"
       },
       "ui": {
         "settings": "设置",
@@ -1335,9 +1372,24 @@
         "cursor": "没找到 yumina？在 Cursor 设置 → MCP 看它是否亮绿灯，没亮就点它重新登录。",
         "claudeCode": "没找到 yumina？输入 /mcp，选 yumina 重新登录，再发。",
         "deepseek": "没找到 yumina？确认是在放 yumina.yml 的文件夹里运行的命令，再重新启动。",
-        "codex": "没找到 yumina？退出 codex，运行 codex mcp login yumina，再发。"
+        "codex": "没找到 yumina？退出 codex，运行 codex mcp login yumina，再发。",
+        "antigravity": "没找到 yumina？要贴回代码才算登录完成：点允许后复制页面上的代码，贴进 Antigravity 点 Submit，再发。",
+        "vscode": "没找到 yumina？确认对话是 Agent 模式，并在 Configure Tools 里勾上 yumina，再发。",
+        "geminiCli": "没找到 yumina？输入 /mcp 看它是否已连接，没有就运行 /mcp auth yumina，再发。",
+        "grok": "没找到 Yumina？在 grok.com/connectors 确认 Yumina 已连接，新开对话再发。",
+        "kiro": "没找到 yumina？在 Kiro 的 MCP 服务器里确认 yumina 已连接，再发。",
+        "windsurf": "没找到 yumina？在 Customize → MCPs 确认 yumina 已打开并登录，再发。",
+        "perplexity": "没找到 yumina？在 Plugins 里点 yumina 卡片登录并打开，再发。",
+        "lechat": "没找到 yumina？点输入框下方的 Tools，打开 yumina，再发。"
       },
-      "working": "{{name}} 在改"
+      "working": "{{name}} 在改",
+      "more": "更多",
+      "openApp": "打开 {{app}}",
+      "claudeDesktop": "Claude 桌面版里也能用。",
+      "pasteCode": {
+        "title": "最后把代码贴回 Antigravity",
+        "body": "点允许后，页面会显示一串代码。复制它，贴回 Antigravity，不然登录不会完成。"
+      }
     },
     "changeLog": {
       "close": "关闭",
@@ -1430,7 +1482,9 @@
       "sheetDoing": "助手正在改：{{what}}",
       "sheetWorking": "助手正在干活…",
       "sheetReply": "助手回复了",
-      "sheetHint": "上拉看对话"
+      "sheetHint": "上拉看对话",
+      "canvasBeta": "画布 · Beta",
+      "phoneEditor": "手机编辑器"
     },
     "groups": {
       "story": "故事",
@@ -1554,13 +1608,13 @@
       "emptyTitle": "和 Yumina 助手一起，实现你的梦想",
       "thinking": "思考中…",
       "thinkingStep": "第 {{step}} 步",
-      "recovering": "后台继续中",
-      "recoveringDetail": "连接中断，结果出来后会自动显示在这里。",
+      "reconnecting": "正在重新连接…",
+      "reconnected": "已重新连接",
       "disconnectedTitle": "连接中断",
-      "disconnectedBody": "助手可能已经在后台把这次改完了。先重新连接看看，不用重跑。",
+      "disconnectedBody": "助手可能已在后台完成任务。再次运行前，请先查看结果。",
       "disconnectedDeadTitle": "这次任务没能完成",
       "disconnectedDeadBody": "服务器上也没有结果，卡没有被改动。可以直接重发。",
-      "reconnect": "重新连接",
+      "checkResult": "查看结果",
       "resend": "重新发送",
       "resendCharges": "重新发送会再扣一次",
       "stop": "停止",
@@ -1634,7 +1688,11 @@
         "pausedStorageNote": "素材存储空间不足，请清理素材后继续。",
         "pausedUnavailableNote": "生图服务暂时不可用，已完成的图片已保存。",
         "pausedGenericNote": "任务暂时暂停，已完成的图片已保存。稍后继续。",
-        "budgetNote": "今天的生图额度用完了，额度恢复后自动继续。"
+        "budgetNote": "今天的生图额度用完了，额度恢复后自动继续。",
+        "board": "放进构思区",
+        "withReference": "带参考图",
+        "go": "画 {{count}} 张 · {{amount}}",
+        "seeBoard": "在构思区看"
       },
       "backgroundCompleted": "创作助手做完了。",
       "backgroundNeedsAction": "创作助手在等你确认。",
@@ -1679,6 +1737,7 @@
       "rateUp": "有帮助",
       "rateDown": "没帮上",
       "turnTypical": "通常每次 {{low}}–{{high}} 蘑菇币",
+      "turnTypicalShort": "{{low}}–{{high}} 蘑菇币",
       "turnTypicalHint": "最近两周用这个模型的运行：一半不超过 {{low}}，九成不超过 {{high}}。一次回复至少约 {{floor}}。",
       "conversationSpend": "本对话已用 {{count}}",
       "turnCost": "本轮 {{count}} 蘑菇币",
@@ -1701,7 +1760,17 @@
         "label": "联网搜索",
         "hint": "助手可以上网查资料（每次搜索约 8 蘑菇币，读网页免费）"
       },
-      "suggestLoreFill": "帮我把整张卡写出来（名字、简介、角色、开场白都要）。我的点子是："
+      "suggestLoreFill": "帮我把整张卡写出来（名字、简介、角色、开场白都要）。我的点子是：",
+      "mediaRetry": "再试一次",
+      "title": "创作助手",
+      "newChat": "新对话",
+      "emptyDesc": "说你想做什么，它直接动手改这张卡。",
+      "suggestLore": "说一句点子，整张卡帮你写好",
+      "suggestVariables": "加一个好感度，显示在玩家的画面上",
+      "suggestBehaviors": "让开场白更有画面感，最后留个口子让玩家接话",
+      "suggestPolish": "帮我再加两个配角，各有自己的想法",
+      "suggestTranslate": "把这张卡整张翻成中文，名字和简介也一起",
+      "suggestReview": "帮我看一遍这张卡，挑出最该改的三处直接改好"
     },
     "sidebar": {
       "title": "侧边栏",
@@ -1740,6 +1809,7 @@
       "untitled": "未命名",
       "restart": "重新开始试玩",
       "bootError": "试玩启动失败",
+      "notYours": "这张卡现在打不开：它可能属于你的另一个账号，或者你已经不能编辑它了。",
       "retry": "重试",
       "viewModeGroup": "预览设备",
       "viewDesktop": "电脑预览",
@@ -1896,7 +1966,8 @@
         "uiKnobGroups": "样式旋钮组",
         "uiDoc": "玩家界面",
         "other": "内容",
-        "note": "便签"
+        "note": "便签",
+        "concept": "概念板"
       },
       "tool": {
         "write_entry": "写词条",
@@ -1938,7 +2009,8 @@
         "web_search": "搜索网页",
         "read_web_page": "读网页",
         "screenshot_ui": "看画面",
-        "list_loras": "查看 LoRA"
+        "list_loras": "查看 LoRA",
+        "sketch_concept": "画概念板"
       },
       "field": {
         "name": "名称",
@@ -2014,6 +2086,8 @@
     },
     "job": {
       "askByKey": "大约 {{minutes}} 分钟 · 用你自己的 key",
+      "askFree": "几秒就好 · 免费",
+      "askFirstFree": "大约 {{minutes}} 分钟 · 首个免费",
       "startMessage": "开始",
       "ask": "大约 {{minutes}} 分钟 · {{mushies}} 蘑菇币",
       "askRange": "大约 {{minutes}} 分钟 · 约 {{low}}–{{high}} 蘑菇币",
@@ -2578,6 +2652,7 @@
         "send-message": "替玩家说一句",
         "set-variable": "改变量",
         "switch-greeting": "切换开场白",
+        "open-play-settings": "游玩设置",
         "go-page": "跳到页面",
         "toast": "弹出提示",
         "run-behavior": "让一条行为生效",
@@ -2956,6 +3031,7 @@
         "inner-thought": "心里话揭开",
         "scene-banner": "场景横幅",
         "choice-buttons": "选项按钮",
+        "choices-block": "选项块（标题|行动）",
         "speaker-label": "说话人标签",
         "special-card": "特别消息卡片",
         "hide-meta": "隐藏备注",
@@ -3739,11 +3815,76 @@
         "left": "刚离开",
         "aiCame": "来了",
         "aiWent": "走了"
+      },
+      "tab": {
+        "values": "数值",
+        "fired": "触发",
+        "log": "记录",
+        "lore": "设定"
+      },
+      "turnN": "第 {{n}} 回合",
+      "firedEmpty": "发一句话，看哪些行为会触发",
+      "firedNoChange": "没改数值",
+      "noVars": "还没有数值，在画布上加一个",
+      "rulesOpen": "行为：触发了 {{fired}} 条，共 {{n}} 条 ›",
+      "lore": {
+        "sent": "发了 · {{n}}",
+        "unsent": "没发 · {{n}}",
+        "empty": "发一句话，看哪些设定发给了 AI",
+        "none": "还没有设定，在画布上加一条",
+        "open": "设定：发了 {{sent}} 条，没发 {{unsent}} 条 ›",
+        "tag": {
+          "always": "每回合",
+          "switchedOn": "行为打开",
+          "slot": "界面",
+          "keyword": "关键词",
+          "condition": "条件",
+          "link": "链接",
+          "matched": "对上了",
+          "off": "关着",
+          "playerOnly": "只给玩家",
+          "situation": "情境",
+          "standby": "待命",
+          "budget": "超预算"
+        },
+        "said": "说到了「{{k}}」",
+        "via": "「{{via}}」里有「{{k}}」",
+        "with": "跟着「{{name}}」一起发",
+        "closed": "「{{name}}」没开",
+        "own": "留给「{{name}}」的 AI 自己用",
+        "standby": "等行为打开它",
+        "waits": "要等「{{name}}」先发",
+        "nobody": "没人说到：{{k}}",
+        "second": "说到了「{{k}}」，但第二组关键词没对上",
+        "budget": "对上了，但设定预算用完了",
+        "slotOn": "界面上的开关开着",
+        "slotOff": "界面上的开关关着",
+        "before": "放在「{{name}}」前面"
+      },
+      "condNow": "{{c}}（现在 {{now}}）",
+      "firedSession": "这次试玩触发过 · {{n}}",
+      "firedNone": "还没有行为，在画布上加一个",
+      "logEmpty": "发一句话，这里按回合记下变化",
+      "values": {
+        "set": "改",
+        "still": "这次试玩里还没变过",
+        "locate": "在画布上找到它"
       }
     },
     "blanks": {
       "left": "还差 {{count}} 项",
       "title": "还差：{{items}}"
+    },
+    "listDock": {
+      "title": "清单",
+      "pin": "钉住"
+    },
+    "dock": {
+      "maximize": "放大",
+      "restore": "还原"
+    },
+    "glance": {
+      "title": "预览"
     }
   },
   "quickCreate": {
@@ -3996,6 +4137,7 @@
     "coverRefreshFailed": "封面已上传，但编辑器刷新失败。请重新打开作品后再调整裁剪。",
     "agentMergedConflictsNotice": "已合并，保留了你的版本",
     "mergedSavedToast": "已合并他处改动并保存",
+    "inlineAssetsSaved": "已把 {{count}} 张内嵌图片存进素材库",
     "saveNow": "立即保存"
   },
   "review": {
@@ -4512,8 +4654,10 @@
       "saveFailed": "保存失败，请重试",
       "expired": "这个声音已失效，请重新生成",
       "unavailable": "AI 设计音色暂时不可用",
-      "busy": "请求太多，稍后再试"
-    }
+      "busy": "请求太多，稍后再试",
+      "describing": "正在写描述…"
+    },
+    "clone": "克隆声音"
   },
   "bundleCounts": {
     "entries_other": "{{count}} 个词条",
@@ -4564,7 +4708,16 @@
     "notes": {
       "fold": "折起来",
       "unstick": "取下来",
-      "stuckTo": "贴在 {{count}} 样东西上"
+      "stuckTo": "贴在 {{count}} 样东西上",
+      "asPortrait": "用作立绘",
+      "asPortraitOf": "用作{{name}}的立绘",
+      "asScene": "放进场景图",
+      "asCover": "用作封面",
+      "drawMore": "照这张再画",
+      "drawMoreAsk": "照这张再画几版，",
+      "takeOff": "取下",
+      "prompt": "提示词",
+      "picture": "图片"
     },
     "replyRules": {
       "hide": "藏起来",
@@ -5112,6 +5265,7 @@
       "historyLimitCard": "与整卡一致",
       "triggerQuiet": "安静一会儿后",
       "afterWho": "「{{name}}」回复之后",
+      "afterCard": "卡片自己的 AI 回复之后",
       "afterPick": "选一个回复玩家的 AI",
       "triggerAfter": "某个 AI 回复之后",
       "quietSeconds": "没人说话",
@@ -5249,14 +5403,16 @@
       "varInternalHint": "对 AI 隐藏，也不出现在行为的选择器里。给卡自己留着的值。",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "允许会话内编辑",
-      "allowLiveCanonHint": "打开后，装了 Lore Shift 的玩家能在自己那一局改你允许改的设定和变量。你的原卡不变。",
+      "allowLiveCanonHint": "打开后，玩家可以在「+」里的 Lore Shift 改你允许的设定和变量，只影响他们自己那一局。你的原卡不变。",
       "allowLiveCanonAdditions": "允许新增会话设定",
       "allowLiveCanonAdditionsHint": "打开后，这些玩家还能在自己那一局加新设定，比如新角色。优先级低于你写的设定。",
+      "allowLiveCanonAllState": "允许玩家改所有变量",
+      "allowLiveCanonAllStateHint": "「只给引擎用」的除外。只影响玩家自己那一局。",
       "liveCanonSaveFailed": "没能保存 Lore Shift 设置，请重试。",
       "liveCanonEntryEditable": "允许玩家在会话中编辑这条设定",
-      "liveCanonEntryEditableHint": "装了 Lore Shift 的玩家能在自己那一局改这条设定的正文。发送方式、触发条件和原卡不变。",
-      "liveCanonVariableEditable": "允许玩家在会话中修改这个值",
-      "liveCanonVariableEditableHint": "装了 Lore Shift 的玩家能在自己那一局改这个值，比如把金币改成 999。下一回合生效。",
+      "liveCanonEntryEditableHint": "玩家可以在 Lore Shift 里改这条设定的内容，只影响自己那一局。发送方式和你的原卡都不变。",
+      "liveCanonVariableEditable": "允许玩家改这个变量",
+      "liveCanonVariableEditableHint": "玩家可以在 Lore Shift 里改它，只影响自己那一局，比如把金币改成 999。下一回合生效。",
       "noVariables": "这张卡还没有变量可以拿来停。",
       "reachesPrompt": "它什么时候会被 AI 读到",
       "belonging": "它归谁",
@@ -5355,7 +5511,9 @@
       "previewCode": "另有 {{count}} 处界面代码自己拼上下文",
       "summaryCostShort": "每次更新通常不到 1 蘑菇币",
       "conditionsWiredHint": "把变量连到这条词条上可再加一个，点连线可修改。",
-      "noSeeded": "默认值"
+      "noSeeded": "默认值",
+      "keywordAdd": "输入词后按回车",
+      "keywordRemove": "去掉「{{word}}」"
     },
     "addModule": "情境",
     "addVariable": "变量",
@@ -5437,7 +5595,14 @@
       "inspectWire": "查看这根线",
       "shareAll": "所有情境共通",
       "onlyIn": "只在「{{name}}」",
-      "add": "加东西"
+      "add": "加东西",
+      "alwaysSend": "一直发给 AI",
+      "on": "开",
+      "off": "关",
+      "alwaysSendGated": "什么时候发由它的条件决定",
+      "addPicture": "添加图片",
+      "makeHere": "在这里生成图片",
+      "addArea": "新建区域"
     },
     "live": {
       "badge": "实时",
@@ -5472,8 +5637,8 @@
     "wires": {
       "lit": "连线",
       "all": "显示全部关系线",
-      "litHint": "指到哪一行就显示它的连线。点击可常驻显示全部。",
-      "allHint": "正在显示全部连线。点击改回悬停显示。"
+      "litHint": "只显示你自己连的线。点击显示全部关系线。",
+      "allHint": "正在显示全部连线。点击改回只显示你连的线。"
     },
     "block": {
       "collapse": "收起",
@@ -5885,7 +6050,8 @@
       "deliveryFrontend": "由界面元素决定",
       "deliveryAlways": "每回合都发",
       "deliveryUnset": "还没设发送方式",
-      "deliveryUnplaced": "没生效"
+      "deliveryUnplaced": "没生效",
+      "screenDocked": "在右边「预览」里运行"
     },
     "editing": {
       "noExtraConditions": "没有附加条件"
@@ -6139,7 +6305,8 @@
         "bgm": "背景音乐",
         "ambient": "环境音",
         "sfx": "音效"
-      }
+      },
+      "concept": "构思"
     },
     "numberAdd": {
       "affection": "好感度",
@@ -6213,6 +6380,7 @@
       "workerWritesForNobody": "写的东西还没有人读",
       "wakeQuiet": "安静 {{n}} 秒后 · 自己决定说不说",
       "wakeAfter": "「{{name}}」回复之后跑",
+      "wakeAfterCard": "卡片自己的 AI 回复之后跑",
       "doesInterject": "对玩家插一句 · 改数值",
       "seesScene": "现场 · 玩家界面会告诉它",
       "seesSceneHint": "卡的界面用 setScene 告诉 AI 屏幕上有什么，每次调用都会带上。",
@@ -6509,7 +6677,7 @@
       "openWindow": "新窗口打开",
       "stop": "结束试玩",
       "modTag": "{{game}} · 模组里的角色",
-      "modLead": "这张卡不在网页上玩。玩家在{{game}}里遇到「{{npc}}」时，由这张卡说话。",
+      "modLead": "这张卡不在网页上玩。玩家在{{game}}里和这个角色说话时，由这张卡回答。",
       "inputs": "{{game}}每回合告诉 AI 的",
       "role": "AI 扮演",
       "outputs": "AI 每回合交回{{game}}的",
@@ -6544,7 +6712,7 @@
     },
     "gameIface": {
       "title": "游戏接口",
-      "hint": "卡是某个游戏里由 mod 运行的角色时打开。mod 每回合写入「游戏给」的变量，再读走 AI 写的「交回游戏」变量。",
+      "hint": "这张卡是某个游戏（或模组）里的角色时打开。游戏每轮写入「游戏给」的变量，再读走 AI 写的「交回游戏」变量。",
       "builtin": "由{{game}}的 mod 运行，游戏写入 {{inputs}} 个变量，交回 {{outputs}} 个。由 mod 定好，这里改不了。",
       "on": "这张卡是游戏里的角色",
       "name": "游戏名称",
@@ -6554,7 +6722,15 @@
       "sideHint": "游戏给：{{game}}每回合写入，AI 只读。交回游戏：AI 写，{{game}}读走后照着做。",
       "sideNone": "不是",
       "builtinShort": "由 {{game}} 模组运行 · 进 {{inputs}} · 出 {{outputs}}",
-      "countsShort": "游戏给 {{inputs}} · 交回游戏 {{outputs}}"
+      "countsShort": "游戏给 {{inputs}} · 交回游戏 {{outputs}}",
+      "id": "游戏 ID",
+      "idHint": "Steam 游戏填 steam: 加商店页里的数字（也可以直接粘贴商店链接）。填了以后，卡发布后会出现在用 Yumina 接入的这个游戏里，玩家能在游戏里直接选它聊天。",
+      "pick": "游戏",
+      "pickNone": "选一个游戏…",
+      "pickOwn": "{{name}}（你的，开发中）",
+      "pickOther": "其他游戏（手填 ID）",
+      "pickedHint": "游戏每轮会填上这些值，条目里写 {{example}} 就能用。角色能请游戏做的事不用你写，Yumina 会自动告诉它。",
+      "manage": "看所有接入 Yumina 的游戏 →"
     },
     "codeAi": {
       "voiceWhat": "玩家用麦克风和它实时对话。它由界面代码接上，没有自己的设置。",
@@ -6653,7 +6829,238 @@
       "markRules": "联机 · 规则 {{seats}} 人",
       "rulesTag": "联机规则",
       "seatAi": "座位 AI"
-    }
+    },
+    "rowMenu": {
+      "revert": "撤回改动",
+      "revertNone": "打开卡片后还没改过"
+    },
+    "link": {
+      "depends": "依赖",
+      "loads-with": "一起加载",
+      "before": "先于",
+      "reverse": "反向",
+      "remove": "删除连线",
+      "section": "关联",
+      "hint": {
+        "depends": "对方发给 AI 时，这条才发",
+        "loads-with": "对方发给 AI 时，这条也一起发",
+        "before": "两条都发时，这条排在前面"
+      },
+      "says": {
+        "depends": "「{{to}}」发出时，「{{from}}」才发",
+        "loads-with": "「{{to}}」发出时，「{{from}}」也一起发",
+        "before": "两条都发时，「{{from}}」排在「{{to}}」前面"
+      },
+      "pick": "找条目…",
+      "linkTo": "连到…",
+      "add": "关联",
+      "count": "关联 {{count}} 条"
+    },
+    "loreSections": {
+      "addAs": "选分区",
+      "refuse": {
+        "fixed": "这条不能挪到别的分区",
+        "examples": "示例对话和别的词条不能互相挪分区",
+        "gated": "这条什么时候发由变量决定，放不进「{{section}}」"
+      }
+    },
+    "comments": {
+      "add": "评论",
+      "placeholder": "写评论",
+      "reply": "回复",
+      "send": "发送",
+      "resolve": "解决",
+      "close": "关闭"
+    },
+    "ideaNote": {
+      "line1": "想做的游戏：",
+      "line2": "玩家每回合做：",
+      "line3": "让人想再玩的是：",
+      "tab": "你的想法"
+    },
+    "viz": {
+      "items_one": "{{count}} 项",
+      "items_other": "{{count}} 项",
+      "raw": "原始数据",
+      "remove": "删除",
+      "add": "添加",
+      "startsAt": "开局 {{value}}",
+      "aiMost": "AI 每回合最多",
+      "aiByRule": "AI 按规则",
+      "dragHint": "左右拖动改数，点一下直接输入",
+      "timesTo_one": "{{count}} 次到 {{value}}",
+      "timesTo_other": "{{count}} 次到 {{value}}",
+      "firings_one": "{{count}} 次后",
+      "firings_other": "{{count}} 次后",
+      "fix": "修好",
+      "letAiWriteHint": "让 AI 可以改这个值（现在是只读）"
+    },
+    "life": {
+      "title": "角色的生活",
+      "hint": "角色在两次对话之间也活着：记得玩家说过的事，有自己的日子，会为真事主动找玩家。",
+      "on": "让角色活起来",
+      "character": "谁",
+      "characterHint": "故事里怎么称呼她。",
+      "about": "她是谁",
+      "aboutHint": "几行就够。留空就用卡片简介。",
+      "aboutPlaceholder": "例：18 岁的脑科学家，毒舌，嘴硬心软。",
+      "routine": "她的日常",
+      "routineHint": "几点在哪、在忙什么。她的日记照这个写。",
+      "routinePlaceholder": "例：工作日 10 点到 19 点在研究所，晚上看论文，凌晨一点前睡。",
+      "circle": "身边的人",
+      "circleHint": "有时她的一天是和这些人的群聊，可能聊到玩家。",
+      "circleName": "名字",
+      "circleAbout": "什么样的人",
+      "circleAdd": "加一个人",
+      "circleRemove": "去掉",
+      "circleNew": "新角色 {{n}}",
+      "can": "她能做什么",
+      "canHint": "玩家还要自己同意才会开始。关掉来电的话，玩家约的电话改成发消息。",
+      "canMessage": "主动发消息",
+      "canCall": "来电（玩家约的电话、叫起床）",
+      "canDiary": "玩家不在时写日记",
+      "voice": "来电的声音",
+      "voiceHint": "留空就用这个角色条目的声音，再没有就用旁白的。",
+      "voiceTitle": "{{name}}来电的声音",
+      "callScreen": "来电时",
+      "callScreenHint": "选「卡自己的界面」时，卡会收到 life:call 事件，自己接电话。",
+      "callScreenPlatform": "平台的来电界面",
+      "callScreenCard": "卡自己的界面",
+      "does1": "每次聊完 10 分钟，{{name}}会记下玩家说过的事（带玩家原话）和要跟进的事。",
+      "does2": "玩家打开后，{{name}}在玩家不在时一天写最多 3 页日记，也会为真事主动找玩家：提醒、问结果、按约定来电。",
+      "does3": "都用玩家的后台模型，玩家付钱。日记和主动找人默认关。",
+      "mark": "{{name}}活着",
+      "markHint": "{{name}} 在对话之间也活着。点卡片框看设置。"
+    },
+    "webGame": {
+      "title": "网页游戏",
+      "hint": "上传一个 HTML5 游戏的 ZIP（里面有 index.html）。玩家打开这张卡时看到的就是这个游戏，而不是聊天。游戏在隔离环境里运行：不能从网上加载东西，碰不到玩家账号；存档保存在玩家自己的设备上。",
+      "add": "上传游戏 ZIP",
+      "replace": "更换 ZIP",
+      "remove": "移除",
+      "uploaded": "游戏 ZIP",
+      "entry": "启动页",
+      "entryHint": "ZIP 里没有 index.html 时才需要填。",
+      "tag": "网页游戏",
+      "lead": "玩家会全屏玩到这个游戏。可以在这里试玩；试玩时卡里的 AI 和变量不生效。",
+      "resetSave": "清空存档",
+      "logs": "游戏报错"
+    },
+    "concepts": {
+      "zone": "构思区",
+      "more": "更多",
+      "edit": "改这块",
+      "remove": "删除",
+      "pick": "就这个",
+      "picked": "已选",
+      "pickAsk": "就按「{{name}}」来，",
+      "editAsk": "改一下「{{title}}」：",
+      "kind": {
+        "directions": "方向",
+        "loop": "一回合",
+        "cast": "谁和谁",
+        "screen": "玩家看到的屏幕",
+        "mood": "情绪板",
+        "pictures": "图",
+        "sparks": "想法"
+      },
+      "picture": "放一张图",
+      "removeItem": "去掉",
+      "ph": {
+        "name": "名字",
+        "line": "一句话：玩家是谁、做什么",
+        "factKey": "项",
+        "factValue": "内容",
+        "step": "一步",
+        "note": "补一句",
+        "value": "数值",
+        "link": "关系",
+        "person": "名字",
+        "personLine": "一句介绍",
+        "region": "这块放什么",
+        "items": "里面的东西，用顿号隔开",
+        "colorName": "名字",
+        "typeSample": "写一句这张卡的话",
+        "word": "词",
+        "caption": "标题",
+        "seed": "你的点子",
+        "spark": "写下你想到的",
+        "tag": "角度"
+      },
+      "add": {
+        "fact": "一项",
+        "direction": "方向",
+        "step": "一步",
+        "value": "数值",
+        "person": "人物",
+        "region": "一块",
+        "note": "要点",
+        "color": "颜色",
+        "word": "词",
+        "spark": "我也想到"
+      },
+      "linkTo": "再点一个人，和「{{name}}」连上",
+      "phone": "手机",
+      "desktop": "电脑",
+      "region": {
+        "bar": "顶栏",
+        "chat": "对话",
+        "panel": "面板",
+        "buttons": "按钮",
+        "image": "图",
+        "list": "列表",
+        "map": "地图",
+        "input": "输入框"
+      },
+      "area": {
+        "top": "上",
+        "main": "中",
+        "side": "侧",
+        "bottom": "下"
+      },
+      "feel": {
+        "serif": "宋体",
+        "sans": "黑体",
+        "display": "标题体",
+        "hand": "手写"
+      },
+      "feelSample": "字",
+      "count": "{{count}} 块",
+      "newBoard": "新板",
+      "undoRemove": "撤销删除",
+      "build": "照这个开始搭",
+      "buildAsk": "照构思区的板，把这张卡的第一版搭出来。板和图都已经好了，直接动手搭卡。",
+      "putAway": "收起构思区",
+      "mine": "你写的",
+      "light": "这个有意思",
+      "follow": "顺着这些想",
+      "followAsk": "顺着{{list}}接着想，",
+      "quote": "「{{text}}」",
+      "listSep": ""
+    },
+    "dock": {
+      "note": "便签",
+      "picture": "添加图片",
+      "make": "生成",
+      "area": "区域",
+      "hand": "移动画布",
+      "select": "选择",
+      "makePicture": "图片",
+      "makeMusic": "音乐",
+      "makeSound": "音效",
+      "makeMore": "视频、配音、3D"
+    },
+    "areaPlaceholder": "给这个区域起个名字",
+    "areaAsk": "把「{{name}}」里的内容做出来",
+    "dropPlace": {
+      "title": "{{place}}？",
+      "body": "会放进卡里的这个位置。取消的话，便签只是贴在这里给 AI 看。",
+      "replaceBody": "会替换掉现在的这张。取消的话，便签只是贴在这里给 AI 看。"
+    },
+    "areaDeleteTitle": "删除区域「{{name}}」？",
+    "areaDeleteBody": "只删掉这圈虚线框，里面的便签和图片都留在画布上。",
+    "noteDeleteTitle": "删除这张便签？",
+    "noteDeleteBody": "上面写的字和贴的图会一起拿掉，Ctrl+Z 撤销不回来。图片本身还在卡片的素材里。"
   },
   "modules": {
     "title": "情境",
@@ -6853,7 +7260,9 @@
       "otherCharacter": "别的动态立绘",
       "upload": "上传",
       "replaceFile": "更换",
-      "noFile": "还没有文件"
+      "noFile": "还没有文件",
+      "required": "必填",
+      "tooLong": "界面最多放 {{max}} 个字，多出来的会挤出去"
     },
     "importer": {
       "parts": "要装的部分",
@@ -6974,6 +7383,18 @@
         "first": "会是这张卡的第一块界面",
         "clean": "和这张卡没有冲突"
       }
+    },
+    "samples": {
+      "button_one": "示例 ×{{count}}",
+      "button_other": "示例 ×{{count}}",
+      "title": "「{{name}}」的示例还没换",
+      "lead": "这些是包里自带的示例，装进来以后一直没改，玩家会原样看到。",
+      "variable": "变量",
+      "entry": "条目",
+      "keep": "就这样保留",
+      "clear": "清空示例",
+      "ask": "交给助手改",
+      "cleared": "已清空「{{name}}」的示例"
     }
   },
   "packUpdate": {
@@ -7042,7 +7463,7 @@
     "title": "「{{name}}」的插图 LoRA",
     "mine": "我的 Anima LoRA",
     "empty": "还没有",
-    "linkPlaceholder": "Civitai 链接",
+    "linkPlaceholder": "LoRA 链接",
     "import": "导入",
     "upload": "上传 .safetensors",
     "weight": "强度",
@@ -7055,9 +7476,9 @@
     "errors": {
       "notAnima": "只支持 Anima 的 LoRA",
       "license": "作者不允许在生成服务上使用这个 LoRA",
-      "signIn": "Civitai 要登录才能下载这个文件，请下载后上传",
+      "signIn": "这个文件要登录才能下载，请下载后上传",
       "url": "链接无效",
-      "fetch": "读取 Civitai 失败",
+      "fetch": "读取链接失败",
       "notSafetensors": "只能导入 .safetensors 文件",
       "tooLarge": "文件太大",
       "tooMany": "LoRA 数量已到上限",
@@ -7256,7 +7677,9 @@
       "reset": "重置链接",
       "resetDone": "已换成新链接，旧链接失效了",
       "failed": "没成功，再试一次",
-      "stillOn": "邀请链接还开着，需要的话可以在下面重置或关掉。"
+      "stillOn": "邀请链接还开着，需要的话可以在下面重置或关掉。",
+      "hintEditor": "登录后打开这个链接的人，都能一起改这张卡。",
+      "hintViewer": "登录后打开这个链接的人，都能查看这张卡。"
     },
     "join": {
       "line": "{{name}} 邀请你一起做「{{world}}」",
@@ -7293,6 +7716,46 @@
     "notYourSnapshot": "只能删除自己的还原点",
     "othersAssistantBusy": "{{name}} 的助手还在改这张卡",
     "notYourFolder": "只有作者或文件夹的主人能解除绑定",
-    "heldForReview": "改动会随下次提交审核一起生效"
+    "heldForReview": "改动会随下次提交审核一起生效",
+    "empty": "还没有其他人。可以邀请好友、按名字找人，或者打开下面的邀请链接。",
+    "noFriends": "输入名字或 @用户名 来找人。"
+  },
+  "bundleSync": {
+    "save": "保存为资源包新版本",
+    "saveHint": "只保存此资源包的内容。其他卡片自行选择何时更新。",
+    "diff": "查看逐行差异",
+    "noChanges": "没有更改",
+    "unchanged": "{{count}} 行未更改",
+    "refresh": "检查更新",
+    "note": "更新说明（选填）",
+    "addContent": "添加此卡片的内容",
+    "link": "关联到原资源包内容",
+    "choose": "选择原始内容",
+    "confirmLink": "我已核对这些关联",
+    "loading": "正在加载资源包…",
+    "saving": "正在保存…",
+    "saved": "资源包版本已保存",
+    "failed": "无法保存资源包，请重试。",
+    "stale": "资源包已有新改动。请刷新并检查后再保存。",
+    "cardChanged": "加载期间卡片已更改，请重新检查更新。",
+    "noBaseline": "此安装没有本地基准。我同意替换其内容，本地修改可能丢失。",
+    "addFiles": "添加界面文件",
+    "identityMissing": "保存前请将每项内容关联到原始内容。",
+    "types": {
+      "entries": "条目",
+      "variables": "变量",
+      "rules": "规则",
+      "reactions": "行为",
+      "audioTracks": "音频",
+      "entryFolders": "文件夹",
+      "worldbooks": "情境"
+    }
+  },
+  "phone": {
+    "more": "更多设置",
+    "startsAt": "初始 {{value}}",
+    "always": "总是",
+    "never": "从不",
+    "advanced": "高级"
   }
 }

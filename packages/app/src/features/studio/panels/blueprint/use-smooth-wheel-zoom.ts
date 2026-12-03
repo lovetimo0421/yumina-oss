@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { LONG_PRESS_MS, TOUCH_SLOP, dragLabel, edgeScrollSpeed, lockToAxis, swipeAxis, type SwipeAxis } from "./touch-gesture";
 
 type Viewport = { x: number; y: number; zoom: number };
 
@@ -16,7 +17,8 @@ type Viewport = { x: number; y: number; zoom: number };
  * own wheel while it can still scroll that way, a text box included. Under a
  * finger a text box keeps the swipe only once it has been tapped into.
  *
- * Touch moves and pinches the board here too, blocks included.
+ * Touch moves and pinches the board here too, blocks included, and carries
+ * a row that is held (see touch-gesture.ts for the rules).
  */
 export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoom, maxZoom, enabled, onGlide, onSettle, clampScroll }: {
   container: React.RefObject<HTMLElement | null>;
@@ -172,10 +174,17 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
     // its touches itself, on a block or off one: one finger moves it, two
     // pinch it about the point between them. A finger in a field, on a wire's
     // handle, or on something that scrolls keeps its own gesture.
+    //
+    // The rules, in full, are in touch-gesture.ts (11/23): a one-finger swipe
+    // keeps to the axis it starts along, and a row held still lifts and is
+    // carried by the same native drag-and-drop a mouse uses, so every place
+    // that takes a dropped row (a block, a row, the board) takes it from a
+    // finger too, without knowing the difference.
     let fingers: { x: number; y: number }[] = [];
     let base: { vp: Viewport; mid: { x: number; y: number }; dist: number } | null = null;
     let owned = false;
     let moved = false;
+    let axis: SwipeAxis | null = null;
     const flowBox = () => root.querySelector<HTMLElement>(".react-flow")?.getBoundingClientRect();
     const midOf = (box: DOMRect) => ({
       x: fingers.reduce((sum, p) => sum + p.x, 0) / fingers.length - box.left,
@@ -189,13 +198,17 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       const box = flowBox();
       base = box && fingers.length ? { vp: live.current.getViewport(), mid: midOf(box), dist: distOf() } : null;
     };
+    // Fields and wire handles keep a finger outright: nothing on them lifts.
+    const fieldUnder = (el: Element) => {
+      if (el.closest("input, select, .react-flow__handle")) return true;
+      const text = el.closest<HTMLElement>("textarea, [contenteditable=true]");
+      return Boolean(text && !idleText(text));
+    };
     const keepsOwnTouch = (event: TouchEvent) => {
       const el = event.target as Element;
-      if (el.closest("input, select, .react-flow__handle")) return true;
       // Text keeps the finger once it is being edited; until then a finger
       // dragged across it moves the board, and a tap still puts the caret in.
-      const text = el.closest<HTMLElement>("textarea, [contenteditable=true]");
-      if (text && !idleText(text)) return true;
+      if (fieldUnder(el)) return true;
       for (const node of event.composedPath()) {
         if (!(node instanceof HTMLElement) || node.classList.contains("react-flow")) break;
         if (idleText(node)) continue;
@@ -205,21 +218,157 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       }
       return false;
     };
+
+    // ── Carrying a row ─────────────────────────────────────────────────────
+    // The row's own dragstart / dragover / drop / dragend handlers run, fed
+    // events made here with one DataTransfer for the whole carry; the browser
+    // only ever drags for a mouse. Its own touch drag (a long press on
+    // anything draggable) is turned away below, or the row went twice.
+    type Carry = { src: HTMLElement; id: number; start: { x: number; y: number }; dt: DataTransfer; over: Element | null; accepted: boolean; ghost: HTMLElement; at: { x: number; y: number } };
+    let press: { src: HTMLElement; id: number; start: { x: number; y: number }; at: { x: number; y: number }; timer: ReturnType<typeof setTimeout> } | null = null;
+    let carry: Carry | null = null;
+    let carryRaf = 0;
+    let menuGuardUntil = 0;
+    const cancelPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
+    const transfer = (): DataTransfer => {
+      try {
+        return new DataTransfer();
+      } catch {
+        // An older browser without the constructor: enough of one for the
+        // handlers on the board (setData / getData / types).
+        const data = new Map<string, string>();
+        return {
+          dropEffect: "none", effectAllowed: "all", files: [], items: [],
+          get types() { return Array.from(data.keys()); },
+          setData: (k: string, v: string) => { data.set(k.toLowerCase(), v); },
+          getData: (k: string) => data.get(k.toLowerCase()) ?? "",
+          clearData: (k?: string) => { if (k) data.delete(k.toLowerCase()); else data.clear(); },
+          setDragImage: () => {},
+        } as unknown as DataTransfer;
+      }
+    };
+    /** Dispatch a drag event; false when a handler took it (preventDefault). */
+    const fire = (target: EventTarget, type: string, at: { x: number; y: number }, dt: DataTransfer, related: EventTarget | null = null) => {
+      const event = new MouseEvent(type, {
+        bubbles: true, composed: true, cancelable: type !== "dragleave" && type !== "dragend",
+        clientX: at.x, clientY: at.y, relatedTarget: related, view: window,
+      });
+      Object.defineProperty(event, "dataTransfer", { value: dt });
+      return target.dispatchEvent(event);
+    };
+    const hover = (c: Carry) => {
+      c.ghost.style.left = `${c.at.x}px`;
+      c.ghost.style.top = `${c.at.y}px`;
+      const el = document.elementFromPoint(c.at.x, c.at.y);
+      if (el !== c.over) {
+        if (el) fire(el, "dragenter", c.at, c.dt, c.over);
+        if (c.over) fire(c.over, "dragleave", c.at, c.dt, el);
+        c.over = el;
+      }
+      c.accepted = el ? !fire(el, "dragover", c.at, c.dt) : false;
+    };
+    // Near an edge the board scrolls under the carried row, so a block off
+    // screen can be reached without letting go.
+    const edgeScroll = () => {
+      carryRaf = 0;
+      const c = carry;
+      const box = flowBox();
+      if (!c || !box) return;
+      const sx = edgeScrollSpeed(c.at.x, box.left, box.right);
+      const sy = edgeScrollSpeed(c.at.y, box.top, box.bottom);
+      if (sx || sy) {
+        const { getViewport, setViewport, clampScroll, onGlide } = live.current;
+        const vp = getViewport();
+        const next = { x: vp.x - sx, y: vp.y - sy, zoom: vp.zoom };
+        setViewport(clampScroll ? clampScroll(next) : next);
+        onGlide?.("pan");
+        hover(c);
+      }
+      carryRaf = requestAnimationFrame(edgeScroll);
+    };
+    const lift = () => {
+      const p = press;
+      press = null;
+      if (!p || !p.src.isConnected) return;
+      const dt = transfer();
+      // A handler that refuses the drag (read-only) refuses the carry.
+      if (!fire(p.src, "dragstart", p.at, dt)) return;
+      const ghost = document.createElement("div");
+      ghost.textContent = dragLabel(p.src.innerText) || "…";
+      ghost.setAttribute("aria-hidden", "true");
+      // The chip a mouse drag shows (block-node.tsx), above the finger so the
+      // finger does not hide it.
+      ghost.style.cssText =
+        "position:fixed;z-index:9999;pointer-events:none;transform:translate(-50%,calc(-100% - 18px));padding:5px 12px;border-radius:8px;background:#221c2e;color:#f5e9c8;border:1px solid #d9a13f;font:600 12px system-ui,sans-serif;box-shadow:0 8px 22px rgba(0,0,0,.55);white-space:nowrap;max-width:70vw;overflow:hidden;text-overflow:ellipsis";
+      document.body.appendChild(ghost);
+      carry = { src: p.src, id: p.id, start: p.start, dt, over: null, accepted: false, ghost, at: p.at };
+      owned = false;
+      base = null;
+      navigator.vibrate?.(12);
+      hover(carry);
+      carryRaf = requestAnimationFrame(edgeScroll);
+    };
+    const endCarry = (drop: boolean) => {
+      const c = carry;
+      if (!c) return;
+      carry = null;
+      if (carryRaf) { cancelAnimationFrame(carryRaf); carryRaf = 0; }
+      c.ghost.remove();
+      if (drop && c.over && c.accepted) fire(c.over, "drop", c.at, c.dt);
+      else if (c.over) fire(c.over, "dragleave", c.at, c.dt, null);
+      fire(c.src, "dragend", c.at, c.dt);
+      // The row's own dragend clears these; a row that re-rendered away
+      // mid-carry never hears it.
+      c.src.removeAttribute("data-row-lifted");
+      document.querySelectorAll("[data-row-landing]").forEach((el) => el.removeAttribute("data-row-landing"));
+      menuGuardUntil = Date.now() + 700;
+    };
+    const touchOf = (list: TouchList, id: number) => Array.from(list).find((t) => t.identifier === id);
+
     const onTouchStart = (event: TouchEvent) => {
       if (!live.current.enabled) return;
+      if (carry) { event.stopPropagation(); return; }
       if (!(event.target as Element | null)?.closest?.(".react-flow")) return;
-      if (!owned && event.touches.length === 1 && keepsOwnTouch(event)) return;
+      if (press || event.touches.length > 1) cancelPress();
+      // A finger on something that can be carried (a row, a block's head)
+      // starts the hold, even where a list scrolls under it.
+      if (!owned && event.touches.length === 1) {
+        const el = event.target as Element;
+        const src = el.closest<HTMLElement>('[draggable="true"]');
+        const t = event.touches[0]!;
+        if (src && root.contains(src) && !fieldUnder(el)) {
+          const at = { x: t.clientX, y: t.clientY };
+          press = { src, id: t.identifier, start: at, at, timer: setTimeout(lift, LONG_PRESS_MS) };
+        }
+        if (keepsOwnTouch(event)) return;
+      }
       // Ahead of d3-zoom and d3-drag below: neither sees the touch, so a
       // block is not dragged by it and the pane does not move twice. A tap
       // still clicks — nothing here cancels the touch.
       event.stopPropagation();
-      if (!owned) moved = false;
+      if (!owned) { moved = false; axis = null; }
       owned = true;
       stop();
       track(event.touches);
+      // After a pinch the board follows the finger freely.
+      if (fingers.length > 1) axis = "free";
       rebase();
     };
     const onTouchMove = (event: TouchEvent) => {
+      if (carry) {
+        event.stopPropagation();
+        if (event.cancelable) event.preventDefault();
+        const t = touchOf(event.touches, carry.id);
+        if (!t) return;
+        carry.at = { x: t.clientX, y: t.clientY };
+        hover(carry);
+        return;
+      }
+      if (press) {
+        const t = touchOf(event.touches, press.id);
+        if (!t || Math.hypot(t.clientX - press.start.x, t.clientY - press.start.y) >= TOUCH_SLOP) cancelPress();
+        else press.at = { x: t.clientX, y: t.clientY };
+      }
       if (!owned) return;
       event.stopPropagation();
       track(event.touches);
@@ -227,13 +376,15 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       if (!base || !box || !fingers.length) return;
       const mid = midOf(box);
       // A finger that has hardly moved is a tap on its way to a click.
-      if (!moved && fingers.length === 1 && Math.hypot(mid.x - base.mid.x, mid.y - base.mid.y) < 6) return;
+      if (!moved && fingers.length === 1 && Math.hypot(mid.x - base.mid.x, mid.y - base.mid.y) < TOUCH_SLOP) return;
+      if (!moved && fingers.length === 1) axis = swipeAxis(mid.x - base.mid.x, mid.y - base.mid.y);
       moved = true;
       if (event.cancelable) event.preventDefault();
       const { setViewport, clampScroll, onGlide, minZoom, maxZoom } = live.current;
       const panning = fingers.length === 1 || !base.dist;
       if (panning) {
-        const next = { x: base.vp.x + mid.x - base.mid.x, y: base.vp.y + mid.y - base.mid.y, zoom: base.vp.zoom };
+        const { dx, dy } = lockToAxis(axis, mid.x - base.mid.x, mid.y - base.mid.y);
+        const next = { x: base.vp.x + dx, y: base.vp.y + dy, zoom: base.vp.zoom };
         setViewport(clampScroll ? clampScroll(next) : next);
       } else {
         const zoom = Math.max(minZoom, Math.min(maxZoom, base.vp.zoom * (distOf() / base.dist)));
@@ -244,6 +395,24 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       onGlide?.(panning ? "pan" : "zoom");
     };
     const onTouchEnd = (event: TouchEvent) => {
+      if (carry) {
+        event.stopPropagation();
+        if (!touchOf(event.changedTouches, carry.id)) return;
+        const c = carry;
+        const travelled = Math.hypot(c.at.x - c.start.x, c.at.y - c.start.y);
+        // No click on the row after a carry, and no mouse events behind it.
+        if (event.cancelable) event.preventDefault();
+        const dropped = event.type === "touchend";
+        const stillOnSource = c.src.contains(c.over) && travelled < TOUCH_SLOP;
+        endCarry(dropped && !stillOnSource);
+        // Held and let go where it was: the row's menu, as a long press
+        // opened it before rows could be carried.
+        if (dropped && stillOnSource && c.src.isConnected) {
+          c.src.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: c.at.x, clientY: c.at.y, button: 2, view: window }));
+        }
+        return;
+      }
+      if (press && (touchOf(event.changedTouches, press.id) || !event.touches.length)) cancelPress();
       if (!owned) return;
       event.stopPropagation();
       const lastAt = fingers[0];
@@ -253,12 +422,26 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       base = null;
       if (moved && lastAt) live.current.onSettle?.(live.current.getViewport().zoom, lastAt);
     };
+    // The browser's own touch drag of a draggable row, and the menu a long
+    // press raises, while the board is carrying (or about to carry) it.
+    const onNativeDragStart = (event: DragEvent) => {
+      if (!event.isTrusted || !(press || carry)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      if (!event.isTrusted || !(press || carry || Date.now() < menuGuardUntil)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     root.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
     root.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
     root.addEventListener("touchend", onTouchEnd, true);
     root.addEventListener("touchcancel", onTouchEnd, true);
     root.addEventListener("click", onClick, true);
     root.addEventListener("focusout", onFocusOut, true);
+    root.addEventListener("dragstart", onNativeDragStart, true);
+    root.addEventListener("contextmenu", onContextMenu, true);
     return () => {
       root.removeEventListener("wheel", onWheel, true);
       root.removeEventListener("pointerdown", stop, true);
@@ -268,6 +451,10 @@ export function useSmoothWheelZoom({ container, getViewport, setViewport, minZoo
       root.removeEventListener("touchcancel", onTouchEnd, true);
       root.removeEventListener("click", onClick, true);
       root.removeEventListener("focusout", onFocusOut, true);
+      root.removeEventListener("dragstart", onNativeDragStart, true);
+      root.removeEventListener("contextmenu", onContextMenu, true);
+      cancelPress();
+      endCarry(false);
       if (scrollRest) clearTimeout(scrollRest);
       stop();
     };

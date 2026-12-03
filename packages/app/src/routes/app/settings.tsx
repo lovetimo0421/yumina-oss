@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { RouteLoading } from "@/components/route-loading";
 import { createFileRoute } from "@tanstack/react-router";
 import { requireSession } from "@/lib/require-session";
 import { lazyRouteComponent } from "@/lib/lazy-route-component";
@@ -15,9 +16,7 @@ export const Route = createFileRoute("/app/settings")({
   component: () => (
     <Suspense
       fallback={
-        <div className="flex h-full w-full items-center justify-center">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        </div>
+        <RouteLoading />
       }
     >
       <SettingsPage />

@@ -52,16 +52,14 @@ export interface SurfaceDecision {
   /** A signed-out draft cannot open Studio: that route demands a session. */
   guest: boolean;
   /** Under 768px, where Studio is the phone studio rather than the board.
-   *  On a computer the board is the editor: an old 「完整」 choice no longer
-   *  holds it back (the board has no switch to leave by any more). */
+   *  Both are the canvas now, so this no longer changes the answer. */
   phone: boolean;
 }
 
 /** Whether opening `/app/worlds/:id/edit` should land on the canvas instead. */
-export function shouldOpenVisual({ mode, last, allowed, guest, phone }: SurfaceDecision): boolean {
+export function shouldOpenVisual({ mode, last, allowed, guest }: SurfaceDecision): boolean {
   if (mode !== "advanced") return false;
   if (!allowed || guest) return false;
-  if (!phone) return true;
   if (last) return last === "visual";
   // Never chosen: the canvas — the board on a computer, the phone studio
   // (助手 / 开场白 / 设定 / 试玩) on a phone.

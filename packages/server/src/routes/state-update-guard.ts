@@ -13,6 +13,7 @@ import { MODEL_ID_PATTERN, applyModelRedirect } from "../lib/llm/model-redirects
 import { resolveGuardModel } from "../extensions/state-update-guard/model.js";
 import { parseStateGuardModel, stateGuardModelSelection } from "@yumina/shared";
 import { edition } from "../edition/index.js";
+import { loadPlayerRoleModel } from "../lib/player-ai-config.js";
 
 export const stateGuardSettingsSchema = z.object({
   enabled: z.boolean().optional(),
@@ -61,7 +62,11 @@ export function createStateGuardRoutes(deps: GuardRouteDeps = { authenticate: au
     if (!mode) return forbidden(c);
     const [row] = await db.select({ enabled: playSessions.stateGuardEnabled, model: playSessions.stateGuardModel })
       .from(playSessions).where(and(eq(playSessions.id, c.req.param("sessionId")), eq(playSessions.userId, c.get("user").id)));
-    return row ? c.json({ data: { ...row, ...capabilities(), ...(mode === "default" ? { byDefault: true } : {}) } }) : c.json({ error: "Session not found" }, 404);
+    // What runs when this chat has no model of its own: the player's Settings
+    // choice. The panel showed the platform default there instead, so a model
+    // picked in Settings looked ignored (feedback thread 339b4564).
+    const playerModel = await loadPlayerRoleModel(c.get("user").id, "guard").catch(() => null);
+    return row ? c.json({ data: { ...row, playerModel, ...capabilities(), ...(mode === "default" ? { byDefault: true } : {}) } }) : c.json({ error: "Session not found" }, 404);
   });
   stateGuardRoutes.patch(path, async (c) => {
     const mode = await access(c);
@@ -86,7 +91,8 @@ export function createStateGuardRoutes(deps: GuardRouteDeps = { authenticate: au
       ...(body.data.enabled !== undefined ? { stateGuardEnabled: body.data.enabled } : {}),
       ...(body.data.model !== undefined ? { stateGuardModel: body.data.model } : {}),
     }).where(scope).returning();
-    return updated ? c.json({ data: { enabled: updated.stateGuardEnabled, model: updated.stateGuardModel, ...capabilities(), ...(mode === "default" ? { byDefault: true } : {}) } }) : c.json({ error: "Session not found" }, 404);
+    const playerModel = await loadPlayerRoleModel(userId, "guard").catch(() => null);
+    return updated ? c.json({ data: { enabled: updated.stateGuardEnabled, model: updated.stateGuardModel, playerModel, ...capabilities(), ...(mode === "default" ? { byDefault: true } : {}) } }) : c.json({ error: "Session not found" }, 404);
   });
   return stateGuardRoutes;
 }

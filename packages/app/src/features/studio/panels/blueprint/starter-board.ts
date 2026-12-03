@@ -34,13 +34,17 @@ export function withStarterSlots(
   tray?: TrayOptions,
 ): CanvasBlock[] {
   const firstOpening = blocks.find(b => b.kind === "opening" && b.total > 0);
-  const firstSetting = blocks.find(b => b.kind === "lore" && b.total > 0);
+  // Lore laid out as the lorebook's columns has every column standing, empty
+  // or not: each is its own invitation, under an id that never changes, so
+  // there is no setting slot to add and none to keep stable.
+  const loreColumns = blocks.some(b => b.kind === "lore" && b.section !== undefined);
+  const firstSetting = loreColumns ? undefined : blocks.find(b => b.kind === "lore" && b.total > 0);
   const result = stableWritingIds
     ? blocks.map(b => b === firstOpening
       ? { ...b, id: STARTER_IDS.opening, sourceBlockId: (b as CanvasBlock).sourceBlockId ?? b.id }
       : b === firstSetting ? { ...b, id: STARTER_IDS.setting, sourceBlockId: (b as CanvasBlock).sourceBlockId ?? b.id } : b)
     : [...blocks];
-  if (showCreationSlots && !blocks.some(b => b.kind === "lore" && b.total > 0)) {
+  if (showCreationSlots && !loreColumns && !blocks.some(b => b.kind === "lore" && b.total > 0)) {
     result.push(placeholder(STARTER_IDS.setting, "lore"));
   }
   if (showCreationSlots && !blocks.some(b => b.kind === "opening")) {

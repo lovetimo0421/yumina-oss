@@ -20,10 +20,12 @@ import {
 import { recordUsageLog } from "../lib/usage-log.js";
 import { env } from "../lib/env.js";
 import { SttProviderError, normalizeTranscriptPunctuation, transcribeAudio } from "../lib/stt/openrouter-stt.js";
+import { LiveSttError, LIVE_STT_MODELS, LIVE_STT_USD_PER_MIN, answerLiveSttOffer, isOfferSdp, type LiveSttVariant } from "../lib/stt/openai-live-stt.js";
 import type { AppEnv } from "../lib/types.js";
 
 const voiceInputRoutes = new Hono<AppEnv>();
 voiceInputRoutes.use("/voice-input", authMiddleware);
+voiceInputRoutes.use("/voice-input/*", authMiddleware);
 
 /** ~60 s of opus/aac at recorder bitrates is well under 1 MB. */
 const MAX_CLIP_BYTES = 2 * 1024 * 1024;
@@ -114,6 +116,71 @@ voiceInputRoutes.post("/voice-input", async (c) => {
   } finally {
     await releaseConcurrency(`side:${userId}`);
   }
+});
+
+/**
+ * POST /api/voice-input/live   JSON: { sdp, lang?, prompt?, variant?, silenceMs? }
+ *
+ * Open mic for cards (api.voice.listen): the browser sends its WebRTC offer,
+ * we answer it with a transcription-only OpenAI Realtime session on the
+ * platform key, and the words stream to the browser while the player talks.
+ * Free like hold-to-talk; one session counts as one voice-input request
+ * against the same limits. The browser closes it when the card stops
+ * listening and reports how much speech it carried (/live/usage).
+ */
+voiceInputRoutes.post("/voice-input/live", async (c) => {
+  const userId = c.get("user").id;
+  const rate = await checkVoiceInputRateLimit(userId);
+  if (rate) {
+    c.header("Retry-After", String(rate.retryAfter));
+    return c.json({ error: rate.error, code: rate.code, retryAfter: rate.retryAfter }, 429);
+  }
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || !isOfferSdp(body.sdp)) return c.json({ error: "Invalid offer", code: "BAD_REQUEST" }, 400);
+  const lang = typeof body.lang === "string" && LANGS.has(body.lang.toLowerCase().slice(0, 2)) ? body.lang.toLowerCase().slice(0, 2) : undefined;
+  const prompt = typeof body.prompt === "string" && body.prompt.trim() ? body.prompt.trim().slice(0, 400) : undefined;
+  // mini: final text ~0.4 s after the player stops, at half the price; live: words while they talk
+  const variant: LiveSttVariant = body.variant === "4o" || body.variant === "live" ? body.variant : "mini";
+  const silenceMs = typeof body.silenceMs === "number" && Number.isFinite(body.silenceMs) ? body.silenceMs : undefined;
+
+  const apiKey = env.OPENAI_API_KEY?.trim();
+  if (!apiKey) return c.json({ error: "Live voice input is not configured", code: "UNAVAILABLE" }, 503);
+
+  try {
+    const answer = await answerLiveSttOffer(apiKey, { sdp: body.sdp, userId, variant, lang, prompt, silenceMs });
+    c.header("X-Voice-Model", answer.model);
+    c.header("X-Voice-Via", answer.via);
+    return c.body(answer.sdp, 201, { "Content-Type": "application/sdp" });
+  } catch (err) {
+    if (err instanceof LiveSttError) {
+      return c.json({ error: "Live transcription is unavailable", code: err.code }, err.status as 429 | 502 | 504);
+    }
+    throw err;
+  }
+});
+
+/** POST /api/voice-input/live/usage  JSON: { model, speechMs } — the browser's
+ *  count of speech it sent in one session; logged so the platform cost shows
+ *  up with the rest of voice input. Capped so a bad client can't flood it. */
+voiceInputRoutes.post("/voice-input/live/usage", async (c) => {
+  const userId = c.get("user").id;
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  const model = typeof body?.model === "string" && Object.values(LIVE_STT_MODELS).includes(body.model) ? body.model : null;
+  const speechMs = typeof body?.speechMs === "number" && Number.isFinite(body.speechMs) ? Math.max(0, Math.min(30 * 60_000, body.speechMs)) : 0;
+  if (!model || speechMs <= 0) return c.json({ ok: true });
+  await recordUsageLog({
+    userId,
+    sessionId: null,
+    model,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    endpoint: "voice-input-live",
+    apiKeyTier: "regular",
+    generationTimeMs: Math.round(speechMs),
+    providerCostUsd: ((speechMs / 60_000) * (LIVE_STT_USD_PER_MIN[model] ?? 0.006)).toFixed(12),
+  });
+  return c.json({ ok: true });
 });
 
 export { voiceInputRoutes };

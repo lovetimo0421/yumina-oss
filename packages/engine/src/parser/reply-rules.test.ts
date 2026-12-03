@@ -75,3 +75,21 @@ describe("reply rules", () => {
     expect(replyRouteOps("json")[0]).toBe("push");
   });
 });
+
+it("only a route the author pointed at a variable is the author's write", () => {
+  const world = {
+    variables: [
+      { id: "choices", name: "choices", type: "string", defaultValue: "", aiAccess: "none" },
+      { id: "gold", name: "gold", type: "number", defaultValue: 0, aiAccess: "none" },
+    ],
+    replyRules: [
+      { id: "c", name: "choices", match: { tag: "choices" }, hide: true, to: [{ kind: "variable", variableId: "choices" }] },
+      { id: "s", name: "status", match: { tag: "status" }, hide: true, to: [{ kind: "fields" }] },
+    ],
+  } as unknown as Parameters<typeof applyReplyRules>[0];
+  const out = applyReplyRules(world, "Story.\n<choices>A|B|C</choices>\n<status>gold: 999</status>");
+  expect(out.authorWrites.map((e) => e.variableId)).toEqual(["choices"]);
+  // The fields route still produces its write, but it stays under the AI's limits.
+  expect(out.effects.some((e) => e.variableId === "gold")).toBe(true);
+  expect(out.authorWrites.some((e) => e.variableId === "gold")).toBe(false);
+});

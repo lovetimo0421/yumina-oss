@@ -57,7 +57,7 @@ test("an author-disabled story shows only the exact Lore Shift warning", async (
     assert.match(text, /Lore Shift is unavailable for this story/);
     assert.match(
       text,
-      /The author has disabled session lore editing\. You can keep playing, but Lore Shift cannot change this story's state or lore\./,
+      /The author has disabled session lore editing\. You can keep playing, but Lore Shift cannot change this story's variables or lore\./,
     );
     assert.equal(host.shadowRoot.querySelectorAll("input, textarea, select").length, 0);
     assert.doesNotMatch(text, /Save changes/);

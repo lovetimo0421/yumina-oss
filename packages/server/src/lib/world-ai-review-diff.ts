@@ -254,6 +254,12 @@ export function diffForReview(before: ReviewSide, after: ReviewSide): UpdateChan
  * must hold for every part of the card, and Limited → Limitless turns young
  * characters the card already had into a minors question.
  */
+/** What a restored, once-live version is compared with: today's listing (name, text, tags,
+ *  audience, blur, pictures) around the restored content itself, so only listing changes are read. */
+export function asRestoredBaseline(live: ReviewSide, restored: ReviewSide): ReviewSide {
+  return { ...live, schema: restored.schema, thumbnailUrl: restored.thumbnailUrl, ageRating: restored.ageRating };
+}
+
 export function chooseReviewScope(before: ReviewSide | null, after: ReviewSide, approved: boolean): ReviewScope {
   if (!before) return { mode: "full", why: "new" };
   if (!approved) return { mode: "full", why: "not_approved" };

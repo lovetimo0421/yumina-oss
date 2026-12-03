@@ -66,70 +66,70 @@ export function CreditPauseCard({ pause, resuming, refreshing, error, onTopUp, o
   // pauses held enough for a whole run on a cheaper model.
   const offerCheaper = !!cheaper && !!onSwitchModel && !blocked && !generated && !canContinue
     && knowsBalance && available >= cheaper.stepCredits;
-  const buttonClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11";
+  const buttonClass = "sa-btn";
 
   return (
     <section
-      className={cn("min-w-0 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs min-[420px]:ml-[30px]", canContinue && "border-emerald-500/20 bg-emerald-500/5")}
+      className="sa-card sa-turn text-[13px] leading-relaxed"
       aria-live="polite"
       aria-label={title}
       data-credit-pause-run={pause.runId}
     >
-      <div className="flex items-center gap-2 font-medium text-foreground" role="status">
-        {resuming ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" /> : <Pause className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
+      <div className="sa-notice-title" role="status">
+        {resuming ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Pause className="h-4 w-4" aria-hidden="true" />}
         <span>{resuming ? t("studio.aiChat.creditPause.resuming") : title}</span>
       </div>
-      <p className="mt-1 break-words text-muted-foreground">{detail}</p>
-      <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
+      {detail && <p className="sa-notice-body">{detail}</p>}
+      <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 tabular-nums">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-muted-foreground">{t("studio.aiChat.creditPause.available")}</dt>
-          <dd className="font-medium text-foreground">{knowsBalance ? t("studio.aiChat.creditPause.amount", { amount: format(available) }) : "—"}</dd>
+          <dt className="text-[var(--studio-ink-3)]">{t("studio.aiChat.creditPause.available")}</dt>
+          <dd className="font-medium text-[var(--studio-ink)]">{knowsBalance ? t("studio.aiChat.creditPause.amount", { amount: format(available) }) : "—"}</dd>
         </div>
         {!pause.billingUnavailable && !budgetUnavailable && (
           <div className="flex flex-wrap gap-x-2">
-            <dt className="text-muted-foreground">{settled ? t("studio.aiChat.creditPause.settled") : generated ? t("studio.aiChat.creditPause.actual") : t("studio.aiChat.creditPause.budget")}</dt>
-            <dd className="font-medium text-foreground">{t("studio.aiChat.creditPause.amount", { amount: format(cost) })}</dd>
+            <dt className="text-[var(--studio-ink-3)]">{settled ? t("studio.aiChat.creditPause.settled") : generated ? t("studio.aiChat.creditPause.actual") : t("studio.aiChat.creditPause.budget")}</dt>
+            <dd className="font-medium text-[var(--studio-ink)]">{t("studio.aiChat.creditPause.amount", { amount: format(cost) })}</dd>
           </div>
         )}
       </dl>
       {!blocked && (
-        <p className="mt-1 text-muted-foreground">
+        <p className="mt-1.5 text-[12.5px] text-[var(--studio-ink-3)]">
           {settled ? t("studio.aiChat.creditPause.settledNote")
             : generated ? t("studio.aiChat.creditPause.settleNote", { amount: format(cost) })
               : t(interrupted ? "studio.aiChat.creditPause.retryNote" : "studio.aiChat.creditPause.estimateNote")}
         </p>
       )}
       {offerCheaper && (
-        <p className="mt-1 text-muted-foreground">
+        <p className="mt-1.5 text-[12.5px] text-[var(--studio-ink-3)]">
           {t("studio.aiChat.creditPause.cheaperModelNote", { model: cheaper!.name, amount: format(cheaper!.stepCredits) })}
         </p>
       )}
-      {error && error !== detail && <p className="mt-2 break-words text-destructive" role="alert">{error}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {error && error !== detail && <p className="mt-2 break-words text-[#e58a84]" role="alert">{error}</p>}
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
         {stale ? (
-          <button type="button" onClick={onRestart} disabled={busy} className={cn(buttonClass, "border-transparent bg-primary text-primary-foreground hover:brightness-110")}>
+          <button type="button" onClick={onRestart} disabled={busy} className={cn(buttonClass, "is-main")}>
             {t("studio.aiChat.creditPause.restartHere")}
           </button>
         ) : blocked || (!knowsBalance && !settled) ? (
-          <button type="button" onClick={budgetUnavailable && !waiting ? onResume : onRefresh} disabled={busy} className={cn(buttonClass, "border-border bg-background text-foreground hover:bg-muted")}>
+          <button type="button" onClick={budgetUnavailable && !waiting ? onResume : onRefresh} disabled={busy} className={buttonClass}>
             {refreshing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             {budgetUnavailable && !waiting ? t("studio.aiChat.creditPause.retryStep") : t("studio.aiChat.creditPause.refresh")}
           </button>
         ) : (
           <>
             {offerCheaper && (
-              <button type="button" onClick={onSwitchModel} disabled={busy} className={cn(buttonClass, "border-transparent bg-primary text-primary-foreground hover:brightness-110")}>
+              <button type="button" onClick={onSwitchModel} disabled={busy} className={cn(buttonClass, "is-main")}>
                 {t("studio.aiChat.creditPause.cheaperModel", { model: cheaper!.name })}
               </button>
             )}
-            <button type="button" onClick={canContinue ? onResume : onTopUp} disabled={busy} className={cn(buttonClass, offerCheaper ? "border-border bg-background text-foreground hover:bg-muted" : "border-transparent bg-primary text-primary-foreground hover:brightness-110")}>
+            <button type="button" onClick={canContinue ? onResume : onTopUp} disabled={busy} className={cn(buttonClass, offerCheaper ? "" : "is-main")}>
               {resuming && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               {resuming ? t("studio.aiChat.creditPause.resuming")
                 : !canContinue ? t("studio.aiChat.creditPause.topUp")
                   : retryFailed ? t("studio.aiChat.creditPause.retryResume") : generated && !settled ? t("studio.aiChat.creditPause.settleResume") : t("studio.aiChat.creditPause.resume")}
             </button>
-            {!canContinue && !offerCheaper && <button type="button" disabled className={cn(buttonClass, "border-border bg-background text-muted-foreground")}>{t("studio.aiChat.creditPause.resume")}</button>}
-            {!canContinue && shortfall > 0 && <span className="ml-auto text-primary tabular-nums">{t("studio.aiChat.creditPause.shortfall", { amount: format(shortfall) })}</span>}
+            {!canContinue && !offerCheaper && <button type="button" disabled className={cn(buttonClass, "is-bare")}>{t("studio.aiChat.creditPause.resume")}</button>}
+            {!canContinue && shortfall > 0 && <span className="ml-auto text-[12.5px] tabular-nums text-[var(--studio-ink-2)]">{t("studio.aiChat.creditPause.shortfall", { amount: format(shortfall) })}</span>}
           </>
         )}
       </div>

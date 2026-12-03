@@ -25,13 +25,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { IDockviewPanelProps } from "dockview-react";
-import { Loader2, RotateCcw, AlertCircle, Monitor, Smartphone, MessageSquare } from "lucide-react";
+import { Loader2, RotateCcw, AlertCircle, Monitor, Smartphone, MessageSquare, PanelRight, Square, Ellipsis, ListTree } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { generatedInterfaceUnsaved, useEditorStore } from "@/stores/editor";
 import { useChatStore } from "@/stores/chat";
 import { useStudioStore } from "@/stores/studio";
 import { ChatView } from "@/features/chat/chat-view";
-import { PlaytestRuntimeLog } from "./playtest-runtime-log";
+import { PlaytestRuntimeLog, readWhyOpen, writeWhyOpen } from "./playtest-runtime-log";
+import { DESK_BAR, DESK_BAR_ROW, DESK_NOTE, DESK_SHEET_ROOM, DESK_STAGE_PAD, DeskSep, deskBtn, deskDevice, deskDeviceChoice } from "../player-desk";
 import { PlaytestStarts } from "./playtest-starts";
 import { PlaytestRecovery } from "./playtest-recovery";
 import { PHONE_VIEW_MODE_STORAGE_KEY, VIEW_MODE_STORAGE_KEY, matchesPhone, readStoredViewMode, subscribePhone, type ViewMode } from "./playtest-view-mode";
@@ -66,14 +67,23 @@ function waitForSaveIdle(timeoutMs = 15_000): Promise<void> {
 }
 
 type Status = "idle" | "booting" | "ready" | "error";
-export function PlaytestPanel(_props: IDockviewPanelProps) {
+export function PlaytestPanel({ desk = false, banner = null, onStop }: IDockviewPanelProps & {
+  /** On the Player interface page: the same bar, device and side sheet the
+   *  page has while it is being arranged (player-desk), with the test's own
+   *  controls in them. */
+  desk?: boolean;
+  /** Said under the bar: the assistant is the one playing. */
+  banner?: string | null;
+  /** A phone's Stop when the panel sits in a sheet of its own (the List editor), not in Studio's mode. */
+  onStop?: () => void;
+}) {
   const worldId = useEditorStore((s) => s.serverWorldId);
   // Docked/mobile panels can survive a card change. Give each card its own
   // session lifecycle so old loads, selection and cleanup cannot cross cards.
-  return <PlaytestSession key={worldId ?? "unsaved"} />;
+  return <PlaytestSession key={worldId ?? "unsaved"} desk={desk} banner={banner} onStop={onStop} />;
 }
 
-function PlaytestSession() {
+function PlaytestSession({ desk, banner, onStop }: { desk: boolean; banner: string | null; onStop?: () => void }) {
   const { t } = useTranslation("editor");
   const worldDraft = useEditorStore((s) => s.worldDraft);
   const serverWorldId = useEditorStore((s) => s.serverWorldId);
@@ -83,7 +93,16 @@ function PlaytestSession() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const phone = useSyncExternalStore(subscribePhone, matchesPhone, () => false);
-  const [viewMode, setViewMode] = useState<ViewMode>(() => readStoredViewMode(matchesPhone()));
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const onDesk = desk ? deskDeviceChoice.get() : null;
+    return onDesk ? (onDesk === "phone" ? "mobile" : "desktop") : readStoredViewMode(matchesPhone());
+  });
+  // The side sheet on the desk: open as it was left; over a narrow page it
+  // covers the screen, so there it opens only when asked.
+  const [whyOpen, setWhyOpen] = useState(readWhyOpen);
+  const [whyOver, setWhyOver] = useState(false);
+  /** A phone's pill: its second row (save this start, the wide view) is showing. */
+  const [phoneMore, setPhoneMore] = useState(false);
   const [selectedStartId, setSelectedStartId] = useState("");
   const mountedRef = useRef(false);
   const createTokenRef = useRef(0);
@@ -98,7 +117,7 @@ function PlaytestSession() {
   useEffect(() => {
     const el = rowRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 1000) < 720));
+    const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 1000) < (desk ? 880 : 720)));
     observer.observe(el);
     return () => observer.disconnect();
   }, [sessionId]);
@@ -111,6 +130,7 @@ function PlaytestSession() {
 
   const updateViewMode = (mode: ViewMode) => {
     setViewMode(mode);
+    if (desk) deskDeviceChoice.set(mode === "mobile" ? "phone" : "desktop");
     try {
       window.localStorage.setItem(phone ? PHONE_VIEW_MODE_STORAGE_KEY : VIEW_MODE_STORAGE_KEY, mode);
     } catch {
@@ -165,7 +185,10 @@ function PlaytestSession() {
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setError(typeof body?.error === "string" ? body.error : `HTTP ${res.status}`);
+        // The server's refusal is English; a card this account cannot open (signed in as another
+        // account, or no longer an editor) is said in the creator's language.
+        setError(body?.error === "This world is not available" ? t("studio.playtest.notYours")
+          : typeof body?.error === "string" ? body.error : `HTTP ${res.status}`);
         setStatus("error");
         return null;
       }
@@ -368,6 +391,205 @@ function PlaytestSession() {
   // pane the scroller: a reply scrolled it ~250px, the status panel at the top
   // of the card went off screen, and the composer sat half under 运行记录.
   // Sized to the pane, the card fits whole and scrolls only inside itself.
+
+  if (desk) {
+    const ready = status === "ready" && !!sessionId;
+    const sheetOpen = ready && (narrow ? whyOver : whyOpen);
+    const toggleSheet = () => {
+      if (narrow) { setWhyOver((open) => !open); return; }
+      setWhyOpen((open) => { writeWhyOpen(!open); return !open; });
+    };
+    const device = viewMode === "mobile" ? "phone" : "desktop";
+    // Beside the open sheet the bar has little room; the icons say it.
+    const tight = narrow || sheetOpen;
+    const beside = sheetOpen && !narrow;
+    return (
+      <div ref={rowRef} className="@container relative h-full w-full" data-onboarding="playtest" data-playtest-desk="">
+        <div className={DESK_BAR_ROW} style={beside ? { right: DESK_SHEET_ROOM } : undefined}>
+          <div className={DESK_BAR} data-desk-bar="play">
+            {serverWorldId && <>
+              <PlaytestStarts worldId={serverWorldId} sessionId={sessionId} selectedId={selectedStartId}
+                onSelect={setSelectedStartId} onRun={handleReset} busy={status === "booting"} desk />
+              <DeskSep />
+            </>}
+            <div className="flex items-center gap-1" role="group" aria-label={t("studio.playtest.viewModeGroup")}>
+              {(["desktop", "mobile"] as const).map((mode) => {
+                const label = t(mode === "desktop" ? "studio.playtest.viewDesktop" : "studio.playtest.viewMobile");
+                return (
+                  <button key={mode} type="button" onClick={() => updateViewMode(mode)} className={deskBtn(viewMode === mode, tight)}
+                    title={label} aria-label={label} aria-pressed={viewMode === mode}>
+                    {mode === "desktop" ? <Monitor className="h-4 w-4" /> : <Smartphone className="h-4 w-4" />}
+                    {!tight && <span>{t(mode === "desktop" ? "studio.inspect.desktop" : "studio.inspect.phone")}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <DeskSep />
+            <button type="button" onClick={() => void handleReset()} disabled={status === "booting" || streaming} className={deskBtn(false, true)}
+              title={t("studio.playtest.restart")} aria-label={t("studio.playtest.restart")}>
+              <RotateCcw className={cn("h-4 w-4", status === "booting" && "animate-spin")} />
+            </button>
+            {stageAssistant && (
+              <button type="button" onClick={stageAssistant.toggle} aria-pressed={stageAssistant.open} className={deskBtn(stageAssistant.open, true)}
+                title={t("studio.panels.aiAssistant")} aria-label={t("studio.panels.aiAssistant")}>
+                <MessageSquare className="h-4 w-4" />
+              </button>
+            )}
+            <DeskSep />
+            <button type="button" onClick={toggleSheet} disabled={!ready} aria-expanded={sheetOpen} className={deskBtn(sheetOpen, true)}
+              data-playtest-why={sheetOpen ? undefined : "rail"}
+              title={t(sheetOpen ? "studio.why.close" : "studio.why.open", { defaultValue: sheetOpen ? "收起" : "展开这回合发生了什么" })}
+              aria-label={t(sheetOpen ? "studio.why.close" : "studio.why.open", { defaultValue: sheetOpen ? "收起" : "展开这回合发生了什么" })}>
+              <PanelRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className={cn("absolute inset-0 flex flex-col", DESK_STAGE_PAD)} style={beside ? { right: DESK_SHEET_ROOM } : undefined}>
+          {(banner || (ready && stale)) && <div className="mb-4 flex shrink-0 flex-col items-center gap-2">
+            {banner && (
+              <div data-ai-playtest className={cn(DESK_NOTE, "flex items-center gap-2 px-3.5 py-2 font-medium")}>
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" aria-hidden="true" />
+                {banner}
+              </div>
+            )}
+            {ready && stale && (
+              <div data-playtest-stale className={cn(DESK_NOTE, "flex max-w-full items-center gap-3 py-1.5 pl-3.5 pr-1.5")} role="status">
+                <span className="min-w-0">{t("studio.playtest.staleHint")}</span>
+                <button type="button" onClick={() => void handleReset()} disabled={streaming}
+                  className="h-8 shrink-0 rounded-xl bg-white/[0.14] px-3 text-[12.5px] font-medium text-foreground transition-colors hover:bg-white/[0.2] disabled:opacity-40">
+                  {t("studio.playtest.staleRestart")}
+                </button>
+              </div>
+            )}
+          </div>}
+          {ready && sessionId && <div className="mx-auto w-full max-w-[640px] shrink-0 overflow-hidden rounded-2xl empty:hidden [&>[role=alert]]:mb-4 [&>[role=alert]]:rounded-2xl [&>[role=alert]]:border [&>[role=alert]]:border-white/[0.08] [&>[role=alert]]:bg-[rgba(24,26,36,0.7)] [&>[role=alert]]:backdrop-blur-xl">
+            <PlaytestRecovery key={sessionId} sessionId={sessionId} />
+          </div>}
+          <div className="relative flex min-h-0 flex-1 justify-center">
+            {status === "error" && (
+              <div data-playtest-recovery="start" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                {isNoApiKeyError(error) ? <NoApiKeyNotice /> : (
+                  <>
+                    <AlertCircle className="h-6 w-6 text-destructive" />
+                    <p className="max-w-sm text-[13px] text-foreground/80">{error ?? t("studio.playtest.bootError")}</p>
+                  </>
+                )}
+                <button onClick={() => void handleReset()} className="mt-1 h-9 rounded-xl bg-white/[0.14] px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-white/[0.2]">
+                  {t("studio.playtest.retry")}
+                </button>
+              </div>
+            )}
+            {status !== "error" && sessionId && (
+              // Always the same wrapper, so ChatView stays mounted across the
+              // device switch: only its box changes.
+              <div data-desk-device={device} className={cn("flex h-full w-full flex-col", deskDevice(device), device === "phone" && "max-w-[390px]")}>
+                <div className="min-h-0 flex-1 overflow-hidden" inert={aiPlaying || undefined}>
+                  <ChatView sessionId={sessionId} isActive={true} embedded />
+                </div>
+              </div>
+            )}
+            {status === "booting" && !sessionId && (
+              <div className={cn("flex h-full w-full items-center justify-center", deskDevice(device), device === "phone" && "max-w-[390px]")}>
+                <Loader2 className="h-5 w-5 animate-spin text-foreground/50" />
+              </div>
+            )}
+          </div>
+        </div>
+        {ready && sessionId && <PlaytestRuntimeLog sessionId={sessionId} desk={{ open: sheetOpen, onOpenChange: (open) => { if (narrow) setWhyOver(open); else { setWhyOpen(open); writeWhyOpen(open); } } }} />}
+      </div>
+    );
+  }
+
+  if (phone) {
+    // A phone: the game across the frame, and one glass pill over it (the shell's own bar steps
+    // away, so Stop is here). What a turn did rises as a sheet from the bottom. The pill is the
+    // desk's bar and the sheet the desk's sheet; styles/studio-phone.css lays them out for a thumb.
+    const ready = status === "ready" && !!sessionId;
+    const sheetOpen = ready && whyOver;
+    const wide = viewMode === "desktop";
+    const viewLabel = t(wide ? "studio.playtest.viewMobile" : "studio.playtest.viewDesktop");
+    const whyLabel = t(sheetOpen ? "studio.why.close" : "studio.why.open", { defaultValue: sheetOpen ? "收起" : "展开这回合发生了什么" });
+    return (
+      <div ref={rowRef} className="relative flex h-full w-full flex-col" data-onboarding="playtest" data-phone-play="">
+        <div className="phone-play-bar" data-phone-play-bar="">
+          <div className={DESK_BAR} data-desk-bar="play" data-more={phoneMore || undefined}>
+            <button type="button" onClick={() => (onStop ? onStop() : useStudioStore.getState().setMode("edit"))} className={deskBtn(false, true)} data-phone-play-stop=""
+              title={t("studio.stopPlay")} aria-label={t("studio.stopPlay")}>
+              <Square className="h-4 w-4 fill-current" />
+            </button>
+            {serverWorldId && <div className="contents" data-phone-starts="">
+              <PlaytestStarts worldId={serverWorldId} sessionId={sessionId} selectedId={selectedStartId}
+                onSelect={setSelectedStartId} onRun={handleReset} busy={status === "booting"} desk />
+            </div>}
+            <button type="button" onClick={() => void handleReset()} disabled={status === "booting" || streaming} className={deskBtn(false, true)}
+              title={t("studio.playtest.restart")} aria-label={t("studio.playtest.restart")} data-phone-play-restart="">
+              <RotateCcw className={cn("h-[18px] w-[18px]", status === "booting" && "animate-spin")} />
+            </button>
+            <button type="button" onClick={() => setWhyOver((open) => !open)} disabled={!ready} aria-expanded={sheetOpen} className={deskBtn(sheetOpen, true)}
+              data-playtest-why={sheetOpen ? undefined : "rail"} data-phone-play-why="" title={whyLabel} aria-label={whyLabel}>
+              <ListTree className="h-[18px] w-[18px]" />
+            </button>
+            <button type="button" onClick={() => setPhoneMore((open) => !open)} aria-expanded={phoneMore} className={deskBtn(phoneMore, true)} data-phone-play-more=""
+              title={t("studio.moreActions")} aria-label={t("studio.moreActions")}>
+              <Ellipsis className="h-[18px] w-[18px]" />
+            </button>
+            <span aria-hidden data-phone-play-break="" />
+            <button type="button" onClick={() => updateViewMode(wide ? "mobile" : "desktop")} className={deskBtn(wide)} data-phone-play-view=""
+              aria-pressed={wide} title={viewLabel} aria-label={viewLabel}>
+              <Monitor className="h-[18px] w-[18px]" />
+              <span>{t("studio.playtest.viewDesktop")}</span>
+            </button>
+          </div>
+        </div>
+        {ready && stale && (
+          <div className="flex shrink-0 justify-center px-3 pb-2">
+            <div data-playtest-stale className={cn(DESK_NOTE, "flex max-w-full items-center gap-3 py-1.5 pl-3.5 pr-1.5 text-[13px]")} role="status">
+              <span className="min-w-0">{t("studio.playtest.staleHint")}</span>
+              <button type="button" onClick={() => void handleReset()} disabled={streaming}
+                className="h-9 shrink-0 rounded-xl bg-white/[0.14] px-3 text-[13px] font-medium text-foreground disabled:opacity-40">
+                {t("studio.playtest.staleRestart")}
+              </button>
+            </div>
+          </div>
+        )}
+        {ready && sessionId && <PlaytestRecovery key={sessionId} sessionId={sessionId} />}
+        {/* A frame of its own: the game's floating bar (fixed, top middle) stays inside the game, under the pill. */}
+        <div className="relative min-h-0 flex-1 overflow-hidden [transform:translateZ(0)]">
+          {status === "error" && (
+            <div data-playtest-recovery="start" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              {isNoApiKeyError(error) ? <NoApiKeyNotice /> : (
+                <>
+                  <AlertCircle className="h-6 w-6 text-destructive" />
+                  <p className="max-w-sm text-[15px] text-foreground/80">{error ?? t("studio.playtest.bootError")}</p>
+                </>
+              )}
+              <button onClick={() => void handleReset()} className="mt-1 h-11 rounded-full bg-white/[0.14] px-5 text-[15px] font-medium text-foreground">
+                {t("studio.playtest.retry")}
+              </button>
+            </div>
+          )}
+          {status !== "error" && sessionId && (
+            // Always the same wrapper, so ChatView stays mounted across the view switch.
+            <div className={cn("flex h-full w-full", phoneShaped && "overflow-y-auto")}>
+              <div className={cn("flex h-full w-full flex-col bg-[#0b0c11]", phoneShaped && "min-h-[380px]")}>
+                <div className="min-h-0 flex-1 overflow-hidden" inert={aiPlaying || undefined}>
+                  <ChatView sessionId={sessionId} isActive={true} embedded />
+                </div>
+              </div>
+            </div>
+          )}
+          {status === "booting" && !sessionId && (
+            <div className="flex h-full items-center justify-center">
+              <Loader2 className="h-5 w-5 animate-spin text-foreground/50" />
+            </div>
+          )}
+        </div>
+        {sheetOpen && <button type="button" aria-hidden tabIndex={-1} className="phone-play-shade" onClick={() => setWhyOver(false)} />}
+        {ready && sessionId && <PlaytestRuntimeLog sessionId={sessionId} desk={{ open: sheetOpen, onOpenChange: setWhyOver }} />}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col bg-background" data-onboarding="playtest">

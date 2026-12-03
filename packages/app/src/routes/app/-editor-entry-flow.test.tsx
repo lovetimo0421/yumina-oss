@@ -187,12 +187,13 @@ test("creation, import, and reopening preserve content and choose the intended e
         assert.equal(saves, 0);
         assert.ok(tourHeld(), "their own card is not where the first lesson runs");
       });
-      // On a computer the board is the editor (2e2ef08d7: it has no switch to leave by), so an old
-      // 「完整」 choice no longer holds it back; on a phone the choice still stands.
+      // The 画布 switch is back (11/23): turned off, the classic editor stays the
+      // editor, on a computer as on a phone.
       reset(); store.serverWorldId = "saved-card"; store.worldDraft = { id: "saved", editorMode: "advanced" };
       localStorage.setItem("yumina-editor-surface", "classic");
       await withPage(EditPage, async () => {
-        assert.deepEqual(toStudio(), ["/app/studio/$worldId"], "an old classic choice does not hold a computer back");
+        assert.equal(navigations.length, 0, "turning the switch off is remembered");
+        assert.ok(document.body.textContent?.includes("LEGACY"));
       });
       reset(); store.serverWorldId = "saved-card"; store.worldDraft = { id: "saved", editorMode: "advanced" };
       localStorage.setItem("yumina-editor-surface", "classic");

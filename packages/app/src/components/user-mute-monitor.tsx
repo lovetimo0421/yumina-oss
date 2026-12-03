@@ -13,14 +13,18 @@ export function UserMuteMonitor() {
     const refresh = () => { if (document.visibilityState !== "hidden") void store.refresh(userId); };
     refresh();
     const poll = window.setInterval(refresh, 30_000);
-    const expiry = window.setInterval(store.expire, 1_000);
+    // Nobody reads a hidden tab: the countdown stops there and catches up the moment the tab is shown.
+    const expire = () => { if (!document.hidden) store.expire(); };
+    const expiry = window.setInterval(expire, 1_000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
+    document.addEventListener("visibilitychange", expire);
     return () => {
       window.clearInterval(poll);
       window.clearInterval(expiry);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      document.removeEventListener("visibilitychange", expire);
       store.clear();
     };
   }, [userId]);

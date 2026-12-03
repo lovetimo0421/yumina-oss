@@ -1,3 +1,4 @@
+import { ComposerSettingsActions } from "./composer-settings-actions";
 import { readChatImages, pastedImageFiles, chatImageCopy } from "../../src/lib/chat-image-input";
 import { formatModelId, PLAY_MODELS, type ChatImageInput } from "@yumina/shared";
 import { useState, useRef, useCallback, useEffect, useMemo, type ReactNode } from "react";
@@ -17,7 +18,6 @@ import {
   ListTree,
   Loader2,
   Check,
-  Image as ImageIcon,
   ScrollText,
   Brain,
   Search,
@@ -28,6 +28,9 @@ import {
   RefreshCw,
   ChevronDown,
   MessageSquareDashed,
+  Pin,
+  BookOpenCheck,
+  type LucideIcon,
 } from "lucide-react";
 import {
   currentVideoState,
@@ -44,7 +47,10 @@ import { VoicePanelButton } from "./voice-panel";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useReadingAppearance } from "./reading-appearance";
@@ -53,10 +59,15 @@ import { useComposerGuard } from "./composer-guard";
 import { MicButton, VoiceRecordingOverlay, useHoldToTalkKey, useVoiceInput } from "./voice-input";
 import { makeChatT } from "./i18n";
 import { restoreTurnNote, settleTurnNote, useNoteDraft } from "./player-note-draft";
+import { useAutoGrow } from "./auto-grow";
+import { COMPOSER_TYPING_EVENT } from "./composer-events";
 import { useTurnImageSettings } from "./turn-images";
 import { SlotOutlet, useToolMenuCount } from "../extensions/registry";
 import { ComposerToolMenu, useIsNarrow } from "./composer-tool-menu";
-import { PromptsQuickSheet, openPromptsPanel, usePromptsAvailable, usePromptsStatus } from "./player-prompts";
+import { openPromptsPanel, usePromptsAvailable, usePromptsStatus } from "./player-prompts";
+import { TurnImageControls } from "./turn-image-controls";
+
+interface PinAction { id: string; icon: LucideIcon; label: string; run: () => void; disabled?: boolean; active?: boolean }
 import { postToParentWindow, wrapMessage } from "../protocol";
 import { RoomMemberComposer, RoomModeChips, RoundStrip, ROOM_MODE_OFF, TalkFeed, postToRoom, signalRoomTyping, useRoomComposerPresence, type RoomMode } from "./story-room";
 import {
@@ -65,11 +76,7 @@ import {
   MAX_USER_MESSAGE_CHARS,
 } from "../../src/lib/composer-message-limit";
 
-const buttonColorLabels = {
-  default: "buttonColorDefault",
-  lighter: "buttonColorLighter",
-  darker: "buttonColorDarker",
-} as const;
+import { buttonColorLabels, TEXT_SIZES, textSizeLabels } from "./reading-options";
 
 // How long to sit on keystrokes before mirroring the draft to the host. Long
 // enough that a fast typist doesn't generate a postMessage per character, short
@@ -111,8 +118,31 @@ export function MessageInput() {
   // Shared with the sandbox API (player-note-draft.ts), which attaches it to
   // whatever sends that turn: this box, a choice, voice, continue, regenerate.
   const [note, setNote] = useNoteDraft();
-  const noteInputRef = useRef<HTMLInputElement>(null);
+  const noteInputRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(noteInputRef, note);
   const noteText = note?.trim() ?? "";
+  const noteAvailable = !!api.sessionId && !api.storyRoom;
+  // Focus lands once the field has mounted: a frame is not always enough
+  // when the note was just opened from the textbox itself.
+  const focusNoteRef = useRef(false);
+  const openNote = () => {
+    focusNoteRef.current = true;
+    setNote((cur) => cur ?? "");
+    noteInputRef.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (note === null || !focusNoteRef.current) return;
+    focusNoteRef.current = false;
+    noteInputRef.current?.focus({ preventScroll: true });
+  }, [note]);
+  // The pinned button and Ctrl/⌘+/ : open it, or put away an empty one.
+  const toggleNote = () => {
+    if (note === null) { openNote(); return; }
+    if (!noteText) { setNote(null); textareaRef.current?.focus({ preventScroll: true }); return; }
+    noteInputRef.current?.focus({ preventScroll: true });
+  };
+  const isTouch = typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  const noteShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ /" : "Ctrl /";
   // 帮我写: the box text before the AI wrote, so 撤销 can put it back.
   const [assist, setAssist] = useState<{ original: string; writing: boolean } | null>(null);
   const assistRunRef = useRef(0);
@@ -164,7 +194,10 @@ export function MessageInput() {
   const messageLimitState = getComposerMessageLimitState(content);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
-  const { settings: turnImages, setAuto: setAutoTurnImages, setStyle: setTurnImageStyle, refresh: refreshTurnImages } = useTurnImageSettings(api);
+  // Lore Shift: offered on cards whose author opened it (no add-on to install).
+  const loreShiftAvailable = api.playSettings.some(setting => setting.id === "extension:live-canon");
+  const imageControls = useTurnImageSettings(api);
+  const { settings: turnImages, refresh: refreshTurnImages } = imageControls;
   useEffect(() => { if (actionsOpen) refreshTurnImages(); }, [actionsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // Scene video (experimental): offered here once the player turned it on in Settings.
   const [filmOn, setFilmOn] = useState(() => { const s = currentVideoState(); return !!(s?.offered && s.optedIn); });
@@ -180,8 +213,12 @@ export function MessageInput() {
   // shared composer-submit hook, so the guard is inlined here.)
   const composingRef = useRef(false);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const colorMenuRef = useRef<HTMLDivElement>(null);
+  const readingMenuRef = useRef<HTMLDivElement>(null);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
+  // "Edit shortcuts" turns the "+" menu into the list of pinnable items, so
+  // ones already beside "+" can be unpinned; they are hidden from it otherwise.
+  const [editingPins, setEditingPins] = useState(false);
+  useEffect(() => { if (!actionsOpen) setEditingPins(false); }, [actionsOpen]);
   const branchRef = useRef<HTMLDivElement>(null);
   // On a narrow toolbar (mobile / split desktop) collapse the model pill and
   // the extension buttons into one menu so they don't crowd the send button.
@@ -214,7 +251,7 @@ export function MessageInput() {
     if (!actionsOpen) return;
     const handler = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (!actionsRef.current?.contains(target) && !actionsMenuRef.current?.contains(target) && !colorMenuRef.current?.contains(target)) {
+      if (!actionsRef.current?.contains(target) && !actionsMenuRef.current?.contains(target) && !readingMenuRef.current?.contains(target)) {
         setActionsOpen(false);
       }
     };
@@ -374,6 +411,7 @@ export function MessageInput() {
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "/" && (e.ctrlKey || e.metaKey) && noteAvailable) { e.preventDefault(); toggleNote(); return; }
     if (e.key !== "Enter") return;
     // Never send while a pinyin/CJK candidate is being composed — Enter commits it.
     if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -508,6 +546,11 @@ export function MessageInput() {
     return () => window.clearTimeout(id);
   }, [content]);
 
+  // A live character beside the chat listens while the player types (live-stage.tsx); nothing leaves the frame.
+  useEffect(() => {
+    if (content) window.dispatchEvent(new CustomEvent(COMPOSER_TYPING_EVENT));
+  }, [content]);
+
   // ── External prefill (yumina.setComposerDraft, host draft restore) ──
   useEffect(() => {
     const handler = (e: Event) => {
@@ -597,9 +640,70 @@ export function MessageInput() {
   if (readOnly && api.storyRoom && !api.storyRoom.isHost) return <RoomMemberComposer room={api.storyRoom} />;
   if (readOnly || !canSendMessage) return null;
 
+  // "+" items a player can pin beside the "+" button.
+  const pinActions: PinAction[] = [
+    { id: "image", icon: ImagePlus, label: t("sendImage"), run: () => void pickImage(), disabled: readingImages },
+    ...(promptsAvailable ? [{ id: "prompts", icon: ScrollText, label: t("prompts"), run: openPromptsPanel, active: promptBound }] : []),
+    ...(assistAllowed ? [{ id: "assist", icon: Sparkles, label: t("assist"), run: () => void runAssist(), disabled: isStreaming || !!assist?.writing, active: !!assist }] : []),
+    ...(noteAvailable ? [{ id: "note", icon: MessageSquareDashed, label: t("note"), run: toggleNote, active: note !== null }] : []),
+    ...(api.mode === "session" && api.sessionId ? [{ id: "search", icon: Search, label: t("searchMessages"), run: () => window.dispatchEvent(new CustomEvent(OPEN_CHAT_SEARCH_EVENT)) }] : []),
+    ...(api.sessionId ? [{ id: "memory", icon: Brain, label: t("memory"), run: () => window.dispatchEvent(new CustomEvent(OPEN_MEMORY_PANEL_EVENT)) }] : []),
+    ...(loreShiftAvailable ? [{ id: "lore-shift", icon: BookOpenCheck, label: "Lore Shift", run: () => api.openPlaySetting("extension:live-canon") }] : []),
+    { id: "continue", icon: FastForward, label: t("continue"), run: handleContinue },
+    { id: "persona", icon: User, label: t("persona"), run: handleOpenPersona },
+  ];
+  const pins = api.composerPins ?? [];
+  // A small phone has room for two beside "+"; the rest stay in the menu.
+  const pinnedActions = pins.map((id) => pinActions.find((a) => a.id === id)).filter((a): a is PinAction => !!a).slice(0, isTight ? 2 : 8);
+  const roomy = !(isTight && pinnedActions.length > 0);
+  const togglePin = (id: string) => api.setComposerPins(pins.includes(id) ? pins.filter((p) => p !== id) : [...pins, id]);
+  // Items showing beside "+" leave the menu; a pin a small phone has no room
+  // for stays in it.
+  const inBar = new Set(pinnedActions.map((a) => a.id));
+  const showColorPicker = api.mode === "session" && !!api.sessionId && !readOnly;
+  const showTextSize = !!api.worldId;
+  const menuRow = (id: string, body?: ReactNode, hint?: string) => {
+    const a = pinActions.find((x) => x.id === id);
+    if (!a) return null;
+    if (inBar.has(id) && !editingPins) return null;
+    const pinned = pins.includes(id);
+    const Icon = a.icon;
+    return (
+      <div key={id} className="group/row relative">
+        <button
+          data-composer-action={id}
+          onClick={() => { setActionsOpen(false); a.run(); }}
+          disabled={a.disabled}
+          className="flex w-full items-center gap-3 rounded-md py-[0.65em] pl-3.5 pr-11 text-base text-foreground/80 transition-colors hover:bg-accent disabled:opacity-40"
+        >
+          <Icon className={`h-[1.15em] w-[1.15em] shrink-0 ${a.active ? "text-primary" : ""}`} />
+          {body ?? <span className="min-w-0 flex-1 text-left">{a.label}</span>}
+          {hint && !isTouch && <span className="shrink-0 text-xs text-muted-foreground/50">{hint}</span>}
+        </button>
+        <button
+          type="button"
+          data-composer-pin-toggle={id}
+          aria-pressed={pinned}
+          aria-label={`${pinned ? t("unpin") : t("pin")}: ${a.label}`}
+          title={pinned ? t("unpin") : t("pin")}
+          onClick={(e) => { e.stopPropagation(); togglePin(id); }}
+          className={`absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md transition hover:bg-accent hover:text-foreground focus-visible:opacity-100 ${pinned ? "text-primary" : `text-muted-foreground/50 ${isTouch ? "" : "opacity-0 group-hover/row:opacity-100"}`}`}
+        >
+          <Pin className={`h-3.5 w-3.5 ${pinned ? "fill-current" : ""}`} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="play-composer-shell shrink-0">
-      <PromptsQuickSheet />
+      <ComposerSettingsActions actions={[
+        ...pinActions.filter(action => !["prompts", "persona", "memory", "search", "lore-shift"].includes(action.id)),
+        { id: "restart", label: t("restartChat"), run: () => setConfirmRestart(true) },
+        { id: "branches", label: t("branches"), run: handleOpenBranch },
+        ...(messages?.length ? [{ id: "share", label: t("sharePlaythrough"), run: handleSharePlaythrough }] : []),
+        ...(api.storyRoomOffer ? [{ id: "friends", label: t("playWithFriends"), run: handlePlayWithFriends }] : []),
+      ]} />
       <div className="play-composer-inner w-full min-w-0">
         {api.storyRoom && (
           <>
@@ -635,7 +739,18 @@ export function MessageInput() {
             bottom-full) and must escape the card bounds, or it gets clipped by
             the composer. The only child whose background reaches a rounded
             corner is the restart-confirm banner, which rounds its own top. */}
-        <div ref={cardRef} className="play-composer-card glass relative rounded-2xl">
+        <div
+          ref={cardRef}
+          className="play-composer-card glass relative rounded-2xl"
+          // A tap on the card's own padding or the gaps of its button row is
+          // a tap on the message box. Only those bare surfaces count: buttons,
+          // menus and the note field keep their own taps.
+          onClick={(e) => {
+            const el = e.target as HTMLElement;
+            if (el !== e.currentTarget && !el.matches?.(".play-composer-grow, .play-composer-toolbar, .play-composer-actions, .play-composer-send-row")) return;
+            textareaRef.current?.focus();
+          }}
+        >
           <VoiceRecordingOverlay voice={voice} autoSend={voiceInput.mode === "auto" && !content.trim()} />
           {/* Restart confirmation banner */}
           {confirmRestart && (
@@ -669,10 +784,12 @@ export function MessageInput() {
           </div>}
           {/* 给 AI 的话 */}
           {note !== null && (
-            <div data-player-note-field="" className="play-composer-note mx-3 mt-2.5 flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.07] py-1.5 pl-3 pr-1.5">
-              <MessageSquareDashed className="h-4 w-4 shrink-0 text-primary/80" aria-hidden="true" />
-              <input
+            <div data-player-note-field="" className="play-composer-note mx-3 mt-2.5 flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/[0.07] py-1.5 pl-3 pr-1.5">
+              <MessageSquareDashed className="mt-1 h-4 w-4 shrink-0 text-primary/80" aria-hidden="true" />
+              {/* Grows with a longer direction, then scrolls; Shift+Enter breaks the line. */}
+              <textarea
                 ref={noteInputRef}
+                rows={1}
                 value={note}
                 maxLength={500}
                 aria-label={t("note")}
@@ -682,11 +799,17 @@ export function MessageInput() {
                 onCompositionEnd={() => { composingRef.current = false; }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && !noteText) { e.preventDefault(); setNote(null); return; }
-                  if (e.key !== "Enter" || composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "/" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    if (!noteText) setNote(null);
+                    textareaRef.current?.focus({ preventScroll: true });
+                    return;
+                  }
+                  if (e.key !== "Enter" || e.shiftKey || composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
                   e.preventDefault();
                   textareaRef.current?.focus({ preventScroll: true });
                 }}
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+                className="min-w-0 flex-1 resize-none bg-transparent py-0.5 text-sm leading-5 text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
               />
               <button
                 type="button"
@@ -754,6 +877,13 @@ export function MessageInput() {
               maxLength={MAX_USER_MESSAGE_CHARS}
               readOnly={!!assist?.writing}
               onChange={(e) => {
+                // "((" in an empty box is the roleplay way of talking out of
+                // story: it opens 给 AI 的话 instead.
+                if (noteAvailable && content.length <= 1 && /^[(（]{2}$/.test(e.target.value)) {
+                  setContent("");
+                  openNote();
+                  return;
+                }
                 const next = clampComposerMessage(e.target.value);
                 setContent(next);
                 // Cleared the box: nothing left to undo to.
@@ -805,6 +935,7 @@ export function MessageInput() {
                   onClick={() => setActionsOpen((v) => !v)}
                   className="play-composer-icon-button hover-surface relative rounded-lg text-foreground/70 hover:text-foreground transition-colors"
                   title={t("actions")}
+                  aria-label={t("actions")}
                   aria-expanded={actionsOpen}
                 >
                   {readingImages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -823,139 +954,99 @@ export function MessageInput() {
                     gap={4}
                     className="min-w-[230px] overflow-y-auto rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-md"
                   >
+                    {editingPins ? pinActions.map((a) => menuRow(a.id)) : (<>
                     {/* Composer inputs first: attach an image (paste / drop
                         into the textbox still work too) and the prompts panel. */}
-                    <button
-                      onClick={() => {
-                        setActionsOpen(false);
-                        void pickImage();
-                      }}
-                      disabled={readingImages}
-                      className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent disabled:opacity-40"
-                    >
-                      <ImagePlus className="h-[1.15em] w-[1.15em]" />
-                      {t("sendImage")}
-                    </button>
-                    {promptsAvailable && (
-                      <button
-                        onClick={() => {
-                          setActionsOpen(false);
-                          openPromptsPanel();
-                        }}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                      >
-                        <ScrollText className={`h-[1.15em] w-[1.15em] ${promptBound ? "text-primary" : ""}`} />
-                        <span className="flex min-w-0 flex-1 flex-col text-left">
-                          <span>{t("prompts")}</span>
-                          {promptsStatus && (
-                            <span className="max-w-[16rem] truncate text-xs text-muted-foreground">{promptsStatus}</span>
-                          )}
-                        </span>
-                        {promptBound && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
-                      </button>
-                    )}
+                    {menuRow("image")}
+                    {menuRow("prompts", (
+                      <span className="flex min-w-0 flex-1 flex-col text-left">
+                        <span>{t("prompts")}</span>
+                        {promptsStatus && (
+                          <span className="max-w-[16rem] truncate text-xs text-muted-foreground">{promptsStatus}</span>
+                        )}
+                      </span>
+                    ), undefined)}
                     {/* 帮我写: empty box writes the player's next move; text gets expanded. */}
-                    {assistAllowed && (
-                      <button
-                        data-compose-assist=""
-                        onClick={() => {
-                          setActionsOpen(false);
-                          void runAssist();
-                        }}
-                        disabled={isStreaming || !!assist?.writing}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent disabled:opacity-40"
-                      >
-                        <Sparkles className={`h-[1.15em] w-[1.15em] ${assist ? "text-primary" : ""}`} />
-                        {t("assist")}
-                      </button>
-                    )}
+                    {menuRow("assist")}
                     {/* 给 AI 的话: a one-turn direction, not story text. A story
                         room's round is put together by the server, so not there. */}
-                    {api.sessionId && !api.storyRoom && (
-                      <button
-                        onClick={() => {
-                          setActionsOpen(false);
-                          setNote((cur) => cur ?? "");
-                          requestAnimationFrame(() => noteInputRef.current?.focus({ preventScroll: true }));
-                        }}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                      >
-                        <MessageSquareDashed className={`h-[1.15em] w-[1.15em] ${note !== null ? "text-primary" : ""}`} />
-                        {t("note")}
-                      </button>
-                    )}
-                    {api.mode === "session" && api.sessionId && !readOnly && (
+                    {menuRow("note", undefined, noteShortcut)}
+                    {/* Reading: control color (this save) and text size (this card). */}
+                    {(showColorPicker || showTextSize) && (
                       <DropdownMenu modal={false}>
                         <DropdownMenuTrigger
-                          aria-label={t("messageButtonColor")}
+                          aria-label={t("readingSettings")}
                           className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-left text-base text-foreground/80 transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Palette aria-hidden="true" className="h-[1.15em] w-[1.15em]" />
                           <span className="flex min-w-0 flex-1 flex-col">
-                            <span>{t("messageButtonColor")}</span>
-                            <span className="text-xs text-muted-foreground">{t(buttonColorLabels[api.messageButtonColor])}</span>
+                            <span>{t("readingSettings")}</span>
+                            <span className="truncate text-xs text-muted-foreground">
+                              {[
+                                showColorPicker ? t(buttonColorLabels[api.messageButtonColor]) : null,
+                                showTextSize ? t(api.worldFontSize ? textSizeLabels[api.worldFontSize] : "textSizeFollow") : null,
+                              ].filter(Boolean).join(" · ")}
+                            </span>
                           </span>
                           <ChevronDown aria-hidden="true" className="h-4 w-4" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
                           {...appearance}
-                          ref={colorMenuRef}
+                          ref={readingMenuRef}
                           align="start"
                           collisionPadding={8}
-                          aria-label={t("messageButtonColor")}
-                          className={`${appearance.className} z-[9001] w-[var(--radix-dropdown-menu-trigger-width)] border-current/65`}
+                          aria-label={t("readingSettings")}
+                          className={`${appearance.className} z-[9001] max-h-[var(--radix-dropdown-menu-content-available-height)] w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto border-current/65`}
                         >
-                          {(["default", "lighter", "darker"] as const).map((color) => (
-                            <DropdownMenuItem
-                              key={color}
-                              role="menuitemradio"
-                              aria-checked={api.messageButtonColor === color}
-                              className="justify-between px-3 py-2"
-                              onSelect={() => api.setMessageButtonColor(color)}
-                            >
-                              {t(buttonColorLabels[color])}
-                              {api.messageButtonColor === color && <Check aria-hidden="true" />}
-                            </DropdownMenuItem>
-                          ))}
+                          {showColorPicker && (
+                            <DropdownMenuGroup aria-label={t("messageButtonColor")}>
+                              <DropdownMenuLabel className="px-3 pb-1 pt-2 text-xs font-normal text-muted-foreground">{t("messageButtonColor")}</DropdownMenuLabel>
+                              {(["default", "lighter", "darker"] as const).map((color) => (
+                                <DropdownMenuItem
+                                  key={color}
+                                  role="menuitemradio"
+                                  data-reading-option="color"
+                                  aria-checked={api.messageButtonColor === color}
+                                  className="justify-between px-3 py-2"
+                                  onSelect={() => api.setMessageButtonColor(color)}
+                                >
+                                  {t(buttonColorLabels[color])}
+                                  {api.messageButtonColor === color && <Check aria-hidden="true" />}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuGroup>
+                          )}
+                          {showColorPicker && showTextSize && <DropdownMenuSeparator />}
+                          {showTextSize && (
+                            <DropdownMenuGroup aria-label={t("textSize")}>
+                              <DropdownMenuLabel className="px-3 pb-1 pt-2 text-xs font-normal text-muted-foreground">{t("textSize")}</DropdownMenuLabel>
+                              {([null, ...TEXT_SIZES] as const).map((size) => (
+                                <DropdownMenuItem
+                                  key={size ?? "follow"}
+                                  role="menuitemradio"
+                                  data-reading-option="size"
+                                  aria-checked={api.worldFontSize === size}
+                                  className="justify-between px-3 py-2"
+                                  onSelect={() => api.setWorldFontSize(size)}
+                                >
+                                  {t(size ? textSizeLabels[size] : "textSizeFollow")}
+                                  {api.worldFontSize === size && <Check aria-hidden="true" />}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuGroup>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}
                     {/* Search the whole story, loaded or not (chat-search.tsx). */}
-                    {api.mode === "session" && api.sessionId && (
-                      <button
-                        onClick={() => {
-                          setActionsOpen(false);
-                          window.dispatchEvent(new CustomEvent(OPEN_CHAT_SEARCH_EVENT));
-                        }}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                      >
-                        <Search className="h-[1.15em] w-[1.15em]" />
-                        {t("searchMessages")}
-                      </button>
-                    )}
+                    {menuRow("search")}
                     {/* Memory: pinned notes and how far back the AI reads.
                         The host mount opens the extension's panel when it is
                         installed, the core one otherwise. */}
-                    {api.sessionId && (
-                      <button
-                        onClick={() => {
-                          setActionsOpen(false);
-                          window.dispatchEvent(new CustomEvent(OPEN_MEMORY_PANEL_EVENT));
-                        }}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                      >
-                        <Brain className="h-[1.15em] w-[1.15em]" />
-                        {t("memory")}
-                      </button>
-                    )}
+                    {menuRow("memory")}
+                    {menuRow("lore-shift")}
                     <div className="my-1 h-px bg-border" />
-                    <button
-                      onClick={handleContinue}
-                      className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                    >
-                      <FastForward className="h-[1.15em] w-[1.15em]" />
-                      {t("continue")}
-                    </button>
+                    {menuRow("continue")}
                     <button
                       onClick={() => {
                         setActionsOpen(false);
@@ -967,13 +1058,7 @@ export function MessageInput() {
                       {t("restartChat")}
                     </button>
                     <div className="my-1 h-px bg-border" />
-                    <button
-                      onClick={handleOpenPersona}
-                      className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                    >
-                      <User className="h-[1.15em] w-[1.15em]" />
-                      {t("persona")}
-                    </button>
+                    {menuRow("persona")}
                     {(messages?.length ?? 0) > 0 && (
                       <button
                         onClick={handleSharePlaythrough}
@@ -999,60 +1084,7 @@ export function MessageInput() {
                       <GitBranch className="h-[1.15em] w-[1.15em]" />
                       {t("branches")}
                     </button>
-                    {turnImages?.available && (
-                      <>
-                        <div className="my-1 h-px bg-border" />
-                        <button
-                          role="menuitemcheckbox"
-                          aria-checked={turnImages.auto}
-                          onClick={() => {
-                            void setAutoTurnImages(!turnImages.auto).then((ok) => { if (!ok) api.showToast(t("illustrateFailed"), "error"); });
-                          }}
-                          className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                        >
-                          <ImageIcon className="h-[1.15em] w-[1.15em]" />
-                          <span className="flex min-w-0 flex-1 flex-col text-left">
-                            <span>{t("autoIllustrate")}</span>
-                            {!turnImages.unlimited && turnImages.price != null && (
-                              <span className="text-xs text-muted-foreground">
-                                {(turnImages.freeLeft ?? 0) > 0
-                                  ? t("autoIllustrateFree", { count: turnImages.freeLeft ?? 0, price: turnImages.price })
-                                  : t("autoIllustratePrice", { price: turnImages.price })}
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            aria-hidden
-                            className={`relative inline-flex h-[1.15em] w-[2.1em] shrink-0 items-center rounded-full transition-colors ${turnImages.auto ? "bg-primary" : "bg-muted-foreground/30"}`}
-                          >
-                            <span className={`absolute h-[0.85em] w-[0.85em] rounded-full bg-background shadow transition-all ${turnImages.auto ? "left-[1.1em]" : "left-[0.15em]"}`} />
-                          </span>
-                        </button>
-                        {(turnImages.styles?.length ?? 0) > 1 && (
-                          <div role="radiogroup" aria-label={t("autoIllustrate")} className="flex gap-1.5 px-3.5 pb-1.5 pl-[2.9em]">
-                            {(["default", "detailed", "vivid"] as const).filter((style) => turnImages.styles?.includes(style)).map((style) => {
-                              const active = (turnImages.style ?? "default") === style;
-                              return (
-                                <button
-                                  key={style}
-                                  role="radio"
-                                  aria-checked={active}
-                                  onClick={() => {
-                                    if (active) return;
-                                    void setTurnImageStyle(style).then((ok) => { if (!ok) api.showToast(t("illustrateFailed"), "error"); });
-                                  }}
-                                  className={`rounded-full px-2.5 py-[0.2em] text-xs transition-colors ${active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-                                >
-                                  {t(style === "default" ? "illustrateStyleDefault" : style === "detailed" ? "illustrateStyleDetailed" : "illustrateStyleVivid")}
-                                  {/* 亮彩 draws one-person pictures without a portrait; the rest stay on the default. */}
-                                  {style === "vivid" && <span className="-mt-1 text-[0.7em] leading-none opacity-60" data-illustrate-vivid-tag>{t("illustrateStyleVividTag")}</span>}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
-                    )}
+                    <TurnImageControls {...imageControls} />
                     {filmOn && (
                       <>
                         {!turnImages?.available && <div className="my-1 h-px bg-border" />}
@@ -1066,6 +1098,22 @@ export function MessageInput() {
                             <span>{t("sceneVideo")}</span>
                             <span className="text-xs text-muted-foreground">{t("sceneVideoHint")}</span>
                           </span>
+                        </button>
+                      </>
+                    )}
+                    </>)}
+                    {(inBar.size > 0 || editingPins) && (
+                      <>
+                        <div className="my-1 h-px bg-border" />
+                        <button
+                          type="button"
+                          data-composer-edit-pins=""
+                          aria-pressed={editingPins}
+                          onClick={() => setEditingPins((v) => !v)}
+                          className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
+                        >
+                          {editingPins ? <Check className="h-[1.15em] w-[1.15em]" /> : <Pin className="h-[1.15em] w-[1.15em]" />}
+                          {t(editingPins ? "pinsDone" : "editPins")}
                         </button>
                       </>
                     )}
@@ -1166,6 +1214,28 @@ export function MessageInput() {
                 </ComposerPopover>
               )}
 
+              {/* "+" items the player pinned. */}
+              {pinnedActions.map((p) => {
+                const Icon = p.icon;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-composer-pin={p.id}
+                    onClick={p.run}
+                    disabled={p.disabled}
+                    title={p.label}
+                    aria-label={p.label}
+                    // A small phone's full-size touch targets leave no room
+                    // for the balance: pins go narrower there, same height.
+                    style={isTight ? { minWidth: "2rem" } : undefined}
+                    className={`play-composer-icon-button hover-surface relative rounded-lg transition-colors disabled:opacity-40 ${p.active ? "text-primary" : "text-foreground/70 hover:text-foreground"}`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </button>
+                );
+              })}
+
               {/* Narrow toolbar + at least one extension → collapse the model
                   pill and extension buttons into a single menu (opens a popover
                   with the model row + every extension's own settings button).
@@ -1173,12 +1243,12 @@ export function MessageInput() {
               {collapseTools ? (
                 <>
                   <ComposerToolMenu onOpenModelPicker={openModelPicker} compactBalance={isTight} />
-                  <ThinkingControl />
+                  <ThinkingControl iconOnly={!roomy} />
                 </>
               ) : (
                 <>
-                  <ModelTrigger onClick={openModelPicker} compactBalance={isTight} />
-                  <ThinkingControl />
+                  <ModelTrigger onClick={openModelPicker} compactBalance={isTight} hideName={!roomy} />
+                  <ThinkingControl iconOnly={!roomy} />
                   {/* Installed extensions' composer contributions (e.g. the
                       session-memory Context button) — see sandbox/extensions/. */}
                   <SlotOutlet point="chat.composer.toolbar" />
@@ -1206,6 +1276,7 @@ export function MessageInput() {
                   onClick={stopGeneration}
                   className="play-composer-stop hover-surface-strong flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground"
                   title={t("stopGeneration")}
+                  aria-label={t("stopGeneration")}
                 >
                   <Square className="h-4 w-4" />
                 </button>
@@ -1217,6 +1288,7 @@ export function MessageInput() {
                   disabled={api.storyRoom ? !content.trim() || !!assist?.writing : (!content.trim() && !images.length && !noteText) || generationBlocked || readingImages || incompatibleImages || !!assist?.writing}
                   className="play-composer-send flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:pointer-events-none disabled:opacity-20"
                   title={t("sendMessage")}
+                  aria-label={t("sendMessage")}
                 >
                   <Send className="h-4 w-4" />
                 </button>

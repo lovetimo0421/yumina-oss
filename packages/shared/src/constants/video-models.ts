@@ -54,6 +54,8 @@ export const VIDEO_FEATURED_FAMILIES: readonly VideoFamily[] = ["seedance", "kli
 export interface VideoModelSpec {
   id: string;
   name: string;
+  /** Taken down (why and when): no longer offered or accepted, kept so past clips still show their model. */
+  retired?: string;
   provider: VideoProvider;
   family: VideoFamily;
   /** OpenRouter model slug (provider "openrouter"). */
@@ -147,6 +149,7 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
   },
   {
     id: "h3-max", name: "H3 Max", provider: "openrouter", family: "hailuo", openrouterModel: "minimax/hailuo-3-max",
+    retired: "2026-11-26: OpenRouter answers 404 \"No endpoints found\" for minimax/hailuo-3-max (every run since 11-26 00:13 UTC), as it did for H3 Image (BYOK-only)",
     resolutions: ["480p", "768p"], defaultResolution: "768p",
     durations: { min: 5, max: 15 }, defaultDuration: 5,
     frames: { first: true, last: true, both: false }, maxReferences: 0,
@@ -155,6 +158,7 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
   },
   {
     id: "h3", name: "H3", provider: "openrouter", family: "hailuo", openrouterModel: "minimax/hailuo-3",
+    retired: "2026-11-26: OpenRouter refuses minimax/hailuo-3 like H3 Max (PROVIDER_REJECTED on a test run); H3 Max Turbo via Comfy Router still works",
     resolutions: ["2K"], defaultResolution: "2K",
     durations: { min: 5, max: 15 }, defaultDuration: 5,
     frames: { first: true, last: true, both: true }, maxReferences: 9,
@@ -165,7 +169,8 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
   // sync (2026-11-10). Sound is always on (OpenRouter only prices it with audio). 1.1 is listed, not
   // 1.2: on 2026-11-10 1.2 failed 8 of 9 requests on OpenRouter ("Video generation failed", text-only
   // and first-frame alike) while 1.1 drew both kinds first try, ~30 s for 3 s at 720p ($0.304).
-  // Swap in "google/gemini-omni-1.2-flash" (720p $0.0695/s, 1080p $0.104, 4K $0.209, 3-15 s) once it holds.
+  // Swap in "google/gemini-omni-1.2-flash" (720p $0.0695/s, 1080p $0.104, 4K $0.209, 3-15 s) once it holds:
+  // rechecked 2026-11-22, it failed 6 of 7 (360p and 720p, text and first frame) while 1.1 drew first try.
   {
     id: "gemini-omni-1.1-flash", name: "Gemini Omni 1.1 Flash", provider: "openrouter", family: "omni",
     openrouterModel: "google/gemini-omni-1.1-flash",
@@ -197,6 +202,17 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
 ];
 
 export const VIDEO_MODEL_IDS = VIDEO_MODELS.map((m) => m.id);
+
+/** Models a provider took away for good (the spec is gone), and the model a request naming one is made with: a
+ *  recipe, a draft or an "again" that still names it keeps working. Comfy retired byteplus/seedance-1-5-pro-251215
+ *  on 2026-11-11 and pointed at Seedance 2.5; three public recipes still name it. */
+export const REMOVED_VIDEO_MODELS: Readonly<Record<string, string>> = {
+  "seedance-1.5-pro": "seedance-2.5-flash",
+};
+/** The id a request naming `id` is made with: a removed model's stand-in, anything else unchanged. */
+export function videoServedModelId<T extends string | undefined>(id: T): T | string {
+  return id !== undefined && id in REMOVED_VIDEO_MODELS ? REMOVED_VIDEO_MODELS[id]! : id;
+}
 
 export function getVideoModel(id: string): VideoModelSpec | undefined {
   return VIDEO_MODELS.find((m) => m.id === id);
@@ -251,8 +267,16 @@ export interface VideoRequest {
   joinOf?: string[];
 }
 
-/** The camera moves a clip can be asked for, the video studio's chips in order. */
-export const VIDEO_CAMERA_MOVES = ["push", "pull", "orbit", "follow", "pan", "static"] as const;
+/** The video studio's camera chips, in order. */
+export const VIDEO_CAMERA_MAIN = ["push", "pull", "orbit", "follow", "pan", "static"] as const;
+/** The moves behind the chips' 更多: the rest of the cinema camera list (Higgsfield's, as freefield's Cinema Studio
+ *  Video rebuilt it, neuregex/freefield, MIT), minus the ones the chips already are or that only differ by side. */
+export const VIDEO_CAMERA_MORE = [
+  "zoom-in", "zoom-out", "crash-zoom", "dolly-zoom", "whip-pan", "tilt-up", "tilt-down", "truck-left", "truck-right",
+  "crane-up", "crane-down", "aerial-pullback", "drone-orbit", "handheld", "pov", "snorricam", "rack-focus", "bullet-time",
+] as const;
+/** Every camera move a clip can be asked for. */
+export const VIDEO_CAMERA_MOVES = [...VIDEO_CAMERA_MAIN, ...VIDEO_CAMERA_MORE] as const;
 export type VideoCameraMove = (typeof VIDEO_CAMERA_MOVES)[number];
 
 /** What a move adds to the prompt on a model without a switch for it (every model here, for all but 固定): the
@@ -265,6 +289,24 @@ export const VIDEO_CAMERA_PROMPTS: Record<VideoCameraMove, string> = {
   follow: "Camera movement: tracking shot. The camera travels alongside the subject at its pace, keeping it in frame as it moves.",
   pan: "Camera movement: slow pan. The camera stays in place and turns horizontally across the scene from left to right.",
   static: "Camera movement: none. A locked-off static shot on a tripod; the camera does not move or zoom.",
+  "zoom-in": "Camera movement: slow zoom-in. The camera stays in place and the lens zooms in slowly toward the subject.",
+  "zoom-out": "Camera movement: slow zoom-out. The camera stays in place and the lens zooms out slowly, widening the frame around the subject.",
+  "crash-zoom": "Camera movement: crash zoom. The lens zooms in very fast onto the subject's face in one sudden snap, then holds.",
+  "dolly-zoom": "Camera movement: dolly zoom. The camera moves toward the subject while the lens zooms out, so the subject stays the same size and the background stretches away behind it.",
+  "whip-pan": "Camera movement: whip pan. The camera swings sideways very fast with strong motion blur, then settles on the subject.",
+  "tilt-up": "Camera movement: tilt up. The camera stays in place and tilts upward slowly, from the ground up to the top of the scene.",
+  "tilt-down": "Camera movement: tilt down. The camera stays in place and tilts downward slowly, from the sky down to the subject.",
+  "truck-left": "Camera movement: truck left. The camera slides sideways to the left, parallel to the scene, the foreground passing faster than the background.",
+  "truck-right": "Camera movement: truck right. The camera slides sideways to the right, parallel to the scene, the foreground passing faster than the background.",
+  "crane-up": "Camera movement: crane up. The camera rises smoothly upward and back, lifting above the subject until it looks down over the whole scene.",
+  "crane-down": "Camera movement: crane down. The camera descends smoothly from high above toward the subject, ending at eye level.",
+  "aerial-pullback": "Camera movement: aerial pullback. The camera flies backward and upward away from the subject into a high aerial view of the whole place.",
+  "drone-orbit": "Camera movement: drone orbit. The camera circles the scene from high above like a drone, the subject small in the center.",
+  handheld: "Camera movement: handheld. The camera is held by hand, with a slight natural shake and small drifting movements.",
+  pov: "Camera movement: point of view. The camera shows what the character sees through their own eyes, moving as their head and steps would.",
+  snorricam: "Camera movement: snorricam. The camera is rigged to the character's body, so their face stays fixed in the center of the frame while the world sways behind them.",
+  "rack-focus": "Camera movement: rack focus. The camera stays still while the focus shifts from the foreground to the background.",
+  "bullet-time": "Camera movement: bullet time. The moment freezes in slow motion and the camera circles around the frozen subject.",
 };
 
 /** Whether the model takes this move as its own switch (sent as a field, not as words). References are their
@@ -348,6 +390,26 @@ export function videoRequestProblem(spec: VideoModelSpec, req: VideoRequest): st
 }
 
 export const VIDEO_LORA_PRICE_MUSHIES = 2;
+
+/** A request written for another model, fitted to `spec`: the nearest length it makes, the highest resolution not
+ *  above the one asked for (else its lowest), a shape it draws, and no sound, speed or tuning it lacks. Used when a
+ *  removed model's request moves to its stand-in, so the price shown and the clip made agree. */
+export function fitVideoRequest<R extends VideoRequest>(spec: VideoModelSpec, req: R): R {
+  const durations = videoDurationOptions(spec);
+  const durationSeconds = durations.includes(req.durationSeconds) ? req.durationSeconds
+    : durations.reduce((best, d) => Math.abs(d - req.durationSeconds) < Math.abs(best - req.durationSeconds) ? d : best, durations[0]!);
+  const short = (r: string) => r === "4K" ? 2160 : r === "2K" ? 1440 : parseInt(r, 10) || 0;
+  const resolution = spec.resolutions.includes(req.resolution) ? req.resolution
+    : [...spec.resolutions].filter((r) => short(r) <= short(req.resolution)).sort((a, b) => short(b) - short(a))[0]
+      ?? [...spec.resolutions].sort((a, b) => short(a) - short(b))[0]!;
+  const aspects = videoAspects(spec);
+  const aspectRatio = aspects.includes(req.aspectRatio) ? req.aspectRatio : (aspects.includes("16:9") ? "16:9" : aspects[0]!);
+  const out: R = { ...req, durationSeconds, resolution, aspectRatio };
+  if (!spec.sound) delete out.sound;
+  if (!spec.fast) delete out.fast;
+  if (!spec.tuning) { delete out.steps; delete out.cfg; delete out.seed; delete out.negativePrompt; }
+  return out;
+}
 
 /** The charge for a request, in mushies. Mirrors the page's preview exactly. */
 /** Whether a Comfy request runs the few-step mode. */

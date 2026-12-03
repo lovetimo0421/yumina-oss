@@ -5,7 +5,9 @@ import { filterResumableAudioEffects, keywordMatches } from "@yumina/engine";
 // which resolves modules without Vite's path-alias config.
 import { resolveAssetUrl } from "../lib/asset-url";
 import { setElVolume, getElVolume, releaseMediaElement } from "../lib/media-volume";
-import { createVoicePlaybackMonitor, type VoicePlaybackFrame } from "../lib/voice-playback-performance";
+import { createVoicePlaybackMonitor, gateByWords, type VoicePlaybackFrame, type VoicePlaybackSource } from "../lib/voice-playback-performance";
+import { voiceSegmentFor, voiceWordsFor } from "../lib/voice-words";
+import { VowelMeter } from "../../sandbox/building-blocks/rig/vowel6.js";
 
 /** Extended evaluation context for conditional BGM */
 export interface BGMEvalContext {
@@ -93,7 +95,7 @@ interface AudioState {
    *  replaces the current one. Ducks BGM/ambient while speaking. Deliberately
    *  NOT gated by the world-audio kill switch (that means "the world's
    *  BGM/SFX", not the player's readout voice). */
-  playVoice: (key: string, url: string, opts?: { failIfBlocked?: boolean; timeoutMs?: number; measureLevel?: boolean }) => Promise<VoicePlaybackResult>;
+  playVoice: (key: string, url: string, opts?: { failIfBlocked?: boolean; timeoutMs?: number; measureLevel?: boolean; source?: VoicePlaybackSource }) => Promise<VoicePlaybackResult>;
   stopVoice: () => void;
   toggleMute: () => void;
   setFilmHold: (on: boolean) => void;
@@ -306,6 +308,28 @@ function matchesKeywords(text: string | undefined, keywords: string[] | undefine
 // One element at a time, independent of the world-audio kill switch and the
 // track registry (voice URLs are ephemeral synth results, not world tracks).
 let _voiceAudio: HTMLAudioElement | null = null;
+/** One output-meter context for every readout. Creating an AudioContext
+ *  blocks the main thread for ~100 ms on Windows, and readouts used to make
+ *  (and close) one per line: a visible hitch each time a card's character
+ *  started talking. It is suspended between lines and resumed for the next. */
+let _meterContext: AudioContext | null = null;
+/** The readout currently metering; only it may park the shared context. */
+let _meterOwner = 0;
+/** Create the shared meter context ahead of time (idle time after a world with
+ *  readouts opens), so even the first line of a session doesn't stall ~100 ms.
+ *  It starts suspended and is resumed by the first readout. */
+export function primeVoiceMeter(): void {
+  if (_meterContext && _meterContext.state !== "closed") return;
+  if (typeof window === "undefined") return;
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return;
+  try { _meterContext = new Ctx(); if (_meterContext.state === "running") void _meterContext.suspend?.().catch(() => {}); } catch { _meterContext = null; }
+}
+function sharedMeterContext(Ctx: typeof AudioContext): AudioContext {
+  if (!_meterContext || _meterContext.state === "closed") _meterContext = new Ctx();
+  return _meterContext;
+}
+
 let _voiceSerial = 0;
 let _voiceDuckOriginals: Map<string, number> | null = null;
 // A new readout cancels only voice restore fades, preserving unrelated fades.
@@ -316,6 +340,13 @@ let _voiceMonitor: ReturnType<typeof createVoicePlaybackMonitor> | null = null;
 let _disposeVoice: ((result: VoicePlaybackResult) => void) | null = null;
 let _voiceFrame: VoicePlaybackFrame | null = null;
 const _voiceFrameListeners = new Set<(frame: VoicePlaybackFrame) => void>();
+
+// Who wants the readout measured for a live character's lip sync (level and vowel in each frame): a card showing one
+// asks through `tts.lipSync`. Only then does an ordinary readout open a capture meter.
+const _lipSyncOwners = new Set<object>();
+export function setVoiceLipSync(owner: object, on: boolean): void {
+  if (on) _lipSyncOwners.add(owner); else _lipSyncOwners.delete(owner);
+}
 
 /** Small output frames bypass React/store snapshots and the full UI channel. */
 export function onVoicePlaybackFrame(cb: (frame: VoicePlaybackFrame) => void): () => void {
@@ -953,14 +984,25 @@ export const useAudioStore = create<AudioState>((set, get) => ({
     let meterSource: MediaStreamAudioSourceNode | null = null;
     let analyser: AnalyserNode | null = null;
     let samples: Uint8Array<ArrayBuffer> | null = null;
+    const lipSync = _lipSyncOwners.size > 0;
+    const measure = !!opts.measureLevel || lipSync;
+    let spectrum: Float32Array<ArrayBuffer> | null = null;
+    const vowels = lipSync ? new VowelMeter() : null;
+    const words = lipSync ? voiceWordsFor(url) : undefined;
+    let lastMeter = 0;
     const closeMeter = () => {
       meterSource?.disconnect(); meterSource = null;
       analyser?.disconnect(); analyser = null; samples = null;
       meterStream?.getTracks().forEach((track) => track.stop()); meterStream = null;
-      void meterContext?.close().catch(() => {}); meterContext = null;
+      // Shared across readouts: park it instead of closing (see sharedMeterContext).
+      if (meterContext && meterContext === _meterContext && _meterOwner === serial) {
+        _meterOwner = 0;
+        if (meterContext.state === "running") void meterContext.suspend?.().catch(() => {});
+      }
+      meterContext = null;
     };
     const startMeter = async () => {
-      if (!opts.measureLevel || meterStarted) return;
+      if (!measure || meterStarted) return;
       meterStarted = true;
       // Capture a copy, never route the media element into Web Audio: routing
       // is irreversible and can silence CDN media without CORS or conflict
@@ -970,16 +1012,18 @@ export const useAudioStore = create<AudioState>((set, get) => ({
       const Ctx = typeof window !== "undefined" ? window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext : undefined;
       if (!captureStream || !Ctx) return;
       try {
-        const context = new Ctx();
-        meterContext = context;
+        const context = sharedMeterContext(Ctx);
+        meterContext = context; _meterOwner = serial;
         await context.resume();
         if (settled || serial !== _voiceSerial || context.state !== "running") { closeMeter(); return; }
         meterStream = captureStream.call(audio);
         meterSource = context.createMediaStreamSource(meterStream);
         analyser = context.createAnalyser();
-        analyser.fftSize = 512;
+        analyser.fftSize = lipSync ? 1024 : 512;
+        analyser.smoothingTimeConstant = 0.5;
         meterSource.connect(analyser);
         samples = new Uint8Array(analyser.fftSize);
+        if (lipSync) spectrum = new Float32Array(analyser.frequencyBinCount);
       } catch { closeMeter(); }
     };
     const dispose = (result: VoicePlaybackResult) => {
@@ -1039,7 +1083,32 @@ export const useAudioStore = create<AudioState>((set, get) => ({
     // output monitor publishes small frames to the card from the first tick.
     duckForVoice();
     _voiceAudio = audio;
-    monitor = createVoicePlaybackMonitor(audio, key, serial, emitVoiceFrame);
+    // A live character's lip sync: the level and the vowel off the capture meter, 25 times a second.
+    // With the clip's word timings the mouth shuts exactly between words and opens on each; a/i/o stay the
+    // spectrum's. With timings but no meter (no capture stream), the words alone still open and shut it.
+    const meter = () => {
+      const measured = measureVoice();
+      if (!words) return measured;
+      const silent = computeVoiceVolume(get()) === 0 || audio.paused;
+      const t = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const gated = gateByWords(words, t, silent ? 0 : measured?.level ?? 0.6, measured?.vowel ?? -1);
+      return { ...gated, level: silent ? 0 : gated.level, exact: true };
+    };
+    const measureVoice = () => {
+      if (!analyser || !samples || !spectrum || !vowels || meterContext?.state !== "running") return undefined;
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const value of samples) sum += ((value - 128) / 128) ** 2;
+      const level = computeVoiceVolume(get()) === 0 || audio.paused ? 0 : Math.min(1, Math.sqrt(sum / samples.length) * 4);
+      analyser.getFloatFrequencyData(spectrum);
+      const now = performance.now() / 1000, dt = lastMeter ? Math.min(0.2, Math.max(0.005, now - lastMeter)) : 0.04;
+      lastMeter = now;
+      return { level, vowel: vowels.step(spectrum, analyser.context.sampleRate / analyser.fftSize, level, dt).shape };
+    };
+    // Each frame says what is playing and, for a readout clip, who says it (a live character moves her mouth for
+    // her own lines only).
+    const stamp = { source: opts.source ?? "preview", ...voiceSegmentFor(url) } satisfies Partial<VoicePlaybackFrame>;
+    monitor = createVoicePlaybackMonitor(audio, key, serial, (frame) => emitVoiceFrame({ ...frame, ...stamp }), lipSync ? { meter, intervalMs: 40 } : {});
     _voiceMonitor = monitor;
     set({ voicePlayback: { key, status: "loading" } });
     if (opts.timeoutMs !== undefined) {

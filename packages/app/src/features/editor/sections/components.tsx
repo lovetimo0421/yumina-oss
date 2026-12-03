@@ -19,6 +19,11 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
+import { PhoneFoldRow, useIsPhone } from "../components/phone-chrome";
+import { LiveFrontendPreview } from "../components/preview/live-frontend-preview";
+
+/** The player's screen at 375 wide, shrunk to a tile for the phone page. */
+const PHONE_SCREEN = { width: 375, height: 640, scale: 0.56 };
 
 /** Editor section for the world's visual layer.
  *
@@ -118,6 +123,10 @@ export function ComponentsSection() {
   const [newFileError, setNewFileError] = useState<string | null>(null);
   const activeTab = useEditorStore((s) => s.customUiTab);
   const setActiveTab = useEditorStore((s) => s.setCustomUiTab);
+  // A phone leads with what the player sees and the way to the builder; the code and the bindings
+  // are one row down. Arriving for the bindings (from the Lorebook) opens them.
+  const isPhone = useIsPhone();
+  const [phoneAdvanced, setPhoneAdvanced] = useState(() => activeTab === "bindings");
 
   // If active file was deleted, fall back to entry file
   const fileExists = activeFile in files;
@@ -213,8 +222,8 @@ export function ComponentsSection() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0 border-b border-border bg-card px-6 py-4">
+    <div className="flex h-full min-h-0 flex-col max-md:overflow-y-auto">
+      <div className="shrink-0 border-b border-border bg-card px-6 py-4 max-md:hidden">
         <div className="flex items-center justify-between">
           <h1 className="text-[22px] font-bold tracking-tight text-foreground">
             {t("components.title")}
@@ -222,8 +231,34 @@ export function ComponentsSection() {
         </div>
       </div>
 
+      {isPhone && (
+        <div className="studio-phone-screen md:hidden">
+          <div
+            className="studio-phone-screen-tile"
+            style={{ width: PHONE_SCREEN.width * PHONE_SCREEN.scale, height: PHONE_SCREEN.height * PHONE_SCREEN.scale }}
+            aria-label={t("components.title")}
+          >
+            <div
+              className="pointer-events-none absolute left-0 top-0 origin-top-left"
+              style={{ width: PHONE_SCREEN.width, height: PHONE_SCREEN.height, transform: `scale(${PHONE_SCREEN.scale})` }}
+            >
+              <LiveFrontendPreview />
+            </div>
+          </div>
+          <button type="button" onClick={() => void openBuilder()} className="studio-sec-primary studio-phone-screen-cta">
+            {t("components.builderBannerCta")}
+          </button>
+          <PhoneFoldRow
+            label={t("phone.advanced")}
+            value={`${t("components.tabCode")} · ${t("components.tabBindings")}`}
+            open={phoneAdvanced}
+            onToggle={() => setPhoneAdvanced((v) => !v)}
+          />
+        </div>
+      )}
+
       {/* 像 PPT 一样摆 — the visual builder, one click away from the code. */}
-      <div className="shrink-0 border-b border-border/60 bg-card px-6 py-3">
+      <div className="shrink-0 border-b border-border/60 bg-card px-6 py-3 max-md:hidden">
         <div className="flex items-center gap-3">
           <LayoutTemplate className="h-4 w-4 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
@@ -232,14 +267,14 @@ export function ComponentsSection() {
           <button
             type="button"
             onClick={() => void openBuilder()}
-            className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className="studio-sec-primary shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             {t("components.builderBannerCta")}
           </button>
         </div>
       </div>
 
-      <div className="flex shrink-0 gap-1 border-b border-border px-6" data-tour="components-tabs">
+      <div className={cn("flex shrink-0 gap-1 border-b border-border px-6", !phoneAdvanced && "max-md:hidden")} data-tour="components-tabs">
         <button
           type="button"
           onClick={() => setActiveTab("code")}
@@ -268,7 +303,7 @@ export function ComponentsSection() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className={cn("flex-1 overflow-y-auto px-6 py-4 max-md:flex-none max-md:overflow-visible", !phoneAdvanced && "max-md:hidden")}>
         {activeTab === "bindings" ? (
           <LoreBindingsPanel />
         ) : (

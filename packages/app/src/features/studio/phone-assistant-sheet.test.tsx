@@ -61,7 +61,8 @@ test("opening the phone assistant above a lore page retains both editors", async
     assert.equal(document.activeElement, document.querySelector("[data-composer]"));
     // Open follows the frame (the keyboard shrinks it); never a pixel height
     // read at the tap, which stayed full-screen under an Android keyboard.
-    assert.equal(sheet.style.height, "100%");
+    // Most of the frame, not all of it: a strip of the board stays above the sheet.
+    assert.equal(sheet.style.height, "92%");
     // These positioned elements share the phone main's stacking context.
     // Assert their real Tailwind layer values; JSDOM cannot paint/hit-test CSS.
     const layer = (element: HTMLElement) => Number(/(?:^|\s)z-(\d+)(?:\s|$)/.exec(element.className)?.[1]);

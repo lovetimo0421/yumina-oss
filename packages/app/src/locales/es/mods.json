@@ -1,0 +1,67 @@
+{
+  "title": "Mods de juegos",
+  "subtitle": "Habla con personajes de Yumina dentro de los juegos a los que juegas. Recuerdan tu partida, ven lo que pasa en el juego y a veces te dan algo.",
+  "forDevelopers": "¿Haces un juego o un mod?",
+  "allGames": "Todos los juegos",
+  "open": "Abrir",
+  "loading": "Cargando…",
+  "back": "Volver a Mods de juegos",
+  "notFound": "Este juego todavía no está en Yumina.",
+  "characters_one": "{{count}} personaje",
+  "characters_other": "{{count}} personajes",
+  "ways_one": "{{count}} forma de jugar",
+  "ways_other": "{{count}} formas de jugar",
+  "kind": {
+    "game": "Oficial",
+    "mod": "Mod"
+  },
+  "how": {
+    "title": "Cómo funciona",
+    "get": {
+      "title": "Consigue el juego o el mod",
+      "body": "Descárgalo desde la página del autor (Nexus, Steam Workshop, etc.) e instálalo como siempre."
+    },
+    "signIn": {
+      "title": "Inicia sesión con Yumina",
+      "body": "La primera vez el juego te pide iniciar sesión: en PC se abre el navegador; a pantalla completa o en Steam Deck muestra un QR para el móvil."
+    },
+    "talk": {
+      "title": "Escribe lo que quieras decir",
+      "body": "Los personajes responden en el juego. Cada línea se paga con tus setas, alrededor de 1 con el modelo por defecto; si te quedas corto, el juego te avisa."
+    }
+  },
+  "write": {
+    "eyebrow": "Para creadores",
+    "title": "Escribe un personaje para un juego",
+    "body": "Sin código. Elige un juego y Studio abre una tarjeta ya preparada para él: los datos en vivo del juego están en la tarjeta y, cuando la publiques, los jugadores podrán elegir a tu personaje dentro del juego.",
+    "cta": "Empezar a escribir"
+  },
+  "empty": {
+    "title": "Los primeros juegos están en camino",
+    "body": "Los juegos y mods aparecen aquí cuando pasan la revisión. ¿Estás haciendo uno? Lleva a los personajes de Yumina a tu juego.",
+    "cta": "Para desarrolladores"
+  },
+  "game": {
+    "play": "Juega con Yumina",
+    "getMod": "Conseguir el mod",
+    "getGame": "Conseguir el juego",
+    "noLink": "El enlace de descarga llegará pronto",
+    "characters": "Personajes",
+    "noCharacters": "Todavía no hay personajes",
+    "noCharactersBody": "Sé el primero en escribir uno. Los personajes publicados aparecen aquí y dentro del juego.",
+    "write": "Escribe un personaje para este juego",
+    "writeBody": "En cada turno, {{game}} le cuenta a tu personaje lo que ves abajo, y tu personaje puede pedirle al juego estas cosas. Tú escribes a la persona; el juego pone el resto.",
+    "writeCta": "Empezar a escribir en Studio",
+    "getFrom": "Consíguelo en {{site}}",
+    "workshop": "Steam Workshop",
+    "offsite": "Abre la página del autor. Yumina no aloja los archivos.",
+    "pick": "Añadir al juego",
+    "picked": "En tu juego",
+    "picksHint": "Los personajes que añadas aparecen primero la próxima vez que abras el juego.",
+    "writeDetails": "Lo que el juego le da a tu personaje"
+  },
+  "beFirst": "Todavía no hay personajes",
+  "downloadOn": "Descárgalo en {{site}}",
+  "noCharactersYet": "Aún no hay personajes",
+  "ways": "{{count}} versiones"
+}

@@ -10,11 +10,11 @@ export type CostTier = "budget" | "standard" | "premium" | "ultra";
 export type ModelScope = "play" | "studio" | "both";
 
 /** Previously selectable official models with no working provider. BYOK is independent. */
-export const RETIRED_PLAY_MODEL_IDS = new Set(["nousresearch/hermes-4-70b", "mistralai/mistral-large-2512", "anthropic/claude-3-haiku", "nousresearch/hermes-3-llama-3.1-405b", "sao10k/l3.3-euryale-70b"]);
+export const RETIRED_PLAY_MODEL_IDS = new Set(["nousresearch/hermes-4-70b", "mistralai/mistral-large-2512", "anthropic/claude-3-haiku", "nousresearch/hermes-3-llama-3.1-405b", "sao10k/l3.3-euryale-70b", "moonshotai/kimi-k2.5"]);
 // Gemini 2.5 and MiMo V2.5 left the list on 2026-10-18 through DEPRECATED_MODEL_REDIRECTS
 // (server lib/llm/model-redirects.ts), which moves saved selections to their successors.
-// Hermes 3 405B and Euryale L3.3 70B left OpenRouter in November 2026 the same way. Kimi K2.5
-// stays until OpenRouter shuts it down (SCHEDULED_MODEL_REDIRECTS in model-redirects.ts).
+// Hermes 3 405B and Euryale L3.3 70B left OpenRouter in November 2026 the same way, and
+// Kimi K2.5 when OpenRouter shut it down on 2026-11-18.
 
 export interface TimeBasedAvgCostMushies {
   peak: number;
@@ -91,7 +91,6 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"anthropic/claude-opus-5","descKey":"aiProvider.models.claudeOpus5","name":"Claude Opus 5","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":148.8,"inputPrice":5,"outputPrice":25,"contextWindow":1000000,"recommendationRank":83},
   {"id":"openai/gpt-5.6-luna","descKey":"aiProvider.models.gpt56Luna","name":"GPT-5.6 Luna","scope":"both","tier":"budget","minPlan":"free","avgCostMushies":6.2,"inputPrice":0.2,"outputPrice":1.2,"contextWindow":1050000,"recommendationRank":84},
   {"id":"minimax/minimax-m3","descKey":"aiProvider.models.minimaxM3","name":"MiniMax M3","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":8.7,"inputPrice":0.3,"outputPrice":1.2,"contextWindow":1048576,"recommendationRank":85},
-  {"id":"moonshotai/kimi-k2.5","descKey":"aiProvider.models.moonshotai_kimi_k2_5","name":"Kimi K2.5","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":13.4,"inputPrice":0.45,"outputPrice":2.25,"contextWindow":262144,"addedAt":"2026-09-19","recommendationRank":17},
   {"id":"moonshotai/kimi-k2.6","descKey":"aiProvider.models.kimiK26","name":"Kimi K2.6","scope":"both","tier":"standard","minPlan":"free","avgCostMushies":19.5,"inputPrice":0.65,"outputPrice":3.41,"contextWindow":262144,"recommendationRank":86},
   {"id":"openai/gpt-5.6-sol","descKey":"aiProvider.models.gpt56Sol","name":"GPT-5.6 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1050000,"recommendationRank":87},
   {"id":"z-ai/glm-5.2","descKey":"aiProvider.models.z_ai_glm_5_2","name":"GLM 5.2","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":5.9,"inputPrice":0.006,"outputPrice":6.8,"contextWindow":1048576,"addedAt":"2026-09-19","recommendationRank":1},
@@ -141,7 +140,7 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"openai/gpt-6.1-terra","descKey":"aiProvider.models.openai_gpt_6_1_terra","name":"GPT-6.1 Terra","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":29.8,"inputPrice":1,"outputPrice":5,"contextWindow":1050000,"addedAt":"2026-11-09","recommendationRank":-6},
   {"id":"openai/gpt-6.2-sol","descKey":"aiProvider.models.openai_gpt_6_2_sol","name":"GPT-6.2 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":87},
   {"id":"openai/gpt-6.2-astra","descKey":"aiProvider.models.openai_gpt_6_2_astra","name":"GPT-6.2 Astra","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":238.1,"inputPrice":8,"outputPrice":40,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":116},
-  {"id":"google/gemini-4-neon","descKey":"aiProvider.models.google_gemini_4_neon","name":"Gemini 4 Neon","scope":"play","tier":"ultra","minPlan":"plus","avgCostMushies":89.3,"inputPrice":3,"outputPrice":15,"contextWindow":1048576,"addedAt":"2026-11-20","recommendationRank":80},
+  {"id":"google/gemini-4-neon","descKey":"aiProvider.models.google_gemini_4_neon","name":"Gemini 4 Neon","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":89.3,"inputPrice":3,"outputPrice":15,"contextWindow":1048576,"addedAt":"2026-11-20","recommendationRank":80},
   {"id":"aion-labs/aion-3.5","descKey":"aiProvider.models.aion_labs_aion_3_5","name":"Aion 3.5","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":81.8,"inputPrice":3,"outputPrice":6,"contextWindow":262144,"addedAt":"2026-11-09","recommendationRank":-8},
   {"id":"minimax/minimax-m3.1-flash","descKey":"aiProvider.models.minimax_minimax_m3_1_flash","name":"MiniMax M3.1 Flash","scope":"both","tier":"budget","minPlan":"free","avgCostMushies":4.3,"inputPrice":0.15,"outputPrice":0.6,"contextWindow":1048576,"addedAt":"2026-11-09","recommendationRank":85},
   {"id":"nousresearch/hermes-4-405b","descKey":"aiProvider.models.nousresearch_hermes_4_405b","name":"Hermes 4 405B","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":28.1,"inputPrice":1,"outputPrice":3,"contextWindow":131072,"addedAt":"2026-11-09","recommendationRank":11},

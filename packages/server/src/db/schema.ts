@@ -4,6 +4,7 @@ import {
   uuid,
   boolean,
   timestamp,
+  date,
   integer,
   bigserial,
   bigint,
@@ -425,6 +426,8 @@ export const worlds = pgTable("worlds", {
   // Independent from allowEdit (forking/download) in both directions.
   allowLiveCanon: boolean("allow_live_canon").notNull().default(false),
   allowLiveCanonAdditions: boolean("allow_live_canon_additions").notNull().default(false),
+  /** Lore Shift may change every story-state variable the card does not mark internal, not only the ones the author ticked. */
+  allowLiveCanonAllState: boolean("allow_live_canon_all_state").notNull().default(false),
   // Creator-controlled cover-thumbnail blur, decoupled from age rating.
   // Nullable on purpose: null = "follow age rating" (legacy/auto — sensitive
   // covers blur, all-ages don't); true/false = explicit creator choice.
@@ -459,6 +462,9 @@ export const worlds = pgTable("worlds", {
   // schema->game->>path: set = this card opens a first-party game page instead of the chat
   // renderer. Derived so the play flow can branch on it without ever touching the blob.
   gamePath: text("game_path"),
+  // schema->game->>id: the game this card is a character for (`steam:<appid>` or a slug),
+  // so games can list their cards without reading the blob (lib/game-link/turn.ts).
+  gameId: text("game_id"),
   coverCrop: jsonb("cover_crop"),
   galleryCoverCrop: jsonb("gallery_cover_crop"),
   landscapeCoverUrl: text("landscape_cover_url"),
@@ -788,6 +794,8 @@ export const messages = pgTable("messages", {
         refusal?: boolean;
         /** Stopped before the model finished: the length limit, or the provider's content filter. */
         cut?: "length" | "filter";
+        /** The model's thinking was saved for this reply (message_reasoning). */
+        thought?: boolean;
       }>
     >()
     .default([]),
@@ -826,6 +834,17 @@ export const messages = pgTable("messages", {
   index("messages_session_compacted_idx").on(t.sessionId, t.compacted),
   index("messages_session_summaryception_compacted_idx").on(t.sessionId, t.summaryceptionCompacted),
 ]);
+
+/** The model's thinking for one reply, kept so the player can open it again
+ *  after the reply finishes (lib/message-reasoning.ts). One row per swipe,
+ *  keyed by the swipe's createdAt so deleting or reordering swipes never
+ *  points a row at the wrong reply. Never sent back to the model. */
+export const messageReasoning = pgTable("message_reasoning", {
+  messageId: text("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
+  swipeCreatedAt: text("swipe_created_at").notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.messageId, t.swipeCreatedAt] })]);
 
 /** Session memory as each fold committed it, so a changed turn or a stopped
  *  rebuild continues from the version before it (lib/session-memory-versions.ts). */
@@ -2586,7 +2605,7 @@ export const creditWallets = pgTable("credit_wallets", {
   planExpiresAt: timestamp("plan_expires_at"),     // referral plan grant expiry (null = permanent)
   planBaseline: text("plan_baseline"),             // plan to revert to when grant expires
   planGrantQueue: jsonb("plan_grant_queue").$type<{ plan: string; durationMs: number }[]>().notNull().default([]),
-  subscriptionSource: text("subscription_source"),     // "stripe" | "wechat" | null — how recurring billing is managed
+  subscriptionSource: text("subscription_source"),     // "stripe" | "wechat" | "paypal" | "comp" | null — how the plan is paid for (lib/credit-service.ts SubscriptionSource)
   // When a Stripe sub is set to cancel at period end, we record the cancel date
   // here so admin/UI show "cancels on X" instead of "renews". Null = will renew.
   // Written by /cancel, /reactivate, and the subscription.updated webhook (the
@@ -4309,6 +4328,48 @@ export const featuredCollections = pgTable("featured_collections", {
 ]);
 
 /**
+ * Rolling Featured (lib/featured-pool.ts): one row per language and audience
+ * holding the pool as last computed, including who sits where and since when.
+ * Rewritten once a day; players only ever read it. DDL: scripts/add-featured-pool.sql.
+ */
+export const featuredPools = pgTable("featured_pools", {
+  language: text("language").notNull(),
+  audience: text("audience").notNull(),
+  state: jsonb("state").$type<import("@yumina/shared").FeaturedPoolState>().notNull(),
+  computedAt: timestamp("computed_at").notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.language, t.audience] }),
+  check("featured_pools_audience_check", sql`${t.audience} IN ('safe','sensitive')`),
+]);
+
+/** The on/off switch for rolling Featured, one row. Off, players get the studio's hand-picked
+ * lineups exactly as before. DDL: scripts/add-featured-pool.sql. */
+export const featuredPoolSettings = pgTable("featured_pool_settings", {
+  id: text("id").primaryKey().default("switch"),
+  live: boolean("live").notNull().default(false),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [check("featured_pool_settings_singleton", sql`${t.id} = 'switch'`)]);
+
+/** An admin's decision about a world in rolling Featured. For the world everywhere: 'approve' or
+ * 'block'. For the world on one `tab`: 'pin', 'hide' or 'auto'. See FeaturedPoolOverride in shared. */
+export const featuredPoolOverrides = pgTable("featured_pool_overrides", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  worldId: text("world_id").notNull().references(() => worlds.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  /** A language code, or 'all'. */
+  language: text("language").notNull().default("all"),
+  /** A tab id ('all' is the All tab). Ignored by a block, which covers every tab. */
+  tab: text("tab").notNull().default("all"),
+  endsAt: timestamp("ends_at"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, t => [
+  unique("featured_pool_overrides_scope_unique").on(t.worldId, t.kind, t.language, t.tab),
+  check("featured_pool_overrides_kind_check", sql`${t.kind} IN ('pin','block','approve','hide','auto')`),
+]);
+
+/**
  * The update log's web layer (lib/changelog-store.ts). A row with the same id
  * as a changelog/ file overrides it (content columns set) and/or hides it;
  * a row with no file is a web-only entry. Content columns are all set or all
@@ -5011,4 +5072,765 @@ export const cardLeaderboardEntries = pgTable("card_leaderboard_entries", {
 }, (t) => [
   primaryKey({ columns: [t.cardKey, t.board, t.userId] }),
   index("card_leaderboard_entries_score_idx").on(t.cardKey, t.board, t.score),
+]);
+
+/** A rules table its host listed on the card's page (scripts/rules-tables.sql).
+ *  Seats and phase are live on the game server; this row only says "listed". */
+export const rulesPublicTables = pgTable("rules_public_tables", {
+  roomId: text("room_id").primaryKey(),
+  worldId: text("world_id").notNull().references(() => worlds.id, { onDelete: "cascade" }),
+  hostId: text("host_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("rules_public_tables_world_idx").on(t.worldId, t.createdAt),
+  index("rules_public_tables_host_idx").on(t.hostId),
+]);
+
+/** Self-harm care check (lib/care-check.ts): daily counts only — how often the help card was
+ *  shown (by level), hotlines opened, "just the story" pressed. No user ids, no message content.
+ *  Kept for the yearly report CA SB 243 asks for from 2027-07-01. scripts/care-counts.sql. */
+export const careCounts = pgTable("care_counts", {
+  day: date("day").notNull(),
+  event: text("event").notNull(),
+  level: text("level").notNull().default(""),
+  n: integer("n").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.day, t.event, t.level] })]);
+
+// ─── Yumina Jam ─────────────────────────────────────────────────────
+// One row per world entered in a jam. A world that leaves keeps its row
+// (withdrawn by the creator, removed by an admin) so it can come back and so
+// the record of what was entered stays. DDL: db/jam-ddl.ts.
+export const jamEntries = pgTable("jam_entries", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  jamSlug: text("jam_slug").notNull(),
+  worldId: text("world_id").notNull().references(() => worlds.id, { onDelete: "cascade" }),
+  creatorId: text("creator_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  category: text("category").notNull().$type<"games" | "stories" | "roleplay">(),
+  craftAward: text("craft_award").$type<"concept" | "story" | "design" | "art">(),
+  genre: text("genre"),
+  /** The special awards the creator picked when entering; null for entries made before there was a choice. */
+  specials: jsonb("specials").$type<string[]>(),
+  status: text("status").notNull().default("entered").$type<"entered" | "withdrawn" | "removed">(),
+  removedReason: text("removed_reason"),
+  declaredOriginalAt: timestamp("declared_original_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("jam_entries_world_uq").on(t.jamSlug, t.worldId),
+  index("jam_entries_list_idx").on(t.jamSlug, t.status, t.category, t.createdAt),
+  index("jam_entries_creator_idx").on(t.jamSlug, t.creatorId),
+  check("jam_entries_category_check", sql`${t.category} IN ('games', 'stories', 'roleplay')`),
+  check("jam_entries_craft_award_check", sql`${t.craftAward} IN ('concept', 'story', 'design', 'art')`),
+  check("jam_entries_status_check", sql`${t.status} IN ('entered', 'withdrawn', 'removed')`),
+]);
+
+/** One vote (a firework) per player per entry. DDL: db/jam-ddl.ts. Totals are never sent to a browser before results. */
+export const jamVotes = pgTable("jam_votes", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  jamSlug: text("jam_slug").notNull(),
+  entryId: text("entry_id").notNull().references(() => jamEntries.id, { onDelete: "cascade" }),
+  voterId: text("voter_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  weight: integer("weight").notNull(),
+  level: integer("level").notNull(),
+  secondsPlayed: integer("seconds_played").notNull(),
+  /** A creator's answer to "what stood out": concept, story, design or art. */
+  stoodOut: text("stood_out"),
+  voidedAt: timestamp("voided_at", { withTimezone: true }),
+  voidReason: text("void_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("jam_votes_one_uq").on(t.entryId, t.voterId),
+  index("jam_votes_voter_idx").on(t.jamSlug, t.voterId),
+]);
+
+/**
+ * A post about the jam on another site, put up for Most Viral Post. `views` is what an admin counted on the public
+ * post; `claimedViews` is what its owner said. DDL: db/jam-ddl.ts.
+ */
+export const jamPosts = pgTable("jam_posts", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  jamSlug: text("jam_slug").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  /** The link without its tracking parts, so one post enters once. */
+  urlKey: text("url_key").notNull(),
+  platform: text("platform"),
+  entryId: text("entry_id").references(() => jamEntries.id, { onDelete: "set null" }),
+  claimedViews: integer("claimed_views"),
+  views: integer("views"),
+  status: text("status").notNull().default("submitted").$type<"submitted" | "counted" | "rejected">(),
+  note: text("note"),
+  reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("jam_posts_url_uq").on(t.jamSlug, t.urlKey),
+  index("jam_posts_user_idx").on(t.jamSlug, t.userId),
+  index("jam_posts_status_idx").on(t.jamSlug, t.status),
+  check("jam_posts_status_check", sql`${t.status} IN ('submitted', 'counted', 'rejected')`),
+]);
+
+/** The judges' choices: place 1 is the winner of an award, the places after it are honourable mentions. DDL: db/jam-ddl.ts. */
+export const jamPicks = pgTable("jam_picks", {
+  jamSlug: text("jam_slug").notNull(),
+  award: text("award").notNull(),
+  place: integer("place").notNull(),
+  entryId: text("entry_id").notNull().references(() => jamEntries.id, { onDelete: "cascade" }),
+  note: text("note"),
+  pickedBy: text("picked_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.jamSlug, t.award, t.place] })]);
+
+/** The results an admin published, frozen. DDL: db/jam-ddl.ts. */
+export const jamResultsTable = pgTable("jam_results", {
+  jamSlug: text("jam_slug").primaryKey(),
+  data: jsonb("data").notNull().$type<Record<string, unknown>>(),
+  publishedBy: text("published_by").references(() => user.id, { onDelete: "set null" }),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ─── Economy phase 1 (docs/billing/2026-11-30-economy-backend-phase1.md) ───
+// DDL: scripts/2026-11-30-economy-phase1.sql (db/economy-ddl.ts is the same text).
+
+/** One row per player who has touched the economy. */
+export const economyAccounts = pgTable("economy_accounts", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  /** No longer a cutoff (owner, 2026-11-30: history counts). New rows take the epoch; kept for the rows already written. */
+  xpFrom: timestamp("xp_from", { withTimezone: true }).notNull(),
+  /** When experience was last settled; the next settlement reads only what changed after it. Null: never. */
+  settledAt: timestamp("settled_at", { withTimezone: true }),
+  /** Whether the player's name shows on the walls of worlds they lit (lanterns, not part of this build). */
+  named: boolean("named").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+
+/**
+ * Counted play by quest day (days turn over at 20:00 UTC), added by the playtime tick (lib/play-days.ts)
+ * and, for days before the launch, by scripts/backfill-levels.ts. Experience is settled from it.
+ */
+export const userPlayDays = pgTable("user_play_days", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  dayKey: text("day_key").notNull(),
+  seconds: integer("seconds").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  /** The end of the latest play credited to this day: a tick adds no more than the time since, so tabs at once count once. */
+  lastBeatAt: timestamp("last_beat_at", { withTimezone: true }),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.dayKey] }),
+  index("user_play_days_updated_idx").on(t.updatedAt),
+]);
+
+/**
+ * Every payment of experience is a row; the dedupe key stops a source paying twice. The DDL also has
+ * xp_ledger_user_amount_idx (user_id) INCLUDE (amount), which drizzle cannot say, so a level is an index-only sum.
+ */
+export const xpLedger = pgTable("xp_ledger", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  amount: integer("amount").notNull(),
+  reason: text("reason").notNull(),
+  dedupeKey: text("dedupe_key").notNull(),
+  dayKey: text("day_key"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("xp_ledger_dedupe_uq").on(t.userId, t.dedupeKey),
+  index("xp_ledger_user_idx").on(t.userId, t.createdAt),
+  // below zero only for a payment taken back (paid_reversed, lib/economy-xp.ts)
+  check("xp_ledger_amount_check", sql`${t.amount} <> 0`),
+]);
+
+/** Money paid to Yumina, one row per Stripe payment, kept so experience can be counted from it. */
+export const economyPayments = pgTable("economy_payments", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull().default("usd"),
+  source: text("source").notNull(),
+  reference: text("reference").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When it was refunded or disputed (any part): it then pays no experience, and what it paid is taken back. */
+  reversedAt: timestamp("reversed_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("economy_payments_reference_uq").on(t.reference),
+  index("economy_payments_user_idx").on(t.userId, t.paidAt),
+  check("economy_payments_amount_check", sql`${t.amountCents} > 0`),
+]);
+
+/** A private name one user gives another; only the owner reads it. */
+export const contactNicknames = pgTable("contact_nicknames", {
+  ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  contactId: text("contact_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.ownerId, t.contactId] }),
+  check("contact_nicknames_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 32`),
+]);
+
+// ─── Creator clubs (docs/billing/2026-12-01-economy-clubs.md) ───
+// DDL: scripts/2026-12-01-economy-clubs.sql (db/club-ddl.ts is the same text).
+const clubTime = (name: string) => timestamp(name, { withTimezone: true });
+const clubId = () => text("id").primaryKey().$defaultFn(() => crypto.randomUUID());
+
+/** One club per creator. A creator who never applied has no row. */
+export const clubs = pgTable("clubs", {
+  id: clubId(),
+  creatorId: text("creator_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  badgeName: text("badge_name"),
+  state: text("state", { enum: ["applied", "approved", "refused", "closed"] }).notNull().default("applied"),
+  appliedAt: clubTime("applied_at"),
+  /** The admin who approved, refused or closed it, and when. */
+  decidedBy: text("decided_by").references(() => user.id, { onDelete: "set null" }),
+  decidedAt: clubTime("decided_at"),
+  decisionReason: text("decision_reason"),
+  payoutProvider: text("payout_provider"),
+  payoutReference: text("payout_reference"),
+  payoutVerifiedAt: clubTime("payout_verified_at"),
+  /** The end of the creator's 30 days of notice before the club closes. */
+  closesAt: clubTime("closes_at"),
+  closedAt: clubTime("closed_at"),
+  nameChangedAt: clubTime("name_changed_at"),
+  badgeNameChangedAt: clubTime("badge_name_changed_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("clubs_creator_uq").on(t.creatorId), index("clubs_state_idx").on(t.state, t.appliedAt)]);
+
+/** A rank is known by its price, which never changes. A removed rank keeps its row. */
+export const clubRanks = pgTable("club_ranks", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  priceCents: integer("price_cents").notNull(),
+  name: text("name").notNull(),
+  perks: jsonb("perks").$type<string[]>().notNull().default([]),
+  closed: boolean("closed").notNull().default(false),
+  /** An announced perk removal: what the rank keeps, from pendingPerksAt. */
+  pendingPerks: jsonb("pending_perks").$type<string[]>(),
+  pendingPerksAt: clubTime("pending_perks_at"),
+  removesAt: clubTime("removes_at"),
+  removedAt: clubTime("removed_at"),
+  nameChangedAt: clubTime("name_changed_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_ranks_price_uq").on(t.clubId, t.priceCents).where(sql`${t.removedAt} IS NULL`)]);
+
+/** One row per member per club, kept after they leave. */
+export const clubMemberships = pgTable("club_memberships", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  state: text("state", { enum: ["active", "grace", "ended"] }).notNull(),
+  since: clubTime("since").notNull(),
+  periodStart: clubTime("period_start").notNull(),
+  periodEnd: clubTime("period_end").notNull(),
+  /** The UTC day of the month it renews on (29 to 31 fall on a shorter month's last day). scripts/2026-12-01-club-billing.sql. */
+  billingDay: integer("billing_day"),
+  /** A move down waiting for renewal. */
+  nextRankId: text("next_rank_id").references(() => clubRanks.id),
+  endsAtPeriodEnd: boolean("ends_at_period_end").notNull().default(false),
+  graceUntil: clubTime("grace_until"),
+  endedAt: clubTime("ended_at"),
+  endReason: text("end_reason"),
+  patronNumber: integer("patron_number"),
+  billingProvider: text("billing_provider"),
+  billingReference: text("billing_reference"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("club_memberships_member_uq").on(t.clubId, t.userId),
+  uniqueIndex("club_memberships_number_uq").on(t.clubId, t.patronNumber).where(sql`${t.patronNumber} IS NOT NULL`),
+  index("club_memberships_user_idx").on(t.userId, t.state),
+  index("club_memberships_due_idx").on(t.periodEnd).where(sql`${t.state} <> 'ended'`),
+]);
+
+/** Every charge, with how it was divided. Fees and tax come off first; the creator's cents are 80% of the rest. */
+export const clubCharges = pgTable("club_charges", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  kind: text("kind", { enum: ["join", "renew", "upgrade"] }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  feeCents: integer("fee_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  creatorCents: integer("creator_cents").notNull(),
+  platformCents: integer("platform_cents").notNull(),
+  currency: text("currency").notNull().default("usd"),
+  provider: text("provider").notNull(),
+  providerReference: text("provider_reference"),
+  periodStart: clubTime("period_start").notNull(),
+  periodEnd: clubTime("period_end").notNull(),
+  dedupeKey: text("dedupe_key").notNull(),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_charges_dedupe_uq").on(t.userId, t.dedupeKey), index("club_charges_club_idx").on(t.clubId, t.createdAt)]);
+
+/** A world only the club can play, from rankId up, until it is opened. */
+export const clubWorlds = pgTable("club_worlds", {
+  worldId: text("world_id").primaryKey().references(() => worlds.id, { onDelete: "cascade" }),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  opensAt: clubTime("opens_at"),
+  openedAt: clubTime("opened_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [index("club_worlds_club_idx").on(t.clubId)]);
+
+/** Badge points, one row per day subscribed, hour played or charge. The total is the sum. */
+export const clubBadgeLedger = pgTable("club_badge_ledger", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  points: integer("points").notNull(),
+  reason: text("reason").notNull(),
+  cents: integer("cents"),
+  dayKey: text("day_key"),
+  dedupeKey: text("dedupe_key").notNull(),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_badge_ledger_dedupe_uq").on(t.userId, t.dedupeKey), index("club_badge_ledger_member_idx").on(t.clubId, t.userId)]);
+
+/** The one club badge a player wears. */
+export const clubBadgeWorn = pgTable("club_badge_worn", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+});
+
+export const clubRooms = pgTable("club_rooms", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  pinnedLineId: text("pinned_line_id"),
+  lastLineAt: clubTime("last_line_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_rooms_club_uq").on(t.clubId)]);
+
+export const clubChatLines = pgTable("club_chat_lines", {
+  id: clubId(),
+  roomId: text("room_id").notNull().references(() => clubRooms.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["text", "poll"] }).notNull().default("text"),
+  body: text("body").notNull(),
+  poll: jsonb("poll").$type<{ options: { id: string; says: string }[] }>(),
+  replyToId: text("reply_to_id"),
+  removedAt: clubTime("removed_at"),
+  removedBy: text("removed_by"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [index("club_chat_lines_room_idx").on(t.roomId, t.createdAt)]);
+
+export const clubPollVotes = pgTable("club_poll_votes", {
+  lineId: text("line_id").notNull().references(() => clubChatLines.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  optionId: text("option_id").notNull(),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.lineId, t.userId] })]);
+
+/** What is particular to one person in one room. */
+export const clubChatMembers = pgTable("club_chat_members", {
+  roomId: text("room_id").notNull().references(() => clubRooms.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  mutedUntil: clubTime("muted_until"),
+  removedAt: clubTime("removed_at"),
+  removedBy: text("removed_by"),
+  leftAt: clubTime("left_at"),
+  notifications: boolean("notifications").notNull().default(true),
+  pinned: boolean("pinned").notNull().default(false),
+  lastReadAt: clubTime("last_read_at"),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.roomId, t.userId] })]);
+
+/** Reports go to admins, never to the creator. */
+export const clubChatReports = pgTable("club_chat_reports", {
+  id: clubId(),
+  roomId: text("room_id").notNull().references(() => clubRooms.id, { onDelete: "cascade" }),
+  lineId: text("line_id"),
+  lineText: text("line_text"),
+  reporterId: text("reporter_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  targetId: text("target_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  note: text("note"),
+  state: text("state", { enum: ["open", "resolved"] }).notNull().default("open"),
+  resolvedBy: text("resolved_by"),
+  resolvedAt: clubTime("resolved_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("club_chat_reports_state_idx").on(t.state, t.createdAt),
+  uniqueIndex("club_chat_reports_once_uq").on(t.reporterId, t.lineId).where(sql`${t.lineId} IS NOT NULL`),
+]);
+
+/** A post the creator writes for the club, read from rankId up. */
+export const clubPosts = pgTable("club_posts", {
+  id: clubId(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  body: text("body").notNull(),
+  removedAt: clubTime("removed_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [index("club_posts_club_idx").on(t.clubId, t.createdAt)]);
+
+/** A charge given back because the creator removed or blocked the member. One row per charge. */
+export const clubRefunds = pgTable("club_refunds", {
+  id: clubId(),
+  chargeId: text("charge_id").notNull().references(() => clubCharges.id, { onDelete: "cascade" }),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  amountCents: integer("amount_cents").notNull(),
+  /** What comes off the creator's earnings. */
+  creatorCents: integer("creator_cents").notNull(),
+  reason: text("reason").notNull(),
+  status: text("status", { enum: ["refunded", "failed"] }).notNull(),
+  provider: text("provider").notNull(),
+  providerReference: text("provider_reference"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_refunds_charge_uq").on(t.chargeId), index("club_refunds_club_idx").on(t.clubId, t.createdAt)]);
+
+/**
+ * The provider's side of each club charge, keyed by the club code's idempotency key (lib/club-billing-stripe.ts).
+ * DDL: scripts/2026-12-01-club-billing.sql.
+ */
+export const clubPayments = pgTable("club_payments", {
+  id: clubId(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  creatorId: text("creator_id"),
+  rankId: text("rank_id").notNull(),
+  fromRankId: text("from_rank_id"),
+  kind: text("kind", { enum: ["join", "renew", "upgrade"] }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  currency: text("currency").notNull().default("usd"),
+  periodStart: clubTime("period_start").notNull(),
+  periodEnd: clubTime("period_end").notNull(),
+  status: text("status", { enum: ["open", "processing", "action_required", "failed", "expired", "paid", "settled", "refunded"] }).notNull(),
+  provider: text("provider").notNull().default("stripe"),
+  checkoutSessionId: text("checkout_session_id"),
+  checkoutUrl: text("checkout_url"),
+  checkoutExpiresAt: clubTime("checkout_expires_at"),
+  paymentIntentId: text("payment_intent_id"),
+  chargeId: text("charge_id"),
+  paymentMethodId: text("payment_method_id"),
+  feeCents: integer("fee_cents"),
+  taxCents: integer("tax_cents"),
+  creatorCents: integer("creator_cents"),
+  attempts: integer("attempts").notNull().default(0),
+  lastAttemptAt: clubTime("last_attempt_at"),
+  failureCode: text("failure_code"),
+  declineCode: text("decline_code"),
+  failureMessage: text("failure_message"),
+  disputeStatus: text("dispute_status"),
+  disputeCents: integer("dispute_cents"),
+  settledAt: clubTime("settled_at"),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("club_payments_key_uq").on(t.idempotencyKey), index("club_payments_user_idx").on(t.userId, t.status)]);
+
+/** The card a member's club renewals are charged to, one per account. */
+export const clubBillingCards = pgTable("club_billing_cards", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull().default("stripe"),
+  customerId: text("customer_id").notNull(),
+  paymentMethodId: text("payment_method_id").notNull(),
+  brand: text("brand"),
+  last4: text("last4"),
+  expMonth: integer("exp_month"),
+  expYear: integer("exp_year"),
+  updatedAt: clubTime("updated_at").notNull().defaultNow(),
+});
+/** The PayPal billing plan for each monthly club price, per PayPal environment. DDL: scripts/2026-12-04-club-paypal.sql. */
+export const clubPaypalPlans = pgTable("club_paypal_plans", {
+  environment: text("environment").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  productId: text("product_id").notNull(),
+  planId: text("plan_id").notNull(),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.environment, t.priceCents] })]);
+// ─── Yume wallet (docs/billing/2026-12-01-economy-yume-wallet.md) ───
+// DDL: scripts/2026-12-01-economy-yume.sql.
+
+/** Every Yume in a wallet is a row: + bought or moved in from earnings, - spent. The balance is the sum. */
+export const yumeLedger = pgTable("yume_ledger", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  /** Money records outlive the account: the row stays and loses its owner. */
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  delta: integer("delta").notNull(),
+  /** bought | earnings | tip | mushies. Free text so later phases can add item, refund and the rest. */
+  reason: text("reason").notNull(),
+  /** The wallet's owner, kept without a foreign key: deleting the account empties user_id, and refunds and holds still follow this. */
+  payerId: text("payer_id"),
+  /** Who a tip went to. No foreign key: the record must not change when an account goes. */
+  counterpartyId: text("counterparty_id"),
+  worldId: text("world_id"),
+  /** The counterparty's name when the row was written. */
+  name: text("name"),
+  purchaseId: text("purchase_id"),
+  /** The provider's reference on a bought row. */
+  paymentReference: text("payment_reference"),
+  dedupeKey: text("dedupe_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("yume_ledger_dedupe_uq").on(t.userId, t.dedupeKey),
+  index("yume_ledger_payer_idx").on(t.payerId, t.createdAt),
+  index("yume_ledger_user_idx").on(t.userId, t.createdAt),
+  check("yume_ledger_delta_check", sql`${t.delta} <> 0`),
+]);
+
+/** A creator's earnings, a ledger of its own: + earned (with the day its hold ends), - spent or taken by a payout request. */
+export const yumeEarnings = pgTable("yume_earnings", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  delta: integer("delta").notNull(),
+  /** tip | to_wallet | payout | payout_returned. */
+  reason: text("reason").notNull(),
+  /** What the player spent before the 20% was removed, on earned rows. */
+  gross: integer("gross"),
+  fromUserId: text("from_user_id"),
+  worldId: text("world_id"),
+  name: text("name"),
+  /** The words sent with a tip, and whether the tipper is hidden from the creator. */
+  note: text("note"),
+  anonymous: boolean("anonymous").notNull().default(false),
+  /** Set on earned rows only: when the 7-day hold ends. */
+  availableAt: timestamp("available_at", { withTimezone: true }),
+  purchaseId: text("purchase_id"),
+  payoutRequestId: text("payout_request_id"),
+  dedupeKey: text("dedupe_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("yume_earnings_dedupe_uq").on(t.userId, t.dedupeKey),
+  index("yume_earnings_user_idx").on(t.userId, t.createdAt),
+  check("yume_earnings_shape_check", sql`${t.delta} <> 0 AND (${t.availableAt} IS NULL OR (${t.delta} > 0 AND ${t.gross} >= ${t.delta}))`),
+]);
+
+/** One top-up, tip or mushie purchase. request_key makes a repeated request answer the same purchase. */
+export const yumePurchases = pgTable("yume_purchases", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  requestKey: text("request_key").notNull(),
+  /** The buyer, kept without a foreign key: deleting the account empties user_id, and refunds and holds still follow this. */
+  payerId: text("payer_id"),
+  /** The payment that paid for it, once settled: a Stripe PaymentIntent, or a PayPal capture id. Refund and dispute webhooks find the purchase by it. */
+  paymentIntentId: text("payment_intent_id"),
+  kind: text("kind").notNull(),
+  /** What the thing costs in Yume. 0 for a top-up. */
+  price: integer("price").notNull(),
+  /** Yume bought by a charge for it. 0 when the wallet covered the price. */
+  chargeYume: integer("charge_yume").notNull().default(0),
+  /** What the charge was, in cents. Null on a row from before packs had their own prices: one cent a Yume. */
+  chargeCents: integer("charge_cents"),
+  creatorId: text("creator_id"),
+  worldId: text("world_id"),
+  provider: text("provider"),
+  providerReference: text("provider_reference"),
+  checkoutUrl: text("checkout_url"),
+  /** pending | done | failed | kept */
+  status: text("status").notNull(),
+  mushies: integer("mushies"),
+  creatorGets: integer("creator_gets"),
+  /** The charge's Yume already taken back for a card refund or dispute (reverseCharge). Named for cents from when a Yume was always one cent. */
+  reversedCents: integer("reversed_cents").notNull().default(0),
+  /** A card dispute of the charge: open, then Stripe's closing status (won, lost, warning_closed). Null when never disputed. */
+  disputeStatus: text("dispute_status"),
+  /** A tip's words and whether the tipper's name is hidden from the creator. Kept here so a tip settled later by a webhook carries them. */
+  note: text("note"),
+  anonymous: boolean("anonymous").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("yume_purchases_request_uq").on(t.userId, t.requestKey),
+  uniqueIndex("yume_purchases_reference_uq").on(t.provider, t.providerReference),
+  index("yume_purchases_user_idx").on(t.userId, t.createdAt),
+  index("yume_purchases_payer_idx").on(t.payerId),
+  index("yume_purchases_payment_intent_idx").on(t.paymentIntentId),
+  check("yume_purchases_amount_check", sql`${t.price} >= 0 AND ${t.chargeYume} >= 0 AND ${t.price} + ${t.chargeYume} > 0`),
+  check("yume_purchases_status_check", sql`${t.status} IN ('pending', 'done', 'failed', 'kept')`),
+]);
+
+/** A creator asking for their earnings. Staff send the money by hand and mark the row. */
+export const payoutRequests = pgTable("payout_requests", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  amountYume: integer("amount_yume").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  /** paypal | bank | alipay | usdc, and the account the creator named. */
+  destinationKind: text("destination_kind").notNull(),
+  destination: text("destination").notNull(),
+  /** requested | sent | rejected */
+  status: text("status").notNull().default("requested"),
+  /** The UTC calendar month it was asked in, YYYY-MM: one request a month. */
+  monthKey: text("month_key").notNull(),
+  /** The transfer fee the creator paid, and the provider's reference, filled when it is sent. */
+  feeCents: integer("fee_cents"),
+  reference: text("reference"),
+  note: text("note"),
+  handledBy: text("handled_by"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+}, (t) => [
+  uniqueIndex("payout_requests_month_uq").on(t.userId, t.monthKey).where(sql`${t.status} <> 'rejected'`),
+  index("payout_requests_status_idx").on(t.status, t.requestedAt),
+  check("payout_requests_amount_check", sql`${t.amountYume} > 0 AND ${t.amountCents} > 0 AND ${t.amountCents} <= ${t.amountYume}`),
+  check("payout_requests_status_check", sql`${t.status} IN ('requested', 'sent', 'rejected')`),
+]);
+
+// ─── Creator pool (2026-12-01) ─────────────────────────────────────────────
+// Play seconds per player, world and quest day, added by each counted playtime
+// tick next to user_play_days, with only the seconds the account was credited
+// (the wall-clock cap across tabs and worlds). qualified_at is when the day
+// reached ten minutes (the pool counts a player's first three worlds a day).
+// DDL: scripts/2026-12-01-creator-pool.sql.
+export const userWorldPlayDays = pgTable("user_world_play_days", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  worldId: text("world_id").notNull().references(() => worlds.id, { onDelete: "cascade" }),
+  dayKey: text("day_key").notNull(),
+  seconds: integer("seconds").notNull().default(0),
+  qualifiedAt: timestamp("qualified_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.worldId, t.dayKey] }), index("user_world_play_days_day_idx").on(t.dayKey)]);
+
+// A world its creator declared original (declared_at), or the team took out
+// of the pool (excluded_at) because its play was not genuine: anti-cheating only.
+export const creatorPoolWorlds = pgTable("creator_pool_worlds", {
+  worldId: text("world_id").primaryKey().references(() => worlds.id, { onDelete: "cascade" }),
+  creatorId: text("creator_id").references(() => user.id, { onDelete: "cascade" }),
+  declaredAt: timestamp("declared_at", { withTimezone: true }),
+  excludedAt: timestamp("excluded_at", { withTimezone: true }),
+  excludedBy: text("excluded_by").references(() => user.id, { onDelete: "set null" }),
+  excludedNote: text("excluded_note"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("creator_pool_worlds_creator_idx").on(t.creatorId)]);
+
+// A settled month: one row, written with its payouts in one transaction.
+export const creatorPoolMonths = pgTable("creator_pool_months", {
+  month: text("month").primaryKey(),
+  poolCents: integer("pool_cents").notNull(),
+  allDays: integer("all_days").notNull(),
+  paidCents: integer("paid_cents").notNull(),
+  creators: integer("creators").notNull(),
+  settledAt: timestamp("settled_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// What each creator was paid for a month.
+export const creatorPoolPayouts = pgTable("creator_pool_payouts", {
+  month: text("month").notNull(),
+  creatorId: text("creator_id").notNull(),
+  playerDays: integer("player_days").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  /** The earning row payPoolShare wrote (lib/creator-pool.ts); no foreign key, so the wallet behind it can change. */
+  earningId: text("earning_id"),
+  /** When the hold ends and the money can be used. */
+  availableAt: timestamp("available_at", { withTimezone: true }),
+  /** When the creator was told (lib/creator-pool.ts notifyPoolPayouts). */
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.month, t.creatorId] })]);
+
+// Each earning world's part of a creator's month, for the month's detail. name is as it was at settlement.
+export const creatorPoolPayoutWorlds = pgTable("creator_pool_payout_worlds", {
+  month: text("month").notNull(),
+  creatorId: text("creator_id").notNull(),
+  /** language_group_id, or the world id. */
+  work: text("work").notNull(),
+  worldId: text("world_id"),
+  name: text("name").notNull().default(""),
+  players: integer("players").notNull(),
+  playerDays: integer("player_days").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+}, (t) => [primaryKey({ columns: [t.month, t.creatorId, t.work] })]);
+
+// ─── Cosmetics (shared/src/cosmetics.ts; scripts/2026-12-02-cosmetics.sql) ───
+// The testing build's three tables, so the two stay one system. Only avatar frames and nameplates are worn here, and
+// the rows of `cosmetics` are our own items, seeded by the SQL: the catalog itself (what each looks like, how it is
+// held) is shared/src/cosmetics.ts. Ownership is server-controlled, separate from editable preferences.
+export const cosmetics = pgTable("cosmetics", {
+  id: text("id").primaryKey(),
+  category: text("category").notNull(),
+  name: text("name").notNull(),
+  preview: text("preview").notNull().default(""),
+  config: jsonb("config").notNull(),
+  status: text("status").$type<"draft" | "published" | "retired" | "disabled">().notNull().default("draft"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export const userCosmetics = pgTable("user_cosmetics", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  cosmeticId: text("cosmetic_id").notNull().references(() => cosmetics.id),
+  source: text("source").notNull(),
+  sourceId: text("source_id").notNull(),
+  acquiredAt: timestamp("acquired_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.cosmeticId] })]);
+export const userAppearance = pgTable("user_appearance", {
+  userId: text("user_id").notNull(),
+  slot: text("slot").notNull(),
+  cosmeticId: text("cosmetic_id").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.slot] }), foreignKey({ columns: [t.userId, t.cosmeticId], foreignColumns: [userCosmetics.userId, userCosmetics.cosmeticId] }).onDelete("cascade"), index("user_appearance_cosmetic_idx").on(t.cosmeticId)]);
+
+// ─── Games on Yumina (lib/game-link) ─────────────────────────────────
+// DDL: scripts/2026-10-22-game-link.sql (apply before deploying).
+
+/**
+ * A character's memory inside one save of one game, as a chain. Every turn
+ * appends an entry pointing at the previous one; the game keeps the newest
+ * entry's id in its own save file. Loading an older save hands back an older
+ * head, so the characters remember exactly what happened in that timeline —
+ * and a branch the player never saved is never mixed in.
+ */
+export const gameMemory = pgTable("game_memory", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  /** The OAuth client (oauth_client.client_id) of the game. */
+  clientId: text("client_id").notNull(),
+  /** Previous entry of the whole save (any character). */
+  prevId: text("prev_id"),
+  /** The game's id for the character ("abigail"). */
+  character: text("character").notNull(),
+  /** Previous entry of this character in this save. */
+  charPrevId: text("char_prev_id"),
+  /** Newest entry per character as of this entry: { character: entryId }. */
+  charHeads: jsonb("char_heads").$type<Record<string, string>>().notNull().default({}),
+  conversationId: text("conversation_id").notNull(),
+  /** The game's period when this happened (a day, a week, a run), for per-period limits. */
+  period: text("period"),
+  /** turn: { user, reply, choices, outputs, action, results, state, card } */
+  data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("game_memory_user_client_idx").on(t.userId, t.clientId, t.createdAt),
+  // A developer's numbers (routes/developer-apps.ts usage) read one game's turns.
+  index("game_memory_client_idx").on(t.clientId, t.createdAt),
+]);
+
+/**
+ * "Scan to sign in" for a game: the game starts an ordinary Authorization
+ * Code + PKCE request whose redirect is Yumina's own relay, shows it as a QR
+ * code, and polls. The player signs in on their phone; the relay holds the
+ * code until the game collects it, and only the game holds the PKCE verifier.
+ */
+export const appLinkSessions = pgTable("app_link_sessions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  /** What the player types or the QR opens: /l/<userCode>. */
+  userCode: text("user_code").notNull().unique(),
+  clientId: text("client_id").notNull(),
+  authorizeUrl: text("authorize_url").notNull(),
+  state: text("state").notNull().unique(),
+  /** sha256 of the token the game polls with. */
+  pollHash: text("poll_hash").notNull().unique(),
+  code: text("code"),
+  status: text("status").notNull().default("pending"), // pending | ready | denied
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A developer app's game manifest, every version kept (lib/game-link/manifest.ts). */
+export const gameAppManifests = pgTable("game_app_manifests", {
+  clientId: text("client_id").notNull(),
+  version: integer("version").notNull(),
+  gameId: text("game_id").notNull(),
+  manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.clientId, t.version] }),
+  index("game_app_manifests_game_idx").on(t.gameId),
 ]);

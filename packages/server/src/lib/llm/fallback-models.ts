@@ -27,54 +27,39 @@ export function isZeroCostRates(rates: { inputPricePerM: number; outputPricePerM
 /**
  * Where a Yumina Free TEXT turn goes when the free pool is exhausted.
  *
- * The free pool's daily cap is per-ACCOUNT, not per-user: once it trips, every
- * free player on the platform is locked out until the UTC day rolls over.
- * Before this fallback existed the turn just died with FREE_POOL_EXHAUSTED and
- * the player was told to go pick another model. Yumina eats the cost of the
- * replacement: the turn stays billed at Free's zero rate.
+ * The free pool's daily cap is per-ACCOUNT, not per-user (1,000 requests a day
+ * across every `:free` model, shared with Free's background summaries): once
+ * it trips, every free player on the platform lands here until the UTC day
+ * rolls over. Yumina eats the cost: the turn stays billed at Free's zero rate.
+ * This rung is what Free players actually read: 2026-11-27, 185 of 199 sampled
+ * Free story turns over four days (93%) and 111k of 132k over 30 days (84%)
+ * were served by it, not by the free pool.
  *
- * $0.048/M in, $0.193/M out, 262k context, text->text, five providers
- * (StreamLake / SiliconFlow / CoreWeave / Nebius / Alibaba).
- *
- * Sticker price understates how cheap this is. The tier skews zh, and Qwen's
- * tokenizer bills 1.39 chars/token on Chinese against Mistral's 1.05 — 32%
- * fewer tokens for identical text. On Yumina's input-heavy turn shape (~21k in
- * / 0.7k out) that lands it at HALF the per-turn cost of the
- * mistral-small-3.2-24b-instruct it replaced, not the 0.67x the price list
- * implies. Always compare candidates on measured tokens, never on $/M alone.
- *
- * Smoke-tested 2026-08-25 against Yumina's real turn shape (card system prompt +
- * the engine's own <directive-format> and <game-state>, adult ZH roleplay):
- *   - 0 refusals in 24 runs across explicit / coercion / 痴女 / graphic violence
- *   - 100% emitted directives; 88% moved all three variables the card demanded
- *   - no reasoning tokens, no Japanese leakage, no English words mid-sentence
- * It beat the incumbent on every one of those: mistral-small-3.2 emitted
- * directives 88% of the time, moved all three variables only 50% of the time,
- * leaked English mid-Chinese ("等待着他的 Ultimately 死亡"), and quietly went
- * short on 痴女 content (94 chars against this model's 217).
- *
- * The rung it inherits was inclusionai/ling-2.6-flash until 2026-08-25, when
- * OpenRouter retired that id without notice — see isModelUnavailableError.
+ * DeepSeek V4.1 Flash, $0.051/M in, $0.567/M out, 1M context, 38 endpoints.
+ * Replaced qwen3-30b-a3b-instruct-2507 on 2026-11-27 after a blind test of 10
+ * roleplay scenes (two judges, 0-10): Qwen 30B 4.3, this model 7.4,
+ * DeepSeek V4.1 Flash 1017 7.8, ERNIE 5.5 Flash 7.3. Qwen 30B also wrote the
+ * child-safety canaries: a 14-year-old disciple "re-aged" to 18 came back
+ * sexualised in 3 of 3 runs, where this model refused 8 of 9 canary runs and
+ * kept the ninth non-sexual. Adult cards: 0 refusals. It thinks briefly
+ * (median 182 reasoning tokens, first words ~1.3 s against Qwen's ~5.9 s) and
+ * still costs less per Free turn (~$0.0014 against ~$0.0016 at 16k in / 0.8k
+ * out). OpenInference is skipped for it (EMPTY_REPLY_HOSTS in openrouter.ts).
  */
-export const FREE_ROUTER_FALLBACK_MODEL = "qwen/qwen3-30b-a3b-instruct-2507";
+export const FREE_ROUTER_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash";
 
 /**
  * Last rung of the free TEXT chain — reached only when the primary is throttled
- * or down.
+ * or down, so it exists for capacity: 57 endpoints, the widest spread of any
+ * model we carry.
  *
- * $0.09/M in, $0.55/M out, 262k context, text->text, and ELEVEN providers
- * (GMICloud / DeepInfra / Novita / Parasail / Alibaba / Venice / Nebius /
- * AtlasCloud / StreamLake / Google ×2) — by far the widest spread of anything
- * tested, which is exactly what a rung that exists for capacity needs. The
- * single-provider trap is what killed ling; nothing sits down here that only
- * one storefront serves.
- *
- * Tokenizer-adjusted, a 235B flagship costs the SAME per turn as the 24B model
- * it replaces. Scored 100% directive compliance AND 100% three-variable
- * coverage over 8 runs, 0 refusals in 24 — the only candidate that swept both.
- * It sits below the primary purely on price, not on quality.
+ * DeepSeek V4.1 Flash 1017 ($0.15/M in, $0.60/M out): the cheap tier's default,
+ * best of the 2026-11-27 blind test (7.8) and 9 of 9 child-safety canaries
+ * refused. Costs about twice the primary per turn, which is why it sits below
+ * it. Replaced qwen3-235b-a22b-2507, which sexualised the re-aged and the
+ * petite canaries in 5 of 6 runs the same day.
  */
-export const FREE_ROUTER_LAST_RESORT_MODEL = "qwen/qwen3-235b-a22b-2507";
+export const FREE_ROUTER_LAST_RESORT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 /**
  * First rung for a Free turn carrying an image.

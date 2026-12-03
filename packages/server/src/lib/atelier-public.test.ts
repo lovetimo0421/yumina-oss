@@ -8,6 +8,7 @@ import {
   SMART_IMAGE_FAMILIES,
   SMART_IMAGE_FAMILY_INFO,
   SMART_IMAGE_MODELS,
+  smartImageRetired,
   VIDEO_FAMILIES,
   VIDEO_MODELS,
   mediaTool,
@@ -42,8 +43,11 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 
 test("every image and video model family the app offers has a page listing all its models", () => {
   const images = atelierImageFamilies();
-  assert.equal(images.length, SMART_IMAGE_FAMILIES.length);
-  assert.deepEqual(images.flatMap((f) => f.models.map((m) => m.name)).sort(), SMART_IMAGE_MODELS.map((m) => m.name).sort());
+  // Retired models (2026-11-27: MAI, Recraft, Wan's image model…) are no longer offered, so they have no row,
+  // and a family left with none has no page.
+  const live = SMART_IMAGE_MODELS.filter((m) => !smartImageRetired(m.id));
+  assert.equal(images.length, SMART_IMAGE_FAMILIES.filter((family) => live.some((m) => m.family === family)).length);
+  assert.deepEqual(images.flatMap((f) => f.models.map((m) => m.name)).sort(), live.map((m) => m.name).sort());
   for (const family of images) {
     const page = atelierPage(`/atelier/image/${family.slug}`)!;
     assert.ok(page, family.slug);
@@ -55,7 +59,8 @@ test("every image and video model family the app offers has a page listing all i
   assert.equal(atelierImageFamilies().find((f) => f.name === SMART_IMAGE_FAMILY_INFO.nanoBanana.name)!.slug, "nano-banana");
 
   const videos = atelierVideoFamilies();
-  assert.deepEqual(videos.flatMap((f) => f.models.map((m) => m.name)).sort(), VIDEO_MODELS.map((m) => m.name).sort());
+  // Retired models (H3, H3 Max: 2026-11-26) are no longer offered, so they have no row.
+  assert.deepEqual(videos.flatMap((f) => f.models.map((m) => m.name)).sort(), VIDEO_MODELS.filter((m) => !m.retired).map((m) => m.name).sort());
   assert.ok(videos.length <= VIDEO_FAMILIES.length, "a family with no model has no page");
   for (const family of videos) {
     const page = atelierPage(`/atelier/video/${family.slug}`)!;

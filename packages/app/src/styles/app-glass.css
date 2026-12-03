@@ -1,0 +1,51 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   App glass: the sheet a dialog or form stands on, outside the Studio.
+
+   The Studio's dialogs have had this since its redesign (studio-dialogs.css);
+   elsewhere a dialog was a flat `bg-card` box with the theme's near-black
+   border. The recipe here is the publish sheet's, which the owner named as
+   the look to follow (11/30; features/hub/publish/world-publish-modal.tsx):
+   see-through, warmed with a little amber from the top, a thin amber
+   hairline for its border and for every edge inside it, the page blurred
+   behind. These classes carry exactly those values so other sheets match it.
+
+   Every selector starts at :root for the reason given in motion.css.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root .app-glass-sheet {
+  border-color: rgba(253, 230, 138, 0.2);
+  background: linear-gradient(to bottom, rgba(255, 251, 235, 0.04), rgba(254, 243, 199, 0.02) 50%, var(--color-card));
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  color: var(--color-foreground);
+}
+/* The strip at the head of the sheet: a breath of the lamp from its left. */
+:root .app-glass-head {
+  border-color: rgba(253, 230, 138, 0.1);
+  background: linear-gradient(to right, rgba(245, 158, 11, 0.03), transparent);
+}
+
+/* A region of the sheet: a tile, a field group. */
+:root .app-glass-tile {
+  border: 1px solid rgba(253, 230, 138, 0.15);
+  background: rgba(255, 251, 235, 0.02);
+}
+/* Something set into a tile: a preview, a field. */
+:root .app-glass-well {
+  border: 1px solid rgba(253, 230, 138, 0.12);
+  background: rgba(254, 243, 199, 0.045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+/* A hairline between regions of one sheet. */
+:root .app-glass-rule {
+  border-color: rgba(253, 230, 138, 0.1);
+}
+/* The one action on a sheet. */
+:root .app-glass-action {
+  border: 1px solid rgba(253, 230, 138, 0.28);
+  background: rgba(254, 243, 199, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--color-foreground);
+}
+:root .app-glass-action:hover { background: rgba(254, 243, 199, 0.14); }
+:root .app-glass-action svg { color: #f0c674; }

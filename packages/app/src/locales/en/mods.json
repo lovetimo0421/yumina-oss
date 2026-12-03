@@ -1,0 +1,141 @@
+{
+  "title": "Game Mods",
+  "subtitle": "Talk to Yumina characters inside the games you already play. They remember your save, react to what's happening, and sometimes hand you something.",
+  "forDevelopers": "Making a game or mod?",
+  "allGames": "All games",
+  "open": "Open",
+  "loading": "Loading…",
+  "back": "Back to Game Mods",
+  "notFound": "This game isn't on Yumina yet.",
+  "characters_one": "{{count}} character",
+  "characters_other": "{{count}} characters",
+  "ways_one": "{{count}} mod or build",
+  "ways_other": "{{count}} mods or builds",
+  "kind": {
+    "game": "Official",
+    "mod": "Mod"
+  },
+  "how": {
+    "title": "How it works",
+    "get": {
+      "title": "Get the game or mod",
+      "body": "Download it from the author's page (Nexus, Steam Workshop and so on) and install it as usual."
+    },
+    "signIn": {
+      "title": "Sign in with Yumina",
+      "body": "The first time, the game asks you to sign in: on a PC a browser opens; in full screen or on a Steam Deck it shows a QR code for your phone."
+    },
+    "talk": {
+      "title": "Type whatever you want to say",
+      "body": "Characters answer in the game. Each line is paid from your mushies, about 1 on the default model; if you run low, the game says so."
+    }
+  },
+  "write": {
+    "eyebrow": "For creators",
+    "title": "Write a character for a game",
+    "body": "No code needed. Pick a game and Studio opens a card that's already set up for it, with the game's live data on the card. Publish it, and players can pick your character inside the game.",
+    "cta": "Start writing"
+  },
+  "empty": {
+    "title": "The first games are on their way",
+    "body": "Games and mods show up here once they pass review. Making one? Bring Yumina characters into it.",
+    "cta": "For developers"
+  },
+  "game": {
+    "play": "Play it with Yumina",
+    "getMod": "Get the mod",
+    "getGame": "Get the game",
+    "noLink": "Download link coming soon",
+    "characters": "Characters",
+    "noCharacters": "No characters yet",
+    "noCharactersBody": "Be the first to write one. Published characters show up here and inside the game.",
+    "write": "Write a character for it",
+    "writeBody": "Each turn {{game}} tells your character the things below, and your character can ask the game to do these. You write the person; the game fills in the rest.",
+    "writeCta": "Start writing in Studio",
+    "getFrom": "Get it on {{site}}",
+    "workshop": "Steam Workshop",
+    "offsite": "Opens the author's page. Yumina doesn't host the files.",
+    "pick": "Add to game",
+    "picked": "In your game",
+    "picksHint": "Characters you add show up first the next time you open the game.",
+    "writeDetails": "What the game gives your character",
+    "pack": "Make a content pack",
+    "packBody": "No code: change who villagers are, add news around town, decide what they'll hand you, then download one folder for Mods. Needs {{mod}}.",
+    "packCta": "Start a content pack"
+  },
+  "beFirst": "No characters yet",
+  "downloadOn": "Download on {{site}}",
+  "noCharactersYet": "No characters yet",
+  "ways": "{{count}} versions",
+  "pack": {
+    "title": "Make a content pack",
+    "subtitle": "No code. Write who villagers are and what's new in town, decide what they may do, talk to them right here, and download when you like it. You get one folder: put it in Mods next to {{mod}}.",
+    "unsupported": "This game's mod doesn't take content packs yet.",
+    "backToGame": "Back to the game",
+    "open": "Open a pack",
+    "new": "Start over",
+    "opened": "Opened. Download again when you're done.",
+    "notAPack": "That isn't a pack's yumina-pack.json.",
+    "step": {
+      "info": "Name your pack",
+      "town": "What everyone knows (optional)",
+      "villagers": "Villagers",
+      "download": "Download and play"
+    },
+    "name": "Name",
+    "namePlaceholder": "e.g. Pelican Town Secrets",
+    "author": "Author",
+    "description": "One line about it (optional)",
+    "descriptionPlaceholder": "What's different with it installed",
+    "townHint": "Every villager knows this and brings it up when it fits.",
+    "townPlaceholder": "e.g. A bubble tea shop opened next to the Stardrop Saloon, run by someone from the city, and the whole town is talking about it.",
+    "villagersHint": "Pick a villager and write who they are, or who you want them to be; the rules below decide what they may do. Rules under Everyone apply to all; a villager's own rules win.",
+    "everyone": "Everyone",
+    "everyoneHint": "These rules apply to every villager, for town-wide things like \"nobody lends money\". To change someone, add that villager above.",
+    "addVillager": "+ Add a villager",
+    "remove": "Remove",
+    "about": "Who {{name}} is",
+    "aboutHint": "Whatever you want them to know or be: a secret, something that happened, how they talk, what they think of you. Their own lines, birthday and gift tastes from the game stay.",
+    "aboutPlaceholder": "e.g. {{name}} secretly writes poems and has never shown anyone. Praise one and they go quiet with embarrassment.",
+    "replace": "Replace who they are entirely",
+    "replaceHint": "Their profile and lines from the game are dropped; only what you wrote counts (name and gift tastes stay).",
+    "rules": "What they may do",
+    "on": "Yes",
+    "off": "Never",
+    "minHearts": "At least (hearts)",
+    "minInput": "{{input}} at least",
+    "gameDefault": "game default {{value}}",
+    "notCloseReason": "you are not close enough to the player for that yet",
+    "only": "Only these ({{param}}): tap to leave one out",
+    "max": "At most ({{param}})",
+    "gameRange": "the game allows {{min}}–{{max}}",
+    "action": {
+      "give_item": "Hand you something",
+      "give_gold": "Give you money",
+      "invite": "Ask you to meet",
+      "teach_recipe": "Teach you a recipe"
+    },
+    "download": "Download the pack",
+    "needName": "Fill in a name and an author first.",
+    "downloaded": "Downloaded",
+    "install": {
+      "mod": "Install {{mod}} first",
+      "getMod": "get it",
+      "unzip": "Put the folder \"{{folder}}\" from the zip into Stardew Valley's Mods folder",
+      "theFolder": "pack",
+      "play": "Start the game with SMAPI, walk up to a villager and press Q"
+    },
+    "try": "Try it",
+    "restart": "Start over",
+    "tryHearts": "Hearts",
+    "trySay": "Say something…",
+    "send": "Send",
+    "tryEmpty": "Say something to {{name}} to see the pack at work. It's the real AI, as in the game.",
+    "tryNote": "There's no game here, so they only know what you wrote; in the game they also have their own lines and tastes. Each line costs your mushies.",
+    "tryCost": "The last one cost {{cost}}.",
+    "tryFailed": "No answer. Try again.",
+    "didIt": "The game does it: {{action}} ({{params}})",
+    "refused": "Didn't happen: {{action}}, {{reason}}",
+    "inherited": "Same as Everyone; tap here to change it for this villager only."
+  }
+}

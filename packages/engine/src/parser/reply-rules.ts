@@ -34,6 +34,11 @@ export type ReplyRuleRoute =
 export interface ReplyRulesResult {
   text: string;
   effects: Effect[];
+  /** The writes whose variable the author named on the rule (a "variable"
+   *  route), a subset of `effects`. These are the author's, applied even to a
+   *  variable the AI may not write. A "fields" route is not here: there the
+   *  model's own block names the variable, so it stays under the AI's limits. */
+  authorWrites: Effect[];
   events: string[];
   channels: Array<{ channel: string; text: string; rule: string }>;
 }
@@ -124,7 +129,7 @@ export function readPairs(block: string): Array<[string, string]> {
 
 export function applyReplyRules(world: Pick<WorldDefinition, "replyRules" | "variables">, text: string): ReplyRulesResult {
   const rules = (world.replyRules ?? []).filter((r) => r.enabled !== false);
-  const result: ReplyRulesResult = { text, effects: [], events: [], channels: [] };
+  const result: ReplyRulesResult = { text, effects: [], authorWrites: [], events: [], channels: [] };
   if (rules.length === 0 || !text) return result;
   const vars = world.variables ?? [];
   const varOf = (key: string) => vars.find((v) => v.id === key || v.name === key);
@@ -157,7 +162,7 @@ export function applyReplyRules(world: Pick<WorldDefinition, "replyRules" | "var
           const v = varOf(route.variableId);
           if (!v) continue;
           const effect = blockEffect(v, route.op, content);
-          if (effect) result.effects.push(effect);
+          if (effect) { result.effects.push(effect); result.authorWrites.push(effect); }
         } else if (route.kind === "event") {
           const name = route.name?.trim() || content.split("\n")[0]!.trim().slice(0, 120);
           if (name) result.events.push(name);

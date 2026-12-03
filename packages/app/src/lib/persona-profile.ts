@@ -36,6 +36,10 @@ export function readPersonaProfile(sessionId: string, session: unknown): Persona
     persona = { name: metadata.personaName, appearance: metadata.personaAppearance,
       personality: metadata.personaPersonality, backstory: metadata.personaBackstory, entries: metadata.personaEntries };
   }
+  return copyPersonaProfile(persona);
+}
+
+export function copyPersonaProfile(persona: Record<string, unknown>): PersonaProfile {
   const field = (key: string) => typeof persona[key] === "string" ? persona[key] as string : "";
   return { name: field("name"), appearance: field("appearance"), personality: field("personality"), backstory: field("backstory"),
     ...(persona.entries !== undefined ? { entries: personaEntriesSchema.safeParse(persona.entries).data ?? [] } : {}),

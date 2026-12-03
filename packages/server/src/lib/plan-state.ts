@@ -1,9 +1,10 @@
-import type { CreditWallet } from "./credit-service.js";
+import { isPrepaidSource, type CreditWallet } from "./credit-service.js";
 import { planMeetsMinimum, type PlanId } from "./plan-config.js";
 
 export type PlanSource =
   | "stripe"          // Active Stripe card subscription
   | "wechat"          // WeChat one-time-as-subscription window
+  | "paypal"          // PayPal one-time month, the same shape as WeChat's
   | "referral"        // Time-limited grant from referral milestone
   | "comp"            // Admin-granted with explicit subscriptionSource
   | "event"           // Event entitlement overlay currently active
@@ -131,7 +132,7 @@ function computeWalletPlanState(
 
   // Resolution rule 3: WeChat window ended without renewal
   if (
-    wallet.subscriptionSource === "wechat" &&
+    isPrepaidSource(wallet.subscriptionSource) &&
     wallet.plan !== "free" &&
     now >= wallet.periodEnd
   ) {
@@ -162,6 +163,7 @@ function classifyCurrent(wallet: CreditWallet): PlanSource {
 
   if (wallet.subscriptionSource === "stripe") return "stripe";
   if (wallet.subscriptionSource === "wechat") return "wechat";
+  if (wallet.subscriptionSource === "paypal") return "paypal";
   if (wallet.subscriptionSource === "comp") return "comp";
 
   // Has plan_expires_at + plan_baseline → time-limited grant.
@@ -182,6 +184,7 @@ function classifyAfterRevert(wallet: CreditWallet, _newPlan: PlanId): PlanSource
   if (_newPlan === "internal") return "internal";
   if (wallet.subscriptionSource === "stripe") return "stripe";
   if (wallet.subscriptionSource === "wechat") return "wechat";
+  if (wallet.subscriptionSource === "paypal") return "paypal";
   if (wallet.subscriptionSource === "comp") return "comp";
   return "ghost";
 }
@@ -216,7 +219,8 @@ function detectScheduledChange(wallet: CreditWallet): ScheduledPlanChange | null
       reason: "referral_grant_expires",
     };
   }
-  if (wallet.subscriptionSource === "wechat" && wallet.plan !== "free") {
+  // "wechat_no_renewal" is the reason for either prepaid month: it ends unless the player pays again.
+  if (isPrepaidSource(wallet.subscriptionSource) && wallet.plan !== "free") {
     return { plan: "free", when: wallet.periodEnd, reason: "wechat_no_renewal" };
   }
   return null;

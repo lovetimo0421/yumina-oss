@@ -1,5 +1,10 @@
 {
   "cardImages": {
+    "more": {
+      "title": "¿Seguir dibujando?",
+      "body": "Esta historia ya dibujó {{count}} imágenes hoy en esta partida. ¿Seguir dibujando? Cada imagen cuesta mushies como siempre.",
+      "confirm": "Seguir dibujando"
+    },
     "ask": {
       "title": "¿Dejar que esta historia dibuje?",
       "body": "Esta historia quiere dibujar una imagen para ti. Cada imagen cuesta {{price}} mushies.",
@@ -439,6 +444,7 @@
     "MODEL_NOT_ALLOWED": "Este modelo requiere un plan superior. Cambia a un modelo gratuito o actualiza tu plan.",
     "MODEL_SWITCHED_FALLBACK": "Ese modelo no está incluido en tu plan — cambiamos a {{model}} y reenviamos tu mensaje.",
     "REPETITIVE_REPLY": "El modelo entró en un bucle de repetición. La respuesta se descartó sin cobrar mushies de Yumina. Regenera o prueba otro modelo.",
+    "NOT_LATEST": "Solo se puede regenerar la respuesta más reciente",
     "RATE_LIMITED": "Demasiados mensajes — espera un momento antes de enviar de nuevo.",
     "CONCURRENT_LIMIT": "Aún se está generando una respuesta. Espera a que termine.",
     "SUSPENDED": "Tu cuenta ha sido suspendida de la generación. Contacta con soporte si crees que es un error.",
@@ -504,6 +510,12 @@
       "title": "¿Activar la lectura por voz?",
       "body": "Esta historia quiere hablarte en voz alta. La lectura por voz lee las frases con voces de IA y cuesta mushies por carácter. Puedes desactivarla cuando quieras en Ajustes › Pantalla / Idioma.",
       "confirm": "Activar"
+    },
+    "liveAsk": {
+      "title": "¿Escuchar a {{name}}?",
+      "body": "La lectura por voz cuesta mushies por carácter.",
+      "no": "No, gracias",
+      "yes": "Escuchar"
     }
   },
   "worldDisplayUnavailable": "No se pudo cargar la interfaz de este mundo. Contacta con soporte.",
@@ -676,11 +688,40 @@
   },
   "memoryModelNeedsPlan": "{{model}} requiere el plan {{plan}}. Elige otro modelo para la memoria o mejora tu plan.",
   "cardImages": {
+    "more": {
+      "title": "¿Seguir dibujando?",
+      "body": "Esta historia ya dibujó {{count}} imágenes hoy en esta partida. ¿Seguir dibujando? Cada imagen cuesta mushies como siempre.",
+      "confirm": "Seguir dibujando"
+    },
     "ask": {
       "title": "¿Dejar que esta historia dibuje?",
       "body": "Esta historia quiere dibujar una imagen para ti. Cada imagen cuesta {{price}} mushies. Si aceptas, esta historia podrá dibujar imágenes sin volver a preguntar.",
       "free": "Te quedan {{count}} imágenes gratis.",
       "confirm": "Dibujar"
     }
+  },
+  "liveCamera": {
+    "cardAsks": {
+      "title": "¿Dejar que esta historia siga tu cara?",
+      "body": "La imagen de tu cámara no sale de este dispositivo. La historia solo recibe cómo se mueven tu cabeza y tu cara mientras la cámara está encendida.",
+      "confirm": "Encender cámara"
+    },
+    "on": "Cámara encendida",
+    "stop": "Detener",
+    "failed": "No se pudo encender la cámara"
+  },
+  "care": {
+    "cardTitle": "Oye, ¿estás bien?",
+    "card": "Lo último que escribiste sonó a que podía ser sobre ti. Si últimamente todo pesa, puedes hablar con alguien, gratis.",
+    "seeHotlines": "Hablar con alguien",
+    "justStory": "Solo es la historia",
+    "title": "No tienes que cargar con esto a solas",
+    "subtitle": "Son gratuitas y confidenciales. Puedes empezar con «lo estoy pasando mal».",
+    "text": "Mensaje",
+    "otherCountry": "Otros países",
+    "findLine": "Busca una línea gratuita cerca de ti",
+    "notHere": "¿Estás en otro lugar?",
+    "elsewhere": "Otro país",
+    "emergency": "Si estás en peligro ahora mismo, llama al número de emergencias de tu zona."
   }
 }

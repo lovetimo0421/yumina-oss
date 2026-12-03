@@ -11,10 +11,12 @@ import {
   UI_CHAT_STARTED,
   buttonActionsOf,
   type UiAction,
+  type UiChatDesign,
   type UiDoc,
   type UiElement,
   type UiFill,
   type UiImageSrc,
+  type UiMessageStyle,
   type UiNumber,
   type UiPage,
   type UiRadius,
@@ -23,7 +25,7 @@ import {
   type UiTextStyle,
 } from "./types.js";
 import { PARTS_CSS, PARTS_RUNTIME } from "./compile-parts.js";
-import { hasMessageDesign } from "./message-rules.js";
+import { hasMessageDesign, stockChatDesign, uiDocDrawsChat } from "./message-rules.js";
 import { withDesktopConversation } from "./desktop-conversation.js";
 
 /**
@@ -376,6 +378,8 @@ function actionStatement(action: UiAction, isLast = true, scope: ActionScope = P
     }
     case "send-message":
       return `await settle(api.sendMessage(${text(action.text)}));`;
+    case "open-play-settings":
+      return `api.openCardSettings?.();`;
     case "go-page":
       return `go(${s(action.pageId)});`;
     case "switch-greeting":
@@ -554,24 +558,10 @@ function rectOn(el: UiElement, canvas: "phone" | "desktop"): Rect | null {
   return b && b.w > 0 && b.h > 0 ? b : null;
 }
 
-/** The part types that ARE the chat: `chat` mounts `<Chat/>`, `messages` and
- *  `composer` its two halves. */
-const CHAT_PART_TYPES: ReadonlySet<string> = new Set(["chat", "messages", "composer"]);
-
-/**
- * Whether the document places a chat part on any page. `surface: "chat"`
- * means "the platform chat underneath, because there is no other" — a doc
- * that places one itself has outgrown it, and keeping the stock layer drew
- * two chats stacked (2026-10-15, "The Potter Project": the Studio agent
- * added a chat part to a surface-chat doc and both rendered).
- *
- * Built-in parts only. A custom part that mounts `<Chat>` in its own code
- * was written that way on purpose, over the stock chat, and compiles as it
- * always has.
- */
-export function uiDocDrawsChat(doc: Pick<UiDoc, "pages">): boolean {
-  return (doc.pages ?? []).some((page) => (page?.elements ?? []).some((el) => !!el && CHAT_PART_TYPES.has(el.type)));
-}
+// Lives with the message layer now, which needs it to know whether the
+// platform chat's own design is in force; still exported from here, where
+// callers have always found it.
+export { uiDocDrawsChat };
 
 /**
  * The strip across the top of a page that a stock-chat card's own parts
@@ -790,8 +780,9 @@ ${indent}  }`;
         const base = el.opacity === undefined ? 1 : n(el.opacity, 1);
         const opacity = ready ? `(${ready} ? ${base} : ${base * 0.4})` : undefined;
         const paint = boxPaint(el.style);
+        const settingsAttr = actions.some(action => action.kind === "open-play-settings") ? ' data-yumina-settings-button=""' : "";
         return `${indent}<button
-${indent}  ${elAttr(el)}
+${indent}  ${elAttr(el)}${settingsAttr}
 ${indent}  type="button"
 ${indent}  disabled={${!ready ? "false" : ready.includes("&&") ? `!(${ready})` : `!${ready}`}}
 ${indent}  onClick={${handler}}
@@ -1066,21 +1057,33 @@ function shadowTextCss(sh: UiShadow): string {
  */
 function designProps(el: UiElement, ctx: Ctx): string {
   if (el.type !== "chat" && el.type !== "messages") return "";
-  const design = JSON.stringify({ style: el.messageStyle ?? {}, rules: Array.isArray(el.rules) ? el.rules : [] });
+  return designPropsOf(el, ctx, (i, family) => `fonts ? fonts[${i}] : ${s(family)}`);
+}
+
+/** The same props for any design: a part's, or the platform chat's. `font`
+ *  writes the loaded family's expression where the props land — a page
+ *  receives the fonts as `fonts`, the card's own scope holds `__font<i>`. */
+function designPropsOf(d: UiChatDesign, ctx: Ctx, font: (i: number, family: string) => string): string {
+  const design = JSON.stringify({ style: d.messageStyle ?? {}, rules: Array.isArray(d.rules) ? d.rules : [] });
   // Families the card loads itself resolve to their asset-scoped names at
   // runtime; the renderer swaps them in by name.
   const fontMap = ctx.fonts.size
-    ? ` fontMap={{ ${[...ctx.fonts.entries()].map(([family, i]) => `${s(family)}: fonts ? fonts[${i}] : ${s(family)}`).join(", ")} }}`
+    ? ` fontMap={{ ${[...ctx.fonts.entries()].map(([family, i]) => `${s(family)}: ${font(i, family)}`).join(", ")} }}`
     : "";
   return ` design={${design}}${fontMap}`;
 }
+
+/** The platform chat underneath, which carries no element id to scope by. */
+const STOCK_CHAT_SCOPE = "[data-ui-stock-chat]";
 
 /** Transcript-level CSS a design asks for: labels off, a readable measure,
  *  the space between messages. Scoped to the part. */
 function messageDesignCss(el: UiElement): string[] {
   if ((el.type !== "chat" && el.type !== "messages") || !hasMessageDesign(el) || typeof el.id !== "string") return [];
-  const style = el.messageStyle ?? {};
-  const scope = `[data-ui-el="${cssAttrValue(el.id)}"]`;
+  return messageDesignCssOf(el.messageStyle ?? {}, `[data-ui-el="${cssAttrValue(el.id)}"]`);
+}
+
+function messageDesignCssOf(style: UiMessageStyle, scope: string): string[] {
   const out: string[] = [];
   // A side the design draws owns its surface. The theme's bubble tokens (and
   // the platform's right-hand column for the player) paint the transcript's
@@ -1341,6 +1344,8 @@ function buildStylesheet(doc: UiDoc, ink?: InkPlan): string {
   // tie against the one below it.
   const parts: string[] = [KEYFRAMES, ...(usesParts(doc.pages ?? []) ? [PARTS_CSS, ...(ink?.css ?? [])] : []), ...tokenRules(doc)];
   for (const page of doc.pages ?? []) for (const el of page?.elements ?? []) if (el) parts.push(...messageDesignCss(el));
+  const stock = stockChatDesign(doc);
+  if (stock) parts.push(...messageDesignCssOf(stock.messageStyle ?? {}, STOCK_CHAT_SCOPE));
   if (doc.theme?.css) parts.push(doc.theme.css);
   for (const page of doc.pages ?? []) {
     for (const el of page?.elements ?? []) {
@@ -1473,7 +1478,6 @@ export function compileUiDoc(doc: UiDoc): CompiledUi {
   // moment either of them next touched the card.
   const stockBase = !baseFile && doc.surface === "chat" && !uiDocDrawsChat({ pages });
   const hasBase = Boolean(baseFile) || stockBase;
-  const baseLayer = baseFile ? "<__Base />" : `{typeof Chat !== "undefined" ? <Chat /> : null}`;
   // A stock chat makes room for the bars a page puts across its top (see
   // stockChatTopBand). Emitted only when a page has one, so every other card
   // compiles exactly as before.
@@ -1495,6 +1499,18 @@ ${topBands.map((b) => `  ${s(b.id)}: { phone: ${b.phone}, desktop: ${b.desktop} 
 
   const faces = (doc.theme?.fonts ?? []).filter((f) => f && typeof f.family === "string" && typeof f.ref === "string");
   const ctx: Ctx = { fonts: new Map(faces.map((f, i) => [f.family, i])) };
+
+  // The platform chat with the design the creator gave it — its 特殊写法
+  // rules and message style, handed over exactly as a chat part hands its
+  // own. It stays the reader's chat (reading palette, live portrait): a
+  // rule that turns options into buttons should not also change the page.
+  // Without a design it is the bare `<Chat />` it always was.
+  const stockDesign = stockBase ? stockChatDesign(doc) : null;
+  const baseLayer = baseFile
+    ? "<__Base />"
+    : stockDesign
+      ? `<div data-ui-stock-chat="" style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>{typeof Chat !== "undefined" ? <Chat appearance="reader"${designPropsOf(stockDesign, ctx, (i) => `__font${i}`)} /> : null}</div>`
+      : `{typeof Chat !== "undefined" ? <Chat /> : null}`;
 
   const ink = planInk({ ...doc, pages }, drawnTokens(doc), doc.theme?.tokens);
   let emitted: Array<{ fn: string; customFns: string }>;
@@ -1566,6 +1582,26 @@ ${leaves.map((p) => `  ${s(p.id)}: function (api, vars) { return ${conditionExpr
   // Picked web fonts (see fonts.ts for why they load on the document head).
   const webFontHref = webFontsHref(doc);
 
+  const settingsPage = doc.playSettings?.mode === "custom" ? pages.findIndex(p => p.id === doc.playSettings?.pageId) : -1;
+  const settingsHooks = settingsPage < 0 ? "" : `
+  const [showSettings, setShowSettings] = React.useState(false);
+  React.useEffect(function () {
+    const open = function (event) { event.preventDefault(); setShowSettings(true); };
+    window.addEventListener("yumina:open-card-settings", open);
+    return function () { window.removeEventListener("yumina:open-card-settings", open); };
+  }, []);
+`;
+  // Keep the underlying page (including its composer and draft) mounted.
+  const settingsSurface = settingsPage < 0 ? "" : `      {showSettings && <div role="dialog" aria-label={api.playSettingsLabels?.title || "Settings"}
+        style={{ position:"absolute", inset:0, zIndex:4, display:"grid", placeItems:"center", overflow:"hidden", background:${s(pages[settingsPage]?.background?.kind === "color" ? (pages[settingsPage]!.background as {color:string}).color : "var(--yc-bg, #191923)")}, color:"var(--yc-text, white)" }}>
+        <div style={{ position:"relative", width:__w, height:__h, transform:"scale(" + scale + ")", gridArea:"1 / 1" }}>
+          <Page${settingsPage} api={api} vars={vars} go={(id) => { setShowSettings(false); go(id); }} __m={__m}${fontProps} />
+        </div>
+        <nav style={{ position:"absolute", top:"max(8px, env(safe-area-inset-top))", right:12, display:"flex", gap:12, background:"var(--yc-panel, #252535)", borderRadius:12, padding:"0 12px" }}>
+          <button type="button" style={{minHeight:44}} onClick={() => api.openPlaySettings()}>{api.playSettingsLabels?.all || "All Play settings"}</button>
+          <button type="button" style={{minHeight:44}} onClick={() => setShowSettings(false)}>{api.playSettingsLabels?.close || "Close"}</button>
+        </nav>
+      </div>}`;
   const source = `${GENERATED_HEADER}
 ${baseFile ? `\nimport __Base from ${s("./" + baseFile)};\n` : ""}
 const DESIGN_W = ${UI_CANVAS_W};
@@ -2014,7 +2050,7 @@ export default function CardInterface() {
   const go = React.useCallback((next) => { setPage(next); announcePage(next); }, []);
   const [, redraw] = React.useState(0);
   React.useEffect(function () { return followEditorPage(PAGE_IDS, setPage, redraw); }, []);
-${leaveLines}  const [stageRef, scale, __m] = useStageScale();
+${settingsHooks}${leaveLines}  const [stageRef, scale, __m] = useStageScale();
   const __w = __m === "desktop" ? DESKTOP_W : DESIGN_W;
   const __h = __m === "desktop" ? DESKTOP_H : DESIGN_H;
 ${fontLines ? `${fontLines}\n` : ""}${webFontHref ? `  useWebFonts(${s(webFontHref)});\n` : ""}
@@ -2035,7 +2071,7 @@ ${pageSwitch}
       </div>` : `      <div style={{ position: "relative", zIndex: 1, width: __w, height: __h, transform: "scale(" + scale + ")", transformOrigin: "center center", flex: "0 0 auto" }}>
 ${pageSwitch}
       </div>`}
-    </div>
+${settingsSurface}    </div>
   );
 }
 `;

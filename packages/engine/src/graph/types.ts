@@ -1,3 +1,4 @@
+import type { ConceptBoard } from "./concepts.js";
 import type { Condition } from "../types/index.js";
 
 /** Port value/flow types. `signal` = causal pulse; value types mirror Variable.type. */
@@ -77,6 +78,9 @@ export type GraphPatch =
  *  is a card-level object the creator has not yet put in a module: drawn on
  *  its own on the canvas (at x/y) instead of as a shared row in every
  *  module, until it is dragged into one or sent to all. */
+/** Who wrote a comment or a reply on the board. */
+export interface NoteAuthor { id: string; name: string; image?: string | null }
+
 export interface GraphLayout {
   version: number;
   /** What the creator calls the card's own tile on the canvas (「这张卡」
@@ -97,5 +101,36 @@ export interface GraphLayout {
     /** Folded to a small square. */
     collapsed?: boolean;
     color?: "yellow" | "pink" | "blue" | "green";
+    /** Pictures pinned on the note: concept art, a costume, a mood. `src`
+     *  is an `@asset:` ref or URL; `prompt` is what it was drawn from. */
+    /** `kind`: what the pinned thing is when it is not a still picture (a clip, a track, a sound, a voice line). */
+    images?: Array<{ src: string; label?: string; prompt?: string; kind?: "image" | "video" | "music" | "sfx" | "voice" }>;
+    /** "idea": the note a new card opens with, asking what the creator wants
+     *  to make. `answers` holds what was written under each question; `text`
+     *  carries the same, question by question, for the AIs that read notes. */
+    /** "area": a named outline around a part of the board (a mood wall, a chapter's loose ideas). `text`
+     *  is its name, `w`/`h` its size; it holds nothing itself, and moving it carries the loose notes inside. */
+    kind?: "idea" | "comment" | "area";
+    answers?: string[];
+    /** The kinds of game the creator picked on the idea note (its own keys,
+     *  written into `text` in the creator's words). */
+    tags?: string[];
+    /** A comment ("comment") is people on the card talking to each other
+     *  about a part of it, Figma style: who wrote it and when, the replies
+     *  under it, whether it is settled, and who it called by @name. The AIs
+     *  that read notes never see comments. */
+    author?: NoteAuthor;
+    at?: string;
+    /** Each reply carries an id so two people answering at once both keep
+     *  theirs when the board's layout merges (it merges id-keyed rows row by row). */
+    replies?: Array<{ id: string; author: NoteAuthor; text: string; at: string; mentions?: string[] }>;
+    resolved?: boolean;
+    /** User ids called by @name in the comment itself. */
+    mentions?: string[];
   }>;
+  /** Concept boards in the 构思区 (graph/concepts.ts): the idea laid out
+   *  before it is built. Read by the assistant and outside AIs; never by play. */
+  concepts?: ConceptBoard[];
+  /** Where the 构思区 stands once the creator has moved it, and whether it is put away. */
+  conceptZone?: { x?: number; y?: number; folded?: boolean };
 }

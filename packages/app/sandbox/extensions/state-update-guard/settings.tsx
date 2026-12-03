@@ -77,9 +77,12 @@ export function StateGuardSettingsPanel(props: StateGuardSettingsProps) {
   const saving = useRef(false);
   const current = useRef(props); current.current = props;
   const officialModels = props.officialModels ?? settings?.officialModels ?? true;
-  const savedSelection = parseStateGuardModel(settings?.model);
+  // This chat's own pick, else the player's Settings choice (what the server
+  // runs), else the platform default.
+  const effective = settings?.model ?? settings?.playerModel ?? null;
+  const savedSelection = parseStateGuardModel(effective);
   const localModel = savedSelection.provider !== "official" ? savedSelection.model ?? props.storyModel : props.storyModel;
-  const selectedModel = officialModels ? settings?.model ?? DEFAULT_STATE_GUARD_MODEL : localModel ? stateGuardModelSelection(localModel, "private") : null;
+  const selectedModel = officialModels ? effective ?? DEFAULT_STATE_GUARD_MODEL : localModel ? stateGuardModelSelection(localModel, "private") : null;
   useEffect(() => {
     const version = ++generation.current;
     setSettings(null); setError(null); setModels([]); setModelError(false); setSaved(false); setBusy(false); saving.current = false;

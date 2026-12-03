@@ -83,6 +83,8 @@ export interface UiDoc {
   pages: UiPage[];
   /** The page shown when the card opens. */
   entryPageId: string;
+  /** The presentation selected in Player Interface. Shared is the legacy default. */
+  playSettings?: { mode: "shared" | "custom"; pageId?: string };
   /** Card-wide fonts, style tokens and free CSS. */
   theme?: UiTheme;
   /**
@@ -95,6 +97,14 @@ export interface UiDoc {
    * a look and building a screen are the same ladder rather than two doors.
    */
   surface?: "chat";
+  /**
+   * How the platform chat underneath draws its messages: the same message
+   * style and 特殊写法 rules a chat part carries, for the card that has no
+   * chat part to carry them. Read only while that chat is the one on screen
+   * (`surface: "chat"`, no base file, no chat part); a card that later places
+   * its own chat hands this design to that part (see `adoptStockChatDesign`).
+   */
+  chat?: UiChatDesign;
   /**
    * Variables the editor created on the creator's behalf when a part needed
    * one (a form question's answer, a popup's message). Only these are ever
@@ -422,6 +432,7 @@ export interface UiElementBase {
 export type UiAction =
   | { kind: "set-variable"; variableId: string; op: "set" | "add" | "subtract" | "toggle"; value?: number | string | boolean }
   | { kind: "send-message"; text: UiText }
+  | { kind: "open-play-settings" }
   | { kind: "go-page"; pageId: string }
   /**
    * Start from another opening. `index` is what the player's chat counts
@@ -598,6 +609,14 @@ export interface UiMessageStyle {
   gap?: number;
 }
 
+/** A transcript's message layer: how messages look and the rules that draw
+ *  written conventions differently. Carried by a chat part, or by the
+ *  document for the platform chat underneath. */
+export interface UiChatDesign {
+  messageStyle?: UiMessageStyle;
+  rules?: UiMessageRule[];
+}
+
 /** Where a rule finds its text. */
 export type UiMessageMatch =
   /** Text between two markers: ♡…♡, 【…】, <think>…</think>. */
@@ -614,7 +633,8 @@ export type UiMessageMatch =
  *
  * reveal — covered until tapped · banner — a full-width line · card — the whole
  * message drawn as a card · choices — lines turned into buttons that send
- * themselves · speaker — a line of dialogue with a name label · hide — gone.
+ * themselves (a `title|text` line shows the title and sends the text) ·
+ * speaker — a line of dialogue with a name label · hide — gone.
  */
 export type UiMessageShow = "reveal" | "banner" | "card" | "choices" | "speaker" | "hide";
 
@@ -639,6 +659,12 @@ export interface UiMessageRuleOptions {
   avatars?: Record<string, string>;
   /** Apply to the player's own messages too. */
   applyToUser?: boolean;
+  /**
+   * choices with a wrap: the AI is taught to write every option as one block
+   * between the two markers, one `title|what the player sends` per line.
+   * Drawing reads a block either way; this only changes what the AI is told.
+   */
+  block?: boolean;
 }
 
 export interface UiMessageRule {

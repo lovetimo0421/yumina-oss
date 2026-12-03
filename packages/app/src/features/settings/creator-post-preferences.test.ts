@@ -75,7 +75,7 @@ test("creator-post setting loads saved opt-out and toggles without changing othe
     assert.ok(input);
     assert.equal(input.checked, false);
     await act(async () => input.click());
-    assert.deepEqual(preferences, { engagement: false, social: true, library: false, community: true, creatorPosts: true });
+    assert.deepEqual(preferences, { engagement: false, social: true, library: false, community: true, creatorPosts: true, games: true });
     await act(async () => render());
     await act(async () => input.click());
     assert.equal(preferences.creatorPosts, false);

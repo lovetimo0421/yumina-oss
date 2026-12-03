@@ -19,6 +19,7 @@ import { isPublicCdnKey } from "../cdn-key-policy.js";
 import { PUBLIC_ORIGIN } from "../env.js";
 import { getCatalogImageSupport } from "../llm/model-catalog.js";
 import type { ChatMessage, ContentPart } from "../llm/types.js";
+import { isAssetViewTurn } from "./harness-notes.js";
 
 /** Pictures in one message, attachments included: the composer's own cap. */
 export const MAX_MESSAGE_IMAGES = 5;
@@ -26,8 +27,16 @@ export const MAX_MESSAGE_IMAGES = 5;
 export const MAX_ASSET_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Pictures one view_asset call may show. */
 export const MAX_VIEW_PER_CALL = 4;
-/** Pictures view_asset may add over one run: each stays in every later step's input. */
-export const MAX_VIEWS_PER_RUN = 8;
+/** Pictures view_asset and screenshot_ui may add over one run. Only the newest
+ *  ATTACHED_VIEWS stay in the model's input (detachOldViews); at 8 a run could
+ *  not play a five-level game through (2026-11-23: it stopped on Friday). */
+export const MAX_VIEWS_PER_RUN = 40;
+/** Pictures kept attached in every later step's input; older ones become a line of text. */
+export const ATTACHED_VIEWS = 8;
+/** Old pictures are dropped this many at a time: a drop edits an earlier
+ *  message, and everything after it is written to the prompt cache again. */
+const DETACH_BATCH = 4;
+const DETACHED_TEXT = "(A picture you looked at earlier in this request; no longer attached.)";
 /** Long edge the model gets. Claude reads at most ~1568px and other providers bill by
  *  pixels, so a 4K background would cost several times more for nothing it can see. */
 export const MODEL_IMAGE_EDGE = 1568;
@@ -241,4 +250,25 @@ export async function viewAssets(
     origin: opts.origin,
   });
   return { looks };
+}
+
+/** The newest pictures stay attached; the oldest beyond ATTACHED_VIEWS turn
+ *  into a line of text, whole batches at a time. Only the loop's own picture
+ *  turns are touched, never pictures the creator attached. */
+export function detachOldViews(messages: ChatMessage[], keep = ATTACHED_VIEWS, batch = DETACH_BATCH): ChatMessage[] {
+  let total = 0;
+  for (const message of messages) {
+    if (isAssetViewTurn(message)) total += (message.content as ContentPart[]).filter((part) => part.type === "image_url").length;
+  }
+  let drop = Math.floor(Math.max(0, total - keep) / batch) * batch;
+  if (drop === 0) return messages;
+  return messages.map((message) => {
+    if (drop === 0 || !isAssetViewTurn(message)) return message;
+    const content = (message.content as ContentPart[]).map((part) => {
+      if (part.type !== "image_url" || drop === 0) return part;
+      drop--;
+      return { type: "text" as const, text: DETACHED_TEXT };
+    });
+    return { role: "user" as const, content };
+  });
 }

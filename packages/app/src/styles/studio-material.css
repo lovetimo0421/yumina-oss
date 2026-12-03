@@ -49,6 +49,12 @@
    two yellows side by side. Set on the studio's root, so the rest of the
    app keeps its own amber. */
 .studio-desk {
+  /* The place the desk stands in: the site's night painting, dimmed until it is depth and colour. */
+  background-image:
+    linear-gradient(rgba(13, 14, 20, 0.56), rgba(11, 12, 17, 0.74)),
+    url("/starry-night-bg.jpg");
+  background-size: cover;
+  background-position: center;
   --color-amber-50: #fdf6e3;
   --color-amber-100: #f9ead0;
   --color-amber-200: #f8e6bd;
@@ -61,7 +67,11 @@
 /* The desk itself: deep, with a lift of blue-black towards the top where
    the lamp is. */
 @utility studio-canvas {
-  background: radial-gradient(ellipse at 60% -20%, var(--studio-night-lift) 0%, var(--studio-night) 60%, var(--studio-night-deep) 100%);
+  /* The desk stands in a place: the site's night painting far behind it, dimmed until it is only depth
+     and colour (the glass sheets blur it further), with the old lift towards the lamp on top. */
+  /* The painting is behind the whole desk now (.studio-desk); the board only dims it a little towards
+     its edges, so the bar, the board and the assistant are sheets over one picture. */
+  background: radial-gradient(ellipse at 55% 35%, rgba(14, 15, 22, 0.0) 0%, rgba(10, 11, 16, 0.28) 100%);
 }
 /* The lamp: one pool of warm light near the top of the desk. Fixed to the
    container, not the board, so it stays put while the board pans. */
@@ -88,6 +98,7 @@
 @utility studio-glass-frame {
   background: rgba(24, 26, 36, 0.55);
   backdrop-filter: blur(10px);
+  border-color: var(--studio-line);
   box-shadow: var(--studio-top-light), var(--studio-bottom-shade), var(--studio-drop);
 }
 /* Floating chrome over the desk: the toolbar, the zoom buttons, menus. */
@@ -218,4 +229,50 @@
   outline-offset: 4px;
   border-radius: 14px;
   box-shadow: 0 0 34px rgba(240, 198, 116, 0.35);
+}
+
+/* Menus opened from the Studio (they are drawn at the page's root): the desk's glass, rounded, instead
+   of the site's square dark slab. */
+body.in-studio [data-radix-menu-content] {
+  border-radius: 16px;
+  background: rgba(24, 26, 36, 0.88);
+  backdrop-filter: blur(22px) saturate(1.2);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px -22px rgba(0, 0, 0, 0.95);
+}
+body.in-studio [data-radix-menu-content] [role="menuitem"] {
+  border-radius: 10px;
+}
+body.in-studio [data-radix-menu-content] button:not([role="menuitem"]) {
+  border-radius: 10px;
+}
+
+/* The ⓘ explanation (components/ui/info-tip.tsx): a solid sheet, since it
+   sits over text, lit along its top edge, with a small point aimed at the ⓘ.
+   data-side says where it sits relative to the ⓘ. */
+.info-tip-bubble {
+  color: var(--studio-ink);
+  background: #1d1f2b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: var(--studio-top-light), 0 20px 44px -16px rgba(0, 0, 0, 0.9), 0 2px 8px rgba(0, 0, 0, 0.35);
+  animation: info-tip-in 130ms ease-out;
+}
+.info-tip-caret {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #1d1f2b;
+  border: 1px solid transparent;
+  transform: rotate(45deg);
+}
+.info-tip-bubble[data-side="right"] .info-tip-caret { left: -6px; margin-top: -5px; border-left-color: rgba(255, 255, 255, 0.1); border-bottom-color: rgba(255, 255, 255, 0.1); }
+.info-tip-bubble[data-side="left"] .info-tip-caret { right: -6px; margin-top: -5px; border-top-color: rgba(255, 255, 255, 0.1); border-right-color: rgba(255, 255, 255, 0.1); }
+.info-tip-bubble[data-side="below"] .info-tip-caret { top: -6px; margin-left: -5px; border-top-color: rgba(255, 255, 255, 0.1); border-left-color: rgba(255, 255, 255, 0.1); }
+.info-tip-bubble[data-side="above"] .info-tip-caret { bottom: -6px; margin-left: -5px; border-bottom-color: rgba(255, 255, 255, 0.1); border-right-color: rgba(255, 255, 255, 0.1); }
+@keyframes info-tip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .info-tip-bubble { animation: none; }
 }

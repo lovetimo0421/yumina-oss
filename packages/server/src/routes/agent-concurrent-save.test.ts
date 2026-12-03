@@ -84,6 +84,37 @@ async function readRun(f: Fixture) {
 }
 
 describe("Studio agent outside credit recovery", { concurrency: false }, () => {
+  it("tells the model on its last step to report instead of calling more tools", async () => {
+    const f = await fixture();
+    const provider = new ScriptedProvider([
+      async function* () {
+        yield { type: "tool_call_end", content: "", toolCall: writeVariable("last-step-var") };
+        yield { type: "done", content: "", usage, stopReason: "tool_use" };
+      },
+      text("Added the variable; nothing is left."),
+    ]);
+    await runLoop(f, provider, 2);
+    const firstTool = provider.calls[0]!.messages.filter(m => m.role === "tool");
+    assert.equal(firstTool.length, 0);
+    const lastTool = provider.calls[1]!.messages.filter(m => m.role === "tool").at(-1)!;
+    assert.match(String(lastTool.content), /last step this request allows/);
+    assert.equal((await readRun(f)).status, "completed");
+  });
+
+  it("leaves steps before the last one without the note", async () => {
+    const f = await fixture();
+    const provider = new ScriptedProvider([
+      async function* () {
+        yield { type: "tool_call_end", content: "", toolCall: writeVariable("early-var") };
+        yield { type: "done", content: "", usage, stopReason: "tool_use" };
+      },
+      text("Done."),
+    ]);
+    await runLoop(f, provider, 4);
+    const lastTool = provider.calls[1]!.messages.filter(m => m.role === "tool").at(-1)!;
+    assert.doesNotMatch(String(lastTool.content), /last step/);
+  });
+
   it("keeps an editor save made mid-run when the agent writes afterwards", async () => {
     const f = await fixture();
     const provider = new ScriptedProvider([

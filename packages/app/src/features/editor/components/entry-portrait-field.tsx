@@ -115,7 +115,8 @@ export function EntryPortraitField({
 
   return (
     <div className="space-y-2">
-      <label className="text-sm font-bold text-foreground">{t("entries.portrait")}</label>
+      {/* The label and what it is for on one line, as the Voice field has it. */}
+      <label className="flex items-center gap-1 text-sm font-bold text-foreground">{t("entries.portrait")}<InfoTip text={`${t(src ? "simple.character.portraitHint" : "simple.character.portraitEmptyHint")} ${t("simple.character.portraitTip")}`} /></label>
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -134,7 +135,6 @@ export function EntryPortraitField({
           )}
         </button>
         <div className="min-w-0 flex-1 space-y-1.5">
-          <InfoTip text={`${t(src ? "simple.character.portraitHint" : "simple.character.portraitEmptyHint")} ${t("simple.character.portraitTip")}`} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

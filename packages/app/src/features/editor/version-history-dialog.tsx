@@ -388,7 +388,7 @@ export function VersionHistoryDialog({ worldId, onClose, onOpenAiChanges }: Vers
             <button
               onClick={onClose}
               disabled={actionsBusy}
-              className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="studio-dlg-close shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               aria-label={t("action.close", { ns: "common" })}
             >
               <X className="h-4 w-4" />

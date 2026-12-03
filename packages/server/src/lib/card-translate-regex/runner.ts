@@ -56,7 +56,7 @@ function spawn(workerData: { buffer: SharedArrayBuffer }): Worker {
   return new Worker(`import(${JSON.stringify(api)}).then((t) => { t.register(); return import(${JSON.stringify(entry)}); });`, { eval: true, workerData });
 }
 
-const emptyLiterals = (): CardLiterals => ({ values: new Set(), keys: new Set(), patterns: [], scans: [], listed: new Set() });
+const emptyLiterals = (): CardLiterals => ({ values: new Set(), keys: new Set(), patterns: [], scans: [], listed: new Set(), built: new Set() });
 
 export class CardPatternRunner {
   /** Card patterns (RegExp source) dropped in this job because they ran too long. */

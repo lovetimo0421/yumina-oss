@@ -863,7 +863,7 @@ export function EditorTour({
       {centered ? (
         <div className="absolute inset-0 flex items-center justify-center p-4" style={{ pointerEvents: "none" }}>
           <div
-            className="pointer-events-auto flex w-full max-w-md flex-col items-center rounded-2xl border border-gold/30 bg-popover p-6 text-center shadow-2xl"
+            className="pointer-events-auto flex w-full max-w-md flex-col items-center studio-dlg studio-dlg-card rounded-2xl border border-gold/30 bg-popover p-6 text-center shadow-2xl"
             style={{ animation: "tourCardIn 0.35s ease-out both" }}
           >
             <img
@@ -893,7 +893,7 @@ export function EditorTour({
               )}
               <button
                 onClick={goNext}
-                className="rounded-lg bg-gold px-5 py-2 text-sm font-bold text-black transition-all hover:brightness-110"
+                className="studio-dlg-primary rounded-lg bg-gold px-5 py-2 text-sm font-bold text-black transition-all hover:brightness-110"
               >
                 {stepNumber === 1 ? t("tour.start") : t("tour.done")}
               </button>
@@ -915,7 +915,7 @@ export function EditorTour({
                 style={{ animation: "tourMushieBob 2.4s ease-in-out infinite" }}
                 draggable={false}
               />
-              <div className="max-h-[70vh] min-w-0 flex-1 overflow-y-auto rounded-2xl rounded-bl-sm border border-gold/30 bg-popover p-4 shadow-2xl">
+              <div className="max-h-[70vh] min-w-0 flex-1 overflow-y-auto studio-dlg studio-dlg-card rounded-2xl rounded-bl-sm border border-gold/30 bg-popover p-4 shadow-2xl">
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-foreground">
                     {t(`tour.steps.${step.id}.title` as any)}
@@ -959,7 +959,7 @@ export function EditorTour({
                   ) : (
                     <button
                       onClick={goNext}
-                      className="rounded-lg bg-gold px-4 py-1.5 text-xs font-bold text-black transition-all hover:brightness-110"
+                      className="studio-dlg-primary rounded-lg bg-gold px-4 py-1.5 text-xs font-bold text-black transition-all hover:brightness-110"
                     >
                       {t("tour.next")}
                     </button>

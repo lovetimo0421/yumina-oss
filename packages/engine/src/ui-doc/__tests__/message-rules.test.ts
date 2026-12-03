@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   layoutMessage,
+  stripChoiceText,
   messageRulesPrompt,
   syncMessageRulesEntry,
   sampleConversation,
@@ -11,10 +12,11 @@ import {
   MESSAGE_RULE_PRESETS,
   MESSAGE_STYLE_PRESETS,
   UI_RULES_ENTRY_ID,
+  adoptStockChatDesign,
   type MsgBlock,
 } from "../message-rules.js";
 import { compileUiDoc } from "../compile.js";
-import { validateUiDoc } from "../schema.js";
+import { uiDocSchema, validateUiDoc } from "../schema.js";
 import type { UiDoc, UiElement, UiMessageRule } from "../types.js";
 import type { WorldEntry } from "../../types/index.js";
 
@@ -278,5 +280,182 @@ describe("compile", () => {
     expect(validateUiDoc(docWith({ rules: [thought, speaker], messageStyle: { assistant: { bubble: true, box: { padding: 12 } } } })).ok).toBe(true);
     const bad = validateUiDoc(docWith({ rules: [rule("x", { match: { kind: "regex", pattern: "([" }, show: "hide" })] }));
     expect(bad.ok).toBe(false);
+  });
+});
+
+// ── Choices that show a title and send a line, and the <choices> block ──
+
+const block = rule("block", { ...MESSAGE_RULE_PRESETS["choices-block"]! });
+const choicesOf = (blocks: MsgBlock[]) => blocks.filter((b): b is Extract<MsgBlock, { kind: "choices" }> => b.kind === "choices");
+
+describe("title|text choices", () => {
+  it("shows the part before the bar and sends the part after it", () => {
+    const out = layoutMessage("※ 🛡️ 挡在她身前|我一步跨到她身前。\n※ 💓 牵手｜*我握住她的手*\n※ 回家", [choices], done);
+    const [c] = choicesOf(out.blocks);
+    expect(c!.items).toEqual(["🛡️ 挡在她身前", "💓 牵手", "回家"]);
+    // The sent half keeps its markdown; a line without a bar is both, as before.
+    expect(c!.sends).toEqual(["我一步跨到她身前。", "*我握住她的手*", "回家"]);
+  });
+
+  it("falls back to the other half when one is empty", () => {
+    const [c] = choicesOf(layoutMessage("※ |我转身就走\n※ 留下|", [choices], done).blocks);
+    expect(c!.items).toEqual(["我转身就走", "留下"]);
+    expect(c!.sends).toEqual(["我转身就走", "留下"]);
+  });
+});
+
+describe("a <choices> block", () => {
+  const reply = "她看着你，等你开口。\n\n<choices>\n🛡️ 挡在她身前|我一步跨到她身前：「别怕。」\n\n2. 💓 牵她的手|我握住她的手。\n- 🚪 离开|我转身离开。\n</choices>";
+
+  it("turns every line between the markers into one button, and none of it into prose", () => {
+    const out = layoutMessage(reply, [block], done);
+    expect(sketch(out.blocks)[0]).toBe("T:她看着你，等你开口。");
+    const [c] = choicesOf(out.blocks);
+    expect(c!.items).toEqual(["🛡️ 挡在她身前", "💓 牵她的手", "🚪 离开"]);
+    expect(c!.sends).toEqual(["我一步跨到她身前：「别怕。」", "我握住她的手。", "我转身离开。"]);
+    expect(JSON.stringify(out.blocks)).not.toContain("choices>");
+    expect(out.touched).toBe(true);
+  });
+
+  it("keeps what follows the closing marker as prose", () => {
+    const out = layoutMessage("开头\n<choices>\nA|做A\n</choices>\n（未完待续）", [block], done);
+    expect(sketch(out.blocks)).toEqual(["T:开头", "C:A", "T:（未完待续）"]);
+  });
+
+  it("mid-stream, holds back the option still being written and never shows the tag", () => {
+    const out = layoutMessage("她笑了。\n<choices>\n🛡️ 挡|我挡在她身前。\n💓 牵", [block], live);
+    const [c] = choicesOf(out.blocks);
+    expect(c!.items).toEqual(["🛡️ 挡"]);
+    expect(JSON.stringify(out.blocks)).not.toContain("<choices");
+    // The opening tag's first characters at the very end are not prose either.
+    expect(JSON.stringify(layoutMessage("她笑了。\n<cho", [block], live).blocks)).not.toContain("<cho");
+  });
+
+  it("a finished reply that never closed the block takes the rest as options", () => {
+    const [c] = choicesOf(layoutMessage("……\n<choices>\nA|做A\nB|做B", [block], done).blocks);
+    expect(c!.sends).toEqual(["做A", "做B"]);
+  });
+
+  it("a one-character marker opens a block only when it stands alone", () => {
+    const bracket = rule("bracket", { match: { kind: "wrap", open: "【", close: "】" }, show: "choices" });
+    // 【去图书馆】 is still one option on one line; 【未闭合 is prose, not a block.
+    expect(sketch(layoutMessage("【去图书馆】\n【未闭合\n下一行", [bracket], done).blocks)).toEqual(["C:去图书馆", "T:【未闭合\n下一行"]);
+  });
+
+  it("teaches the block on its own lines, title|text per line", () => {
+    const zh = messageRulesPrompt([{ ...block, name: "选项块" }], "zh")!;
+    expect(zh).toContain("单独一行写 <choices>");
+    expect(zh).toContain("短标题|");
+    expect(zh).toContain("例：\n<choices>\n🛡️ 挡在她身前|");
+    expect(zh).toContain("\n</choices>\n</界面约定>");
+    const en = messageRulesPrompt([block], "en")!;
+    expect(en).toContain('a line with just <choices>, then one option per line written as "short title|');
+    // Without `block` a wrap choices rule is taught as it always was.
+    expect(defaultAiHint({ ...block, options: undefined }, "zh")).toContain("每个用 <choices>…</choices> 包起来");
+  });
+
+  it("the preview's sample reply shows the block as buttons", () => {
+    const sample = sampleConversation([block], "zh");
+    const [c] = choicesOf(layoutMessage(sample[sample.length - 1]!.content, [block], done).blocks);
+    expect(c!.items.length).toBe(2);
+  });
+});
+
+describe("copying a reply leaves out what became buttons", () => {
+  it("drops the whole <choices> block and the blank line before it", () => {
+    const reply = "她看着你，等你开口。\n\n<choices>\n🛡️ 挡在她身前|我一步跨到她身前。\n💓 牵她的手|我握住她的手。\n</choices>\n";
+    expect(stripChoiceText(reply, [block])).toBe("她看着你，等你开口。");
+  });
+
+  it("keeps what follows the closing marker, and a block that never closed takes the rest", () => {
+    expect(stripChoiceText("开头\n<choices>\nA|做A\n</choices>\n（未完待续）", [block])).toBe("开头\n（未完待续）");
+    expect(stripChoiceText("……\n<choices>\nA|做A\nB|做B", [block])).toBe("……");
+  });
+
+  it("drops the lines a line-prefix choice rule claims, bare markers included", () => {
+    const reply = "第一段。\n\n※ 回家\n\n※ 留下|我留下来。\n※\n\n第二段。";
+    expect(stripChoiceText(reply, [choices])).toBe("第一段。\n\n第二段。");
+  });
+
+  it("leaves other rules' text alone, and the content untouched without a choices rule", () => {
+    const reply = "【第3天】\n她笑了。♡其实很开心♡\n※ 回家";
+    expect(stripChoiceText(reply, [banner, thought, choices])).toBe("【第3天】\n她笑了。♡其实很开心♡");
+    expect(stripChoiceText("a\r\n\r\n\r\nb", [banner])).toBe("a\r\n\r\n\r\nb");
+    expect(stripChoiceText("※ 回家", [{ ...choices, enabled: false }])).toBe("※ 回家");
+    expect(stripChoiceText("※ 回家", undefined)).toBe("※ 回家");
+  });
+
+  it("a line an earlier rule claims stays, as it does on screen", () => {
+    // Listed first, the banner rule draws 【去图书馆】 as a banner, not a button.
+    const bracket = rule("bracket", { match: { kind: "wrap", open: "【", close: "】" }, show: "choices" });
+    expect(stripChoiceText("【去图书馆】", [banner, bracket])).toBe("【去图书馆】");
+    expect(stripChoiceText("【去图书馆】", [bracket, banner])).toBe("");
+  });
+});
+
+// ── The platform chat underneath, with a design of its own ──
+
+const stockDoc = (chat?: UiDoc["chat"]): UiDoc => ({
+  version: 1,
+  entryPageId: "p1",
+  surface: "chat",
+  pages: [{ id: "p1", name: "Main", height: 812, elements: [] }],
+  ...(chat ? { chat } : {}),
+});
+
+describe("the platform chat's design", () => {
+  it("compiles a card without one byte for byte as before", () => {
+    const plain = compileUiDoc(stockDoc()).files["index.tsx"]!;
+    expect(plain).toContain(`{typeof Chat !== "undefined" ? <Chat /> : null}`);
+    expect(plain).not.toContain("data-ui-stock-chat");
+    expect(compileUiDoc(stockDoc({})).files["index.tsx"]).toBe(plain);
+    expect(compileUiDoc(stockDoc({ rules: [] })).files["index.tsx"]).toBe(plain);
+    expect(compileUiDoc(stockDoc({ messageStyle: { preset: "bubbles" } })).files["index.tsx"]).toBe(plain);
+  });
+
+  it("hands the design to the stock chat as a chat part would, keeping it the reader's chat", () => {
+    const src = compileUiDoc(stockDoc({ rules: [block], messageStyle: { showNames: false } })).files["index.tsx"]!;
+    expect(src).toContain('<Chat appearance="reader" design={{"style":{"showNames":false},"rules":[{"id":"block"');
+    expect(src).toContain("data-ui-stock-chat");
+    expect(src).toContain("[data-ui-stock-chat] :is(.play-message-role, .play-message-speaker) { display: none; }");
+  });
+
+  it("maps the card's own fonts from the card's scope", () => {
+    const doc = stockDoc({ messageStyle: { assistant: { text: { family: "Brush" } } } });
+    doc.theme = { fonts: [{ family: "Brush", ref: "@asset:font1" }] };
+    const src = compileUiDoc(doc).files["index.tsx"]!;
+    expect(src).toContain('fontMap={{ "Brush": __font0 }}');
+  });
+
+  it("draws nothing and teaches nothing once the card places its own chat", () => {
+    const doc = stockDoc({ rules: [block] });
+    expect(syncMessageRulesEntry([], doc, "zh").find((e) => e.id === UI_RULES_ENTRY_ID)!.content).toContain("<choices>");
+    doc.pages[0]!.elements = [{ id: "c", type: "chat", x: 0, y: 0, w: 375, h: 812 }];
+    expect(compileUiDoc(doc).files["index.tsx"]).not.toContain('"rules":[{"id":"block"');
+    expect(syncMessageRulesEntry([], doc, "zh")).toEqual([]);
+    // A hand-written base frontend is the chat there, not the platform's.
+    expect(syncMessageRulesEntry([], { ...stockDoc({ rules: [block] }), base: { file: "Base.tsx" } }, "zh")).toEqual([]);
+  });
+
+  it("moves onto the chat part that replaces it", () => {
+    const doc = stockDoc({ rules: [block], messageStyle: { gap: 12 } });
+    doc.pages[0]!.elements = [{ id: "c", type: "chat", x: 0, y: 0, w: 375, h: 812 }];
+    const moved = adoptStockChatDesign(doc);
+    expect(moved.chat).toBeUndefined();
+    expect(moved.pages[0]!.elements[0]).toMatchObject({ rules: [block], messageStyle: { gap: 12 } });
+    // A part with its own design keeps it.
+    const own = stockDoc({ rules: [block] });
+    own.pages[0]!.elements = [{ id: "c", type: "chat", x: 0, y: 0, w: 375, h: 812, rules: [choices] }];
+    expect(adoptStockChatDesign(own).pages[0]!.elements[0]).toMatchObject({ rules: [choices] });
+    // Nothing to move: the same document back.
+    const still = stockDoc({ rules: [block] });
+    expect(adoptStockChatDesign(still)).toBe(still);
+  });
+
+  it("survives validation, block option included", () => {
+    const doc = stockDoc({ rules: [block] });
+    const parsed = uiDocSchema.parse(doc);
+    expect(parsed.chat?.rules?.[0]?.options?.block).toBe(true);
+    expect(validateUiDoc(doc).ok).toBe(true);
   });
 });

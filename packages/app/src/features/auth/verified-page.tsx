@@ -45,7 +45,7 @@ export function VerifiedPage() {
   if (verifyError) {
     return (
       <AuthLayout wide>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl text-center">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none text-center">
           <div className="mx-auto mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-amber-500/10 ring-1 ring-amber-500/20">
             <svg
               className="h-10 w-10 text-amber-400"
@@ -82,7 +82,7 @@ export function VerifiedPage() {
 
   return (
     <AuthLayout wide>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl text-center">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-10 shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none text-center">
           {/* Animated checkmark */}
           <div className="mx-auto mb-8 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/20">
             <svg

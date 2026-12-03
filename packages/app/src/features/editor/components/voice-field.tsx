@@ -6,6 +6,7 @@ import { useUserProfileStore } from "@/stores/user-profile";
 import { cn } from "@/lib/utils";
 import { VoicePickerPopover } from "./voice-picker-popover";
 import { InfoTip } from "@/components/ui/info-tip";
+import type { VoiceAbout } from "./voice-design-panel";
 
 /**
  * The voice a character (or the card's narrator) is read in when the player
@@ -21,6 +22,7 @@ export function VoiceField({
   label,
   hint,
   variant = "row",
+  about,
 }: {
   value?: string;
   onChange: (voice: string | undefined) => void;
@@ -29,6 +31,8 @@ export function VoiceField({
   label: string;
   hint?: string;
   variant?: "row" | "compact";
+  /** Whose voice it is (her name, persona, portrait, the card's language): designing one starts from her. */
+  about?: VoiceAbout;
 }) {
   const { t } = useTranslation("editor");
   const { t: ts } = useTranslation("settings");
@@ -48,7 +52,7 @@ export function VoiceField({
         : t("voiceField.custom");
 
   const picker = open ? (
-    <VoicePickerPopover title={title} value={value} onChange={onChange} onClose={() => setOpen(false)} />
+    <VoicePickerPopover title={title} value={value} onChange={(v) => onChange(v)} onClose={() => setOpen(false)} about={about} />
   ) : null;
 
   if (variant === "compact") {
@@ -59,7 +63,7 @@ export function VoiceField({
           onClick={() => setOpen(true)}
           className={cn(
             "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors",
-            value ? "border-teal-400/40 text-teal-300" : "border-border text-muted-foreground hover:text-foreground",
+            value ? "mk-on border-teal-400/40 text-teal-300" : "border-border text-muted-foreground hover:text-foreground",
           )}
         >
           <Volume2 className="h-3.5 w-3.5" />
@@ -79,7 +83,7 @@ export function VoiceField({
           onClick={() => setOpen(true)}
           className={cn(
             "inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm transition-colors hover:border-primary/40",
-            value ? "border-teal-400/40 text-foreground" : "border-border text-muted-foreground",
+            value ? "mk-on border-teal-400/40 text-foreground" : "border-border text-muted-foreground",
           )}
         >
           <Volume2 className={cn("h-4 w-4", value ? "text-teal-300" : "text-muted-foreground/60")} />

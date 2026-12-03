@@ -35,6 +35,14 @@ test("CDN lookup permits public database keys and reuses validated cache hits", 
     () => assert.fail("Cache hit should not be stored again")), publicKey);
 });
 
+test("dots inside a file name are a name, not a way out of the folder", async () => {
+  const key = "users/player/audio/voice/id-Andrew_you..._how_could_you.mp3";
+  assert.equal(await resolvePublicCdnKey(null, async () => key, () => {}), key);
+  for (const value of ["users/../private-session-media/image", "users/./../dm/x", "users/a/.."]) {
+    assert.equal(await resolvePublicCdnKey(null, async () => value, () => assert.fail("must not cache")), null, value);
+  }
+});
+
 test("CDN lookup rejects traversal and backslash keys returned by the database", async () => {
   for (const value of ["users/../private-session-media/image", "users/player\\image"]) {
     assert.equal(await resolvePublicCdnKey(null, async () => value,

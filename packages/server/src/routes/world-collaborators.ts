@@ -12,6 +12,8 @@ import { db } from "../db/index.js";
 import { user, worldCollaborators, worlds } from "../db/schema.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { rateLimitMiddleware } from "../middleware/rate-limit.js";
+import { storedCommentText } from "../lib/comment-authors.js";
+import { getPendingEdit } from "../lib/pending-edit.js";
 import { getBlockStatus } from "../lib/blocks.js";
 import { notify } from "../lib/notify.js";
 import { publishRoomEvent } from "../lib/room-manager.js";
@@ -359,6 +361,62 @@ worldCollaboratorRoutes.post("/worlds/:worldId/cursor", async (c) => {
     at: new Date(now).toISOString(),
   });
   return c.body(null, 204);
+});
+
+/** At most this many people called by @name in one comment or reply. */
+export const MAX_MENTIONS = 10;
+const MENTION_EXCERPT = 140;
+
+// POST /worlds/:worldId/mention — a comment or reply on the board called
+// people by @name: each of them who is on the card (its creator, or someone
+// who accepted an invite) gets a notice. Body: { userIds, noteId, replyId?, text }.
+// Keyed by comment/reply and person, so saving the same words again is not news again.
+worldCollaboratorRoutes.post("/worlds/:worldId/mention", rateLimitMiddleware("social-actions"), async (c) => {
+  const me = c.get("user");
+  const worldId = c.req.param("worldId");
+  const access = await getWorldAccess(me.id, worldId);
+  if (!access) return c.json({ error: "Not found" }, 404);
+  // Comments are written by the card's editors; a viewer has none to call people with.
+  if (access.role !== "owner" && access.role !== "editor") return c.json({ error: "Not allowed", code: "NOT_EDITOR" }, 403);
+  const body = await c.req.json().catch(() => null) as { userIds?: unknown; noteId?: unknown; replyId?: unknown } | null;
+  const noteId = typeof body?.noteId === "string" ? body.noteId.trim().slice(0, 80) : "";
+  const replyId = typeof body?.replyId === "string" ? body.replyId.trim().slice(0, 80) : "";
+  const asked = Array.isArray(body?.userIds) ? [...new Set(body.userIds.filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 80))] : [];
+  if (!noteId || asked.length === 0) return c.json({ error: "noteId and userIds required" }, 400);
+  if (asked.length > MAX_MENTIONS) return c.json({ error: `At most ${MAX_MENTIONS} people per comment`, code: "TOO_MANY" }, 400);
+  // The comment (or reply) must be on the card already, written by the
+  // person calling: the notice quotes the stored words, never the request's.
+  const [stored] = await db.select({ schema: worlds.schema, status: worlds.status }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  const schema = stored?.status === "published" ? ((await getPendingEdit(worldId))?.schema ?? stored.schema) : stored?.schema;
+  const words = storedCommentText(schema, noteId, replyId || null, me.id);
+  if (words === null) return c.json({ error: "No such comment of yours on this card", code: "NO_COMMENT" }, 404);
+  const others = asked.filter((id) => id !== me.id);
+  const seated = others.length === 0 ? [] : await db.select({ userId: worldCollaborators.userId }).from(worldCollaborators)
+    .where(and(inArray(worldCollaborators.worldId, await grantWorldIds(worldId)), inArray(worldCollaborators.userId, others), eq(worldCollaborators.status, "accepted")));
+  const onCard = new Set([access.creatorId, ...seated.map((r) => r.userId)]);
+  // Never reaches someone who blocked the writer, or whom the writer blocked.
+  const blocked = new Set((await Promise.all(others.map(async (id) => ((await getBlockStatus(me.id, id)).blocked ? id : null)))).filter((id): id is string => id !== null));
+  const recipients = others.filter((id) => onCard.has(id));
+  // Someone named who is not on the card is refused outright, so a client
+  // can't use this to reach people outside it.
+  if (recipients.length !== others.length) return c.json({ error: "Not everyone named is on this card", code: "NOT_ON_CARD" }, 403);
+  const reachable = recipients.filter((id) => !blocked.has(id));
+  if (reachable.length === 0) return c.json({ data: { notified: [] } });
+  const [world] = await db.select({ name: worlds.name, thumbnailUrl: worlds.thumbnailUrl }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  const raw = words.replace(/\s+/g, " ").trim();
+  const excerpt = raw.length > MENTION_EXCERPT ? `${raw.slice(0, MENTION_EXCERPT - 1).trimEnd()}…` : raw;
+  const payload = {
+    worldId, worldName: world?.name ?? "", worldThumbnail: resolveImageCdn(world?.thumbnailUrl ?? null),
+    fromUserId: me.id, fromName: me.name, noteId, ...(replyId ? { replyId } : {}), excerpt,
+  };
+  const notified: string[] = [];
+  await Promise.all(reachable.map(async (userId) => {
+    const sent = await notify(userId, "card_comment_mention", payload, {
+      actorUserId: me.id, dedupeKey: `${worldId}:${noteId}:${replyId || "comment"}:${userId}:mention`,
+    }).catch(() => false);
+    if (sent) notified.push(userId);
+  }));
+  return c.json({ data: { notified } });
 });
 
 // GET /invites — invitations waiting for me.

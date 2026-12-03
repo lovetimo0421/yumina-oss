@@ -110,8 +110,8 @@
     },
     "live-canon": {
       "name": "Lore Shift (Beta)",
-      "shortDescription": "Update author-approved story state and lore while you play. Changes stay in this session.",
-      "longDescription": "Lore Shift gives a running story a small, author-controlled editing layer. Use Story State for facts such as age, location, counters, or flags so the card's existing rules can react. Use Session Lore for prose facts and author-approved lore corrections.\n\nEvery change belongs only to the current play session. The author's original card and other players' stories are never changed. If the author closes editing, Lore Shift shows an explanation instead of exposing the editor or its data.",
+      "shortDescription": "Change author-approved variables and lore while you play. Changes stay in this session.",
+      "longDescription": "Lore Shift lets players adjust a running story within the limits the author sets. Variables hold facts such as age, location, counters or flags, and the card's rules react to the change. Session Lore holds prose facts and lore corrections.\n\nChanges belong only to the current session. The author's card and other players' stories never change. If the author closes editing, Lore Shift shows a notice and nothing else.",
       "tags": {
         "lore": "lore",
         "state": "state",
@@ -120,8 +120,8 @@
       },
       "explanations": [
         {
-          "title": "Story State",
-          "body": "Change approved typed facts such as age or location so existing rules can react."
+          "title": "Variables",
+          "body": "Change the variables the author allows, such as age or location. The card's rules react as usual."
         },
         {
           "title": "Session Lore",

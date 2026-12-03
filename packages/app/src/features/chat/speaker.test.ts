@@ -149,3 +149,28 @@ test("an AI of a group chat answers under its own name, with its character's fac
   // A situation that is its own AI narrates; its name is not a speaker.
   assert.equal(resolveSpeaker([], "[speaker: 阁楼]\n灰尘落下。", undefined, voices), null);
 });
+
+const xue = { name: "小雪", role: "character", enabled: true, portrait: "https://cdn/xue.png" };
+const lan = { name: "人物：阿岚", role: "character", enabled: true, portrait: "https://cdn/lan.png" };
+const labelOf = (entries: Parameters<typeof resolveSpeaker>[0], text: string) => resolveSpeaker(entries, text)?.name ?? null;
+
+test("a reply that opens with narration but carries her lines is hers, even under a narrator tag", () => {
+  const reply = "[speaker: narrator]\n窗外下着雨，屋里很安静。\n小雪抱着膝盖，小声说：“你回来啦。”\n她把毯子分给你一半。“外面冷吧？我给你热了汤。”";
+  assert.equal(labelOf([xue, lan], reply), "小雪");
+  // no tag at all, the same
+  assert.equal(labelOf([xue, lan], reply.replace("[speaker: narrator]\n", "")), "小雪");
+  // a card with one character: her quoted lines are hers without a name
+  assert.equal(labelOf([xue], "[speaker: narrator]\n雨声很大。\n“你回来啦。”"), "小雪");
+});
+
+test("a reply with no lines stays narration; a line nobody is named for is not guessed", () => {
+  assert.equal(labelOf([xue, lan], "[speaker: narrator]\n雨下了一整夜，小雪和阿岚都睡着了。"), null);
+  assert.equal(labelOf([xue, lan], "[speaker: narrator]\n门外有人喊：“开门！”"), null);
+});
+
+test("two characters speaking: the one with more lines", () => {
+  const reply = "[speaker: narrator]\n阿岚推门进来：“我回来了。”\n小雪抬起头：“欢迎回来！今天好冷，你冻坏了吧？快过来烤火。”\n阿岚笑了笑。";
+  assert.equal(labelOf([xue, lan], reply), "小雪");
+  assert.equal(labelOf([mia, balder], 'The rain stops.\nMia: "Finally."\nBalder: "About time, I was starting to think it would never end."'), "Balder");
+  assert.equal(labelOf([mia, balder], 'Thunder. "Stay here," Mia whispered. "Please."'), "Mia");
+});

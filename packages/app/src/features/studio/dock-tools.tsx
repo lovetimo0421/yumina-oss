@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Maximize2, Minimize2, X } from "lucide-react";
+import { DOCK_GUTTER, DOCK_HEADING, DOCK_SHEET, DOCK_SHEET_CLEAR } from "./lib/dock-sheet";
 import {
   DockviewDefaultTab,
   DockviewReact,
@@ -37,10 +39,26 @@ export type DockTool = {
   /** Changing this brings the tool's tab to the front (a new change to
    *  inspect, say, while the review tab sits behind another). */
   focusKey?: string | number;
+  /** Belongs beside this tool whenever that one is open (Properties under
+   *  the outline): its own default place wins over a remembered side. */
+  stayWith?: string;
   /** Alone in its panel it shows no tab: it has a heading of its own and a
    *  button elsewhere that opens and closes it. It also draws its own
    *  surface, so the panel behind it is left clear. */
   bare?: boolean;
+  /** Draws its own heading row inside the sheet (Properties: the selected
+   *  thing's name is its heading), so the sheet adds none. */
+  ownHeading?: boolean;
+  /** How much of the window's width it may take beside the page (default:
+   *  the side column's ~28%). The playtest is a game and its notes, not a
+   *  column of text. */
+  maxShare?: number;
+  /** Shown across the whole desk instead of beside the page. With
+   *  `onMaximize`, its heading carries the switch. */
+  maximized?: boolean;
+  onMaximize?: (on: boolean) => void;
+  /** Words for that switch: [maximize, restore]. */
+  maximizeLabels?: [string, string];
 };
 
 type Direction = "left" | "right" | "above" | "below";
@@ -50,9 +68,9 @@ type DockPosition =
   | { withMain: true };
 
 const MAIN_ID = "main";
-const MIN_SIZE = 260;
+const MIN_SIZE = 240;
 
-const MainContext = createContext<ReactNode>(null);
+const MainContext = createContext<{ node: ReactNode; framed: boolean }>({ node: null, framed: false });
 type ToolsValue = {
   content: Record<string, ReactNode>;
   /** A kept-mounted tool's content lives in this element; its tab borrows it. */
@@ -60,14 +78,54 @@ type ToolsValue = {
   park: (el: HTMLElement) => void;
   /** Tools that bring their own surface (see DockTool.bare). */
   bare: Set<string>;
+  framed: boolean;
+  heads: Record<string, { title: string; onClose: () => void; maximize?: { on: boolean; toggle: () => void; labels: [string, string] } }>;
 };
-const ToolsContext = createContext<ToolsValue>({ content: {}, holder: () => null, park: () => {}, bare: new Set() });
+const ToolsContext = createContext<ToolsValue>({ content: {}, holder: () => null, park: () => {}, bare: new Set(), framed: false, heads: {} });
 
 function MainPanel() {
-  return <div className="flex h-full w-full min-h-0 min-w-0">{useContext(MainContext)}</div>;
+  const { node, framed } = useContext(MainContext);
+  if (!framed) return <div className="flex h-full w-full min-h-0 min-w-0">{node}</div>;
+  return (
+    <div className={`flex h-full w-full min-h-0 min-w-0 ${DOCK_GUTTER}`}>
+      <div className={`flex min-h-0 min-w-0 flex-1 ${DOCK_SHEET_CLEAR}`}>{node}</div>
+    </div>
+  );
+}
+
+/** A tool's sheet: its name and a close, then the tool. */
+function ToolSheet({ id, children }: { id: string; children: ReactNode }) {
+  const { heads } = useContext(ToolsContext);
+  const head = heads[id];
+  return (
+    <div className={`flex h-full w-full min-h-0 min-w-0 ${DOCK_GUTTER}`}>
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${DOCK_SHEET}`}>
+        {head && (
+          <div className={DOCK_HEADING} data-dock-heading={id}>
+            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground/90">{head.title}</span>
+            {head.maximize && (() => {
+              const label = head.maximize.labels[head.maximize.on ? 1 : 0];
+              const Icon = head.maximize.on ? Minimize2 : Maximize2;
+              return (
+                <button type="button" onClick={head.maximize.toggle} aria-label={label} title={label} aria-pressed={head.maximize.on} data-dock-maximize={id}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground">
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              );
+            })()}
+            <button type="button" onClick={head.onClose} aria-label={head.title} title={head.title}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      </div>
+    </div>
+  );
 }
 function ToolPanel(props: IDockviewPanelProps<{ toolId: string }>) {
-  const { content, holder, park, bare } = useContext(ToolsContext);
+  const { content, holder, park, bare, framed } = useContext(ToolsContext);
   const id = props.params.toolId;
   const slot = useRef<HTMLDivElement>(null);
   const kept = holder(id);
@@ -77,6 +135,9 @@ function ToolPanel(props: IDockviewPanelProps<{ toolId: string }>) {
     el.appendChild(kept);
     return () => park(kept);
   }, [kept, park]);
+  if (framed && !bare.has(id)) {
+    return <ToolSheet id={id}><div ref={slot} className="flex h-full w-full min-h-0 min-w-0 flex-col">{kept ? null : content[id]}</div></ToolSheet>;
+  }
   return <div ref={slot} className={`flex h-full w-full min-h-0 min-w-0 flex-col ${bare.has(id) ? "" : "bg-background"}`}>{kept ? null : content[id]}</div>;
 }
 const COMPONENTS = { main: MainPanel, tool: ToolPanel };
@@ -85,7 +146,10 @@ const TAB_COMPONENTS = {
   pinned: (props: IDockviewPanelHeaderProps) => <DockviewDefaultTab {...props} hideClose />,
 };
 
-function positionKey(scope: string, id: string) { return `yumina-dock:${scope}:${id}`; }
+// v3 (11/20): the desk became sheets in one side column; places saved for
+// the old columns (an outline, a preview beside the assistant) would bring
+// them back.
+function positionKey(scope: string, id: string) { return `yumina-dock3:${scope}:${id}`; }
 function readPosition(scope: string, tool: DockTool): DockPosition {
   try {
     const raw = localStorage.getItem(positionKey(scope, tool.id));
@@ -131,11 +195,13 @@ function describePosition(api: DockviewApi, panel: IDockviewPanel, toolIds: Set<
   return { direction: dy < 0 ? "above" : "below", size: Math.round(a.height) };
 }
 
-export function DockWorkspace({ scope, mainTitle, tools, className, children }: {
+export function DockWorkspace({ scope, mainTitle, tools, className, framed = false, children }: {
   scope: string;
   mainTitle: string;
   tools: DockTool[];
   className?: string;
+  /** Each panel a sheet on the desk with its own heading (see DOCK_SHEET). */
+  framed?: boolean;
   children: ReactNode;
 }) {
   const apiRef = useRef<DockviewApi | null>(null);
@@ -144,6 +210,8 @@ export function DockWorkspace({ scope, mainTitle, tools, className, children }: 
   /** Set while this component itself removes a panel, so the removal is not
    *  mistaken for the creator closing the tab. */
   const removing = useRef(false);
+  const framedRef = useRef(framed);
+  framedRef.current = framed;
 
   const rememberAll = useCallback(() => {
     const api = apiRef.current;
@@ -165,10 +233,31 @@ export function DockWorkspace({ scope, mainTitle, tools, className, children }: 
   const tidyHeaders = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
-    const bare = new Set([MAIN_ID, ...toolsRef.current.filter(t => t.bare).map(t => t.id)]);
+    // On a framed desk every sheet carries its own heading, so a lone tool
+    // needs no tab either.
+    const bare = new Set([MAIN_ID, ...toolsRef.current.filter(t => t.bare || framedRef.current).map(t => t.id)]);
     for (const group of api.groups) {
       group.header.hidden = group.panels.length === 1 && bare.has(group.panels[0]!.id);
     }
+  }, []);
+
+  /** A docked tool at its size. A remembered size is a pixel count from
+   *  some other window: one saved on a wide screen came back on a laptop as
+   *  most of the page, and the canvas the tools are for was a strip. It
+   *  never takes more than this. */
+  const sizeTool = useCallback((id: string, side: { direction: Direction; size: number }) => {
+    const panel = apiRef.current?.getPanel(id);
+    if (!panel) return;
+    const across = side.direction === "left" || side.direction === "right";
+    // A side panel never takes more than about a quarter of the window: the
+    // page in the middle is what the tools are for.
+    const share = toolsRef.current.find(t => t.id === id)?.maxShare ?? (framedRef.current ? 0.28 : 0.42);
+    const room = across ? window.innerWidth * share : window.innerHeight * 0.6;
+    // On the framed desk a side column is never narrower than the assistant
+    // reads well at: at 265px the model's name and the price were cut off.
+    const floor = across ? (framedRef.current ? 320 : MIN_SIZE - 40) : 160;
+    const size = Math.max(floor, Math.min(side.size, Math.round(room)));
+    panel.group?.api.setSize(across ? { width: size } : { height: size });
   }, []);
 
   const addTool = useCallback((tool: DockTool) => {
@@ -184,40 +273,74 @@ export function DockWorkspace({ scope, mainTitle, tools, className, children }: 
       api.addPanel({ ...base, position: { referencePanel: MAIN_ID, direction: "within" } });
       return;
     }
-    const side = "direction" in pos ? pos : (tool.defaultPosition && "direction" in tool.defaultPosition ? tool.defaultPosition : { direction: "right" as const, size: 400 });
-    const reference = "nextTo" in side && side.nextTo && api.getPanel(side.nextTo) ? side.nextTo : MAIN_ID;
-    const panel = api.addPanel({ ...base, position: { referencePanel: reference, direction: side.direction } });
-    // A remembered size is a pixel count from some other window: one saved
-    // on a wide screen came back on a laptop as most of the page, and the
-    // canvas the tools are for was a strip. It never takes more than this.
-    const room = side.direction === "left" || side.direction === "right" ? window.innerWidth * 0.42 : window.innerHeight * 0.6;
-    const size = Math.max(MIN_SIZE, Math.min(side.size, Math.round(room)));
-    panel.group?.api.setSize(side.direction === "left" || side.direction === "right" ? { width: size } : { height: size });
-  }, [scope]);
+    const fallback = tool.defaultPosition && "direction" in tool.defaultPosition && (!tool.defaultPosition.nextTo || api.getPanel(tool.defaultPosition.nextTo))
+      ? tool.defaultPosition : { direction: "right" as const, size: 400 };
+    let side = "direction" in pos ? pos : fallback;
+    if (tool.stayWith && api.getPanel(tool.stayWith) && tool.defaultPosition && "direction" in tool.defaultPosition) side = tool.defaultPosition;
+    // Remembered beside a tool that is not open (yet): two tools sharing a
+    // column remember each other, and the first one back would otherwise
+    // take that edge of the page itself — the assistant under the canvas.
+    if (side.nextTo && !api.getPanel(side.nextTo)) side = fallback;
+    const reference = side.nextTo && api.getPanel(side.nextTo) ? side.nextTo : MAIN_ID;
+    api.addPanel({ ...base, position: { referencePanel: reference, direction: side.direction } });
+    sizeTool(tool.id, side);
+    return side;
+  }, [scope, sizeTool]);
 
   const reconcile = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     rememberAll();
+    // Each tool added splits the space again and takes some of the width the
+    // ones before it were given; their sizes are set once more at the end.
+    const added: Array<[string, { direction: Direction; size: number }]> = [];
+    let removed = 0;
     for (const tool of toolsRef.current) {
       const panel = api.getPanel(tool.id);
-      if (tool.open && !panel) addTool(tool);
+      if (tool.open && !panel) {
+        const side = addTool(tool);
+        if (side) added.push([tool.id, side]);
+      }
       else if (!tool.open && panel) {
         removing.current = true;
+        removed++;
         try { api.removePanel(panel); } finally { removing.current = false; }
       } else if (panel && panel.title !== tool.title) panel.setTitle(tool.title);
     }
+    if (added.length > 1) for (const [id, side] of added) sizeTool(id, side);
+    // A column opened or closed on one edge splits the page again, and dockview hands
+    // the columns already open on the other edge part of the space it took
+    // from the page: the assistant came back half the window wide when the
+    // list opened on the left. Every side column goes back under the cap.
+    if ((added.length > 0 || removed > 0) && framedRef.current) {
+      const main = api.getPanel(MAIN_ID)?.group;
+      for (const group of api.groups) {
+        // A tool allowed more (the playtest) keeps its own cap.
+        const share = Math.max(0.28, ...group.panels.map(p => toolsRef.current.find(t => t.id === p.id)?.maxShare ?? 0));
+        const room = Math.round(window.innerWidth * share);
+        if (group === main || group.api.width <= room || group.api.width >= window.innerWidth * 0.9) continue;
+        group.api.setSize({ width: Math.max(320, room) });
+      }
+    }
     tidyHeaders();
-  }, [addTool, rememberAll, tidyHeaders]);
+  }, [addTool, rememberAll, tidyHeaders, sizeTool]);
 
   const onReady = useCallback((event: DockviewReadyEvent) => {
     const api = event.api;
     apiRef.current = api;
-    api.addPanel({ id: MAIN_ID, component: "main", title: mainTitle, tabComponent: "pinned", minimumWidth: 360 });
+    api.addPanel({ id: MAIN_ID, component: "main", title: mainTitle, tabComponent: "pinned", minimumWidth: Math.min(360, window.innerWidth) });
     api.onDidLayoutChange(() => { rememberAll(); tidyHeaders(); });
     api.onDidRemovePanel(panel => {
       if (removing.current) return;
       toolsRef.current.find(t => t.id === panel.id)?.onClose();
+    });
+    // Dockview can leave the maximized view on its own (a panel added or
+    // dragged): the tool that asked for it hears so.
+    api.onDidMaximizedGroupChange(() => {
+      for (const tool of toolsRef.current) {
+        if (!tool.maximized || !tool.onMaximize) continue;
+        if (!api.getPanel(tool.id)?.group?.api.isMaximized()) tool.onMaximize(false);
+      }
     });
     reconcile();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,6 +361,17 @@ export function DockWorkspace({ scope, mainTitle, tools, className, children }: 
     const main = apiRef.current?.getPanel(MAIN_ID);
     if (main && main.title !== mainTitle) main.setTitle(mainTitle);
   }, [mainTitle]);
+  // A maximized tool covers the desk; the page and the other tools stay
+  // mounted under it, so restoring is instant and nothing restarts.
+  const maxKey = tools.map(t => `${t.id}:${t.open && t.maximized ? 1 : 0}`).join(",");
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const want = toolsRef.current.find(t => t.open && t.maximized);
+    const panel = want ? api.getPanel(want.id) : undefined;
+    if (panel) { if (!panel.group?.api.isMaximized()) api.maximizeGroup(panel); }
+    else if (api.hasMaximizedGroup()) api.exitMaximizedGroup();
+  }, [maxKey, openKey]);
   // Positions are saved as the layout changes; by unmount the panels may
   // already be detached and measure as nothing.
   useEffect(() => () => { apiRef.current = null; }, []);
@@ -266,10 +400,19 @@ export function DockWorkspace({ scope, mainTitle, tools, className, children }: 
 
   const toolContent: Record<string, ReactNode> = {};
   for (const tool of tools) if (tool.open) toolContent[tool.id] = tool.children;
-  const toolsValue: ToolsValue = { content: toolContent, holder: holderFor, park, bare: new Set(tools.filter(t => t.bare).map(t => t.id)) };
+  const heads: ToolsValue["heads"] = {};
+  for (const tool of tools) {
+    if (tool.ownHeading) continue;
+    const onMaximize = tool.onMaximize;
+    heads[tool.id] = {
+      title: tool.title, onClose: tool.onClose,
+      ...(onMaximize ? { maximize: { on: !!tool.maximized, toggle: () => onMaximize(!tool.maximized), labels: tool.maximizeLabels ?? ["", ""] } } : {}),
+    };
+  }
+  const toolsValue: ToolsValue = { content: toolContent, holder: holderFor, park, bare: new Set(tools.filter(t => t.bare).map(t => t.id)), framed, heads };
 
   return (
-    <MainContext.Provider value={children}>
+    <MainContext.Provider value={{ node: children, framed }}>
       <ToolsContext.Provider value={toolsValue}>
         <div ref={parking} hidden data-dock-parking />
         {tools.filter(t => t.keepMounted && (t.open || everOpen[t.id])).map(t => {

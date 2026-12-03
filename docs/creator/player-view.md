@@ -75,6 +75,61 @@ Select a button, and under **When pressed, do in order** you can line up several
 
 When templates and parts aren't enough, you can build it all yourself. Interface code lives in **Panels → Interface code**. Write it by hand, or have the Creation assistant write and edit it for you. Details in the [Custom UI guide](/creator/advanced/custom-ui-deep).
 
+## Play settings in a custom card
+
+When Studio builds a card interface, it places **Settings** directly on the gameplay screen. One press opens Yumina’s shared panel, including Model, Full screen, and Support the maker for eligible players. Ask explicitly if you want your own button, your own settings page, or both. For example, “Give me a brass gear button” changes the button and keeps the shared panel. “Build a settings page inside the in-game phone” changes the page.
+
+| In Settings | What players can change |
+|---|---|
+| Model and generation | Open the official model picker, change thinking and streaming, and manage available player prompts |
+| Story and saves | Choose a persona, open memory and manage sessions and branches |
+| Reading and sound | Adjust this card’s text size, this save’s message-button colour, music and sound effects |
+| Optional tools | Use available voice, illustration, scene video, Lore Shift and installed extension controls |
+| Account settings | Open the full Yumina settings page |
+
+Open **Player interface → Play settings** to pick **Shared panel** or **Custom page**. To put Settings in a pause menu or phone, add a button there and choose the **Play settings** action. Selecting a presentation alone adds no button. Custom page starts with an editable list of this session's settings. You can choose an existing page, preview it, or switch back to Shared panel and keep your edits. After exiting fullscreen, press the gear in the Play toolbar to open the shared settings panel. This also works on older cards.
+
+For a handwritten menu, call `api.openPlaySettings()` to open the shared panel. If the card uses a custom page, call `api.openCardSettings()` to open the selected page instead.
+
+```tsx
+export default function SettingsButton() {
+  const api = useYumina();
+  return <button type="button" data-yumina-settings-button="" disabled={!api.capabilities?.canUseSessionApis || api.readOnly}
+    onClick={() => api.openPlaySettings()}>Settings</button>;
+}
+```
+
+For your own settings screen, use the official picker for model selection and the SDK for individual preferences:
+
+```tsx
+export default function CardSettings() {
+  const api = useYumina();
+  const sizes = ["small", "default", "large", "x-large", "xx-large"] as const;
+  const size = sizes.indexOf(api.playFontSize ?? "default");
+  return <fieldset disabled={!api.capabilities?.canUseSessionApis || api.readOnly}>
+    <legend>Reading room</legend>
+    <button type="button" onClick={() => api.openModelPicker()}>
+      Storyteller · {api.selectedModel}
+    </button>
+    <button type="button" aria-label="Smaller text" disabled={size <= 0}
+      onClick={() => api.setWorldFontSize(sizes[size - 1]!)}>A−</button>
+    <button type="button" aria-label="Larger text" disabled={size >= sizes.length - 1}
+      onClick={() => api.setWorldFontSize(sizes[size + 1]!)}>A+</button>
+    <button type="button" onClick={() => api.openPlaySettings()}>All Play settings</button>
+  </fieldset>;
+}
+```
+
+To list the available controls yourself, render `api.playSettings` and call `api.openPlaySetting(row.id)` when the player selects a row. In the visual editor a custom part already has `api` in scope. This part opens the complete shared panel from anywhere:
+
+```tsx
+return <button type="button"
+  disabled={!api.capabilities?.canUseSessionApis || !api.sessionId || api.readOnly}
+  onClick={() => api.openPlaySettings()}>Settings</button>;
+```
+
+Use a live playtest to try it. Opening Settings keeps the scene mounted. Picking a model uses the same model browser and preferences as the built-in chat.
+
 ## Write for me and Note to the AI
 
 The default chat's input box gives players two tools:

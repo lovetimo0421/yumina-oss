@@ -103,6 +103,12 @@ function typingNow(room: StoryRoomChannelData, now: number): string[] {
     .map(([id]) => id);
 }
 
+/** m:ss until the round goes on its own. */
+function clockText(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function failText(t: ChatT, code: string | null): string {
   switch (code) {
     case "NO_CREDITS":
@@ -138,7 +144,10 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
 
   const acted = room.actedIds.length > 0 ? t("roomActed", { count: room.actedIds.length }) : "";
   const secondsLeft = counting ? Math.max(0, Math.ceil((room.round.dueAt! - now) / 1000)) : 0;
-  const fraction = counting && room.round.windowMs > 0 ? Math.max(0, Math.min(1, (room.round.dueAt! - now) / room.round.windowMs)) : 0;
+  const clock = counting ? clockText(room.round.dueAt! - now) : "";
+  // An untimed room's dueAt is its safety net, not a countdown the host picked.
+  const fallback = counting && room.round.fallback === true;
+  const fraction = counting && !fallback && room.round.windowMs > 0 ? Math.max(0, Math.min(1, (room.round.dueAt! - now) / room.round.windowMs)) : 0;
   const typingLine = typing.length
     ? `${typing.map((id) => room.people[id]?.name ?? "?").slice(0, 2).join(", ")}${typing.length > 2 ? "…" : ""} ${t("roomTyping")}`
     : "";
@@ -150,9 +159,13 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
       : failed
         ? failText(t, room.round.failedCode)
         : room.turnMode === "host" && !room.isHost
-          ? join(acted, t("roomHostSends"))
+          ? join(acted, counting ? t("roomHostSendsIn", { time: clock }) : t("roomHostSends"))
           : status === "held"
             ? join(acted, t("roomHeld"))
+            : counting && room.turnMode === "host"
+              ? join(t("roomHostAuto", { time: clock }), acted, typingLine)
+            : fallback
+              ? join(t("roomUntimedFallback", { time: clock }), acted, typingLine)
             : counting
               ? join(acted, t("roomCountdown", { s: secondsLeft }), typingLine)
               : status === "counting" && room.round.dueAt == null && room.actedIds.length > 0
@@ -205,6 +218,16 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
             <span className="tabular-nums opacity-70">{room.doneCount}/{room.onlineCount}</span>
           </button>
         )}
+        {room.canStartAnyway && !writing && (
+          <button
+            type="button"
+            data-story-room-start=""
+            onClick={() => callParent("storyRoom.startAnyway")}
+            className="h-8 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            {t("roomStartAnyway")}
+          </button>
+        )}
         {room.raiseCap && (
           <button
             type="button"
@@ -224,7 +247,7 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
           </button>
         )}
       </div>
-      {counting && (
+      {counting && !fallback && (
         <div className="absolute inset-x-0 bottom-0 h-[2px] bg-primary/10" aria-hidden>
           <div className="h-full bg-primary transition-[width] duration-200 ease-linear" style={{ width: `${fraction * 100}%` }} />
         </div>

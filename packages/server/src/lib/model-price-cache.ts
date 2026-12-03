@@ -21,14 +21,18 @@ export interface ModelPriceEntry {
 }
 
 let cache: Map<string, ModelPriceEntry> = new Map();
+/** Models we priced once and switched off (retired by hand or by the nightly OpenRouter sync). */
+let retired: Set<string> = new Set();
 let lastLoaded = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 async function refreshCache(): Promise<void> {
   try {
-    const rows = await db.select().from(modelPrices).where(eq(modelPrices.isActive, true));
+    const rows = await db.select().from(modelPrices);
     const newCache = new Map<string, ModelPriceEntry>();
+    const newRetired = new Set<string>();
     for (const row of rows) {
+      if (!row.isActive) { newRetired.add(row.modelId); continue; }
       newCache.set(row.modelId, {
         modelId: row.modelId,
         inputPricePerM: row.inputPricePerM,
@@ -41,6 +45,7 @@ async function refreshCache(): Promise<void> {
       });
     }
     cache = newCache;
+    retired = newRetired;
     lastLoaded = Date.now();
   } catch (err) {
     // If DB query fails, keep the stale cache rather than clearing it
@@ -83,6 +88,15 @@ export async function getAllModelPrices(): Promise<ModelPriceEntry[]> {
 }
 
 /** Check if a model is available on the official API. */
+/**
+ * A model we used to offer and switched off, so a player still holding it gets
+ * "pick another model" instead of a confusing missing-key error.
+ */
+export async function isRetiredModel(modelId: string): Promise<boolean> {
+  await ensureLoaded();
+  return retired.has(modelId) && !cache.has(modelId);
+}
+
 export async function isOfficialModel(modelId: string): Promise<boolean> {
   return !isNativeVoiceModel(modelId) && (await getModelPrice(modelId)) !== null;
 }

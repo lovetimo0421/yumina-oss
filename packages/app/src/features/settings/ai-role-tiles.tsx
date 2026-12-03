@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
+import { Bot, Check, ChevronDown, Lock } from "lucide-react";
 import {
   DEFAULT_BACKGROUND_MODEL,
+  DEFAULT_SUMMARY_RUN_MODEL,
   FILM_PARTNER_VIDEO_MODELS,
   FOLLOW_STORY_MODEL,
   PLAY_MODELS,
@@ -105,7 +106,7 @@ export function AiRoleTiles({ roles, className }: { roles: readonly AiRoleTile[]
           {note && <p className="px-3 pb-1.5 pt-1 text-xs text-muted-foreground">{note}</p>}
           <Option
             label={t("config.roles.optDefault")}
-            description={role === "guard" ? t("config.roles.optGuardDefaultDesc") : t("config.roles.optDefaultDesc", { model: modelName(DEFAULT_BACKGROUND_MODEL) })}
+            description={role === "guard" ? t("config.roles.optGuardDefaultDesc") : t("config.roles.optDefaultDesc", { model: modelName(role === "memory" || role === "summary" ? DEFAULT_SUMMARY_RUN_MODEL : DEFAULT_BACKGROUND_MODEL) })}
             selected={!stored}
             onSelect={() => setRole(role, null)}
           />
@@ -207,37 +208,25 @@ export function AiRoleTiles({ roles, className }: { roles: readonly AiRoleTile[]
 }
 
 /**
- * The Advanced page's section for every AI besides the story one. The ones a
- * player might care about are out; memory, summary and the state check run on
- * their own and stay folded until opened (or until the player changed one).
+ * The Advanced page's section for every AI besides the story one: one place
+ * for every model a player can set. The background ones (memory, the recap,
+ * the state check) sit under their own heading, open, so they are found where
+ * the rest are (feedback 2026-11-26: they were folded away and the recap's was
+ * on its own further down).
  */
 export function OtherAiSettings() {
   const { t } = useTranslation("profile");
-  const roleModels = useConfigStore((s) => s.roleModels);
-  // The recap's model ("summary") sits with the recap's size (recap-share-setting).
-  const changedBackground = !!(roleModels.memory || roleModels.guard);
-  const [open, setOpen] = useState(changedBackground);
   return (
     <section id="other-ais" className="scroll-mt-6 border-b border-white/[0.06] pb-5" aria-labelledby="other-ais-title">
       <h3 id="other-ais-title" className="flex items-center gap-2 text-sm font-medium text-main">
         <Bot className="h-4 w-4 text-gold" aria-hidden="true" />{t("config.roles.otherAis")}<InfoTip text={t("config.roles.otherAisTip")} />
       </h3>
       <AiRoleTiles roles={["world", "write", "video", "voice", "decision"]} className="mt-3 md:grid-cols-5" />
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="mt-3 flex items-center gap-1.5 text-xs font-medium text-sub transition-colors hover:text-main"
-      >
-        <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} aria-hidden="true" />
-        {t("config.roles.backgroundAis")}
-      </button>
-      {open && (
-        <div className="mt-2 animate-in fade-in duration-200">
-          <p className="mb-2 text-xs text-sub">{t("config.roles.backgroundAisHint")}</p>
-          <AiRoleTiles roles={["memory", "guard"]} className="md:grid-cols-2" />
-        </div>
-      )}
+      <h4 className="mt-4 flex items-center gap-1.5 text-xs font-medium text-sub">
+        {t("config.roles.backgroundAis")}<InfoTip text={t("config.roles.backgroundAisHint")} />
+      </h4>
+      <AiRoleTiles roles={["memory", "summary", "guard"]} className="mt-2 md:grid-cols-3" />
     </section>
   );
 }
+

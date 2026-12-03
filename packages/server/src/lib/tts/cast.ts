@@ -68,7 +68,25 @@ export interface Run { kind: "narration" | "dialogue"; text: string }
 
 const QUOTE_PAIRS: Record<string, string> = { "「": "」", "『": "』", "“": "”", "\"": "\"", "«": "»" };
 
-/** Cut text into narration / dialogue runs (quotes stay with their dialogue).
+/** A quoted sound or word inside a sentence (耳朵“唰”地竖了起来, 耳が「ピン」と立った, a "click" and): at most two
+ *  Chinese characters, four kana or one short word, no sentence punctuation, with text on the same line right before
+ *  the opening quote and right after the closing one. It is part of the narration, not a line someone says. */
+export function isEmbeddedQuote(text: string, open: number, close: number): boolean {
+  const inner = text.slice(open + 1, close).trim();
+  if (!inner || /[。！？!?.…,，、；;：:~～]/.test(inner)) return false;
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(inner);
+  const short = cjk
+    ? /^\p{Script=Han}{1,2}$/u.test(inner) || /^[\p{Script=Hiragana}\p{Script=Katakana}ー]{1,4}$/u.test(inner)
+    : /^[\p{L}'’-]{1,12}$/u.test(inner);
+  if (!short) return false;
+  // a letter right before it (one space allowed, for English); a line start, colon or comma means a line is quoted
+  if (!/[\p{L}\p{N}] ?$/u.test(text.slice(Math.max(0, open - 2), open))) return false;
+  const after = text.slice(close + 1, close + 3);
+  return /^ ?[\p{L}\p{N}]/u.test(after);
+}
+
+/** Cut text into narration / dialogue runs (quotes stay with their dialogue; a quoted sound or word inside a
+ *  sentence stays with the narration, see isEmbeddedQuote).
  *  `allDialogue`: the text is already dialogue only, one line per run. */
 export function splitRuns(text: string, allDialogue: boolean): Run[] {
   if (allDialogue) {
@@ -84,8 +102,16 @@ export function splitRuns(text: string, allDialogue: boolean): Run[] {
     else runs.push({ kind, text: buf });
     buf = "";
   };
-  for (const ch of text) {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
     if (close === null && ch in QUOTE_PAIRS) {
+      // A closing quote ahead that makes this a sound word: the whole quote reads as narration.
+      const end = text.indexOf(QUOTE_PAIRS[ch]!, i + 1);
+      if (end > i && end - i <= 14 && isEmbeddedQuote(text, i, end)) {
+        buf += text.slice(i, end + 1);
+        i = end;
+        continue;
+      }
       push("narration");
       close = QUOTE_PAIRS[ch]!;
       buf = ch;
@@ -210,20 +236,42 @@ export function stablePick(name: string, ids: string[]): string | undefined {
   return ids[h.readUInt32BE(0) % ids.length];
 }
 
-function cueFor(a: JevAnswer | undefined): string {
+/** The emotion Jev heard in a line, when it is sure enough (the same bar as the cue). */
+export function emotionOf(a: JevAnswer | undefined): TtsEmotion | null {
   const choice = a?.choice as TtsEmotion | undefined;
-  if (!choice || !(choice in TTS_EMOTIONS)) return "";
+  if (!choice || !(choice in TTS_EMOTIONS)) return null;
   const confidence = a?.confidence ?? a?.probabilities?.[choice] ?? 0;
-  return confidence >= EMOTION_MIN_CONFIDENCE ? TTS_EMOTIONS[choice].cue : "";
+  return confidence >= EMOTION_MIN_CONFIDENCE ? choice : null;
 }
 
-/** Consecutive runs in one voice become one synth segment. */
-export function mergeSegments(runs: Array<{ voice: string | undefined; plain: string; spoken: string }>) {
-  const out: Array<{ voice: string | undefined; plain: string; spoken: string }> = [];
+/** One synth segment: the voice it is read in, and who says it, for a live character on the page: `speaker` is a
+ *  character's name (null: narration, or a line nobody could be pinned to), `kind` narration or a quoted line,
+ *  `emotion` what Jev heard in it when it was sure. */
+export interface PlannedSegment {
+  voice: string | undefined;
+  plain: string;
+  spoken: string;
+  speaker?: string | null;
+  kind?: Run["kind"];
+  emotion?: TtsEmotion | null;
+}
+
+/** Consecutive runs become one synth segment when the same voice reads them for the same speaker, and both are
+ *  narration or both lines: her line and the narration around it stay apart even when one voice reads both, so
+ *  her mouth can stop for the narration. Lines with different emotions stay apart too, so her face follows each
+ *  line; a line with no clear emotion goes with the one before it. A run of only whitespace goes with the one before
+ *  it. */
+export function mergeSegments(runs: PlannedSegment[]): PlannedSegment[] {
+  const out: PlannedSegment[] = [];
   for (const r of runs) {
     const last = out[out.length - 1];
-    if (last && last.voice === r.voice) { last.plain += r.plain; last.spoken += r.spoken; }
-    else out.push({ ...r });
+    const blank = r.plain.trim().length === 0;
+    const same = last && last.voice === r.voice && (last.speaker ?? null) === (r.speaker ?? null) && last.kind === r.kind
+      && (!r.emotion || r.emotion === last.emotion);
+    if (last && (blank || same)) {
+      last.plain += r.plain;
+      last.spoken += r.spoken;
+    } else out.push({ ...r });
   }
   return out.filter((s) => s.plain.trim().length > 0);
 }
@@ -237,7 +285,7 @@ export interface CastWorld {
 }
 
 export interface ReadoutPlan {
-  segments: Array<{ voice: string | undefined; plain: string; spoken: string }>;
+  segments: PlannedSegment[];
   cast: Record<string, string>;
   usage: Array<{ inputTokens: number; outputTokens: number; model: string; ms: number; keySource: SideCallKeySource }>;
 }
@@ -367,13 +415,18 @@ export async function planReadout(opts: {
     if (name === solo) return entryVoice.get(name) ?? playerOwn ?? narratorVoice;
     return entryVoice.get(name) ?? cast[name] ?? narratorVoice;
   };
-  const planned = runs.map((r, i) => {
-    if (r.kind !== "dialogue" || !speakerOf.has(i)) return { voice: narratorVoice, plain: r.text, spoken: r.text };
-    const cue = cueFor(answers[`e${i}`]);
+  const planned = runs.map((r, i): PlannedSegment => {
+    if (r.kind !== "dialogue" || !speakerOf.has(i)) {
+      // Narration, and lines past the ones Jev was asked about (the narrator's voice reads them: nobody's mouth moves).
+      return { voice: narratorVoice, plain: r.text, spoken: r.text, kind: r.kind, speaker: null };
+    }
+    const emotion = emotionOf(answers[`e${i}`]);
+    const cue = emotion ? TTS_EMOTIONS[emotion].cue : "";
     const lead = r.text.match(/^\s*/)![0];
     const body = r.text.slice(lead.length);
     const space = cue && /^[A-Za-z0-9"'“]/.test(body) ? " " : "";
-    return { voice: voiceOf(speakerOf.get(i) ?? null), plain: r.text, spoken: cue ? lead + cue + space + body : r.text };
+    const speaker = speakerOf.get(i) ?? null;
+    return { voice: voiceOf(speaker), plain: r.text, spoken: cue ? lead + cue + space + body : r.text, kind: "dialogue", speaker, emotion };
   });
 
   const trimmedCast = Object.fromEntries(Object.entries(cast).slice(-MAX_CAST));

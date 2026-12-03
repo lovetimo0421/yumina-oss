@@ -4,7 +4,7 @@ import type {
   Rule,
   CustomUIComponent,
 } from "@yumina/engine";
-import { extractAiCallsFromFiles, frontendFileFacts, resolveStation } from "@yumina/engine";
+import { describeConcept, extractAiCallsFromFiles, frontendFileFacts, resolveStation } from "@yumina/engine";
 import type { Reaction } from "@yumina/engine";
 import { isContinuityEnabled, isContinuityOwned, isSceneImageJudgeOn } from "@yumina/engine";
 import { loadAssetCatalog, formatAssetCatalog } from "./asset-catalog.js";
@@ -295,7 +295,10 @@ export function buildInventory(world: WorldDefinition, assets: AssetSummary[]): 
         ? ` initialVars={${ivKeys.map((k) => `${k}=${JSON.stringify(e.initialVariables![k])}`).join(", ")}}`
         : "";
 
-      parts.push(`  ${e.id}: "${e.name}" [${e.role}] (${flags.join(", ")}) pos=${e.position}${kwStr}${tagStr}${condStr}${ivStr}`);
+      // Links the creator drew to other entries (by id): depends / loads-with / before.
+      const linkStr = e.links?.length ? ` links=[${e.links.map((l) => `${l.kind} ${l.to}`).join("; ")}]` : "";
+
+      parts.push(`  ${e.id}: "${e.name}" [${e.role}] (${flags.join(", ")}) pos=${e.position}${kwStr}${tagStr}${condStr}${ivStr}${linkStr}`);
     }
 
     // Greeting count
@@ -340,7 +343,7 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
   const customAis = worldbooks.filter((b) => b.station?.kind === "custom");
   const customBehaviors = (world.reactions ?? []).filter((r) => r.custom);
   if (customAis.length > 0 || customBehaviors.length > 0) {
-    parts.push(`\nCUSTOM SLOTS (自定义) — the creator declared these on the canvas for CODE to implement; its 📌 note (or a sticky note on it) says what it should do, and a custom AI's contract line says what it is called, handed and must answer — code to that shape. Implement a custom AI by calling api.ai.complete({ messages, context: "session", includeLorebook: "matched", worldbookIds: ["<module id>"] }) from the rootComponent (its entries become that call's lore), or — when the declared shape fits — turn it into a worker station (write_worldbook station { kind: "worker", trigger: { on: "ui" }, output... }) and call api.callAi("<name>"). Implement a custom behaviour by giving it \`code\` (write_behavior; ctx.get/set/add/push/toast/say/callAi) or by firing it from the interface with api.executeAction("<behavior id>"). Read the note first; keep the slot (do not change its kind) unless the creator says otherwise.`);
+    parts.push(`\nCUSTOM SLOTS (自定义) — the creator declared these on the canvas for CODE to implement; its 📌 note (or a sticky note on it) says what it should do, and a custom AI's contract line says what it is called, handed and must answer — code to that shape. Implement a custom AI by calling api.ai.complete({ messages, context: "session", includeLorebook: "matched", worldbookIds: ["<module id>"] }) from the rootComponent (its entries become that call's lore). When the declared shape fits a worker station (write_worldbook station { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }, called with api.callAi("<name>", input), so the card holds its job and its answer is checked), say so and offer the swap; do not convert it yourself. Implement a custom behaviour by giving it \`code\` (write_behavior; ctx.get/set/add/push/toast/say/callAi) or by firing it from the interface with api.executeAction("<behavior id>"). Read the note first; keep the slot (do not change its kind) unless the creator says otherwise.`);
   }
   if (worldbooks.length > 0) {
     parts.push(`\nMODULES / WORLDBOOKS (${worldbooks.length}) — members with no book = always-on Core; an inactive module gates its entries AND variables AND behaviors:`);
@@ -408,7 +411,9 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
               : st.trigger.on === "turns"
                 ? `every ${st.trigger.every} turns`
                 : st.trigger.on === "after"
-                  ? `right after ${st.trigger.from}'s AI answers the player`
+                  ? st.trigger.from === "core"
+                    ? "right after the card's own AI answers the player"
+                    : `right after ${st.trigger.from}'s AI answers the player`
                 : st.trigger.on === "quiet"
                   ? `after ${st.trigger.seconds}s with nothing happening — speaks into the story itself`
                   : "on conditions"
@@ -425,12 +430,29 @@ GAME INTERFACE — this is a SpireTalk card (Slay the Spire 2 mod, schema.spiret
   // part of the card. They are about the card's DESIGN (never play content):
   // what a part is for, what hand-written code expects, what to do next. Read
   // them as the creator's own instructions about the part they are on.
+  // Concept boards: how the creator and the assistant laid the idea out
+  // before building it. ★LIT marks a thought the creator lit; ★PICKED, on older
+  // cards, a direction they chose.
+  const concepts = world.graphLayout?.concepts ?? [];
+  if (concepts.length > 0) {
+    parts.push(`\nCONCEPT BOARDS (${concepts.length}) — the 构思区 on the canvas (build toward what the creator lit (★LIT), wrote and drew):`);
+    for (const c of concepts.slice(0, 40)) {
+      const line = describeConcept(c);
+      parts.push(`  - ${line.length > 900 ? line.slice(0, 900) + "..." : line}`);
+    }
+  }
   const canvasNotes = stickyNotes(world);
   if (canvasNotes.length > 0) {
-    parts.push(`\nCANVAS NOTES (${canvasNotes.length}) — the creator's sticky notes on the canvas; one stuck to a part is about that part (treat it as the creator's instruction or explanation for it):`);
+    parts.push(`\nCANVAS NOTES (${canvasNotes.length}) — the creator's sticky notes on the canvas; one stuck to a part is about that part (treat it as the creator's instruction or explanation for it); notes and pictures marked [in area "X"] were grouped by the creator under that name on their board, read them together as one brief when they ask about X:`);
     for (const n of canvasNotes) {
-      const text = n.text.length > 600 ? n.text.slice(0, 600) + "..." : n.text;
-      parts.push(`  - ${n.on ? `[on ${n.on}] ` : ""}${text.replace(/\n/g, " / ")}`);
+      // The idea note is the creator's own account of the card they want:
+      // read it whole, and build toward it.
+      const cap = n.kind === "idea" ? 2400 : 600;
+      const text = n.text.length > cap ? n.text.slice(0, cap) + "..." : n.text;
+      const pictures = n.images?.length ? ` [pinned: ${n.images.slice(0, 12).map((p) => `${p.kind ? `${p.kind} ` : ""}${p.label ? `${p.label} ` : ""}${p.src}`).join(", ")}]` : "";
+      const area = n.area ? `[in area "${n.area.slice(0, 60)}"] ` : "";
+      const label = n.kind === "idea" ? "[IDEA NOTE: what the creator wants to make, in their own words] " : n.on ? `[on ${n.on}] ` : "";
+      parts.push(`  - ${area}${label}${text.replace(/\n/g, " / ")}${pictures}`);
     }
   }
 
@@ -704,6 +726,7 @@ function buildPreloadedContent(
       if (e.matchWholeWords) parts.push(`  matchWholeWords: true`);
       const entrySecKw = toStringArray(e.secondaryKeywords);
       if (entrySecKw.length) parts.push(`  secondaryKeywords: [${entrySecKw.join(", ")}]`);
+      if (e.links?.length) parts.push(`  links: ${e.links.map((l) => `${l.kind} ${l.to}`).join("; ")}`);
       parts.push(`  content: |`);
       // Indent content for readability
       const contentLines = e.content.split("\n");

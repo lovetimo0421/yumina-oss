@@ -13,6 +13,8 @@ Most creators never read it. Studio writes the file for you, and your own AI can
 - Your AI tool has no connector. Give it the [single-file spec](/world-spec/download) and it can write a valid world for you to import.
 - You want to look up exactly how a section, a variable type, a directive or a rule works.
 
+Want to share one system (a status bar, a phone, a set of behaviors) across many cards instead of a whole world? See the [Pack file format](/pack-spec/).
+
 ## Spec Sections
 
 | Section | What It Covers |

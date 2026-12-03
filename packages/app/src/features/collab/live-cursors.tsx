@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { useTranslation } from "react-i18next";
 import { useOnViewportChange, useReactFlow, useViewport } from "@xyflow/react";
 import { editorClientId } from "@/stores/editor";
-import { targetIdAt } from "@/features/studio/panels/blueprint/sticky-note-layer";
+import { targetIdAt } from "@/features/studio/panels/blueprint/target-at";
 import { collabApi } from "./collab-api";
 import { peerColor, useCollabStore, type PeerCursor } from "./collab-store";
 

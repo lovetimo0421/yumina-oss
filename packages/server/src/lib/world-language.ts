@@ -40,13 +40,15 @@ export function normalizeEditorialLanguage(lang?: string | null): EditorialLangu
 /**
  * Resolve the language scope for Discover. The default keeps the feed in the
  * viewer's UI language; the explicit opt-in removes that scope so cards remain
- * in, and can be discovered through, their own source language.
+ * in, and can be discovered through, their own source language. Under the
+ * opt-in, `onlyLanguage` narrows the feed to one picked language instead.
  */
 export function resolveHubLanguageScope(
   lang?: string | null,
   includeOtherLanguages = false,
+  onlyLanguage?: string | null,
 ): HubLanguage | null {
-  if (includeOtherLanguages) return null;
+  if (includeOtherLanguages) return normalizeHubLanguage(onlyLanguage);
   // A viewer on an unsupported locale (e.g. "fr") gets the English
   // feed, which is what the app falls back to; only the explicit "all
   // languages" button widens the pool (owner, 2026-10-15). No lang at all

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import {
-  ANY_MODULE, STATION_DEFAULT_TEMPERATURE, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, diagnoseStation,
+  ANY_MODULE, CARD_AI, STATION_DEFAULT_TEMPERATURE, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, diagnoseStation,
   type ModuleStation, type Worldbook,
 } from "@yumina/engine";
 import { NumberInput } from "@/features/studio/panels/blueprint/controls";
@@ -403,7 +403,9 @@ export function ModuleConsole({
                       // none, at this module itself, which never fires.
                       return patchStation({ trigger: { on: "module-closed", from: ANY_MODULE } });
                     if (on === "turns") return patchStation({ trigger: { on: "turns", every: 5 } });
-                    if (on === "after") return patchStation({ trigger: { on: "after", from: otherBooks.find((b) => b.station?.kind === "narrator")?.id ?? "" } });
+                    // Another AI that answers, else the card's own: every
+                    // card has one, so the choice is never empty (dylerious, 11/24).
+                    if (on === "after") return patchStation({ trigger: { on: "after", from: otherBooks.find((b) => b.station?.kind === "narrator")?.id ?? CARD_AI } });
                     if (on === "quiet") return patchStation({ trigger: { on: "quiet", seconds: 60 } });
                     return patchStation({ trigger: { on: "conditions", conditions: [] } });
                   }}
@@ -474,9 +476,10 @@ export function ModuleConsole({
                     className={INPUT}
                     data-testid="station-trigger-after"
                   >
-                    {!otherBooks.some((b) => b.id === (station.trigger?.on === "after" ? station.trigger.from : "") && b.station?.kind === "narrator") && (
+                    {station.trigger.from !== CARD_AI && !otherBooks.some((b) => b.id === (station.trigger?.on === "after" ? station.trigger.from : "") && b.station?.kind === "narrator") && (
                       <option value={station.trigger.from}>{t("blueprint.station.afterPick")}</option>
                     )}
+                    <option value={CARD_AI}>{t("blueprint.station.afterCard")}</option>
                     {otherBooks.filter((b) => b.station?.kind === "narrator").map((b) => (
                       <option key={b.id} value={b.id}>{t("blueprint.station.afterWho", { name: b.name })}</option>
                     ))}

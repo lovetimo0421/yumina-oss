@@ -150,6 +150,8 @@ export const EXTENSION_REGISTRY: readonly ExtensionDefinition[] = [
     firstParty: true,
     apiVersion: 1,
     clientEntry: "live-canon",
+    // Built in now (the "+" menu on cards that allow it); old installs stay harmless.
+    hidden: true,
     contributions: [{ point: "chat.composer.toolbar", priority: 20 }],
     serverHooks: [
       { capability: "session-lore", seam: "resolveCapabilities" },
@@ -359,10 +361,17 @@ export type LiveCanonErrorCode =
 export interface LiveCanonVariableDTO {
   id: string;
   name: string;
-  type: "number" | "string" | "boolean";
-  value: number | string | boolean;
+  /** json: a structured variable (a list or a record), edited as text and checked on save. */
+  type: "number" | "string" | "boolean" | "json";
+  value: number | string | boolean | unknown[] | Record<string, unknown>;
   min?: number;
   max?: number;
+  /** A string the author limited to these words. */
+  options?: string[];
+  /** A flag that stays on once on (the author's onceTrue), and is on. */
+  locked?: boolean;
+  /** The author's names for parts of a json value, by dot-path. */
+  labels?: Record<string, string>;
 }
 
 export interface LiveCanonEditableEntryDTO {

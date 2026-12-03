@@ -180,7 +180,12 @@
         "quests": "Misiones",
         "cards": "Tus cartas",
         "profile": "Nombre"
-      }
+      },
+      "lastUsed": "Último uso {{date}}",
+      "accountToken": "Token de cuenta · Todas las cartas",
+      "cardTokenFor": "Token de carta · {{card}}",
+      "revoke": "Revocar",
+      "developerLink": "Juegos: crea personajes para uno o integra Yumina en el tuyo →"
     },
     "validation": {
       "usernameMinLength": "El nombre de usuario debe tener al menos 3 caracteres",
@@ -305,7 +310,9 @@
       "library": "Biblioteca",
       "libraryDesc": "Actualizaciones y cambios de estado de mundos en tu Biblioteca.",
       "community": "Comunidad",
-      "communityDesc": "Respuestas, me gusta y recompensas en tus publicaciones del foro."
+      "communityDesc": "Respuestas, me gusta y recompensas en tus publicaciones del foro.",
+      "games": "Partidas",
+      "gamesDesc": "Tu turno en una mesa multijugador cuando no estás, y cuando una partida te menciona."
     }
   },
   "display": {
@@ -319,6 +326,7 @@
       "title": "Ilustraciones de la historia",
       "description": "Añade un botón “Dibujar esta escena” a las respuestas.",
       "auto": "Ilustrar cada respuesta",
+      "autoDesc": "Al terminar cada respuesta se dibuja una imagen de ella automáticamente, sin pulsar “Dibujar esta escena”. Cada imagen se cobra igual que una dibujada a mano.",
       "free": "Te quedan {{count}} gratis, luego {{price}} mushies cada una",
       "price": "{{price}} mushies por imagen",
       "unlimited": "Incluido en tu plan",
@@ -439,6 +447,10 @@
     "halloween": {
       "title": "Decoración de temporada",
       "description": "Durante Halloween el mushie y el logo se disfrazan, y a veces pasa volando un murciélago. Las pantallas de cada mundo no cambian."
+    },
+    "thanksgiving": {
+      "title": "Decoración festiva",
+      "description": "Durante Acción de Gracias, un pavito se queda junto al logo, las páginas tienen un suave brillo de velas y los Mushies se visten de fiesta. Las pantallas de las tarjetas no cambian."
     }
   },
   "wallpaper": {

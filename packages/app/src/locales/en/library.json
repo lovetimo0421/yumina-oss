@@ -393,7 +393,7 @@
     "deleteTypeConfirm": "Type <strong>{{name}}</strong> to confirm:",
     "deleteAction": "Delete",
     "deletePermanently": "Delete Permanently",
-    "deleteIrreversible": "This action cannot be undone.",
+    "deleteIrreversible": "Everything in it goes too, including what the AI assistant built and your chats with it. This cannot be undone.",
     "authorDoesNotAllowEditing": "Author does not allow editing",
     "deleteProjectConsequenceFiles": "The editable project and its local data will be permanently deleted.",
     "deletePublishedConsequence": "Players who saved this published world will lose access.",
@@ -406,6 +406,7 @@
     "editAsMyProject": "Edit as My Project",
     "favorite": "Favorite",
     "unfavorite": "Unfavorite",
+    "more": "More",
     "update": "UPDATE",
     "lastPlayed": "Last played {{date}}",
     "neverPlayed": "Not played yet"
@@ -478,7 +479,8 @@
     "aiCard": {
       "title": "Atelier",
       "desc": "Pictures, videos and audio for your characters"
-    }
+    },
+    "forGame": "Writing a character for {{game}}: pick a starting point. The game is already set on the card."
   },
   "time": {
     "justNow": "Just now",
@@ -503,7 +505,9 @@
     "multiplayerCampaign": "Multiplayer Campaign",
     "multiplayerCampaignDesc": "Create an adventure for 2–4 players with your own rules.",
     "imageGeneration": "Atelier",
-    "imageGenerationDesc": "Generate character art, scenes, covers, or music."
+    "imageGenerationDesc": "Generate character art, scenes, covers, or music.",
+    "gameCharacter": "Game Character",
+    "gameCharacterDesc": "Write a character for a game that runs Yumina; players talk to it inside the game."
   },
   "newSubFolder": "New sub-folder",
   "allAssetsLabel": "All Assets",
@@ -624,21 +628,21 @@
     },
     "models": {
       "title": "My models",
-      "hint": "Import a LoRA or checkpoint from a Civitai link, or from a .safetensors file in your asset library. Models sync to every region before use. Usually a few minutes.",
+      "hint": "Import a LoRA or checkpoint from a model link, or from a .safetensors file in your asset library. Models sync to every region before use. Usually a few minutes.",
       "importCivitai": "Import",
       "importLibrary": "Import from asset library",
       "libraryEmpty": "No .safetensors files in your library yet. Upload one there first.",
       "syncing": "Syncing",
       "failed": "Failed",
       "importedToast": "Model imported. Syncing to generation servers",
-      "importingToast": "Downloading from Civitai. This can take a few minutes",
+      "importingToast": "Downloading the model. This can take a few minutes",
       "errorNotSafetensors": "Only .safetensors files can be imported",
       "errorTooLarge": "That model file is too large",
-      "errorUrl": "That doesn't look like a Civitai model link",
+      "errorUrl": "That doesn't look like a model link",
       "errorLicense": "This model's license doesn't allow use on a generation service",
       "errorBase": "Only SDXL-family models are supported right now",
       "errorType": "Only LoRAs and checkpoints can be imported",
-      "errorFetch": "Couldn't fetch that model from Civitai",
+      "errorFetch": "Couldn't fetch that model",
       "errorQuota": "Not enough storage space in your plan",
       "errorImport": "Import failed",
       "tabMine": "Mine",
@@ -866,7 +870,7 @@
       "LORA_NEEDS_SDXL": "This is an SDXL LoRA: pick an SDXL base model, or remove it",
       "LORA_FAMILY_UNSUPPORTED": "Only Anima and SDXL (Illustrious, NoobAI, Pony) LoRAs are supported",
       "LORA_NOT_ANIMA": "Only Anima LoRAs are supported",
-      "CIVITAI_SIGN_IN": "Civitai requires signing in to download this file. Download it and upload it here",
+      "CIVITAI_SIGN_IN": "This file needs a sign-in to download. Download it and upload it here",
       "CIVITAI_LICENSE": "Its author doesn't allow it on generation services",
       "NOT_SAFETENSORS": "Only .safetensors files can be imported"
     },
@@ -908,8 +912,8 @@
         "nanoBanana21": "Newest · strong edits",
         "nanoBanana2": "Has 512",
         "nanoBananaPro": "High quality",
-        "gptImage25Flare": "Polished · fast",
-        "gptImage25Sunburst": "Best · slow",
+        "gptImage26Flare": "Polished · fast",
+        "gptImage26Sunburst": "Best · slow",
         "gptImage2": "Previous · slow",
         "flux2Pro": "Value",
         "flux2Max": "More detail",
@@ -1056,7 +1060,6 @@
     },
     "liveChar": {
       "picture": "Character picture",
-      "pictureHint": "One character facing forward, centered, upper body, not a wide picture. A plain background in a colour that stands apart from the hair (dark behind light or wispy hair, or it leaves a pale fringe). Arms in view, not behind her or in pockets, so she can wave and gesture.",
       "minutes": "About {{count}} min",
       "unavailable": "Not available right now",
       "emptyTitle": "No characters yet",
@@ -1100,7 +1103,16 @@
         "PICTURE_EYES": "Something covers the eyes in this picture (a hat brim, a mask or dark glasses). Use one where the eyes show. Nothing was charged.",
         "PICTURE_SKETCH": "This looks like an uncoloured sketch: the clothes are the paper's white, which can't be told apart from the background. Use a coloured picture. Nothing was charged.",
         "PICTURE_PHOTO": "This looks like a photo of a real person. Live characters are made from drawn characters; use an illustration. Nothing was charged.",
-        "PICTURE_3D": "This looks like a 3D render. Live characters are made from 2D drawings; use a 2D illustration. Nothing was charged."
+        "PICTURE_3D": "This looks like a 3D render. Live characters are made from 2D drawings; use a 2D illustration. Nothing was charged.",
+        "BAD_EDIT": "That change can't be made. Try saying it another way.",
+        "EDIT_CANNOT": "That can't be changed.",
+        "PLAN_FAILED": "Couldn't work out that change. Try saying it another way.",
+        "TOO_MANY_EDITS": "This character has had as many changes as it can take.",
+        "RATE_LIMITED": "Too fast. Try again in a moment.",
+        "NOT_READY": "The character isn't finished yet.",
+        "FREE_TRIAL_USED": "Your free one was already used",
+        "PICTURE_EYES_CLOSED": "Her eyes are closed in this picture, and a live character needs open ones. Put this picture in Live character to have open eyes drawn on her first. Nothing was charged.",
+        "EYES_NOT_FOUND": "No eyes were found in this picture. Try one where the face shows clearly. Nothing was charged."
       },
       "redraw": "Redraw a part",
       "redrawHint": "Draws one part again as a new version; this one stays",
@@ -1124,12 +1136,13 @@
         "laugh": "Laugh drawn on",
         "heart": "Smitten drawn on"
       },
-      "redrawIntro": "Redrawing one part; the rest stays as it was (about {{count}} min)",
       "versions": {
         "original": "Original",
         "inUse": "in use",
         "use": "Use this version",
-        "switched": "Cards now show this version"
+        "switched": "Cards now show this version",
+        "edited": "Moves changed",
+        "n": "Version {{n}}"
       },
       "layers": {
         "open": "Layers",
@@ -1194,14 +1207,55 @@
         "draw": "Draw it",
         "remove": "Remove",
         "ownBusy": "One is being drawn now.",
-        "ownFull": "Up to four of your own expressions.",
+        "ownFull": "Up to twelve of your own expressions.",
         "ownExpired": "New expressions can be drawn within a day of making the character.",
         "moves": "Expressions and moves",
         "movesHint": "Tap to switch one on or off. One that's off never shows; a card that asks for it gets a gentler move.",
         "face": "Face",
         "body": "Head and arms",
         "drawOn": "Draw on",
-        "redrawLabel": "Draw again:"
+        "redrawLabel": "Draw again:",
+        "change": "Change how she moves",
+        "changePh": "e.g. make her ears twitch, the tail wag more, the bow on her chest bounce",
+        "plan": "Plan it",
+        "apply": "Apply",
+        "free": "free",
+        "applied": "Done. Cards now show the new version.",
+        "op": {
+          "swing": "Swing",
+          "flap": "Flap",
+          "spring": "Bounce",
+          "split": "Split out",
+          "add": "Add",
+          "remove": "Remove"
+        },
+        "part": {
+          "frontHair": "front hair",
+          "backHair": "back hair",
+          "topwear": "top",
+          "bottomwear": "skirt / trousers",
+          "headwear": "headwear",
+          "handwear": "sleeves",
+          "ears": "ears",
+          "tail": "tail",
+          "wings": "wings",
+          "neck": "neck",
+          "neckwear": "neckwear",
+          "earwear": "earrings",
+          "legwear": "legwear",
+          "footwear": "shoes",
+          "objects": "held item",
+          "ornament": "ornament",
+          "lock": "hanging lock",
+          "piece": "piece"
+        },
+        "side": {
+          "left": "left",
+          "right": "right"
+        },
+        "inUse": "Use it",
+        "notDrawn": "Not drawn yet",
+        "play": "Play"
       },
       "mood": {
         "calm": "Calm",
@@ -1212,20 +1266,30 @@
       },
       "make": {
         "moves": "Expressions",
-        "addOwn": "Add one of your own"
+        "put": "Add a picture",
+        "rule": {
+          "one": "One character",
+          "front": "Facing forward, hands in view",
+          "plain": "Upper or full body, plain background"
+        },
+        "example": "See examples",
+        "own": "Your own",
+        "more": "{{count}} more",
+        "ownAdd": "Add",
+        "freeLite": "Your first light one is free",
+        "metered": "Usually {{lo}}–{{hi}}, charged for what it uses",
+        "go": "Generate"
       },
-      "go": "Generate (pay for what it uses)",
-      "metered": "Usually {{lo}}–{{hi}} mushies, charged for what it uses; the rest of the hold comes back",
+      "firstFree": "Your first one is free",
       "charged": "{{count}} mushies",
       "chargedHint": "What it cost, settled to what it used",
       "tier": {
         "label": "Version",
         "lite": "Light",
         "full": "Full",
-        "liteNote": "The head turns flat; hands cut off by the frame are not drawn on",
-        "fullNote": "AI draws her head turning first and every layer is fitted to it: the head turns in depth"
+        "liteWhat": "Flat head turn",
+        "fullWhat": "Deeper head turn, cut-off hands drawn in"
       },
-      "liteIntro": "Making a live character (light, about {{count}} min)",
       "feedback": {
         "open": "Report a problem",
         "title": "Report a problem with this live character",
@@ -1248,7 +1312,109 @@
         "sent": "Got it, thanks! We'll take a look soon.",
         "failed": "Couldn't send. Please try again."
       },
-      "howTo": "How to use it in a card"
+      "psd": {
+        "open": "Export PSD",
+        "working": "Exporting layers…",
+        "failed": "Couldn't export the layers"
+      },
+      "camera": {
+        "open": "Try with camera",
+        "title": "Your face moves her",
+        "start": "Turn on camera",
+        "stop": "Turn off camera",
+        "calibrate": "Look straight",
+        "background": "Background",
+        "popout": "Pop out",
+        "bg": {
+          "clear": "Transparent",
+          "green": "Green",
+          "blue": "Blue",
+          "magenta": "Magenta"
+        },
+        "state": {
+          "loading": "Starting the camera…",
+          "tracking": "Following your face",
+          "lost": "Can't see your face"
+        },
+        "error": {
+          "unsupported": "This browser can't use a camera here",
+          "denied": "Camera permission was not given",
+          "nocamera": "No camera found",
+          "load": "The face tracker couldn't load"
+        }
+      },
+      "video": {
+        "open": "Export video",
+        "title": "Export video",
+        "act": "What she does",
+        "idle": "Idle",
+        "length": "Length",
+        "seconds": "{{count}} s",
+        "size": "Size",
+        "sizes": {
+          "square": "Square",
+          "portrait": "Phone",
+          "landscape": "Wide"
+        },
+        "background": "Background",
+        "bg": {
+          "clear": "Transparent",
+          "light": "Light",
+          "dark": "Dark",
+          "blush": "Blush",
+          "sky": "Sky",
+          "mint": "Mint"
+        },
+        "markText": "Made with Yumina",
+        "export": "Export",
+        "working": "Rendering {{percent}}%",
+        "done": "Video saved",
+        "failed": "Couldn't make the video"
+      },
+      "live2d": {
+        "open": "Export for VTube Studio",
+        "working": "Building the Live2D model…",
+        "failed": "Couldn't build the Live2D model",
+        "done": "Downloaded · unzip into Live2DModels",
+        "where": "How"
+      },
+      "voice": {
+        "title": "Her voice",
+        "open": "Voice",
+        "tab": {
+          "design": "AI design",
+          "mine": "My voices",
+          "clone": "Clone"
+        },
+        "withPlaza": "Plaza included",
+        "later": "Later",
+        "swap": "Change",
+        "remove": "Remove this voice",
+        "listen": "Listen",
+        "unnamed": "Her voice",
+        "use": "Use this",
+        "hers": "In use"
+      },
+      "step": {
+        "start": "Splitting",
+        "draw": "Drawing faces",
+        "finish": "Assembling",
+        "turn": "Head turns",
+        "fit": "Fitting"
+      },
+      "making": "Making · about {{count}} min",
+      "eyes": {
+        "title": "Her eyes are closed",
+        "body": "A live character blinks and looks at you, so she needs open eyes first. Only the eyes change; the rest stays as drawn.",
+        "wordsPh": "What her eyes look like (optional, e.g. blue, droopy)",
+        "draw": "Draw open eyes",
+        "drawing": "Drawing, about half a minute…",
+        "pick": "Pick her eyes",
+        "again": "Draw two more",
+        "asDrawn": "Her eyes are actually open? Go on as is",
+        "own": "Use my own open-eyed picture"
+      },
+      "yours": "Your characters"
     },
     "live": {
       "waiting": "Waiting for a GPU",
@@ -1348,7 +1514,7 @@
       "loras": "LoRA",
       "loraPrice": "+2 each",
       "addLora": "Add a Wan LoRA",
-      "civitaiPlaceholder": "Paste a Civitai link to a Wan LoRA",
+      "civitaiPlaceholder": "Paste a link to a Wan LoRA",
       "civitaiImport": "Import",
       "loraHint": "Only Wan 2.2 / Wan Video LoRAs work here; SDXL image LoRAs can't go into video.",
       "howText": "Text only",
@@ -1667,7 +1833,16 @@
         "model": "Model",
         "heightM": "Real height",
         "detail": "Detail",
-        "motions": "Motions"
+        "motions": "Motions",
+        "turn": "Angle",
+        "height": "Height",
+        "distance": "Distance",
+        "effect": "Effect",
+        "quality": "Quality",
+        "length": "Length",
+        "size": "Size",
+        "count": "Pictures",
+        "tier": "Mode"
       },
       "light": {
         "sunset": "Sunset",
@@ -1675,7 +1850,16 @@
         "studio": "Studio",
         "neon": "Neon",
         "candle": "Candlelight",
-        "overcast": "Overcast"
+        "overcast": "Overcast",
+        "golden_hour": "Golden hour",
+        "blue_hour": "Blue hour",
+        "moonlight": "Moonlight",
+        "natural": "Natural",
+        "candlelight": "Candlelight",
+        "dramatic": "Dramatic",
+        "soft": "Soft",
+        "backlight": "Backlight",
+        "rim_light": "Rim light"
       },
       "mask": {
         "brush": "Brush",
@@ -1785,6 +1969,15 @@
           "name": "Relight",
           "desc": "New lighting."
         },
+        "image-set": {
+          "name": "Matching set",
+          "desc": "One character, a whole set at once.",
+          "placeholder": "What each picture is, e.g. six expressions: happy, angry, shy, crying, surprised, smug"
+        },
+        "angles": {
+          "name": "Change angle",
+          "desc": "The same picture from another angle."
+        },
         "lipsync": {
           "name": "Lip sync",
           "desc": "Make a character speak a line."
@@ -1859,6 +2052,10 @@
           "name": "Motion transfer",
           "desc": "Your character moves like the reference video.",
           "placeholder": "Anything to add (optional)"
+        },
+        "effect": {
+          "name": "Effects",
+          "desc": "One picture, one effect clip."
         }
       },
       "running": "Working · about {{seconds}} s",
@@ -1914,6 +2111,47 @@
         "vi": "Vietnamese",
         "hi": "Hindi",
         "tr": "Turkish"
+      },
+      "angles": {
+        "turn": {
+          "front": "Front",
+          "left-45": "Left 45°",
+          "right-45": "Right 45°",
+          "left-90": "Left side",
+          "right-90": "Right side",
+          "back": "Back"
+        },
+        "height": {
+          "low": "Low",
+          "eye": "Eye level",
+          "high": "High",
+          "top": "Overhead"
+        },
+        "distance": {
+          "wide": "Wide",
+          "medium": "Medium",
+          "close": "Close"
+        },
+        "size": {
+          "standard": "Standard",
+          "high": "High"
+        }
+      },
+      "setCount_one": "{{count}} picture",
+      "setCount_other": "{{count}} pictures",
+      "setTier": {
+        "plain": {
+          "name": "Standard",
+          "hint": "Each one edits your picture, same framing. About 1 min"
+        },
+        "clear": {
+          "name": "Sharper",
+          "hint": "Finer detail, same framing. About 1 min"
+        },
+        "reframe": {
+          "name": "New framing",
+          "hint": "The whole set changes framing together (all full body, say). About 6 min"
+        }
       }
     },
     "quick": {
@@ -1947,6 +2185,28 @@
       "retryAnime": "Retry on our anime model · {{count}} mushies",
       "refsOn": "Refs on",
       "refsOff": "Refs off on this model"
+    },
+    "spot": {
+      "describe": "Describe it",
+      "more": "More options",
+      "again": "Try again",
+      "use": {
+        "cover": "Use as the cover",
+        "scene": "Add to scene images",
+        "sceneReplace": "Use this picture",
+        "background": "Use as the background",
+        "portrait": "Use as the portrait",
+        "board": "Put on the board"
+      },
+      "chip": {
+        "place": "The place",
+        "closeUp": "Close-up",
+        "night": "At night",
+        "indoors": "Indoors",
+        "dim": "Soft and dim",
+        "fullBody": "Full body",
+        "smiling": "Smiling"
+      }
     },
     "wb": {
       "style": "Style",
@@ -1983,7 +2243,7 @@
         },
         "expressions": {
           "name": "Full expression set",
-          "prompt": "Same character, expression sheet in a 3×3 grid: happy, angry, sad, surprised, shy, calm, smug, crying, sleepy. Same outfit, plain background"
+          "prompt": "Same character, expression sheet: a 3×3 grid of nine equal panels separated by thin white lines. Left to right, top to bottom: happy, angry, sad, surprised, shy, calm, smug, crying, sleepy. Same outfit, the same head-and-shoulders framing in every panel, plain background, no text or labels"
         },
         "canvas": {
           "name": "New blank canvas"
@@ -2121,9 +2381,21 @@
             "name": "Expand",
             "desc": "Grow the picture outward"
           },
+          "angles": {
+            "name": "Change angle",
+            "desc": "The same picture from another angle."
+          },
+          "image-set": {
+            "name": "Matching set",
+            "desc": "One character, a whole set at once."
+          },
           "sfx": {
             "name": "Sound effect",
             "desc": "A sentence becomes a sound"
+          },
+          "effects": {
+            "name": "Effects",
+            "desc": "One picture, one effect clip."
           }
         },
         "whose": "For which character?",
@@ -2155,7 +2427,10 @@
             "clone": "Ten seconds of recording, her own voice",
             "lipsync": "Give her lines in a video",
             "remove-bg": "Cut the character out in one tap",
-            "expand": "Extend the picture outward"
+            "expand": "Extend the picture outward",
+            "angles": "The same picture from another angle",
+            "effects": "One picture, one effect clip",
+            "image-set": "One character, a whole set at once"
           }
         },
         "live": {
@@ -2170,7 +2445,8 @@
         "voice": "Save as a character's voice",
         "say": "Make it talk",
         "extend": "Extend",
-        "join": "Join into one"
+        "join": "Join into one",
+        "effect": "Another effect"
       },
       "card": {
         "search": "Search my cards",
@@ -2180,7 +2456,12 @@
         "open": "Open",
         "landed": "In “{{name}}” · {{slot}}",
         "landedHere": "Added · {{slot}}",
-        "look": "Take a look"
+        "look": "Take a look",
+        "hasVoice": "{{name}} already has a voice",
+        "keepVoice": "Keep it",
+        "useHerVoice": "Use her voice",
+        "newName": "Her name",
+        "create": "Create"
       },
       "char": {
         "unnamed": "Unnamed character",
@@ -2245,10 +2526,6 @@
         "try": "Try a line",
         "tryPh": "Type a line, press Enter",
         "say": "Say",
-        "toCharacter": "Give to character",
-        "noCharacters": "No characters yet",
-        "given": "Given to @{{name}}",
-        "copyName": "Copy @name",
         "copied": "Copied",
         "rename": "Rename",
         "delete": "Delete",
@@ -2298,7 +2575,10 @@
         "lastFrame": "Last frame",
         "characterRefs": "Character references",
         "referenceVideo": "Reference video",
-        "camera": "Camera"
+        "camera": "Camera",
+        "look": "Look",
+        "effect": "Effect",
+        "quality": "Quality"
       },
       "newKind": {
         "character": "New character",
@@ -2356,7 +2636,9 @@
           "bgm": "Music",
           "ambient": "Ambience",
           "sfx": "Sound effect"
-        }
+        },
+        "liveNew": "New character \"{{name}}\"",
+        "liveNewAsk": "New character"
       },
       "download": "Download",
       "hide": "Delete",
@@ -2458,9 +2740,9 @@
           "community": "Community",
           "link": "Import"
         },
-        "noMine": "No LoRAs yet. Pick one from the community or paste a Civitai link",
+        "noMine": "No LoRAs yet. Pick one from the community or paste a LoRA link",
         "noCommunity": "No community LoRAs yet",
-        "linkHint": "Paste a Civitai model link. Download and sync take a few minutes",
+        "linkHint": "Paste a LoRA link. Download and sync take a few minutes",
         "size": "Size",
         "advanced": "Advanced",
         "weight": "Weight",
@@ -2487,7 +2769,25 @@
         "orbit": "Orbit",
         "follow": "Follow",
         "pan": "Pan",
-        "static": "Locked"
+        "static": "Locked",
+        "zoom-in": "Zoom in",
+        "zoom-out": "Zoom out",
+        "crash-zoom": "Crash zoom",
+        "dolly-zoom": "Dolly zoom",
+        "whip-pan": "Whip pan",
+        "tilt-up": "Tilt up",
+        "tilt-down": "Tilt down",
+        "truck-left": "Truck left",
+        "truck-right": "Truck right",
+        "crane-up": "Crane up",
+        "crane-down": "Crane down",
+        "aerial-pullback": "Aerial pullback",
+        "drone-orbit": "Drone orbit",
+        "handheld": "Handheld",
+        "pov": "POV",
+        "snorricam": "Snorricam",
+        "rack-focus": "Rack focus",
+        "bullet-time": "Bullet time"
       },
       "topUp": "Top up",
       "join": {
@@ -2937,7 +3237,7 @@
         "confirmDelete": "Delete “{{name}}”? Cards using it will draw without it.",
         "confirmRemove": "Remove “{{name}}” from your LoRAs?",
         "attach": "Use on a character",
-        "draw": "Draw with it",
+        "draw": "Draw one with it",
         "remove": "Remove",
         "pickShots": "Pictures ready to pick",
         "openTraining": "Open",
@@ -2956,6 +3256,181 @@
         "before": "Without LoRA",
         "after": "With LoRA",
         "emptyLine": "Without a LoRA the same character looks different in every picture; with one it's the same person."
+      },
+      "ask": {
+        "placeholder": "Say what you want to make",
+        "attach": "Add a picture or audio",
+        "go": "Continue",
+        "fileKind": "Only pictures and audio can be added here",
+        "uploadFailed": "Couldn't add that file. Try again.",
+        "need3dPicture": "A 3D model is made from a picture. Add one to start.",
+        "auto": "Auto",
+        "kindLabel": "What to make: {{kind}}",
+        "other": "Something else",
+        "q": {
+          "image_video": "A picture, or a video?",
+          "image_model3d": "A picture, or a 3D model?",
+          "video_audio": "A video, or audio?",
+          "image_audio": "A picture, or audio?",
+          "other": "What should this be?"
+        },
+        "pick": {
+          "image": "Picture",
+          "video": "Video",
+          "audio": "Audio",
+          "model3d": "3D model"
+        }
+      },
+      "look": {
+        "clear": "Clear",
+        "panel": {
+          "film": "Film",
+          "camera": "Camera",
+          "light": "Light",
+          "color": "Color"
+        },
+        "key": {
+          "genre": "Genre",
+          "era": "Era",
+          "body": "Body",
+          "lens": "Lens",
+          "focal": "Focal length",
+          "aperture": "Aperture",
+          "lighting": "Lighting",
+          "palette": "Palette"
+        },
+        "option": {
+          "genre": {
+            "drama": "Drama",
+            "noir": "Noir",
+            "comedy": "Comedy",
+            "horror": "Horror",
+            "action": "Action",
+            "epic": "Epic",
+            "scifi": "Sci-fi",
+            "western": "Western",
+            "romance": "Romance",
+            "anime": "Anime film"
+          },
+          "era": {
+            "1920s": "1920s",
+            "1950s": "1950s",
+            "1970s": "1970s",
+            "1980s": "1980s",
+            "1990s": "1990s",
+            "present": "Present day",
+            "future": "Near future"
+          },
+          "body": {
+            "digital8k": "8K digital",
+            "fullframe": "Full-frame digital",
+            "film70": "70mm film",
+            "film16": "16mm film",
+            "vhs": "VHS camcorder",
+            "phone": "Phone"
+          },
+          "lens": {
+            "anamorphic": "Anamorphic",
+            "vintage": "Vintage",
+            "halation": "Halation",
+            "sharp": "Clean sharp",
+            "swirl": "Swirl bokeh",
+            "tiltshift": "Tilt-shift",
+            "macro": "Macro"
+          },
+          "focal": {
+            "14mm": "14 mm",
+            "24mm": "24 mm",
+            "35mm": "35 mm",
+            "50mm": "50 mm",
+            "85mm": "85 mm"
+          },
+          "aperture": {
+            "f1.4": "f/1.4 shallow",
+            "f4": "f/4 balanced",
+            "f11": "f/11 deep focus"
+          },
+          "lighting": {
+            "window": "Window light",
+            "golden": "Golden hour",
+            "backlight": "Backlight",
+            "silhouette": "Silhouette",
+            "lowkey": "Low key",
+            "overhead": "Overhead",
+            "practical": "Practical lamps",
+            "neon": "Neon",
+            "moonlight": "Moonlight"
+          },
+          "palette": {
+            "tealorange": "Teal & orange",
+            "bleach": "Bleach bypass",
+            "amber": "Warm amber",
+            "cold": "Cold blue",
+            "emerald": "Emerald & gold",
+            "pastel": "Pastel",
+            "neon": "Neon night",
+            "faded": "Faded film",
+            "mono": "Black & white",
+            "sepia": "Sepia",
+            "crimson": "Crimson"
+          }
+        }
+      },
+      "effect": {
+        "none": "None",
+        "all": "All {{count}}",
+        "category": {
+          "transform": "Transform",
+          "toy": "Toys",
+          "action": "Moves",
+          "fun": "Fun",
+          "camera": "Camera"
+        },
+        "item": {
+          "holy-wings": "Holy wings",
+          "thunder-god": "Thunder god",
+          "dragon": "Summon a dragon",
+          "liquid-metal": "Liquid metal",
+          "robot": "Turn into a robot",
+          "mermaid": "Mermaid",
+          "werewolf": "Werewolf",
+          "skeleton": "Skeleton date",
+          "succubus": "Summon a succubus",
+          "long-hair": "Long hair magic",
+          "muscle": "Muscle surge",
+          "hero": "Game hero card",
+          "beast": "Summon a beast",
+          "dust": "Turn to dust",
+          "street-art": "Caricature sketch",
+          "figurine": "Figurine",
+          "squeeze-toy": "Squeeze toy",
+          "perler": "Bead charm",
+          "pixel-world": "Pixel blocks",
+          "mini-makeover": "Mini hair wash",
+          "wonderpop": "Surprise egg toy",
+          "sticker-chef": "Sticker chef",
+          "kiss-me": "Blow a kiss",
+          "fly": "Fly",
+          "beam-up": "Beam me up",
+          "leggy-run": "Long-leg run",
+          "subject-3": "Subject 3 dance",
+          "suit-swagger": "Suit up",
+          "bicep": "Bicep flex",
+          "abs": "Feel the abs",
+          "tearful-gunman": "Tearful gunman",
+          "hug": "Hug",
+          "punch-face": "Punch in the face",
+          "arrested": "Arrested",
+          "boom": "Boom",
+          "huge-cutie": "Giant",
+          "shark": "Shark attack",
+          "i-quit": "I quit",
+          "cheat-day": "Cheat day busted",
+          "earth-zoom": "Zoom from space",
+          "dolly-zoom": "Dolly zoom",
+          "eye-zoom": "Into the eye",
+          "smell-lens": "Up to the lens"
+        }
       }
     },
     "loraTrain": {
@@ -3022,6 +3497,38 @@
       "fromMine": "From my pictures",
       "uploadOne": "Upload",
       "change": "Change"
+    },
+    "assistant": {
+      "make": "Make it",
+      "makePrice": "Make it, {{count}} mushies",
+      "notNow": "Not now",
+      "editWords": "Edit the words",
+      "making": "Making it",
+      "stillMaking": "Still making it. It will appear here.",
+      "elsewhere": "Use somewhere else",
+      "copyRef": "Copy reference",
+      "notMade": "Not made",
+      "refunded": "Your mushies were refunded.",
+      "refundedAmount": "{{amount}} mushies refunded.",
+      "notCharged": "Nothing was charged.",
+      "play": "Play",
+      "pause": "Pause",
+      "seek": "Position",
+      "recent": "Recent pictures",
+      "use": {
+        "portraitOf": "Use as {{name}}'s portrait",
+        "movingPortrait": "Use as the moving portrait",
+        "movingPortraitOf": "Use as {{name}}'s moving portrait",
+        "bgm": "Add as music",
+        "ambient": "Add as ambient sound",
+        "sfx": "Add as a sound"
+      },
+      "placed": "Placed"
+    },
+    "moreLimit": {
+      "title": "Keep generating?",
+      "body": "You've started a lot of generations this hour. Keep going? Each one costs mushies as before.",
+      "confirm": "Keep going"
     }
   },
   "media": {

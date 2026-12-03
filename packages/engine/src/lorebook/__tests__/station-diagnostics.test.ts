@@ -109,6 +109,14 @@ describe("a worker that will never do anything", () => {
     expect(codes(after("dock"), [narrator, other, after("dock")])).toEqual(["worker.noInputs"]);
     expect(codes(after("other"), [narrator, other, after("other")])).toEqual(["worker.noInputs", "trigger.afterNotAnAi"]);
     expect(codes(after("deleted"), [narrator, after("deleted")])).toEqual(["worker.noInputs", "trigger.afterNotAnAi"]);
+    expect(codes(after(""), [after("")])).toEqual(["worker.noInputs", "trigger.afterNotAnAi"]);
+  });
+
+  it("accepts the card's own AI, which every card has", () => {
+    // A card with no AI of its own besides this one (dylerious, 11/24): the
+    // card's AI answers every turn, so waiting for it is not waiting forever.
+    const echo = book({ id: "echo", station: { kind: "worker", task: "t", trigger: { on: "after", from: "core" } } });
+    expect(codes(echo, [echo])).toEqual(["worker.noInputs"]);
   });
 });
 

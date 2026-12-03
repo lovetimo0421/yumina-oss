@@ -98,3 +98,6 @@ export function errorDetail(message: string | null | undefined, max = 140): stri
   const flat = (message ?? "").replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
+
+/** Where "Add one in Settings" points: the AI section holds the API keys. */
+export const API_KEY_SETTINGS_PATH = "/app/settings#ai-config";

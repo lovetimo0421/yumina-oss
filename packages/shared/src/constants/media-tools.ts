@@ -7,6 +7,8 @@
  * adding a tool is one entry here plus (rarely) a line in the server's input mapping
  * (packages/server/src/lib/generation/media-tools.ts).
  */
+import { VIDEO_EFFECT_IDS, VIDEO_EFFECT_LENGTHS, VIDEO_EFFECT_QUALITIES } from "./video-effects.js";
+
 export type MediaToolGroup = "image" | "video" | "audio" | "3d";
 export type MediaToolOutput = "image" | "video" | "audio" | "model3d";
 
@@ -45,7 +47,8 @@ export type MediaToolInput =
  *  multiple first (fal bills ElevenLabs music by whole minutes, Kling lipsync by 5 s blocks, FLUX Fill by whole
  *  megapixels). */
 export interface MediaToolPrice {
-  per: "call" | "second" | "minute" | "megapixel" | "kchar";
+  /** "item": one of what `amount` counts (a picture of a set). */
+  per: "call" | "second" | "minute" | "megapixel" | "kchar" | "item";
   usd: number;
   roundUp?: number;
   /** the least one run costs */
@@ -54,7 +57,7 @@ export interface MediaToolPrice {
   times?: readonly { key: string; equals: string | number | boolean; factor: number }[];
   /** a select input whose choice sets the price outright: one tool, several models behind it, each at its own
    *  price (`usd` above is then the default choice's). */
-  byOption?: { key: string; usd: Readonly<Record<string, number>> };
+  byOption?: { key: string; usd: Readonly<Record<string, number>>; plusUsd?: Readonly<Record<string, number>> };
 }
 
 /** Where the priced amount comes from:
@@ -75,7 +78,8 @@ export type MediaToolAmount =
 export interface MediaTool {
   id: string;
   group: MediaToolGroup;
-  /** fal endpoint id, e.g. "fal-ai/birefnet/v2" */
+  /** fal endpoint id, e.g. "fal-ai/birefnet/v2"; or OPENROUTER_TOOL_ENDPOINT + a picture model id, drawn through
+   *  OpenRouter by the server itself (one edit per item of a set) instead of fal's queue. */
   endpoint: string;
   /** A tool that offers several models: the select input that picks one, and each choice's endpoint
    *  (`endpoint` above is the default choice's). The creator picks, as with picture and video models. */
@@ -88,6 +92,8 @@ export interface MediaTool {
   seconds: number;
   /** true: the output is a new version of the input (the canvas swaps that block's asset); false: a new thing (added). */
   replacesInput: boolean;
+  /** A run that makes several pictures at once: the select input that says how many. Each lands as its own file. */
+  countKey?: string;
 }
 
 /** Languages the dubbing tool translates into (VEED's codes). */
@@ -113,6 +119,14 @@ export const MODEL_3D_BUDGET: Readonly<Record<Model3dDetail, { triangles: number
 };
 
 export const MEDIA_TOOL_MARKUP = 1.2;
+
+/** An endpoint that is a picture model drawn through OpenRouter, not a fal endpoint. */
+export const OPENROUTER_TOOL_ENDPOINT = "openrouter:";
+
+/** The picture model behind an OpenRouter endpoint, or null for a fal one. */
+export function openRouterToolModel(endpoint: string): string | null {
+  return endpoint.startsWith(OPENROUTER_TOOL_ENDPOINT) ? endpoint.slice(OPENROUTER_TOOL_ENDPOINT.length) : null;
+}
 /** 1 mushie = $0.001 (the same rate every generation is billed at). */
 export const MEDIA_TOOL_USD_PER_MUSHIE = 0.001;
 
@@ -172,15 +186,45 @@ export const MEDIA_TOOLS = [
     inputs: [{ key: "image", kind: "image", required: true }, { key: "mask", kind: "mask", of: "image", required: true },
       { key: "prompt", kind: "text", maxChars: 1000, required: true }],
     price: { per: "megapixel", usd: 0.05, roundUp: 1 }, amount: { from: "megapixels", key: "image" } },
-  // $0.018 without a prompt, $0.03 with one: reserved at $0.03.
-  { id: "expand", replacesInput: true, group: "image", endpoint: "fal-ai/bria/expand", output: "image", seconds: 20,
+  // FLUX Fill painting the new edges (the picture centred on a canvas of the asked shape, the rest masked), at
+  // safety tolerance 5 as on the generator. It replaced Bria Expand on 2026-11-22: Bria has no such setting and
+  // refused 4 of 8 prod runs that week. $0.05 per megapixel of the canvas, rounded up; the canvas is held to
+  // what Fill paints (1440 px a side, 1.6 megapixels), so $0.10 at most.
+  { id: "expand", replacesInput: true, group: "image", endpoint: "fal-ai/flux-pro/v1/fill", output: "image", seconds: 25,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "aspect", kind: "select", options: ["16:9", "9:16", "4:3", "3:4", "1:1"], default: "16:9" },
-      { key: "prompt", kind: "text", maxChars: 500 }], price: { per: "call", usd: 0.03 }, amount: { from: "none" } },
+      { key: "prompt", kind: "text", maxChars: 500 }], price: { per: "megapixel", usd: 0.05, roundUp: 1 }, amount: { from: "megapixels", key: "image" } },
   // Option values are fal's own `lighting_style` values.
   { id: "relight", replacesInput: true, group: "image", endpoint: "fal-ai/image-apps-v2/relighting", output: "image", seconds: 20,
     inputs: [{ key: "image", kind: "image", required: true }, { key: "light", kind: "select",
       options: ["sunset", "golden_hour", "blue_hour", "moonlight", "natural", "studio", "neon", "candlelight", "dramatic", "soft", "backlight", "rim_light"], default: "sunset" }],
     price: { per: "call", usd: 0.04 }, amount: { from: "none" } },
+  // The same picture seen from another camera position: Qwen-Image-Edit 2511 with the Multiple Angles LoRA (the
+  // camera LoRA freefield's angles/shots/zooms apps run, neuregex/freefield, MIT). $0.035 per output megapixel; the
+  // output is held to 1 megapixel (ANGLES_MAX_PIXELS), so a run is one unit; 高清 asks for 2 and pays for 2. The choices map to fal's degrees and
+  // zoom in ANGLES_TURN / ANGLES_HEIGHT / ANGLES_DISTANCE.
+  { id: "angles", replacesInput: false, group: "image", endpoint: "fal-ai/qwen-image-edit-2511-multiple-angles", output: "image", seconds: 25,
+    inputs: [{ key: "image", kind: "image", required: true },
+      { key: "turn", kind: "select", options: ["front", "left-45", "right-45", "left-90", "right-90", "back"], default: "right-45" },
+      { key: "height", kind: "select", options: ["low", "eye", "high", "top"], default: "eye" },
+      { key: "distance", kind: "select", options: ["wide", "medium", "close"], default: "medium" },
+      { key: "size", kind: "select", options: ["standard", "high"], default: "standard" }],
+    price: { per: "call", usd: 0.035, times: [{ key: "size", equals: "high", factor: 2 }] }, amount: { from: "none" } },
+  // A matching set of one character (expressions, poses, outfits), each picture its own file. Three tiers, tested
+  // 2026-11-27 on three original characters (139 pictures, two blind judges):
+  //  - plain (default) / clear: one Seedream 5.0 Flash / Lite edit of the picture per item, all at once, through
+  //    OpenRouter ($0.018 / $0.035 a 2K picture). The edit keeps the framing, crop and the picture's own shape and
+  //    changes only what the item says: 17 of 18 stayed in place, expressions right 100%, about 30 s a set.
+  //  - reframe: Kling Image 4.0's "series" on fal ($0.063 a 2K picture plus $0.003 for the reference), when the
+  //    whole set should change framing together (all pulled back to full body); about six minutes.
+  { id: "image-set", replacesInput: false, group: "image", endpoint: "kling/v4/image-to-image", output: "image", seconds: 360, countKey: "count",
+    endpoints: { key: "tier", by: { plain: `${OPENROUTER_TOOL_ENDPOINT}bytedance-seed/seedream-5-0-flash`,
+      clear: `${OPENROUTER_TOOL_ENDPOINT}bytedance-seed/seedream-5-0-lite`, reframe: "kling/v4/image-to-image" } },
+    inputs: [{ key: "image", kind: "image", required: true, limits: { minSide: 300 } },
+      { key: "prompt", kind: "text", maxChars: 1000, required: true, multiline: true },
+      { key: "tier", kind: "select", options: ["plain", "clear", "reframe"], default: "plain" },
+      { key: "count", kind: "select", options: ["4", "6", "9"], default: "6" }],
+    price: { per: "item", usd: 0.018, byOption: { key: "tier", usd: { plain: 0.018, clear: 0.035, reframe: 0.063 }, plusUsd: { reframe: 0.003 } } },
+    amount: { from: "number", key: "count" } },
   // video
   // $0.014 per input-video second, rounded up to 5 s blocks. Kling takes a 2–10 s 720p/1080p clip and 2–60 s of audio under 5 MB;
   // fal quotes ~12 minutes a run.
@@ -218,6 +262,12 @@ export const MEDIA_TOOLS = [
       { key: "aspect", kind: "select", options: ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"], default: "9:16" },
       { key: "prompt", kind: "text", maxChars: 500 }],
     price: { per: "second", usd: 0.1, minUsd: 0.1 }, amount: { from: "seconds", key: "video", max: 30 } },
+  // 特效 (video-effects.ts): PixVerse 5.5 Effects, one picture in, a 5 s 720p clip of the named effect out.
+  // $0.20 a run at 720p / 5 s, no audio, single clip (fal's price, 2026-11-24); 1080p and 8 s each double it. About 40 s.
+  { id: "effect", replacesInput: false, group: "video", endpoint: "fal-ai/pixverse/v5.5/effects", output: "video", seconds: 60,
+    inputs: [{ key: "image", kind: "image", required: true }, { key: "effect", kind: "select", options: VIDEO_EFFECT_IDS, default: "holy-wings" },
+      { key: "quality", kind: "select", options: VIDEO_EFFECT_QUALITIES, default: "720p" }, { key: "length", kind: "select", options: VIDEO_EFFECT_LENGTHS, default: "5" }],
+    price: { per: "call", usd: 0.2, times: [{ key: "quality", equals: "1080p", factor: 2 }, { key: "length", equals: "8", factor: 2 }] }, amount: { from: "none" } },
   // Kling 3.0 Standard motion control: a character picture moves the way the person in a reference video moves.
   // $0.126 per second of output (as long as the reference, held to 30 s).
   { id: "motion", replacesInput: false, group: "video", endpoint: "fal-ai/kling-video/v3/standard/motion-control", output: "video", seconds: 300,
@@ -284,6 +334,16 @@ export const MEDIA_TOOLS = [
 
 export type MediaToolId = (typeof MEDIA_TOOLS)[number]["id"];
 export const MEDIA_TOOL_IDS = MEDIA_TOOLS.map((t) => t.id) as [MediaToolId, ...MediaToolId[]];
+
+/** 换机位's choices as fal's Multiple Angles takes them: azimuth (0 front, 90 the subject's right, 180 back),
+ *  elevation (-30 looking up … 90 straight down) and zoom (0 wide … 10 close). */
+export const ANGLES_TURN: Readonly<Record<string, number>> = { front: 0, "right-45": 45, "right-90": 90, back: 180, "left-90": 270, "left-45": 315 };
+export const ANGLES_HEIGHT: Readonly<Record<string, number>> = { low: -30, eye: 0, high: 30, top: 90 };
+export const ANGLES_DISTANCE: Readonly<Record<string, number>> = { wide: 1, medium: 5, close: 9 };
+/** The output's size cap: one billed megapixel. */
+export const ANGLES_MAX_PIXELS = 1_000_000;
+/** 高清: twice the pixels, at twice the price. */
+export const ANGLES_MAX_PIXELS_HIGH = 2_000_000;
 
 export function mediaTool(id: string): MediaTool | undefined {
   return (MEDIA_TOOLS as readonly MediaTool[]).find((t) => t.id === id);
@@ -372,7 +432,8 @@ export function mediaToolPriceUsd(tool: MediaTool, amount: number, inputs?: Reco
   if (p.roundUp) units = Math.ceil(roundTiny(units / p.roundUp)) * p.roundUp;
   const choice = p.byOption ? inputs?.[p.byOption.key] ?? defaultOf(tool, p.byOption.key) : undefined;
   const unitUsd = (typeof choice === "string" && p.byOption?.usd[choice]) || p.usd;
-  let usd = Math.max(p.minUsd ?? 0, units * unitUsd);
+  const plusUsd = (typeof choice === "string" && p.byOption?.plusUsd?.[choice]) || 0;
+  let usd = Math.max(p.minUsd ?? 0, units * unitUsd + plusUsd);
   for (const t of p.times ?? []) {
     const value = inputs?.[t.key] ?? defaultOf(tool, t.key);
     if (value === t.equals) usd *= t.factor;

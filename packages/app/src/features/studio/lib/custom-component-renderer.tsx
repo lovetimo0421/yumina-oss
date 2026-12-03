@@ -27,6 +27,7 @@ export interface PreviewEntry {
 }
 
 export interface YuminaAPI {
+  playSettings?: ReadonlyArray<{ id: string; label: string }>;
   /** Preview implementations reject asynchronously so cards can use their
    *  normal AI-failure fallback without a real request or credit charge. */
   ai?: { complete: (options: unknown) => Promise<string> };
@@ -34,6 +35,8 @@ export interface YuminaAPI {
   leaderboard?: {
     submit: (board: string, score: number, opts?: { details?: unknown; order?: "desc" | "asc" }) => Promise<unknown>;
     get: (board: string, opts?: { range?: "top" | "around" | "friends"; limit?: number }) => Promise<unknown>;
+    remove?: (board: string, playerId: string) => Promise<unknown>;
+    reset?: (board: string) => Promise<unknown>;
   };
   mode?: "session" | "guest-preview";
   capabilities?: {

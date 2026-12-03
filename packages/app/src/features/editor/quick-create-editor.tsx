@@ -1,3 +1,4 @@
+import { LinkedEntries } from "./sections/linked-entries";
 import i18n from "@/lib/i18n";
 import { noteHeldForReview } from "@/features/collab/held-for-review";
 import { useStoryNavigation } from "@/hooks/use-story-navigation";
@@ -1202,6 +1203,7 @@ function CharacterForm({
         title={t("blueprint.voice.character", { name: entry.name })}
         value={entry.voice}
         onChange={(voice) => updateEntry(entryId, { voice })}
+        about={{ name: entry.name, text: entry.content, picture: entry.portrait }}
       />
       <IllustrationLoraField
         variant="compact"
@@ -1256,6 +1258,7 @@ function CharacterForm({
           className="w-full resize-none rounded-xl border border-border bg-background/60 px-4 py-3 text-sm leading-relaxed placeholder:whitespace-pre-line placeholder:text-muted-foreground/35 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-fuchsia-400/30"
         />
       </div>
+      <LinkedEntries entryId={entryId} />
     </div>
   );
 }
@@ -2125,6 +2128,9 @@ function SettingEntryCard({
               {t("simple.settings.keywordHint", { keywords: entry.keywords?.join(" / ") ?? "" })}
             </p>
           )}
+          {/* Links drawn on the canvas or in the full editor: shown here so a
+              link is never invisible; made there. */}
+          <LinkedEntries entryId={entry.id} />
           <div className="flex justify-end">
             <TwoTapDeleteButton
               onConfirm={onRemove}

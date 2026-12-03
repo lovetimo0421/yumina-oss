@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite";
 import path from "path";
 import { sandboxDocAsset } from "./vite-plugins/sandbox-doc-asset";
+import { mediapipeAssets } from "./vite-plugins/mediapipe-assets";
 
 const apiTarget = process.env.YUMINA_API_TARGET || "http://localhost:3000";
 
@@ -16,6 +17,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     sandboxDocAsset(),
+    mediapipeAssets(__dirname),
   ],
   resolve: {
     alias: {
@@ -63,6 +65,10 @@ export default defineConfig({
           "vendor-router": ["@tanstack/react-router"],
           "vendor-posthog": ["posthog-js"],
           "vendor-i18n": ["i18next", "react-i18next"],
+          // clsx is tiny and used everywhere, recharts included. Left to rollup it is folded into
+          // vendor-charts, and the entry then imports that whole chunk (the charts with it) only to
+          // get clsx. Its own chunk, listed before the charts, keeps the charts out of first load.
+          "vendor-clsx": ["clsx"],
           // Charts are reachable from two lazy chunks (admin analytics + the
           // referral panel). Without this, rollup hoists recharts to their
           // common ancestor — the entry chunk — and every user downloads it on
@@ -92,6 +98,11 @@ export default defineConfig({
         changeOrigin: true,
       },
       "/mcp": {
+        target: apiTarget,
+        changeOrigin: true,
+      },
+      // A game's scan-to-sign-in page: /l and /l/<code> (not /login, /library).
+      "^/l(/[A-Za-z0-9-]*)?(\\?.*)?$": {
         target: apiTarget,
         changeOrigin: true,
       },

@@ -102,6 +102,61 @@ test("compat-lite flattens the effects these kernels mis-composite", () => {
   assert.match(css, /html\.compat-lite \[data-immersive-bg\] img \{\s*mix-blend-mode: normal !important;/);
 });
 
+// Firefox for Android gets its own class (html.ff-android), app shell only:
+// world UIs in the sandbox keep whatever their authors designed.
+function ffAndroidGate(): string {
+  const html = readFileSync(ENTRIES.app, "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const gate = scripts.find((s) => s.includes("ff-android"));
+  assert.ok(gate, "no ff-android inline script found in index.html");
+  return gate;
+}
+
+function documentClassFor(gate: string, userAgent: string): string {
+  const documentElement = { className: "dark" };
+  const context = vm.createContext({ navigator: { userAgent }, document: { documentElement } });
+  vm.runInContext(gate, context);
+  return documentElement.className;
+}
+
+const FIREFOX_ANDROID = "Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0";
+
+/** [description, user agent, should the document get .ff-android] */
+const FF_CASES: Array<[string, string, boolean]> = [
+  ["Firefox for Android", FIREFOX_ANDROID, true],
+  ["Firefox for Android on a tablet", "Mozilla/5.0 (Android 14; Tablet; rv:145.0) Gecko/145.0 Firefox/145.0", true],
+  ["Firefox Focus (GeckoView)", "Mozilla/5.0 (Android 13; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0 Focus/140.0", true],
+  ["Firefox on iOS (WebKit)", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/146.0 Mobile/15E148 Safari/605.1.15", false],
+  ["desktop Firefox", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0", false],
+  ["Edge on Android", "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 EdgA/143.0.0.0", false],
+  ...CASES.map(([what, ua]): [string, string, boolean] => [what, ua, false]),
+];
+
+test("app entry tags ff-android for Firefox on Android only", () => {
+  const gate = ffAndroidGate();
+  for (const [what, ua, expected] of FF_CASES) {
+    assert.equal(
+      documentClassFor(gate, ua).split(/\s+/).includes("ff-android"),
+      expected,
+      `${what} should ${expected ? "" : "not "}get .ff-android`,
+    );
+  }
+});
+
+test("Firefox for Android is not treated as an old kernel", () => {
+  for (const entry of Object.values(ENTRIES)) {
+    assert.equal(tagsCompatLite(compatLiteGate(entry), FIREFOX_ANDROID), false);
+  }
+});
+
+test("ff-android flattens glass and holds the decorative loops still", () => {
+  const css = readFileSync(new URL("../styles/globals.css", import.meta.url), "utf8");
+  assert.match(css, /html\.ff-android \*[\s\S]{0,160}backdrop-filter: none !important/);
+  assert.match(css, /html\.ff-android \.skeleton-shimmer::after \{\s*animation: none;/);
+  assert.match(css, /html\.ff-android \.thanksgiving-fall \{\s*display: none;/);
+  assert.match(css, /html\.ff-android:is\(\[data-mobile-page-scroll\], \[data-mobile-app-canvas="wallpaper"\]\) \.topbar-search-glass,/);
+});
+
 test("both wallpaper layers carry the data-immersive-bg hook the CSS targets", () => {
   for (const file of ["../components/layout/app-shell.tsx", "../features/auth/auth-layout.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");

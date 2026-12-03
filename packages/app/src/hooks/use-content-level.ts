@@ -1,6 +1,7 @@
 import { useSession } from "@/lib/auth-client";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { type ContentLevel } from "@/stores/ui";
+import { getAgeFromBirthYear } from "@yumina/shared";
 
 /**
  * Normalize the raw `preferences.contentLevel`, which may contain legacy
@@ -15,6 +16,12 @@ function normalizeContentLevel(
   return fallbackShowNsfw ? "sensitive" : "safe";
 }
 
+/** An under-18 birth year on file: the server serves this account safe-only
+ *  content and refuses a Limitless contentLevel, so never ask for one. */
+function isKnownMinor(birthYear: number | null | undefined): boolean {
+  return birthYear != null && getAgeFromBirthYear(birthYear) < 18;
+}
+
 /**
  * Returns the effective content mode for hub API queries.
  * Authenticated users: reads from profile preferences.
@@ -26,7 +33,7 @@ export function useContentLevel(): ContentLevel {
   const { data: session } = useSession();
   const profile = useUserProfileStore((s) => s.profile);
 
-  if (profile?.limitedContentOnly) return "safe";
+  if (profile?.limitedContentOnly || isKnownMinor(profile?.birthYear)) return "safe";
 
   if (session?.user) {
     return normalizeContentLevel(
@@ -44,7 +51,7 @@ export function useContentLevel(): ContentLevel {
  */
 export function getContentLevel(): ContentLevel {
   const profile = useUserProfileStore.getState().profile;
-  if (profile?.limitedContentOnly) return "safe";
+  if (profile?.limitedContentOnly || isKnownMinor(profile?.birthYear)) return "safe";
   if (profile) {
     return normalizeContentLevel(
       profile.preferences?.contentLevel as string | undefined,

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  describeVoiceFor,
   loadVoiceDesignStatus,
   requestVoiceDesign,
   resetVoiceDesignStatusForTest,
@@ -63,4 +64,22 @@ test("withSavedVoice adds or renames in place, and a full list drops its oldest 
   assert.equal(next.length, 40);
   assert.equal(next[39]!.id, id(999));
   assert.ok(!next.some((v) => v.id === id(100)));
+});
+
+test("describeVoiceFor asks with her picture, name and notes; nothing to go on asks nothing", async () => {
+  let calls = 0;
+  let sent: Record<string, unknown> = {};
+  const ok = (async (url: string, init?: RequestInit) => {
+    calls++;
+    assert.match(url, /\/api\/voice-design\/describe$/);
+    sent = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ description: " 二十岁的少女，声音清亮 " }));
+  }) as typeof fetch;
+  assert.equal(await describeVoiceFor({ picture: "pic-1234567", name: "Fox", text: "x".repeat(3000) }, "zh", ok), "二十岁的少女，声音清亮");
+  assert.deepEqual(Object.keys(sent).sort(), ["about", "lang", "name", "pictureAssetId"]);
+  assert.equal((sent.about as string).length, 2000);
+  assert.equal(await describeVoiceFor({ picture: null, name: " ", text: "" }, "zh", ok), null);
+  assert.equal(calls, 1);
+  const failing = (async () => new Response(JSON.stringify({ code: "DESCRIBE_FAILED" }), { status: 502 })) as typeof fetch;
+  assert.equal(await describeVoiceFor({ name: "Fox" }, "en", failing), null);
 });

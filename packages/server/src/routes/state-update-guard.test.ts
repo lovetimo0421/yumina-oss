@@ -96,10 +96,10 @@ test("never-installed players of a default-guarded card may only switch it per c
     process.env.STATE_UPDATE_GUARD_DEFAULT = "on";
     const read = await app.request(url);
     assert.equal(read.status, 200);
-    assert.deepEqual((await read.json() as { data: unknown }).data, { enabled: true, model: null, byDefault: true });
+    assert.deepEqual((await read.json() as { data: unknown }).data, { enabled: true, model: null, playerModel: null, byDefault: true });
     const off = await patch({ enabled: false });
     assert.equal(off.status, 200);
-    assert.deepEqual((await off.json() as { data: unknown }).data, { enabled: false, model: null, byDefault: true });
+    assert.deepEqual((await off.json() as { data: unknown }).data, { enabled: false, model: null, playerModel: null, byDefault: true });
     assert.equal((await db.select().from(playSessions).where(eq(playSessions.id, session!.id)))[0]!.stateGuardEnabled, false);
     assert.equal((await patch({ model: "official::paid/model" })).status, 403);
     assert.equal((await patch({ model: null, enabled: true })).status, 403, "the model column is an installed-extension setting");
@@ -154,9 +154,9 @@ test("local settings responses expose BYOK-only capability without making it use
   }));
   const url = `/api/sessions/${session!.id}/state-update-guard`;
   try {
-    assert.deepEqual(await (await app.request(url)).json(), { data: { enabled: true, model: null, officialModels: false } });
+    assert.deepEqual(await (await app.request(url)).json(), { data: { enabled: true, model: null, playerModel: null, officialModels: false } });
     const off = await app.request(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: false }) });
-    assert.deepEqual(await off.json(), { data: { enabled: false, model: null, officialModels: false } });
+    assert.deepEqual(await off.json(), { data: { enabled: false, model: null, playerModel: null, officialModels: false } });
     const spoof = await app.request(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: true, officialModels: true }) });
     assert.equal(spoof.status, 400);
   } finally { await db.delete(user).where(eq(user.id, owner)); }

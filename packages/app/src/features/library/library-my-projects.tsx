@@ -40,6 +40,11 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
+// Phone: a status row is a caption, not a header to tap. Plain 13px, sentence
+// case, muted; the dot keeps the status colour.
+const PHONE_STATUS_CAPTION = "max-md:text-[13px] max-md:font-normal max-md:normal-case max-md:tracking-normal max-md:text-muted-foreground max-md:mb-3";
+const PHONE_STATUS_LABEL = "max-md:inline-block max-md:lowercase max-md:first-letter:uppercase";
+
 interface LibraryMyProjectsProps {
   worlds: WorldItem[];
   userId: string;
@@ -296,9 +301,9 @@ export function LibraryMyProjects({
       {/* In Development */}
       {drafts.length > 0 && (
         <div>
-          <h3 className="text-sm font-bold text-primary mb-4 uppercase tracking-wider flex items-center gap-2">
+          <h3 className={`text-sm font-bold text-primary mb-4 uppercase tracking-wider flex items-center gap-2 ${PHONE_STATUS_CAPTION}`}>
             <span className="w-2 h-2 rounded-full bg-primary" />
-            {t("projects.inDevelopment")}{" "}
+            <span className={PHONE_STATUS_LABEL}>{t("projects.inDevelopment")}</span>{" "}
             <span className="text-muted-foreground font-normal">({drafts.length})</span>
           </h3>
           <div className="library-card-grid">
@@ -352,9 +357,9 @@ export function LibraryMyProjects({
       {/* In Review */}
       {inReview.length > 0 && (
         <div>
-          <h3 className="text-sm font-bold text-blue-400 mb-4 uppercase tracking-wider flex items-center gap-2">
+          <h3 className={`text-sm font-bold text-blue-400 mb-4 uppercase tracking-wider flex items-center gap-2 ${PHONE_STATUS_CAPTION}`}>
             <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-            {t("projects.inReview")}{" "}
+            <span className={PHONE_STATUS_LABEL}>{t("projects.inReview")}</span>{" "}
             <span className="text-muted-foreground font-normal">({inReview.length})</span>
           </h3>
           <div className="library-card-grid">
@@ -382,9 +387,9 @@ export function LibraryMyProjects({
       {/* Rejected */}
       {rejected.length > 0 && (
         <div>
-          <h3 className="text-sm font-bold text-red-400 mb-4 uppercase tracking-wider flex items-center gap-2">
+          <h3 className={`text-sm font-bold text-red-400 mb-4 uppercase tracking-wider flex items-center gap-2 ${PHONE_STATUS_CAPTION}`}>
             <span className="w-2 h-2 rounded-full bg-red-400" />
-            {t("projects.rejected")}{" "}
+            <span className={PHONE_STATUS_LABEL}>{t("projects.rejected")}</span>{" "}
             <span className="text-muted-foreground font-normal">({rejected.length})</span>
           </h3>
           <div className="library-card-grid">
@@ -412,9 +417,9 @@ export function LibraryMyProjects({
       {/* Published */}
       {published.length > 0 && (
         <div>
-          <h3 className="text-sm font-bold text-green-400 mb-4 uppercase tracking-wider flex items-center gap-2">
+          <h3 className={`text-sm font-bold text-green-400 mb-4 uppercase tracking-wider flex items-center gap-2 ${PHONE_STATUS_CAPTION}`}>
             <span className="w-2 h-2 rounded-full bg-green-400" />
-            {t("projects.published")}{" "}
+            <span className={PHONE_STATUS_LABEL}>{t("projects.published")}</span>{" "}
             <span className="text-muted-foreground font-normal">
               ({published.length})
             </span>

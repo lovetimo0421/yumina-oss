@@ -393,7 +393,7 @@
     "deleteTypeConfirm": "확인하려면 <strong>{{name}}</strong>을(를) 입력하세요:",
     "deleteAction": "삭제",
     "deletePermanently": "영구 삭제",
-    "deleteIrreversible": "이 작업은 되돌릴 수 없어요.",
+    "deleteIrreversible": "AI 어시스턴트가 만든 내용과 대화까지 모두 함께 삭제돼요. 이 작업은 되돌릴 수 없어요.",
     "authorDoesNotAllowEditing": "작성자가 편집을 허용하지 않아요",
     "deleteProjectConsequenceFiles": "편집 가능한 프로젝트와 로컬 데이터가 영구적으로 삭제돼요.",
     "deletePublishedConsequence": "이 게시된 월드를 저장한 플레이어는 더 이상 이용할 수 없어요.",
@@ -406,6 +406,7 @@
     "editAsMyProject": "내 프로젝트로 편집",
     "favorite": "즐겨찾기",
     "unfavorite": "즐겨찾기 해제",
+    "more": "더보기",
     "update": "업데이트",
     "lastPlayed": "마지막 플레이 {{date}}",
     "neverPlayed": "아직 플레이하지 않았어요"
@@ -624,21 +625,21 @@
     },
     "models": {
       "title": "내 모델",
-      "hint": "Civitai 링크나 에셋 라이브러리의 .safetensors 파일에서 LoRA 또는 체크포인트를 가져올 수 있어요. 모델은 사용 전에 모든 리전에 동기화돼요. 보통 몇 분 걸려요.",
+      "hint": "모델 링크나 에셋 라이브러리의 .safetensors 파일에서 LoRA나 체크포인트를 가져올 수 있어요. 사용 전에 모든 지역에 동기화되며 보통 몇 분 걸려요.",
       "importCivitai": "가져오기",
       "importLibrary": "에셋 라이브러리에서 가져오기",
       "libraryEmpty": "라이브러리에 .safetensors 파일이 아직 없어요. 먼저 업로드해 주세요.",
       "syncing": "동기화 중",
       "failed": "실패",
       "importedToast": "모델을 가져왔어요. 생성 서버와 동기화하는 중이에요",
-      "importingToast": "Civitai에서 다운로드하고 있어요. 몇 분 정도 걸릴 수 있어요.",
+      "importingToast": "모델을 내려받는 중이에요. 몇 분 걸릴 수 있어요",
       "errorNotSafetensors": "가져올 수 있는 파일은 .safetensors뿐이에요",
       "errorTooLarge": "모델 파일이 너무 커요",
-      "errorUrl": "Civitai 모델 링크가 아닌 것 같아요",
+      "errorUrl": "모델 링크가 아닌 것 같아요",
       "errorLicense": "이 모델은 라이선스상 생성 서비스에서 사용할 수 없어요",
       "errorBase": "현재는 SDXL 계열 모델만 지원해요",
       "errorType": "LoRA와 체크포인트만 가져올 수 있어요",
-      "errorFetch": "Civitai에서 해당 모델을 가져오지 못했어요",
+      "errorFetch": "그 모델을 가져오지 못했어요",
       "errorQuota": "요금제의 저장 공간이 부족해요",
       "errorImport": "가져오기에 실패했어요",
       "tabMine": "내 것",
@@ -864,7 +865,7 @@
       "LORA_NEEDS_SDXL": "SDXL LoRA예요. SDXL 베이스 모델을 선택하거나 LoRA를 제거해 주세요",
       "LORA_FAMILY_UNSUPPORTED": "Anima와 SDXL(Illustrious, NoobAI, Pony) LoRA만 지원해요",
       "LORA_NOT_ANIMA": "Anima LoRA만 지원해요",
-      "CIVITAI_SIGN_IN": "Civitai에서 이 파일을 다운로드하려면 로그인해야 해요. 다운로드한 뒤 여기에 업로드해 주세요",
+      "CIVITAI_SIGN_IN": "이 파일은 로그인해야 다운로드할 수 있어요. 내려받아 여기에 업로드하세요",
       "CIVITAI_LICENSE": "제작자가 생성 서비스에서의 사용을 허용하지 않아요",
       "NOT_SAFETENSORS": "가져올 수 있는 파일은 .safetensors뿐이에요"
     },
@@ -906,8 +907,8 @@
         "nanoBanana21": "최신 · 강력한 편집",
         "nanoBanana2": "512 포함",
         "nanoBananaPro": "고품질",
-        "gptImage25Flare": "정제됨 · 빠름",
-        "gptImage25Sunburst": "최고 품질 · 느림",
+        "gptImage26Flare": "정제됨 · 빠름",
+        "gptImage26Sunburst": "최고 품질 · 느림",
         "gptImage2": "이전 세대 · 느림",
         "flux2Pro": "가성비",
         "flux2Max": "더 자세히",
@@ -1054,7 +1055,6 @@
     },
     "liveChar": {
       "picture": "캐릭터 이미지",
-      "pictureHint": "캐릭터 한 명을 정면, 중앙에 배치한 상반신 이미지예요. 배경은 단색으로, 와이드 이미지는 피해 주세요.",
       "minutes": "약 {{count}}분",
       "unavailable": "지금은 사용할 수 없어요",
       "emptyTitle": "아직 캐릭터가 없어요",
@@ -1098,7 +1098,16 @@
         "PICTURE_EYES": "이 이미지는 눈이 가려져 있어요(모자 챙, 마스크, 선글라스 등). 눈이 보이는 이미지를 사용해 주세요. 버섯코인은 차감되지 않았어요.",
         "PICTURE_SKETCH": "색칠하지 않은 스케치처럼 보여요. 옷이 종이와 같은 흰색이라 배경과 구분할 수 없어요. 색이 입혀진 이미지를 사용해 주세요. 버섯코인은 차감되지 않았어요.",
         "PICTURE_PHOTO": "실제 사람 사진처럼 보여요. 라이브 캐릭터는 그려진 캐릭터로만 만들 수 있어요. 일러스트를 사용해 주세요. 버섯코인은 차감되지 않았어요.",
-        "PICTURE_3D": "3D 렌더링처럼 보여요. 라이브 캐릭터는 2D 그림으로만 만들 수 있어요. 2D 일러스트를 사용해 주세요. 버섯코인은 차감되지 않았어요."
+        "PICTURE_3D": "3D 렌더링처럼 보여요. 라이브 캐릭터는 2D 그림으로만 만들 수 있어요. 2D 일러스트를 사용해 주세요. 버섯코인은 차감되지 않았어요.",
+        "BAD_EDIT": "이렇게는 바꿀 수 없어요. 다르게 말해 보세요",
+        "EDIT_CANNOT": "이건 바꿀 수 없어요",
+        "PLAN_FAILED": "바꿀 방법을 찾지 못했어요. 다르게 말해 보세요",
+        "TOO_MANY_EDITS": "이 캐릭터의 변경 횟수가 한도에 도달했어요",
+        "RATE_LIMITED": "너무 빨라요. 잠시 후 다시 시도해 주세요",
+        "NOT_READY": "캐릭터가 아직 완성되지 않았어요",
+        "FREE_TRIAL_USED": "무료 1회는 이미 사용했어요",
+        "PICTURE_EYES_CLOSED": "이 그림에서는 눈을 감고 있는데, 움직이는 캐릭터에는 뜬 눈이 필요해요. 라이브 캐릭터에 이 그림을 넣으면 먼저 뜬 눈을 그릴 수 있어요. 비용은 청구되지 않았어요.",
+        "EYES_NOT_FOUND": "그림에서 눈을 찾지 못했어요. 얼굴이 잘 보이는 그림으로 해 보세요. 비용은 청구되지 않았어요."
       },
       "redraw": "일부분 다시 그리기",
       "redrawHint": "한 부분만 다시 그려 새 버전으로 만들어요. 현재 버전은 그대로 유지돼요",
@@ -1122,12 +1131,13 @@
         "laugh": "웃는 얼굴 그리기",
         "heart": "설렘 그려 넣기"
       },
-      "redrawIntro": "한 부분만 다시 그리고 있어요. 나머지는 그대로 유지돼요 (약 {{count}}분)",
       "versions": {
         "original": "원본",
         "inUse": "사용 중",
         "use": "이 버전 사용",
-        "switched": "이제 카드에 이 버전이 표시돼요"
+        "switched": "이제 카드에 이 버전이 표시돼요",
+        "edited": "움직임 변경",
+        "n": "버전 {{n}}"
       },
       "layers": {
         "open": "레이어",
@@ -1192,14 +1202,55 @@
         "draw": "그리기",
         "remove": "삭제",
         "ownBusy": "하나를 그리는 중이에요.",
-        "ownFull": "나만의 표정은 최대 4개까지 만들 수 있어요.",
+        "ownFull": "나만의 표정은 최대 12개까지 만들 수 있어요.",
         "ownExpired": "새 표정은 캐릭터를 만든 뒤 하루 안에 그릴 수 있어요.",
         "moves": "표정과 동작",
         "movesHint": "눌러서 켜거나 꺼요. 꺼 둔 항목은 나타나지 않고, 카드가 요청하면 더 부드러운 동작으로 대체돼요.",
         "face": "얼굴",
         "body": "머리와 팔",
         "drawOn": "그려 넣기",
-        "redrawLabel": "다시 그리기:"
+        "redrawLabel": "다시 그리기:",
+        "change": "한마디로 움직임 바꾸기",
+        "changePh": "예: 귀가 움직이게, 꼬리를 더 크게 흔들게, 가슴의 리본이 흔들리게",
+        "plan": "계획 보기",
+        "apply": "이대로 변경",
+        "free": "무료",
+        "applied": "변경했어요. 카드에 새 버전이 적용됐어요",
+        "op": {
+          "swing": "흔들림",
+          "flap": "날갯짓",
+          "spring": "튕김",
+          "split": "분리",
+          "add": "추가",
+          "remove": "제거"
+        },
+        "part": {
+          "frontHair": "앞머리",
+          "backHair": "뒷머리",
+          "topwear": "상의",
+          "bottomwear": "치마/바지",
+          "headwear": "머리 장식",
+          "handwear": "소매",
+          "ears": "귀",
+          "tail": "꼬리",
+          "wings": "날개",
+          "neck": "목",
+          "neckwear": "목 장식",
+          "earwear": "귀걸이",
+          "legwear": "양말",
+          "footwear": "신발",
+          "objects": "들고 있는 물건",
+          "ornament": "장식",
+          "lock": "늘어진 가닥",
+          "piece": "조각"
+        },
+        "side": {
+          "left": "왼쪽",
+          "right": "오른쪽"
+        },
+        "inUse": "사용",
+        "notDrawn": "아직 안 그림",
+        "play": "재생"
       },
       "mood": {
         "calm": "차분함",
@@ -1210,20 +1261,30 @@
       },
       "make": {
         "moves": "표정",
-        "addOwn": "나만의 표정 추가"
+        "put": "그림 넣기",
+        "rule": {
+          "one": "캐릭터 한 명",
+          "front": "정면, 두 손이 보이게",
+          "plain": "상반신 또는 전신, 단색 배경"
+        },
+        "example": "예시 보기",
+        "own": "직접 추가",
+        "more": "{{count}}개 더",
+        "ownAdd": "추가",
+        "freeLite": "첫 라이트는 무료",
+        "metered": "보통 {{lo}}–{{hi}}, 쓴 만큼",
+        "go": "생성"
       },
-      "go": "생성 (사용한 만큼 결제)",
-      "metered": "보통 {{lo}}~{{hi}} 버섯코인이며, 사용한 만큼만 결제되고 나머지 보류분은 돌아와요",
+      "firstFree": "첫 번째는 무료예요",
       "charged": "{{count}} 버섯코인",
       "chargedHint": "실제 사용량에 맞춰 정산된 비용",
       "tier": {
         "label": "버전",
         "lite": "라이트",
         "full": "풀",
-        "liteNote": "고개가 평면적으로 돌아가고, 화면에 잘린 손은 그려 넣지 않아요",
-        "fullNote": "AI가 먼저 고개 돌리는 모습을 그리고 모든 레이어를 거기에 맞춰 보정해서, 고개가 입체적으로 돌아가요"
+        "liteWhat": "평면 고개 돌리기",
+        "fullWhat": "입체적인 고개 돌리기, 잘린 손도 그려 넣기"
       },
-      "liteIntro": "움직이는 캐릭터 만드는 중 (라이트, 약 {{count}}분)",
       "feedback": {
         "open": "문제 신고",
         "title": "이 움직이는 캐릭터의 문제 신고",
@@ -1246,7 +1307,109 @@
         "sent": "확인했어요, 감사합니다! 곧 살펴볼게요.",
         "failed": "전송하지 못했어요. 다시 시도해 주세요."
       },
-      "howTo": "카드에 넣는 방법"
+      "psd": {
+        "open": "PSD 내보내기",
+        "working": "레이어 내보내는 중…",
+        "failed": "레이어를 내보내지 못했어요"
+      },
+      "camera": {
+        "open": "카메라로 해보기",
+        "title": "내 얼굴로 움직이기",
+        "start": "카메라 켜기",
+        "stop": "카메라 끄기",
+        "calibrate": "정면 보기",
+        "background": "배경",
+        "popout": "새 창으로",
+        "bg": {
+          "clear": "투명",
+          "green": "그린",
+          "blue": "블루",
+          "magenta": "마젠타"
+        },
+        "state": {
+          "loading": "카메라를 켜는 중…",
+          "tracking": "얼굴을 따라가는 중",
+          "lost": "얼굴이 안 보여요"
+        },
+        "error": {
+          "unsupported": "이 브라우저에서는 여기서 카메라를 쓸 수 없어요",
+          "denied": "카메라 권한이 없어요",
+          "nocamera": "카메라를 찾지 못했어요",
+          "load": "얼굴 추적을 불러오지 못했어요"
+        }
+      },
+      "video": {
+        "open": "영상 내보내기",
+        "title": "영상 내보내기",
+        "act": "동작",
+        "idle": "대기",
+        "length": "길이",
+        "seconds": "{{count}}초",
+        "size": "크기",
+        "sizes": {
+          "square": "정사각형",
+          "portrait": "휴대폰 세로",
+          "landscape": "가로"
+        },
+        "background": "배경",
+        "bg": {
+          "clear": "투명",
+          "light": "밝게",
+          "dark": "어둡게",
+          "blush": "핑크",
+          "sky": "하늘",
+          "mint": "민트"
+        },
+        "markText": "Made with Yumina",
+        "export": "내보내기",
+        "working": "렌더링 중 {{percent}}%",
+        "done": "영상을 저장했어요",
+        "failed": "영상을 만들지 못했어요"
+      },
+      "live2d": {
+        "open": "VTube Studio용으로 내보내기",
+        "working": "Live2D 모델 만드는 중…",
+        "failed": "Live2D 모델을 만들지 못했어요",
+        "done": "다운로드됨 · Live2DModels에 압축 해제",
+        "where": "방법"
+      },
+      "voice": {
+        "title": "그녀의 목소리",
+        "open": "목소리",
+        "tab": {
+          "design": "AI 디자인",
+          "mine": "내 목소리",
+          "clone": "복제"
+        },
+        "withPlaza": "보이스 광장 포함",
+        "later": "나중에",
+        "swap": "바꾸기",
+        "remove": "이 목소리 빼기",
+        "listen": "듣기",
+        "unnamed": "그녀의 목소리",
+        "use": "이걸로",
+        "hers": "사용 중"
+      },
+      "step": {
+        "start": "레이어 분리",
+        "draw": "표정 그리기",
+        "finish": "조립",
+        "turn": "고개 돌리기",
+        "fit": "맞추기"
+      },
+      "making": "생성 중 · 약 {{count}}분",
+      "eyes": {
+        "title": "눈을 감고 있어요",
+        "body": "움직이는 캐릭터는 눈을 깜빡이고 당신을 바라봐야 해서, 먼저 뜬 눈이 필요해요. 눈만 바뀌고 나머지는 원래 그림 그대로예요.",
+        "wordsPh": "눈 모양 (선택, 예: 파란색, 처진 눈)",
+        "draw": "뜬 눈 그리기",
+        "drawing": "그리는 중, 30초쯤…",
+        "pick": "눈 고르기",
+        "again": "두 장 더 그리기",
+        "asDrawn": "사실 눈을 뜨고 있나요? 그대로 진행",
+        "own": "내 뜬 눈 그림 쓰기"
+      },
+      "yours": "내 캐릭터"
     },
     "live": {
       "waiting": "GPU를 기다리는 중이에요",
@@ -1346,7 +1509,7 @@
       "loras": "LoRA",
       "loraPrice": "개당 +2",
       "addLora": "Wan LoRA 추가",
-      "civitaiPlaceholder": "Wan LoRA의 Civitai 링크를 붙여넣으세요",
+      "civitaiPlaceholder": "Wan LoRA 링크를 붙여넣으세요",
       "civitaiImport": "가져오기",
       "loraHint": "Wan 2.2 / Wan Video LoRA만 사용할 수 있어요. 이미지용 SDXL LoRA는 영상에 넣을 수 없어요.",
       "howText": "텍스트만",
@@ -1665,7 +1828,16 @@
         "model": "모델",
         "heightM": "실제 높이",
         "detail": "디테일",
-        "motions": "모션"
+        "motions": "모션",
+        "turn": "각도",
+        "height": "높이",
+        "distance": "거리",
+        "effect": "이펙트",
+        "quality": "화질",
+        "length": "길이",
+        "size": "크기",
+        "count": "장수",
+        "tier": "방식"
       },
       "light": {
         "sunset": "석양",
@@ -1673,7 +1845,16 @@
         "studio": "스튜디오",
         "neon": "네온",
         "candle": "촛불",
-        "overcast": "흐림"
+        "overcast": "흐림",
+        "golden_hour": "골든 아워",
+        "blue_hour": "블루 아워",
+        "moonlight": "달빛",
+        "natural": "자연광",
+        "candlelight": "촛불",
+        "dramatic": "드라마틱",
+        "soft": "부드러운 빛",
+        "backlight": "역광",
+        "rim_light": "림 라이트"
       },
       "mask": {
         "brush": "브러시",
@@ -1783,6 +1964,15 @@
           "name": "조명 변경",
           "desc": "새로운 조명."
         },
+        "image-set": {
+          "name": "세트 차분",
+          "desc": "한 캐릭터를 한 번에 세트로.",
+          "placeholder": "각 장의 내용. 예: 기쁨, 화남, 수줍음, 울음, 놀람, 의기양양 6가지 표정"
+        },
+        "angles": {
+          "name": "앵글 바꾸기",
+          "desc": "같은 그림을 다른 각도에서 봐요."
+        },
         "lipsync": {
           "name": "립싱크",
           "desc": "캐릭터가 대사를 말하게 해요."
@@ -1857,6 +2047,10 @@
           "name": "모션 전송",
           "desc": "캐릭터가 참고 영상처럼 움직여요.",
           "placeholder": "추가로 입력할 내용 (선택)"
+        },
+        "effect": {
+          "name": "이펙트",
+          "desc": "그림 한 장으로 이펙트 영상."
         }
       },
       "running": "처리 중 · 약 {{seconds}}초",
@@ -1912,6 +2106,46 @@
         "vi": "베트남어",
         "hi": "힌디어",
         "tr": "튀르키예어"
+      },
+      "angles": {
+        "turn": {
+          "front": "정면",
+          "left-45": "왼쪽 45°",
+          "right-45": "오른쪽 45°",
+          "left-90": "왼쪽 측면",
+          "right-90": "오른쪽 측면",
+          "back": "뒷모습"
+        },
+        "height": {
+          "low": "로우 앵글",
+          "eye": "눈높이",
+          "high": "하이 앵글",
+          "top": "바로 위"
+        },
+        "distance": {
+          "wide": "원경",
+          "medium": "중경",
+          "close": "근경"
+        },
+        "size": {
+          "standard": "표준",
+          "high": "고화질"
+        }
+      },
+      "setCount": "{{count}}장",
+      "setTier": {
+        "plain": {
+          "name": "기본",
+          "hint": "원본 그림을 그대로 고쳐요, 구도 유지, 약 1분"
+        },
+        "clear": {
+          "name": "더 선명하게",
+          "hint": "디테일이 더 선명해요, 구도 유지, 약 1분"
+        },
+        "reframe": {
+          "name": "구도 바꾸기",
+          "hint": "세트 전체 구도를 함께 바꿔요(예: 모두 전신), 약 6분"
+        }
       }
     },
     "quick": {
@@ -1981,7 +2215,7 @@
         },
         "expressions": {
           "name": "표정 풀세트",
-          "prompt": "같은 캐릭터의 표정 시트, 3×3 격자: 기쁨, 분노, 슬픔, 놀람, 수줍음, 평온, 의기양양, 울음, 졸림. 같은 의상, 단색 배경"
+          "prompt": "같은 캐릭터의 표정 시트: 크기가 같은 3×3 아홉 칸, 칸 사이는 얇은 흰 선. 왼쪽에서 오른쪽, 위에서 아래로: 기쁨, 분노, 슬픔, 놀람, 수줍음, 평온, 의기양양, 울음, 졸림. 같은 의상, 모든 칸이 같은 어깨 위 구도, 단색 배경, 글자나 라벨 없이"
         },
         "canvas": {
           "name": "새 빈 캔버스"
@@ -2119,9 +2353,21 @@
             "name": "확장",
             "desc": "그림을 바깥으로 넓혀요"
           },
+          "angles": {
+            "name": "앵글 바꾸기",
+            "desc": "같은 그림을 다른 각도에서 봐요."
+          },
+          "image-set": {
+            "name": "세트 차분",
+            "desc": "한 캐릭터를 한 번에 세트로."
+          },
           "sfx": {
             "name": "효과음",
             "desc": "문장 하나로 소리를 만들어요"
+          },
+          "effects": {
+            "name": "이펙트",
+            "desc": "그림 한 장으로 이펙트 영상."
           }
         },
         "whose": "어떤 캐릭터용인가요?",
@@ -2153,7 +2399,10 @@
             "clone": "10초 녹음으로 그녀만의 목소리를 만들어요",
             "lipsync": "영상 속 그녀에게 대사를 입혀요",
             "remove-bg": "한 번에 캐릭터만 누끼 따기",
-            "expand": "그림을 바깥으로 확장하기"
+            "expand": "그림을 바깥으로 확장하기",
+            "angles": "같은 그림을 다른 각도에서",
+            "effects": "그림 한 장이 이펙트 영상으로",
+            "image-set": "한 캐릭터를 한 번에 세트로"
           }
         },
         "live": {
@@ -2168,7 +2417,8 @@
         "voice": "캐릭터 목소리로 저장",
         "say": "말하게 하기",
         "extend": "늘리기",
-        "join": "하나로 잇기"
+        "join": "하나로 잇기",
+        "effect": "다른 이펙트"
       },
       "card": {
         "search": "내 카드 검색",
@@ -2178,7 +2428,12 @@
         "open": "열기",
         "landed": "“{{name}}” · {{slot}}에 추가됨",
         "landedHere": "추가됨 · {{slot}}",
-        "look": "보러 가기"
+        "look": "보러 가기",
+        "hasVoice": "\"{{name}}\"에게 이미 목소리가 있어요",
+        "keepVoice": "그대로 두기",
+        "useHerVoice": "그녀의 목소리로",
+        "newName": "그녀의 이름",
+        "create": "만들기"
       },
       "char": {
         "unnamed": "이름 없는 캐릭터",
@@ -2243,10 +2498,6 @@
         "try": "한 줄 들어보기",
         "tryPh": "대사를 입력하고 Enter를 누르세요",
         "say": "읽기",
-        "toCharacter": "캐릭터에게 주기",
-        "noCharacters": "아직 캐릭터가 없어요",
-        "given": "@{{name}}에게 적용했어요",
-        "copyName": "@이름 복사",
         "copied": "복사됨",
         "rename": "이름 바꾸기",
         "delete": "삭제",
@@ -2296,7 +2547,10 @@
         "lastFrame": "마지막 프레임",
         "characterRefs": "캐릭터 참고",
         "referenceVideo": "참고 영상",
-        "camera": "카메라"
+        "camera": "카메라",
+        "look": "룩",
+        "effect": "이펙트",
+        "quality": "화질"
       },
       "newKind": {
         "character": "새 캐릭터",
@@ -2354,7 +2608,9 @@
           "bgm": "음악",
           "ambient": "환경음",
           "sfx": "효과음"
-        }
+        },
+        "liveNew": "새 캐릭터 \"{{name}}\"",
+        "liveNewAsk": "새 캐릭터"
       },
       "download": "다운로드",
       "hide": "삭제",
@@ -2456,9 +2712,9 @@
           "community": "커뮤니티",
           "link": "가져오기"
         },
-        "noMine": "아직 LoRA가 없어요. 커뮤니티에서 고르거나 Civitai 링크를 붙여넣어 보세요",
+        "noMine": "아직 LoRA가 없어요. 커뮤니티에서 고르거나 LoRA 링크를 붙여넣으세요",
         "noCommunity": "커뮤니티에 아직 LoRA가 없어요",
-        "linkHint": "Civitai 모델 링크를 붙여넣어 주세요. 다운로드와 동기화에 몇 분 걸려요",
+        "linkHint": "LoRA 링크를 붙여넣으세요. 다운로드와 동기화에 몇 분 걸려요",
         "size": "크기",
         "advanced": "고급",
         "weight": "가중치",
@@ -2485,7 +2741,25 @@
         "orbit": "회전",
         "follow": "따라가기",
         "pan": "팬",
-        "static": "고정"
+        "static": "고정",
+        "zoom-in": "렌즈 줌 인",
+        "zoom-out": "렌즈 줌 아웃",
+        "crash-zoom": "크래시 줌",
+        "dolly-zoom": "돌리 줌",
+        "whip-pan": "휩 팬",
+        "tilt-up": "틸트 업",
+        "tilt-down": "틸트 다운",
+        "truck-left": "왼쪽 트럭",
+        "truck-right": "오른쪽 트럭",
+        "crane-up": "크레인 업",
+        "crane-down": "크레인 다운",
+        "aerial-pullback": "항공 풀백",
+        "drone-orbit": "드론 오빗",
+        "handheld": "핸드헬드",
+        "pov": "1인칭 시점",
+        "snorricam": "스노리캠",
+        "rack-focus": "포커스 이동",
+        "bullet-time": "불릿 타임"
       },
       "topUp": "충전하기",
       "join": {
@@ -2935,7 +3209,7 @@
         "confirmDelete": "“{{name}}”을(를) 삭제할까요? 이 LoRA를 사용하는 카드는 LoRA 없이 이미지를 그려요.",
         "confirmRemove": "“{{name}}”을(를) 내 LoRA에서 제거할까요?",
         "attach": "캐릭터에 사용",
-        "draw": "이걸로 그리기",
+        "draw": "이걸로 한 장 그리기",
         "remove": "제거",
         "pickShots": "학습 이미지가 준비됐어요. 골라 보세요",
         "openTraining": "열기",
@@ -2954,6 +3228,181 @@
         "before": "LoRA 미사용",
         "after": "LoRA 사용",
         "emptyLine": "LoRA가 없으면 같은 캐릭터도 그림마다 다르게 보이지만, LoRA를 쓰면 늘 같은 모습으로 그려져요."
+      },
+      "ask": {
+        "placeholder": "만들고 싶은 걸 말해 주세요",
+        "attach": "그림이나 오디오 추가",
+        "go": "계속",
+        "fileKind": "여기에는 그림과 오디오만 추가할 수 있어요",
+        "uploadFailed": "파일을 추가하지 못했어요. 다시 시도해 주세요.",
+        "need3dPicture": "3D 모델은 그림으로 만들어요. 그림을 하나 추가해 주세요.",
+        "auto": "자동",
+        "kindLabel": "만들 것: {{kind}}",
+        "other": "다른 것",
+        "q": {
+          "image_video": "그림인가요, 영상인가요?",
+          "image_model3d": "그림인가요, 3D 모델인가요?",
+          "video_audio": "영상인가요, 오디오인가요?",
+          "image_audio": "그림인가요, 오디오인가요?",
+          "other": "무엇을 만들까요?"
+        },
+        "pick": {
+          "image": "그림",
+          "video": "영상",
+          "audio": "오디오",
+          "model3d": "3D 모델"
+        }
+      },
+      "look": {
+        "clear": "지우기",
+        "panel": {
+          "film": "영화",
+          "camera": "카메라",
+          "light": "조명",
+          "color": "색감"
+        },
+        "key": {
+          "genre": "장르",
+          "era": "시대",
+          "body": "바디",
+          "lens": "렌즈",
+          "focal": "초점거리",
+          "aperture": "조리개",
+          "lighting": "조명",
+          "palette": "색조"
+        },
+        "option": {
+          "genre": {
+            "drama": "드라마",
+            "noir": "누아르",
+            "comedy": "코미디",
+            "horror": "공포",
+            "action": "액션",
+            "epic": "서사극",
+            "scifi": "SF",
+            "western": "서부극",
+            "romance": "로맨스",
+            "anime": "애니메이션 영화"
+          },
+          "era": {
+            "1920s": "1920년대",
+            "1950s": "1950년대",
+            "1970s": "1970년대",
+            "1980s": "1980년대",
+            "1990s": "1990년대",
+            "present": "현대",
+            "future": "근미래"
+          },
+          "body": {
+            "digital8k": "8K 디지털",
+            "fullframe": "풀프레임 디지털",
+            "film70": "70mm 필름",
+            "film16": "16mm 필름",
+            "vhs": "VHS 캠코더",
+            "phone": "스마트폰"
+          },
+          "lens": {
+            "anamorphic": "아나모픽",
+            "vintage": "빈티지",
+            "halation": "할레이션",
+            "sharp": "선명한",
+            "swirl": "회오리 보케",
+            "tiltshift": "틸트시프트",
+            "macro": "매크로"
+          },
+          "focal": {
+            "14mm": "14 mm",
+            "24mm": "24 mm",
+            "35mm": "35 mm",
+            "50mm": "50 mm",
+            "85mm": "85 mm"
+          },
+          "aperture": {
+            "f1.4": "f/1.4 얕은 심도",
+            "f4": "f/4 보통",
+            "f11": "f/11 깊은 심도"
+          },
+          "lighting": {
+            "window": "창가 빛",
+            "golden": "골든아워",
+            "backlight": "역광",
+            "silhouette": "실루엣",
+            "lowkey": "로우키",
+            "overhead": "탑 라이트",
+            "practical": "실내 조명",
+            "neon": "네온",
+            "moonlight": "달빛"
+          },
+          "palette": {
+            "tealorange": "틸 & 오렌지",
+            "bleach": "블리치 바이패스",
+            "amber": "앰버",
+            "cold": "차가운 블루",
+            "emerald": "에메랄드 & 골드",
+            "pastel": "파스텔",
+            "neon": "네온 나이트",
+            "faded": "바랜 필름",
+            "mono": "흑백",
+            "sepia": "세피아",
+            "crimson": "크림슨"
+          }
+        }
+      },
+      "effect": {
+        "none": "없음",
+        "all": "전체 {{count}}",
+        "category": {
+          "transform": "변신",
+          "toy": "장난감·피규어",
+          "action": "액션",
+          "fun": "웃긴",
+          "camera": "카메라"
+        },
+        "item": {
+          "holy-wings": "성스러운 날개",
+          "thunder-god": "천둥의 신",
+          "dragon": "드래곤 소환",
+          "liquid-metal": "액체 금속",
+          "robot": "로봇 변신",
+          "mermaid": "인어 변신",
+          "werewolf": "늑대인간",
+          "skeleton": "해골 파트너",
+          "succubus": "서큐버스 소환",
+          "long-hair": "긴 머리 마법",
+          "muscle": "근육 폭발",
+          "hero": "게임 영웅 카드",
+          "beast": "신수 소환",
+          "dust": "먼지가 되어",
+          "street-art": "캐리커처 스케치",
+          "figurine": "피규어",
+          "squeeze-toy": "말랑이 장난감",
+          "perler": "비즈 키링",
+          "pixel-world": "픽셀 블록",
+          "mini-makeover": "미니 샴푸",
+          "wonderpop": "서프라이즈 에그",
+          "sticker-chef": "스티커 셰프",
+          "kiss-me": "손키스",
+          "fly": "날아오르기",
+          "beam-up": "빛에 빨려가기",
+          "leggy-run": "롱다리 달리기",
+          "subject-3": "과목3 댄스",
+          "suit-swagger": "수트 등장",
+          "bicep": "이두 자랑",
+          "abs": "복근 만지기",
+          "tearful-gunman": "눈물의 총구",
+          "hug": "포옹",
+          "punch-face": "얼굴 펀치",
+          "arrested": "체포",
+          "boom": "뒤에서 폭발",
+          "huge-cutie": "거인 변신",
+          "shark": "상어 습격",
+          "i-quit": "나 퇴사함",
+          "cheat-day": "몰래 먹다 걸림",
+          "earth-zoom": "우주에서 줌인",
+          "dolly-zoom": "돌리 줌",
+          "eye-zoom": "눈동자 줌",
+          "smell-lens": "렌즈에 가까이"
+        }
       }
     },
     "loraTrain": {
@@ -3020,6 +3469,60 @@
       "fromMine": "내 이미지에서 선택",
       "uploadOne": "업로드",
       "change": "변경"
+    },
+    "spot": {
+      "describe": "설명해 주세요",
+      "more": "옵션 더 보기",
+      "again": "다시 시도",
+      "use": {
+        "cover": "표지로 사용",
+        "scene": "장면 이미지에 추가",
+        "sceneReplace": "이 그림 사용",
+        "background": "배경으로 사용",
+        "portrait": "초상으로 사용",
+        "board": "보드에 놓기"
+      },
+      "chip": {
+        "place": "장소",
+        "closeUp": "클로즈업",
+        "night": "밤",
+        "indoors": "실내",
+        "dim": "부드럽고 어둑하게",
+        "fullBody": "전신",
+        "smiling": "웃는 모습"
+      }
+    },
+    "assistant": {
+      "make": "만들기",
+      "makePrice": "만들기, 머쉬 {{count}}개",
+      "notNow": "나중에",
+      "editWords": "문구 수정",
+      "making": "만드는 중",
+      "stillMaking": "아직 만드는 중이에요. 여기에 나타날 거예요.",
+      "elsewhere": "다른 곳에 사용",
+      "copyRef": "참조 복사",
+      "notMade": "만들지 못함",
+      "refunded": "머쉬를 돌려드렸어요.",
+      "refundedAmount": "머쉬 {{amount}}개를 돌려드렸어요.",
+      "notCharged": "청구된 금액이 없어요.",
+      "play": "재생",
+      "pause": "일시정지",
+      "seek": "위치",
+      "recent": "최근 그림",
+      "use": {
+        "portraitOf": "{{name}}의 초상으로 사용",
+        "movingPortrait": "움직이는 초상으로 사용",
+        "movingPortraitOf": "{{name}}의 움직이는 초상으로 사용",
+        "bgm": "음악으로 추가",
+        "ambient": "배경음으로 추가",
+        "sfx": "효과음으로 추가"
+      },
+      "placed": "배치됨"
+    },
+    "moreLimit": {
+      "title": "계속 생성할까요?",
+      "body": "이번 한 시간 동안 많이 생성했어요. 계속할까요? 매번 평소처럼 머쉬가 차감돼요.",
+      "confirm": "계속"
     }
   },
   "media": {

@@ -114,7 +114,7 @@ export function RecentlyPlayed() {
         <button
           type="button"
           onClick={() => useUiStore.getState().openSessionManager()}
-          className="text-xs font-semibold text-gold/70 transition-colors hover:text-gold"
+          className="relative after:absolute after:inset-x-0 after:content-[''] after:-inset-y-4 text-xs font-semibold text-gold/70 transition-colors hover:text-gold"
         >
           {t("overview.manageSessions")}
         </button>

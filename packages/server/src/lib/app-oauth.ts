@@ -17,13 +17,21 @@ export const AI_CHAT_SCOPE = "ai:chat";
 export const WALLET_READ_SCOPE = "wallet:read";
 /** Read and claim the player's daily and weekly quests. */
 export const QUESTS_SCOPE = "quests";
+/** List the published cards made for the app's game. */
+export const CARDS_READ_SCOPE = "cards:read";
 
 /**
- * Scopes only a first-party app may hold: one Yumina registered itself (a row
- * seeded by SQL with `metadata.firstParty`, see scripts/2026-10-21-oauth-apps.sql).
+ * Scopes only an app Yumina knows may hold: a first-party app (a row seeded by
+ * SQL with `metadata.firstParty`, see scripts/2026-10-21-oauth-apps.sql) or a
+ * developer app (routes/developer-apps.ts, which writes the row's scopes).
  * Open (dynamic) client registration can never ask for these.
  */
-export const FIRST_PARTY_APP_SCOPES = [AI_CHAT_SCOPE, WALLET_READ_SCOPE, QUESTS_SCOPE] as const;
+export const FIRST_PARTY_APP_SCOPES = [AI_CHAT_SCOPE, WALLET_READ_SCOPE, QUESTS_SCOPE, CARDS_READ_SCOPE] as const;
+
+/** What a developer app may ask for: no quests (those stay Yumina's own apps'). */
+/** The Mod Workshop and every mod it makes (scripts/2026-10-26-workshop-client.sql): first-party, manifest sent per turn. */
+export const WORKSHOP_CLIENT_ID = "yumina-workshop";
+export const DEVELOPER_APP_SCOPES = ["openid", "profile", "offline_access", AI_CHAT_SCOPE, WALLET_READ_SCOPE, CARDS_READ_SCOPE];
 
 /** What any client may register with through open registration (the card MCP). */
 export const DYNAMIC_CLIENT_SCOPES = ["openid", "profile", "offline_access", MCP_SCOPE];

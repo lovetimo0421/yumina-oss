@@ -183,7 +183,7 @@ export function notifySubmissionWithdrawn(args: { worldId: string; creatorId: st
 export const OWNER_ONLY_WORLD_FIELDS = [
   "language", "visibility", "targetAudience", "ageRating", "isNsfw", "blurCover", "languageGroupId",
   "allowEdit", "allowCustomApi", "allowReviews", "allowSessionSharing", "allowCommunityCitations",
-  "allowLiveCanon", "allowLiveCanonAdditions",
+  "allowLiveCanon", "allowLiveCanonAdditions", "allowLiveCanonAllState",
 ] as const;
 
 /**

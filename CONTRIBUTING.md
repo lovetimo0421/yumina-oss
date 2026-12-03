@@ -133,8 +133,9 @@ service, you must offer the whole corresponding source to the people who use it.
 at yumina.io runs this code plus proprietary modules (billing, hub, moderation). If you contribute a
 change to a core file under AGPL alone, that change would bind the hosted deployment to publish the
 proprietary modules too. The CLA gives the company the right to also use your contribution under
-other terms in the hosted build. You keep your copyright. The public repo stays AGPL. Nothing in the
-CLA lets us take the open-source edition closed.
+other terms in the hosted build. You keep your copyright. The public repo stays AGPL, except the
+engine in `packages/engine`, which is Apache-2.0 so that games can bundle it. Nothing in the CLA lets
+us take the open-source edition closed.
 
 ## Reporting bugs
 

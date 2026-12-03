@@ -1,0 +1,481 @@
+{
+  "title": "Desarrolladores",
+  "viewOnMods": "Verlo en Mods de juegos",
+  "docs": "Documentación para desarrolladores",
+  "docsUrl": "https://docs.yumina.io/developers/",
+  "docsManifestUrl": "https://docs.yumina.io/developers/concepts",
+  "loading": "Cargando…",
+  "cancel": "Cancelar",
+  "save": "Guardar",
+  "saved": "Guardado",
+  "copy": "Copiar",
+  "kind": {
+    "game": "Mi propio juego",
+    "mod": "Un mod para el juego de otra persona"
+  },
+  "kindHelp": {
+    "game": "Tú haces este juego y puedes cambiar su código.",
+    "mod": "Un mod para un juego ya publicado: BepInEx, SMAPI, MelonLoader, etc."
+  },
+  "fields": {
+    "kind": "Esto es",
+    "name": "Nombre que ven los jugadores",
+    "namePlaceholder": "p. ej. Valle Lunar",
+    "namePlaceholderMod": "p. ej. Stardew · Los aldeanos te responden",
+    "description": "Descripción para jugadores",
+    "descriptionPlaceholder": "Se muestra en la página del juego: qué es, dónde aparecen los personajes y qué pueden hacer.",
+    "homepage": "Página de la tienda o sitio web",
+    "homepageMod": "Página del mod (Nexus, Workshop, GitHub…)",
+    "gameId": "ID del juego",
+    "gameIdPlaceholder": "Enlace de la tienda de Steam, App ID o un nombre corto como mi-juego",
+    "gameIdHelp": "Qué juego es: los autores de tarjetas lo usan para crear personajes. Puedes dejarlo ahora y ponerlo luego en el manifiesto.",
+    "gameIdBad": "Pega un enlace de la tienda de Steam o un App ID, o usa solo minúsculas, números y guiones.",
+    "nameShort": "Al menos 2 caracteres.",
+    "gameIdOk": "los personajes usarán este ID",
+    "gameIdTwin": "Ya registraste este juego como «{{name}}». No pasa nada (un juego puede tener varios mods) y los personajes escritos para este ID funcionan en todos."
+  },
+  "status": {
+    "development": "En desarrollo",
+    "in_review": "En revisión",
+    "live": "Publicado",
+    "suspended": "Suspendido"
+  },
+  "statusHelp": {
+    "development": "Solo tú y tus testers pueden iniciar sesión, cada uno con sus propios mushies. Completa los pasos de abajo y luego envíalo a revisión.",
+    "in_review": "Yumina está revisando lo que los personajes pueden hacer en tu juego. Mientras tanto, tú y tus testers podéis seguir usándolo. El resultado aparecerá aquí.",
+    "live": "Cualquier jugador de Yumina puede iniciar sesión en tu juego. Los cambios del manifiesto o del nombre llegan a los jugadores cuando los envías y se aprueban.",
+    "suspended": "Yumina suspendió este juego; los jugadores no pueden usarlo hasta que se restablezca. Escríbenos si tienes dudas."
+  },
+  "actions": {
+    "submit": "Enviar a revisión",
+    "withdraw": "Retirar",
+    "delete": "Eliminar",
+    "deleteConfirm": "Al eliminarlo se cierra la sesión de todos los jugadores y este client_id queda retirado para siempre. ¿Eliminarlo?",
+    "submitUpdate": "Enviar a revisión",
+    "discard": "Descartar cambios"
+  },
+  "templates": {
+    "stardew": "Stardew Valley (kit de Yumina)",
+    "life": "Simulación de vida / granja",
+    "rpg": "RPG",
+    "story": "Novela visual / romance"
+  },
+  "testers": {
+    "title": "Testers",
+    "help": "Nombres de usuario de Yumina, separados por comas. Antes del lanzamiento solo tú y estas personas podéis iniciar sesión, y también pueden usar Probar.",
+    "placeholder": "Nombres de usuario de Yumina, p. ej. alice, bob",
+    "current": "Testers ahora:",
+    "none": "Aún no hay testers: solo tú puedes iniciar sesión.",
+    "unknown": "No hay ningún usuario de Yumina llamado {{names}}. Revisa cómo se escribe (nombre de usuario, no el visible)."
+  },
+  "credentials": {
+    "title": "Ajustes de inicio de sesión",
+    "help": "Las direcciones de inicio de sesión del SDK (en el ordenador del jugador y para escanear el QR) ya están registradas, así que casi nunca hace falta cambiar nada aquí. No hay clave secreta: tu juego puede llevar este client_id tal cual.",
+    "redirects": "URL de redirección adicionales",
+    "redirectsHelp": "Una por línea. Juegos web: tu propia página https. Apps de escritorio: otro puerto de http://127.0.0.1."
+  },
+  "code": {
+    "intro": "Elige tu motor y copia estas líneas. La primera vez que un jugador hable con un personaje, el SDK abre el navegador o muestra un código QR para que inicie sesión; después, cada frase es un turno.",
+    "docs": "Documentación completa",
+    "langs": {
+      "dotnet": "C# / Unity",
+      "javascript": "JavaScript",
+      "godot": "Godot",
+      "http": "HTTP",
+      "link": "Yumina Link"
+    },
+    "help": {
+      "dotnet": "Yumina.Games: .NET Standard 2.0, sin dependencias. Unity, Godot .NET, MonoGame y mods de BepInEx / MelonLoader / SMAPI.",
+      "javascript": "@yumina/games: juegos web, Electron y Node 18+, sin dependencias.",
+      "godot": "Copia addons/yumina en tu proyecto. GDScript puro; funciona tal cual en Godot 4.",
+      "http": "Cualquier otro lenguaje: inicio de sesión OAuth 2.1 estándar y un único endpoint para los turnos.",
+      "link": "Mods que solo pueden escribir archivos o llamar a localhost (Lua, Python, BG3 Script Extender…): los jugadores abren la pequeña app Yumina Link y el mod habla a través de ella."
+    },
+    "install": {
+      "dotnet": "Consigue el SDK: descarga Yumina.Games.dll (y para mods de Stardew Yumina.Games.Stardew.dll) desde /downloads/games-sdk/dotnet/ en este sitio, o tómalos del proyecto inicial. NuGet llegará después.",
+      "javascript": "Cómo conseguir el SDK: @yumina/games aún no está en npm. Hasta entonces, pide el paquete a Yumina.",
+      "godot": "Cómo conseguir el complemento: addons/yumina aún no está en la Asset Library. Hasta entonces, pide la carpeta a Yumina.",
+      "http": "No hay que instalar nada: sirve cualquier lenguaje que envíe peticiones HTTPS. La referencia completa está en la documentación.",
+      "link": "Cómo conseguir Yumina Link: aún no se ha publicado. Hasta entonces, pide a Yumina el programa para incluirlo con tu mod."
+    }
+  },
+  "try": {
+    "title": "Probar",
+    "character": "Personaje",
+    "mode": {
+      "quick": "Personaje rápido",
+      "json": "Tu tarjeta (JSON)",
+      "hub": "Publicada"
+    },
+    "name": "Nombre",
+    "personaDefault": "Vives en «{{game}}» y hablas con el jugador por primera vez. Decide quién eres y qué estás haciendo, y habla como esa persona.",
+    "hubPlaceholder": "ID de la tarjeta",
+    "hubHelp": "Lo que va después de /w/ en la dirección de la tarjeta. Un juego en desarrollo solo puede usar tus tarjetas y las de tus testers.",
+    "inputs": "Lo que el juego le cuenta ahora al personaje",
+    "usingDraft": "Se usa el manifiesto que estás editando, aún sin guardar.",
+    "usingSaved": "Se usa el manifiesto guardado.",
+    "editManifest": "Editar manifiesto",
+    "cost": "Los turnos se cobran como en un juego real, de tus propios mushies.",
+    "balance": "Saldo: {{balance}}.",
+    "reset": "Empezar de nuevo",
+    "empty": "Dile algo al personaje. Debajo de cada respuesta verás lo que devolvió y lo que le pidió al juego.",
+    "thinking": "Pensando…",
+    "placeholder": "Di algo como jugador",
+    "send": "Enviar",
+    "outputs": "Devolvió",
+    "action": "Pidió",
+    "applied": "El juego lo hizo",
+    "notApplied": "No se hizo",
+    "reported": "Se le dirá al personaje en el próximo turno",
+    "badManifest": "El manifiesto todavía no es JSON válido. Corrígelo en la pestaña Manifiesto.",
+    "nameDefault": "Vecino",
+    "jsonHelp": "Pega la tarjeta que tu juego construye en tiempo de ejecución (card.world). Cada entrada solo necesita content.",
+    "jsonDocsLink": "Cómo escribirla",
+    "jsonDocs": "https://docs.yumina.io/developers/cards",
+    "jsonBad": "La tarjeta todavía no es JSON válido.",
+    "turnRules": "allow y blocked de este turno (JSON, opcional)",
+    "turnRulesHelp": "Lo que tu juego enviaría en este turno: acciones permitidas (un objeto limita un parámetro) y por qué las demás no.",
+    "turnRulesBad": "El allow / blocked de este turno no es JSON válido.",
+    "yes": "Sí",
+    "no": "No",
+    "reportAs": "Responde como lo haría tu juego:",
+    "blockedExample": "el juego no lo permite ahora",
+    "turnRulesExample": "Insertar un ejemplo"
+  },
+  "note": {
+    "title": "Esta tarjeta es un personaje de {{game}}.",
+    "inputs": "En cada turno el juego le dice al personaje (úsalo en las entradas, p. ej. {{example}}):",
+    "actions": "El personaje puede pedirle al juego (no hace falta describirlo, Yumina se lo dice):",
+    "outputs": "El personaje le devuelve al juego:"
+  },
+  "settings": {
+    "liveName": "Cambiar el nombre de un juego publicado pasa por revisión: guárdalo aquí y envíalo desde Resumen. Hasta entonces los jugadores ven el nombre anterior.",
+    "danger": "Eliminar este juego",
+    "dangerHelp": "Los jugadores conectados se desconectan y este client_id deja de funcionar para siempre."
+  },
+  "mine": {
+    "subtitle": "Los juegos y mods que registraste. Abre uno para escribir su manifiesto, probar personajes en el navegador, copiar el código de integración y enviarlo a revisión."
+  },
+  "apps": {
+    "new": "Registrar un juego o mod",
+    "create": "Registrar",
+    "noManifest": "Sin manifiesto todavía"
+  },
+  "register": {
+    "title": "Registrar un juego o mod",
+    "note": "Empieza en desarrollo: solo tú y los testers que añadas pueden usarlo, cada uno con sus propios mushies. Puedes cambiar el nombre y la descripción más adelante.",
+    "full": "Tienes {{max}} juegos registrados, el máximo por cuenta. Borra uno que ya no uses (su página → Ajustes) para registrar otro."
+  },
+  "summary": {
+    "inputs": "El juego le cuenta al personaje",
+    "outputs": "El personaje devuelve",
+    "actions": "El personaje puede pedirle al juego",
+    "choices_one": "{{count}} sugerencia de respuesta para el jugador en cada turno",
+    "choices_other": "{{count}} sugerencias de respuesta para el jugador en cada turno",
+    "empty": "El manifiesto está vacío.",
+    "perConversation": "como máximo {{count}} por conversación",
+    "perPeriod": "como máximo {{count}} por periodo del juego"
+  },
+  "tabs": {
+    "overview": "Vista general",
+    "profile": "Perfil del juego",
+    "manifest": "Manifiesto",
+    "try": "Probar",
+    "log": "Registro de turnos",
+    "code": "Código",
+    "settings": "Ajustes"
+  },
+  "overview": {
+    "reviewNote": "Nota de la revisión",
+    "calls": "Turnos, últimos 30 días",
+    "players": "Jugadores, últimos 30 días",
+    "cost": "Setas gastadas por jugadores (30 días)",
+    "costHint": "De sus propios saldos, no del tuyo",
+    "cards": "Personajes para este juego",
+    "rejected": "La revisión lo devolvió",
+    "rejectedNext": "Corrige lo que pide la nota y vuelve a enviarlo desde los pasos de abajo.",
+    "submittedAt": "Enviado el {{date}}. El resultado aparecerá aquí.",
+    "updateReady": "Los jugadores aún no tienen tus últimos cambios",
+    "updateManifest": "Guardaste el manifiesto v{{version}}; los jugadores usan la v{{live}}.",
+    "updateName": "Nombre nuevo: {{name}}.",
+    "updateInReview": "La versión {{version}} está en revisión (enviada el {{date}}). Los jugadores siguen con la actual hasta que se apruebe.",
+    "updateRejected": "Esta actualización fue devuelta",
+    "updateRejectedNext": "Los jugadores siguen con la versión revisada. Cambia lo que pide la nota y vuelve a enviarlo, o descarta tus cambios.",
+    "discardConfirm": "¿Volver al manifiesto y al nombre que tienen ahora los jugadores? Se descartan tus cambios desde la última revisión (las versiones antiguas quedan en el historial)."
+  },
+  "steps": {
+    "manifest": {
+      "title": "Escribe el manifiesto",
+      "body": "Dile a Yumina qué le cuenta el juego al personaje en cada turno, qué debe devolver y qué puede pedirle al juego. Lo más rápido es partir de una plantilla.",
+      "cta": "Escribirlo"
+    },
+    "try": {
+      "title": "Pruébalo en el navegador",
+      "body": "Sin código: habla unos turnos con un personaje y comprueba que devuelve datos y pide acciones como dice tu manifiesto.",
+      "cta": "Probar"
+    },
+    "code": {
+      "title": "Conéctalo a tu juego",
+      "body": "Elige tu motor y copia unas líneas. Este paso se completa cuando un personaje responde desde tu propio juego (Probar no cuenta).",
+      "cta": "Ver código"
+    },
+    "review": {
+      "title": "Enviar a revisión",
+      "body": "Comprobamos que lo que los personajes pueden hacer en tu juego sea razonable. Una vez aprobado, cualquier jugador puede usarlo y tu juego aparece en Mods de juegos.",
+      "cta": "Enviar"
+    },
+    "live": {
+      "title": "Publicado",
+      "body": "Se publica en cuanto la revisión lo aprueba.",
+      "cta": "—"
+    }
+  },
+  "usage": {
+    "title": "Turnos por día, últimos 30 días",
+    "peak": "Día con más turnos: {{count}}"
+  },
+  "profile": {
+    "intro": "Lo que ven los jugadores en Mods de juegos: tu nombre, la descripción y el botón de descarga en la página del juego.",
+    "description": "Descripción para los jugadores",
+    "homepageHint": "Adónde lleva el botón Conseguir de la página del juego.",
+    "cover": "Imagen de portada",
+    "coverSteam": "Es un juego de Steam, así que se usa automáticamente el arte de su página en Steam.",
+    "coverHint": "Un enlace https a una imagen ancha (unos 460:215, como la cabecera de Steam). Déjalo vacío para usar arte hecho con el nombre del juego.",
+    "preview": "Cómo se ve en Mods de juegos",
+    "noDescription": "Todavía no hay descripción.",
+    "pendingName": "Los jugadores aún ven «{{name}}». Envía el nombre nuevo a revisión desde Resumen.",
+    "previewPending": "En Mods de juegos cuando se apruebe el nombre nuevo"
+  },
+  "manifest": {
+    "title": "Manifiesto",
+    "help": "El manifiesto es el acuerdo entre tu juego y sus personajes: qué le cuenta el juego al personaje en cada turno, qué devuelve el personaje y qué puede pedirle al juego y con qué frecuencia. Yumina comprueba cada acción con el manifiesto; tu juego sigue decidiendo lo que pasa de verdad.",
+    "liveNote": "Este juego está publicado: los jugadores usan la versión que se revisó. Si guardas una versión nueva, solo la verán tú y tus testers hasta que la vuelvas a enviar a revisión.",
+    "templates": "Empezar con una plantilla…",
+    "replaceConfirm": "¿Reemplazar el manifiesto actual con esta plantilla? Se perderán los cambios sin guardar.",
+    "mode": {
+      "form": "Formulario",
+      "json": "JSON"
+    },
+    "preview": "Lo que ven los autores de tarjetas",
+    "previewHelp": "Esto es lo que ve quien escribe personajes en la página del juego y en Studio, así que escribe descripciones claras.",
+    "docs": "Cómo funcionan los manifiestos",
+    "unsaved": "Cambios sin guardar",
+    "version": "Guardado · versión {{version}}",
+    "none": "Sin guardar todavía",
+    "tryIt": "Probar",
+    "save": "Guardar como versión nueva",
+    "fix_one": "Hay {{count}} cosa por corregir, marcada en rojo.",
+    "fix_other": "Hay {{count}} cosas por corregir, marcadas en rojo.",
+    "startTitle": "Empieza por un tipo de juego",
+    "startBody": "Elige el más parecido y cámbialo para tu juego. El ID y el nombre de tu juego no cambian."
+  },
+  "form": {
+    "game": "Juego",
+    "gameHint": "Para qué juego es este manifiesto. Los autores de tarjetas vinculan sus tarjetas a tu juego con este ID.",
+    "gameId": "ID del juego",
+    "gameIdHint": "Juegos de Steam: steam: y el número de la página de la tienda (o pega el enlace de la tienda). Otros: un nombre corto en minúsculas.",
+    "gameName": "Nombre del juego",
+    "rules": "Lo que sabe cada personaje",
+    "rulesHint": "El mundo, el tono, lo largas que son las respuestas. Todos los personajes leen esto antes de hablar.",
+    "inputsHint": "Antes de cada turno el juego le manda esto al personaje: la afinidad, la estación, lo que lleva el jugador en la mano.",
+    "outputsHint": "Números que el personaje devuelve en cada turno, como cuánto le afectó esta frase. Pon un rango y lo que quede fuera se ajusta al límite.",
+    "actionsHint": "Lo que el personaje puede pedirle al juego. Yumina comprueba los parámetros y cuántas veces; tu juego decide si ocurre.",
+    "type": "Tipo",
+    "types": {
+      "number": "Número",
+      "string": "Texto",
+      "boolean": "Sí/No",
+      "json": "JSON"
+    },
+    "example": "Ejemplo",
+    "description": "Descripción",
+    "inputDescription": "Qué es y su rango",
+    "outputDescription": "Cómo lo decide el personaje",
+    "actionDescription": "Cuándo debe hacerlo el personaje",
+    "addInput": "Añadir",
+    "addOutput": "Añadir",
+    "addAction": "Añadir una acción",
+    "min": "Mín.",
+    "max": "Máx.",
+    "perConversation": "Máx. por conversación",
+    "perPeriod": "Máx. por periodo del juego",
+    "params": "Parámetros",
+    "paramName": "Nombre",
+    "enum": "Valores permitidos, separados por comas (vacío: cualquier texto)",
+    "addParam": "Añadir un parámetro",
+    "remove": "Quitar",
+    "choices": "Sugerencias de respuesta",
+    "choicesHint": "Cuántas respuestas puede tocar el jugador en cada turno. 0 para ninguna.",
+    "issues": {
+      "id": "Usa minúsculas, números y _, empezando por una letra (40 como máximo).",
+      "empty": "No puede estar vacío.",
+      "duplicate": "Este id está repetido o es reservado.",
+      "gameId": "Usa steam:<número> o un nombre corto en minúsculas."
+    },
+    "id": "ID (en el código)",
+    "exampleLabel": "Valor de ejemplo",
+    "limitsHint": "Vacío significa sin límite. Un «periodo del juego» es lo que tu juego envía como period: un día, un mes, una partida.",
+    "paramsHint": "Lo que el personaje rellena al pedirlo, p. ej. qué objeto. Para texto, pon los valores permitidos separados por comas, o déjalo vacío para cualquiera.",
+    "when": "Cuándo está disponible",
+    "whenHint": "Condiciones sobre tus entradas que Yumina comprueba en cada turno. Si una falla, el personaje recibe el motivo y lo rechaza con sus propias palabras; tu código no tiene que comprobarlo.",
+    "whenInput": "Entrada",
+    "whenOp": "Condición",
+    "whenValue": "Valor",
+    "whenReason": "Lo que se le dice al personaje si falla (opcional)",
+    "addWhen": "Añadir condición",
+    "whenOps": {
+      "min": "al menos",
+      "max": "como máximo",
+      "is": "es",
+      "in": "es uno de"
+    },
+    "onlyWhenAsked": "Solo cuando el jugador lo pide"
+  },
+  "landing": {
+    "title": "Personajes en tu juego que responden a lo que escriban los jugadores.",
+    "lede": "Yumina lleva a los personajes: recuerdan lo que pasó en esa partida, ven lo que ocurre en el juego y pueden pedirle cosas al juego. Los jugadores inician sesión con su propia cuenta de Yumina y pagan ellos la IA.",
+    "cta": "Registra tu juego",
+    "free": "Integrarlo es gratis. Sin cuota mensual y sin factura de IA para ti.",
+    "props": {
+      "cost": {
+        "title": "Tú no pagas la IA",
+        "body": "Los jugadores entran con su cuenta de Yumina y cada línea se paga con sus mushies, o con su propia clave de IA si la configuraron. No hay clave que esconder en tu build ni factura que vigilar."
+      },
+      "memory": {
+        "title": "La memoria va con la partida guardada",
+        "body": "Cada turno devuelve un ID de memoria que guardas en la partida. Si cargas una partida anterior, los personajes solo recuerdan esa línea temporal."
+      },
+      "community": {
+        "title": "La comunidad escribe personajes",
+        "body": "Una vez publicado, tu juego aparece en Mods de juegos, los creadores de Yumina pueden escribir personajes para él y tu juego los lista con una sola llamada."
+      }
+    },
+    "how": {
+      "title": "Cómo funciona un turno",
+      "game": "Tu juego",
+      "sends": "envía",
+      "y1": "Construye el personaje a partir de tu manifiesto (lo que tu juego y sus personajes acordaron)",
+      "y2": "Trae la memoria de esta partida",
+      "y3": "Comprueba lo que el personaje quiere hacer",
+      "returns": "devuelve",
+      "back": "De vuelta a tu juego",
+      "note": "Las acciones son propuestas: Yumina las comprueba con tus reglas (rangos de parámetros, cuántas veces al día) y tu juego decide si entrega algo."
+    },
+    "engines": {
+      "title": "Funciona con cualquier motor",
+      "unity": "Unity · C#",
+      "godot": "Godot",
+      "mods": "BepInEx · SMAPI · MelonLoader",
+      "js": "Web · Electron · Node",
+      "http": "Cualquier lenguaje · HTTP",
+      "link": "Mods que solo escriben archivos · Yumina Link",
+      "note": "En PC, los jugadores inician sesión en el navegador con un clic; en Steam Deck, consolas o juegos a pantalla completa, escanean un código QR con el móvil."
+    },
+    "live": "Juegos que ya lo usan",
+    "allMods": "Todos →",
+    "final": {
+      "title": "Pruébalo en el navegador antes de escribir código",
+      "body": "Nada más registrarte puedes escribir el manifiesto y hablar con los personajes; cuando te guste lo que ves, lo conectas al juego. En desarrollo solo tú y tus testers pueden usarlo."
+    },
+    "mock": {
+      "player": "¡Buenos días! ¿Tienes algo caliente? Llevo despierto desde las cuatro.",
+      "name": "Mira · puesto de té del pueblo",
+      "line": "¿A las cuatro? Se te nota. …Toma, té caliente. Bébetelo antes de que la niebla lo enfríe.",
+      "c1": "Gracias, Mira",
+      "c2": "¿Tú también madrugas?",
+      "c3": "¿Escribes los días de niebla?"
+    }
+  },
+  "engagement": {
+    "conversations": "Conversaciones",
+    "conversationsHint": "Cada vez que alguien empieza a hablar",
+    "turns": "Turnos por conversación",
+    "turnsHint_one": "Mediana: {{count}} turno",
+    "turnsHint_many": "Mediana: {{count}} turnos",
+    "turnsHint_other": "Mediana: {{count}} turnos",
+    "length": "Duración de una conversación",
+    "minutes_one": "{{count}} min",
+    "minutes_many": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "underMinute": "Menos de un minuto",
+    "lengthHint": "Mediana, de la primera a la última línea",
+    "returning": "Jugadores que vuelven",
+    "returningHint": "Volvieron otro día: {{share}}%",
+    "characters": "Personajes del juego más buscados",
+    "cards": "Personajes de Yumina más jugados",
+    "cardGone": "Ya no está publicado",
+    "row": "{{turns}} turnos · {{players}} jugadores"
+  },
+  "log": {
+    "title": "Registro de turnos",
+    "help": "Los turnos más recientes que jugaste tú o tus testers, en tu juego o en Probar: lo que envió el juego, lo que volvió y lo que costó. Las conversaciones de los jugadores nunca aparecen aquí.",
+    "empty": "Todavía nada. Habla con un personaje en tu juego o en Probar y cada turno aparecerá aquí.",
+    "refresh": "Actualizar",
+    "cost": "{{cost}} setas",
+    "choices": "Sugerencias:",
+    "sent": "Lo que envió el juego",
+    "truncated": "Los inputs eran demasiado grandes para guardarlos.",
+    "reportedApplied": "el juego aplicó {{action}}",
+    "reportedNot": "{{action}} no ocurrió",
+    "character": "Personaje",
+    "period": "Periodo",
+    "model": "Modelo",
+    "tryIt": "Probar",
+    "said": "Jugador:",
+    "replied": "Personaje:",
+    "more": "Ver más",
+    "notOffered": "No ofrecidas en este turno:"
+  },
+  "submit": {
+    "title": "¿Enviar a revisión?",
+    "titleUpdate": "¿Enviar la nueva versión?",
+    "confirm": "Yumina revisará lo que los personajes pueden hacer en tu juego. Una vez aprobado, cualquier jugador podrá iniciar sesión y tu juego aparecerá en Mods de juegos.",
+    "confirmUpdate": "Los jugadores siguen con la versión actual hasta que Yumina apruebe esta.",
+    "missing": "Conviene añadir antes: {{list}}. También puedes enviarlo así.",
+    "sep": ", ",
+    "noDescription": "una descripción para jugadores",
+    "noHomepage": "dónde conseguir el juego",
+    "noModPage": "la página de descarga del mod",
+    "noCover": "una imagen de portada",
+    "placeholderId": "Primero pon el ID real de tu juego en el manifiesto (un enlace de Steam o un nombre corto propio). El ID de la plantilla reuniría personajes de otro juego.",
+    "emptyManifest": "El manifiesto sigue vacío: añade al menos una cosa que el juego le diga a los personajes o que ellos le devuelvan."
+  },
+  "ai": {
+    "title": "Pásaselo a tu IA",
+    "body": "Conecta una vez a Yumina la IA con la que programas. Después podrá leer la guía, escribir y guardar el manifiesto de este juego, probar turnos y leer el registro por sí misma, mientras escribe el código del juego en tu proyecto.",
+    "step1": "1. Conéctala (una vez)",
+    "tools": {
+      "claudeCode": "Claude Code",
+      "codex": "Codex CLI",
+      "cursor": "Cursor"
+    },
+    "cursorButton": "Añadir a Cursor",
+    "cursorOr": "o añade esta dirección MCP:",
+    "signIn": "La primera vez, el navegador te pide iniciar sesión en Yumina y permitirlo. Sus turnos de prueba se pagan con tus setas, como en Probar.",
+    "step2": "2. Pídeselo, por ejemplo:",
+    "prompt": "Usa las herramientas de yumina para poner personajes de Yumina en mi juego «{{name}}» (client_id {{clientId}}). Empieza con get_game_guide. Lee el código de mi juego para ver qué sabe de sus personajes, escribe el manifiesto y compruébalo con try_game_turn, y luego escribe la integración en este proyecto."
+  },
+  "attention": {
+    "rejected": "Devuelto",
+    "updateInReview": "Actualización en revisión",
+    "unsubmitted": "Cambios sin enviar"
+  },
+  "templateHint": {
+    "stardew": "Cada entrada y acción ya la maneja el kit de Stardew de Yumina: descarga el proyecto inicial y funciona.",
+    "life": "Amistad, estaciones, pequeños regalos e invitaciones.",
+    "rpg": "Misiones, reputación, pagar al jugador y ofrecer encargos.",
+    "story": "Afecto, capítulos, estados de ánimo y secretos."
+  },
+  "starter": {
+    "title": "Proyecto inicial",
+    "body": "Un proyecto hecho con el manifiesto de este juego, listo para compilar: el kit de Yumina ya trae el inicio de sesión, la clave de API propia del jugador, los ajustes, la conversación y lo que recuerdan los aldeanos, y lee las entradas y aplica las acciones que conoce. Para lo demás de tu manifiesto, ModEntry trae un hueco para rellenar.",
+    "kinds": {
+      "smapi": "Mod de Stardew Valley (SMAPI)"
+    },
+    "more": "Llegarán más motores; por ahora, usa el código de abajo.",
+    "download": "Descargar el proyecto inicial",
+    "needsManifest": "Guarda primero un manifiesto (pestaña Manifiesto).",
+    "failed": "No se pudo generar el proyecto. Inténtalo de nuevo.",
+    "after": "Luego: dotnet build en la carpeta, abre el juego con SMAPI y pulsa Q frente a un aldeano. Descárgalo de nuevo si cambias el manifiesto, o copia su JSON en yumina-manifest.json."
+  }
+}

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { BookOpen, Clapperboard, MessageCircle, Pencil, Plus, Variable as VariableIcon, Zap } from "lucide-react";
+import { BookOpen, ChevronRight, Clapperboard, MessageCircle, Pencil, Plus, Variable as VariableIcon, Zap } from "lucide-react";
 import { ENTRY_TRIGGER_ORDER, entryTrigger, type EntryTrigger, type Worldbook, type WorldEntry } from "@yumina/engine";
 import { useEditorStore } from "@/stores/editor";
 import { cn } from "@/lib/utils";
@@ -90,7 +90,10 @@ function openSceneFile(file: string, via: "classic" | "studio") {
  *  any other, and this lists them the same way. Only the two things that are
  *  about being INSIDE something else differ: the card has no scene file of its
  *  own (its interface is the card's), and nothing is shared in to it. */
-export function ModuleContents({ book, editVia = "classic", ownOnly = false, onOpenObject }: {
+export function ModuleContents({ book, editVia = "classic", ownOnly = false, onOpenObject, phoneRows = false }: {
+  /** The Scenarios page on a phone: each part is one 48px row (its name, how many, a chevron) that
+   *  goes to that part's page narrowed to this module, in place of the chips. */
+  phoneRows?: boolean;
   book: Worldbook | null;
   editVia?: "classic" | "studio";
   /** On the canvas: open an object where it stands on the board (its graph
@@ -186,13 +189,14 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
     empty: string;
     onOpen: (id: string) => void;
     onAdd: () => void;
+    page: "first-message" | "entries" | "rules" | "variables";
   }> = [
     // A module has no openings of its own: they are the card's.
     ...(ownOnly ? [] : [{
       key: "openings", icon: MessageCircle, tint: "text-emerald-300", label: t("blueprint.blocks.opening"),
       items: openings.map((e) => chip(e, e.name || untitled)),
       empty: t("blueprint.blocks.empty.opening"),
-      onOpen: (id: string) => focusObject("greeting", id, ownerId), onAdd: addOpening,
+      onOpen: (id: string) => focusObject("greeting", id, ownerId), onAdd: addOpening, page: "first-message" as const,
     }]),
     ...ENTRY_TRIGGER_ORDER.flatMap((trigger) => {
       const list = loreByTrigger.get(trigger) ?? [];
@@ -204,27 +208,53 @@ export function ModuleContents({ book, editVia = "classic", ownOnly = false, onO
         label: t(`blueprint.blocks.lore.${trigger}` as never) as string,
         items: order(list).map((e) => chip(e, e.name || untitled)),
         empty: t("blueprint.blocks.empty.lore"),
-        onOpen: openEntry, onAdd: addEntry,
+        onOpen: openEntry, onAdd: addEntry, page: "entries" as const,
       }];
     }),
     {
       key: "behaviors", icon: Zap, tint: "text-orange-300", label: t("blueprint.blocks.behavior"),
       items: reactions.map((r) => chip(r, r.name)),
       empty: t("blueprint.blocks.empty.behavior"),
-      onOpen: (id) => focusObject("reaction", id, ownerId), onAdd: addReaction,
+      onOpen: (id) => focusObject("reaction", id, ownerId), onAdd: addReaction, page: "rules",
     },
     {
       key: "vars", icon: VariableIcon, tint: "text-sky-300", label: t("blueprint.blocks.state"),
       items: variables.map((v) => chip(v, v.name)),
       empty: t("blueprint.blocks.empty.state"),
-      onOpen: (id) => focusObject("variable", id, ownerId), onAdd: addVariable,
+      onOpen: (id) => focusObject("variable", id, ownerId), onAdd: addVariable, page: "variables",
     },
   ];
 
+  const openPage = (page: (typeof rows)[number]["page"]) => {
+    const store = useEditorStore.getState();
+    store.setModuleScope(ownerId ? `mod:${ownerId}` : "core");
+    store.setActiveSection(page);
+  };
+
   return (
     <div className="space-y-2">
+      {phoneRows && (
+        <div className="studio-phone-parts md:hidden">
+          {rows.map((row) => (
+            <div key={row.key} className="studio-phone-part">
+              <button type="button" onClick={() => openPage(row.page)} className="studio-phone-part-open">
+                <row.icon className="h-5 w-5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-left">{row.label}</span>
+                <span className="studio-phone-part-count">{row.items.length}</span>
+                <ChevronRight className="studio-phone-row-chevron" />
+              </button>
+              {/* Into a module: the page's own ＋ adds to the card, so this one stays. */}
+              {book && (
+                <button type="button" onClick={row.onAdd} aria-label={`${t("modules.addInto")} · ${row.label}`} title={t("modules.addInto")} className="studio-phone-round">
+                  <Plus className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {rows.map((row) => (
-        <div key={row.key} className="flex items-start gap-2">
+        <div key={row.key} className={cn("flex items-start gap-2", phoneRows && "max-md:hidden")}>
           <row.icon className={cn("mt-1 h-3.5 w-3.5 shrink-0", row.tint)} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">

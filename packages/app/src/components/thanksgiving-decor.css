@@ -1,0 +1,340 @@
+/* Thanksgiving dress-up — see components/thanksgiving-decor.tsx. */
+
+/* A little turkey sitting at the logo's corner, pecking now and then. */
+.thanksgiving-logo-turkey {
+  position: absolute;
+  z-index: 2;
+  top: -22%;
+  right: -34%;
+  width: 58%;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  transform-origin: 50% 95%;
+  animation: thanksgiving-peck 6s ease-in-out infinite;
+}
+
+@keyframes thanksgiving-peck {
+  0%, 82%, 100% { transform: rotate(0); }
+  86% { transform: rotate(-14deg) translateY(1px); }
+  90% { transform: rotate(0); }
+  94% { transform: rotate(-10deg) translateY(1px); }
+}
+
+/* A turkey bobbing while a route loads. */
+.thanksgiving-spinner {
+  width: 34px;
+  height: 34px;
+  transform-origin: 50% 95%;
+  animation: thanksgiving-bob 0.7s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 10px rgba(224, 102, 42, 0.35));
+}
+
+@keyframes thanksgiving-bob {
+  from { transform: rotate(-8deg) translateY(0); }
+  to { transform: rotate(8deg) translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thanksgiving-logo-turkey,
+  .thanksgiving-spinner { animation: none; }
+}
+
+/* ── More dress-up, placed where Halloween put its own ─────────────────── */
+
+/* Corner stickers on posts and Library cards. */
+.thanksgiving-sticker {
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: 10px;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(80, 40, 10, 0.3));
+  transition: transform 220ms ease-out;
+}
+
+.thanksgiving-sticker--pie { width: 30px; height: 24px; }
+.thanksgiving-sticker--acorn { width: 18px; height: 22px; }
+.thanksgiving-sticker--inside { top: 8px; right: 8px; z-index: 5; }
+.group:hover .thanksgiving-sticker { transform: translateY(-2px) scale(1.12); }
+
+/* A cluster of leaves in a card corner. */
+.thanksgiving-corner {
+  position: absolute;
+  z-index: 2;
+  top: -6px;
+  right: 8px;
+  width: 52px;
+  height: 36px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(80, 40, 10, 0.25));
+}
+
+.thanksgiving-corner > svg { position: absolute; }
+.thanksgiving-corner__a { right: 14px; top: 0; width: 26px; height: 26px; transform: rotate(-24deg); }
+.thanksgiving-corner__b { right: 0; top: 6px; width: 22px; height: 22px; transform: rotate(28deg); }
+.thanksgiving-corner__c { right: 20px; top: 16px; width: 14px; height: 17px; transform: rotate(12deg); }
+
+/* Leaves pinned to an avatar (top bar by default; profile pages pass their own class). */
+.thanksgiving-avatar-leaves,
+.thanksgiving-profile-leaves {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(80, 40, 10, 0.35));
+}
+
+.thanksgiving-avatar-leaves { top: -7px; right: -8px; width: 22px; height: 18px; }
+.thanksgiving-profile-leaves { z-index: 30; top: -4%; right: -6%; width: 46%; height: 36%; }
+.thanksgiving-avatar-leaves > svg,
+.thanksgiving-profile-leaves > svg { position: absolute; }
+.thanksgiving-avatar-leaves__a { right: 30%; top: 0; width: 62%; height: 74%; transform: rotate(-20deg); }
+.thanksgiving-avatar-leaves__b { right: 0; top: 18%; width: 52%; height: 62%; transform: rotate(30deg); }
+.thanksgiving-avatar-leaves__c { right: 34%; top: 46%; width: 30%; height: 54%; transform: rotate(10deg); }
+
+/* An autumn vine along the top of a banner. */
+.thanksgiving-vine { position: absolute; pointer-events: none; }
+.thanksgiving-vine__twig { position: absolute; inset: 0 0 auto; width: 100%; height: 60px; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
+
+.thanksgiving-vine__charm {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  width: 0;
+  transform-origin: 50% 0;
+  animation: thanksgiving-sway 3.4s ease-in-out infinite alternate;
+}
+
+.thanksgiving-vine__cluster { position: relative; display: block; width: 0; height: 0; }
+
+.thanksgiving-vine__leaf {
+  position: absolute;
+  left: -12px;
+  top: -3px;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.22));
+}
+
+.thanksgiving-vine__acorn { flex-shrink: 0; width: 16px; height: 18px; margin-top: 2px; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
+.thanksgiving-vine__wheat { flex-shrink: 0; width: 13px; height: 26px; margin-top: 1px; rotate: 172deg; }
+
+.thanksgiving-vine__charm--mushie { animation: none; }
+.thanksgiving-vine__mushie {
+  flex-shrink: 0;
+  width: 40px;
+  max-width: none;
+  height: auto;
+  margin-top: -36px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
+  animation: thanksgiving-float 3.6s ease-in-out infinite;
+}
+
+.thanksgiving-garland {
+  z-index: 11;
+  inset-inline: 0;
+  top: 34px;
+  height: 60px;
+}
+
+@keyframes thanksgiving-sway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+
+@media (min-width: 768px) {
+  .discover-redesign .thanksgiving-garland { top: calc(var(--topbar-height) + 40px); inset-inline: 3%; }
+}
+
+.thanksgiving-garland--phone { inset-inline-start: 40%; top: 64px; }
+.thanksgiving-garland--phone .thanksgiving-vine__charm { scale: 0.8; }
+
+/* Leaves drifting down, once per visit. */
+.thanksgiving-fall { position: fixed; inset: 0; z-index: 60; overflow: hidden; pointer-events: none; }
+
+.thanksgiving-fall__leaf {
+  position: absolute;
+  top: -40px;
+  display: flex;
+  opacity: 0;
+  animation-name: thanksgiving-fall;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.thanksgiving-fall__spin {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  animation: thanksgiving-flutter 2.2s ease-in-out infinite alternate;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.2));
+}
+
+@keyframes thanksgiving-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  8% { opacity: 0.95; }
+  30% { transform: translate(26px, 30vh); }
+  60% { transform: translate(-20px, 62vh); }
+  88% { opacity: 0.9; }
+  100% { transform: translate(16px, 105vh); opacity: 0; }
+}
+
+@keyframes thanksgiving-flutter {
+  from { transform: rotate(-35deg) rotateY(0deg); }
+  to { transform: rotate(40deg) rotateY(55deg); }
+}
+
+/* A harvest corner at the foot of the desktop sidebar. */
+.thanksgiving-harvest {
+  position: relative;
+  flex-shrink: 0;
+  width: 80px;
+  height: 54px;
+  margin-top: auto;
+}
+
+@media (max-height: 640px) {
+  .thanksgiving-harvest { display: none; }
+}
+
+.thanksgiving-harvest__hay {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 0;
+  height: 8px;
+  border-radius: 6px 6px 3px 3px;
+  background: repeating-linear-gradient(100deg, #E8C27A 0 3px, #D9AA5E 3px 5px);
+  opacity: 0.85;
+}
+
+.thanksgiving-harvest__item {
+  position: absolute;
+  bottom: 4px;
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.thanksgiving-harvest__item:focus-visible { outline: 2px solid rgba(232, 133, 58, 0.7); outline-offset: 2px; border-radius: 9999px; }
+.thanksgiving-harvest__item--basket { left: 0; width: 26px; height: 22px; }
+.thanksgiving-harvest__item--turkey { left: 50%; width: 38px; height: 38px; margin-left: -19px; bottom: 5px; }
+.thanksgiving-harvest__item--pumpkin { right: 0; width: 26px; height: 22px; }
+.thanksgiving-harvest__item:hover { animation: thanksgiving-jiggle 0.5s ease-in-out; }
+.thanksgiving-harvest__item--boing,
+.thanksgiving-harvest__item--boing:hover { animation: thanksgiving-boing 0.6s cubic-bezier(0.3, 1.6, 0.5, 1); }
+
+.thanksgiving-harvest__basket { position: relative; display: block; width: 100%; height: 100%; }
+
+.thanksgiving-harvest__basket::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 58%;
+  border-radius: 3px 3px 9px 9px;
+  background: repeating-linear-gradient(90deg, #B97A46 0 3px, #A4683A 3px 6px);
+}
+
+.thanksgiving-harvest__apple { position: absolute; width: 13px; height: 13px; }
+.thanksgiving-harvest__apple--a { left: 2px; top: 0; }
+.thanksgiving-harvest__apple--b { right: 2px; top: 2px; }
+
+@keyframes thanksgiving-jiggle {
+  0%, 100% { transform: rotate(0); }
+  30% { transform: rotate(-8deg); }
+  60% { transform: rotate(6deg); }
+}
+
+@keyframes thanksgiving-boing {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.2, 0.8); }
+  55% { transform: scale(0.9, 1.15) translateY(-6px); }
+  100% { transform: scale(1, 1); }
+}
+
+.thanksgiving-harvest__bubble {
+  position: fixed;
+  z-index: 200;
+  max-width: 220px;
+  padding: 6px 11px;
+  border: 1px solid #EBD9BE;
+  border-radius: 12px;
+  background: #FFFBF4;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  color: #6A3418;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: thanksgiving-bubble-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.thanksgiving-harvest__bubble::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -5px;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-left: 1px solid #EBD9BE;
+  border-bottom: 1px solid #EBD9BE;
+  background: #FFFBF4;
+  transform: rotate(45deg);
+}
+
+@keyframes thanksgiving-bubble-in {
+  from { transform: translate(-6px, -50%) scale(0.9); opacity: 0; }
+  to { transform: translate(0, -50%) scale(1); opacity: 1; }
+}
+
+/* The Library header sprig. */
+.thanksgiving-library {
+  z-index: 2;
+  top: 34px;
+  right: 24px;
+  width: 190px;
+  height: 46px;
+}
+
+.thanksgiving-library .thanksgiving-vine__twig { height: 40px; }
+
+/* A turkey peeking over an empty state. */
+.thanksgiving-empty-turkey {
+  width: 40px;
+  height: 40px;
+  animation: thanksgiving-float 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.3));
+}
+
+@keyframes thanksgiving-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thanksgiving-vine__charm,
+  .thanksgiving-vine__mushie,
+  .thanksgiving-empty-turkey { animation: none; }
+}
+
+/* Phone: decoration stays off text and controls. The falling leaves crossed the
+   search field and card titles, the garland sat on the Library heading and the
+   profile banner. The top-bar turkey, avatar leaves and card stickers stay. */
+@media (max-width: 767px) {
+  .thanksgiving-fall,
+  .thanksgiving-garland,
+  .thanksgiving-library { display: none; }
+}

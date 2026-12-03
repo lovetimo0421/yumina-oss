@@ -1,0 +1,52 @@
+/**
+ * Public rules tables: a host lists their table on the card's page
+ * (server lib/rules-tables.ts, routes under /api/game/rules-tables).
+ */
+const apiBase = import.meta.env.VITE_API_URL || "";
+
+export type PublicTable = {
+  code: string;
+  hostName: string;
+  hostImage: string | null;
+  phase: "lobby" | "play";
+  seated: number;
+  minSeats: number;
+  maxSeats: number;
+  online: number;
+  ai: number;
+  watchers: number;
+  /** Seats someone could take over now (a game in play whose rules allow it). */
+  takeable: number;
+  /** A free seat in the lobby, or a seat to take over in a game in play. Otherwise watched. */
+  joinable: boolean;
+  you: boolean;
+  createdAt: string;
+};
+
+export type TableVisibility = { listed: boolean; host: boolean; canList: boolean };
+
+async function call<T>(path: string, init?: RequestInit): Promise<{ ok: true; data: T } | { ok: false; reason: string }> {
+  try {
+    const r = await fetch(`${apiBase}/api/game/rules-tables/${path}`, { credentials: "include", ...init });
+    const body = await r.json().catch(() => null);
+    if (r.status === 401) return { ok: false, reason: "sign-in" };
+    return r.ok && body && "data" in body ? { ok: true, data: body.data as T } : { ok: false, reason: body?.error || "failed" };
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+}
+
+const enc = encodeURIComponent;
+
+export const rulesTablesApi = {
+  list: (worldId: string) => call<PublicTable[]>(enc(worldId)),
+  visibility: (worldId: string, code: string) => call<TableVisibility>(`${enc(worldId)}/${enc(code)}`),
+  async setPublic(worldId: string, code: string, listed: boolean): Promise<{ ok: true; listed: boolean } | { ok: false; reason: string }> {
+    const r = await call<{ listed: boolean }>(`${enc(worldId)}/${enc(code)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ public: listed }),
+    });
+    return r.ok ? { ok: true, listed: r.data.listed } : r;
+  },
+};

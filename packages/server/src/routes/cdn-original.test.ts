@@ -12,7 +12,8 @@ import { gzipSync } from "node:zlib";
 const jpeg = await sharp(Buffer.from([127, 127, 255]), {
   raw: { width: 1, height: 1, channels: 3 },
 }).jpeg().toBuffer();
-const cachePolicy = "public, max-age=300, s-maxage=300, must-revalidate";
+const cachePolicy = "public, max-age=300, stale-while-revalidate=86400";
+const edgePolicy = "public, max-age=300, must-revalidate";
 
 function assetFixture(t: TestContext, key = "worlds/example/normal.jpg") {
   assert.equal(storageKind(), "local"); // Never allow a test to reach S3.
@@ -56,6 +57,8 @@ test("both registered paths share lookup/cache/CORS/MIME and differ only in no-t
   assert.equal(ordinary.status, 200);
   assert.equal(original.status, 200);
   assert.equal(ordinary.headers.get("cache-control"), cachePolicy);
+  assert.equal(ordinary.headers.get("cloudflare-cdn-cache-control"), edgePolicy);
+  assert.equal(original.headers.get("cloudflare-cdn-cache-control"), edgePolicy);
   assert.equal(original.headers.get("cache-control"), cachePolicy + ", no-transform");
   for (const response of [ordinary, original]) {
     assert.equal(response.headers.get("content-type"), "image/jpeg");

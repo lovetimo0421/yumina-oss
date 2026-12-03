@@ -250,6 +250,9 @@ const envSchema = z.object({
   // The live-character build (comfyui_yumina_rig: layer split + rig build);
   // its edit-model drawings run on COMFY_IMAGE_DEPLOY_URL.
   COMFY_RIG_DEPLOY_URL: z.string().default(""),
+  // The live characters' own image deployment (the same models as COMFY_IMAGE_DEPLOY_URL): their drawings and head
+  // turns run here, off the story illustrations' queue. Empty: they share COMFY_IMAGE_DEPLOY_URL.
+  COMFY_RIG_IMAGE_DEPLOY_URL: z.string().default(""),
   // LoRA training (comfyui_yumina_lora_train: kohya sd-scripts on Anima Base). Its dataset drawings and
   // sample pictures run on COMFY_IMAGE_DEPLOY_URL.
   COMFY_TRAIN_DEPLOY_URL: z.string().default(""),

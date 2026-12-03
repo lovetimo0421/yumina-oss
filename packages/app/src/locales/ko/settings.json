@@ -180,7 +180,11 @@
         "quests": "퀘스트",
         "cards": "내 카드",
         "profile": "이름"
-      }
+      },
+      "lastUsed": "최근 사용 {{date}}",
+      "accountToken": "계정 토큰 · 모든 카드",
+      "cardTokenFor": "카드 토큰 · {{card}}",
+      "revoke": "폐기"
     },
     "validation": {
       "usernameMinLength": "사용자 이름은 3자 이상이어야 해요",
@@ -305,7 +309,9 @@
       "library": "라이브러리",
       "libraryDesc": "라이브러리에 있는 월드의 업데이트와 상태 변경이에요.",
       "community": "커뮤니티",
-      "communityDesc": "내 포럼 게시글에 달린 답글, 좋아요, 보상이에요."
+      "communityDesc": "내 포럼 게시글에 달린 답글, 좋아요, 보상이에요.",
+      "games": "멀티플레이",
+      "gamesDesc": "자리를 비운 사이 내 차례가 되었을 때, 게임에서 나를 언급했을 때."
     }
   },
   "display": {
@@ -319,6 +325,7 @@
       "title": "스토리 일러스트",
       "description": "답글에 \"이 장면 그리기\" 버튼을 추가해요.",
       "auto": "모든 답글에 일러스트 생성",
+      "autoDesc": "답글이 끝나면 그 내용으로 그림을 자동으로 그려요. \"이 장면 그리기\"를 누를 필요가 없어요. 요금은 직접 그릴 때와 같아요.",
       "free": "무료 {{count}}장 남음, 이후 장당 {{price}} 버섯코인",
       "price": "장당 {{price}} 버섯코인",
       "unlimited": "현재 플랜에 포함",
@@ -439,6 +446,10 @@
     "halloween": {
       "title": "시즌 장식",
       "description": "할로윈 기간에는 버섯과 로고가 분장을 하고, 가끔 작은 박쥐가 날아다녀요. 월드 자체 화면은 바뀌지 않아요."
+    },
+    "thanksgiving": {
+      "title": "시즌 장식",
+      "description": "추수감사절 동안 로고 옆에 작은 칠면조가 서 있고, 페이지에 따뜻한 촛불 빛이 감돌고, Mushies도 차려입어요. 카드 자체 화면은 바뀌지 않아요."
     }
   },
   "wallpaper": {

@@ -50,6 +50,10 @@ export interface DetectedModel {
   loaded?: boolean;
   /** LM Studio only: the reasoning settings the model accepts, e.g. ["off", "on"]. */
   reasoningOptions?: string[];
+  /** LM Studio only: the reasoning setting the model runs at when not told otherwise. */
+  reasoningDefault?: string;
+  /** Ollama only: whether the model lists "thinking" among its capabilities. */
+  thinks?: boolean;
 }
 
 /** One answering runtime and the chat models it offers. */
@@ -110,14 +114,52 @@ function withTimeout(ms: number): { signal: AbortSignal; done: () => void } {
   return { signal: ctrl.signal, done: () => clearTimeout(timer) };
 }
 
+/**
+ * Whether each Ollama model can think, by `origin|id|digest`. /api/show is one
+ * request per model and the list is re-read every heartbeat, so ask once per
+ * download: a re-pulled model gets a new digest and is asked again.
+ */
+const ollamaThinks = new Map<string, boolean>();
+
+/** Ollama's /api/show lists "thinking" among a model's capabilities when it can think. */
+async function readOllamaThinks(origin: string, id: string, digest: string | undefined, signal?: AbortSignal): Promise<boolean | undefined> {
+  const key = `${origin}|${id}|${digest ?? ""}`;
+  const known = ollamaThinks.get(key);
+  if (known !== undefined) return known;
+  try {
+    const res = await fetch(`${origin}/api/show`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: id }),
+      signal,
+    });
+    if (!res.ok) return undefined;
+    const body = (await res.json().catch(() => null)) as { capabilities?: unknown } | null;
+    // Ollama before capabilities existed: unknown, so the name decides.
+    if (!Array.isArray(body?.capabilities)) return undefined;
+    const thinks = body.capabilities.includes("thinking");
+    ollamaThinks.set(key, thinks);
+    return thinks;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Ollama's native tag list carries the context length; the OpenAI shape doesn't. */
 async function readOllamaModels(origin: string, signal?: AbortSignal): Promise<DetectedModel[]> {
   const res = await fetch(`${origin}/api/tags`, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as { models?: Array<{ model?: string; name?: string }> };
-  return (body.models ?? [])
-    .map((m) => ({ id: m.model ?? m.name ?? "" }))
+  const body = (await res.json()) as { models?: Array<{ model?: string; name?: string; digest?: string; capabilities?: unknown }> };
+  const models = (body.models ?? [])
+    .map((m) => ({ id: m.model ?? m.name ?? "", digest: m.digest, capabilities: m.capabilities }))
     .filter((m) => m.id.length > 0);
+  return Promise.all(models.map(async ({ id, digest, capabilities }): Promise<DetectedModel> => {
+    // Newer Ollama lists capabilities in the tag list itself; older ones only in /api/show.
+    const thinks = Array.isArray(capabilities)
+      ? capabilities.includes("thinking")
+      : await readOllamaThinks(origin, id, digest, signal);
+    return { id, ...(thinks !== undefined && { thinks }) };
+  }));
 }
 
 /** Embedding models answer /v1/models like any other, but can't hold a conversation. */
@@ -138,7 +180,7 @@ interface LmStudioModel {
   display_name?: string;
   max_context_length?: number;
   loaded_instances?: Array<{ config?: { context_length?: number } }>;
-  capabilities?: { reasoning?: { allowed_options?: unknown } };
+  capabilities?: { reasoning?: { allowed_options?: unknown; default?: unknown } };
 }
 
 interface LmStudioBetaModel {
@@ -168,6 +210,7 @@ export async function readLmStudioModels(origin: string, signal?: AbortSignal): 
         if (m.type !== "llm" || typeof m.key !== "string" || !m.key) return [];
         const instance = m.loaded_instances?.[0];
         const reasoning = m.capabilities?.reasoning?.allowed_options;
+        const reasoningDefault = m.capabilities?.reasoning?.default;
         // A model that isn't loaded yet is loaded by the bridge at our window
         // (see LocalBridge), capped at what the model itself supports.
         const contextLength = instance?.config?.context_length
@@ -178,6 +221,7 @@ export async function readLmStudioModels(origin: string, signal?: AbortSignal): 
           loaded: Boolean(instance),
           ...(typeof contextLength === "number" && contextLength > 0 && { contextLength }),
           ...(Array.isArray(reasoning) && { reasoningOptions: reasoning.filter((o): o is string => typeof o === "string") }),
+          ...(typeof reasoningDefault === "string" && { reasoningDefault }),
         }];
       }));
     }

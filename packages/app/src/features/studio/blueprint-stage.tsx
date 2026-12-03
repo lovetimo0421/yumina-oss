@@ -1,28 +1,28 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { STUDIO_ASK_EVENT } from "./lib/block-ask";
-import { STUDIO_BACK_EVENT, STUDIO_OPEN_AI_CHANGES_EVENT, STUDIO_OPEN_VERSIONS_EVENT } from "./lib/studio-back";
+import { STUDIO_ASK_EVENT, STUDIO_PICTURE_EVENT } from "./lib/block-ask";
+import { ideaWaiting, takeIdeaForStudio } from "./lib/idea-handoff";
+import { STUDIO_BACK_EVENT, STUDIO_OPEN_AI_CHANGES_EVENT, STUDIO_OPEN_PANEL_EVENT, STUDIO_LOCATE_EVENT, STUDIO_OPEN_VERSIONS_EVENT } from "./lib/studio-back";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
+  ArrowLeft,
   BookOpen,
   Boxes,
   Code,
   Images,
   MessageCircle,
-  MessageSquare,
   Music,
   Image as ImageIcon,
   Package,
   Settings,
-  ListTree,
   Variable as VariableIcon,
   X,
   Zap,
-  ChevronDown,
   PanelsTopLeft,
   Sparkles,
   Languages,
-  List,
+  Eye,
+  MonitorSmartphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStudioStore } from "@/stores/studio";
@@ -31,7 +31,6 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { LoreBindingsPanel } from "@/features/editor/components/lore-bindings-panel";
 import { STUDIO_FOCUS_COVER_EVENT, type CoverSettingsTarget, type StudioFocusCoverDetail } from "@/features/editor/lib/cover-settings-target";
 import { VariantTabBar } from "@/features/editor/variant-tab-bar";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   AiChatPanel,
   AssetsPanel,
@@ -55,16 +54,24 @@ import { FrontendPage } from "./panels/inspector/frontend-page";
 import { GenerationAtelier, openPackMarketStore } from "@/edition/slots";
 import { useEdition } from "@/edition/edition";
 import { setPendingCodeJump } from "@/lib/code-jump";
-import { StageTree } from "./stage-tree";
+import { gameScreenOf } from "@/features/editor/lib/game-interface";
 import { LEARNING_CANVAS_EVENT, LEARNING_PANEL_EVENT, lessonById } from "./learn/learning-catalog";
 import { useLearningWorkspace } from "./learn/learning-workspace";
 import { LoreTokenMeter } from "./lore-token-meter";
 import { DockWorkspace, type DockTool } from "./dock-tools";
 import { AiPresenceLayer } from "./ai-presence";
 import { useAgentPresence } from "./lib/agent-presence";
-import { readLocalPref, writeLocalPref } from "./lib/local-pref";
+import { useListDockStore } from "./lib/list-dock";
+import { StageTree } from "./stage-tree";
 import { takeRequestedPanel } from "@/lib/studio-entry";
+import { DESK_GROUND } from "./player-desk";
 import { isScreenFirst } from "@/lib/editor-surface";
+/** 清单: the board finder's outline, pinned beside the board (lib/list-dock).
+ *  A pick does what it does in the finder; the board's selection is marked. */
+function PinnedList() {
+  const selectedId = useListDockStore((s) => s.selectedId);
+  return <StageTree activeId={selectedId} />;
+}
 const VersionHistoryDialog = lazy(() => import("@/features/editor/version-history-dialog").then(m => ({ default: m.VersionHistoryDialog })));
 
 /** 界面绑定: which lore each <LoreSlot> in the interface shows. Only that —
@@ -143,7 +150,10 @@ const UI_EDITOR_ROOMY_WIDTH = 1680;
 
 export function BlueprintStage({
   renderReviewPanel,
+  compact = false,
 }: {
+  /** Phone canvas: leave its width for the board and stack tools below it. */
+  compact?: boolean;
   /** Shell-owned renderer for AI change-review proposals (keeps the review
    *  component and its params typing in studio-shell). */
   renderReviewPanel: (detail: { toolCall: unknown; agentRunId?: string }, key: string) => { title: string; node: React.ReactNode };
@@ -151,15 +161,20 @@ export function BlueprintStage({
   const { t } = useTranslation("editor");
   const mode = useStudioStore((s) => s.mode);
   const isPlaytest = mode === "playtest";
+  /** The playtest across the whole desk (its sheet's ⤢), or beside the board. */
   const learning = useLearningWorkspace();
   const teaching = learning.step !== null;
+  // A game card draws its screen on the board only (GameScreenView); the side
+  // preview runs card interfaces.
+  const gameCard = useEditorStore((s) => gameScreenOf(s.worldDraft) !== null);
   const serverWorldId = useEditorStore(s => s.serverWorldId);
   const readOnly = useEditorStore(s => s.readOnlyInspect || s.guestMode);
+  const viewer = useEditorStore(s => s.access?.role === "viewer");
   const [showVersions, setShowVersions] = useState(false);
 
   // The assistant is open on arrival, docked on the right — it is how most
   // creators start. Its button, or ×, puts it away.
-  const [aiOpen, setAiOpen] = useState(() => !readOnly);
+  const [aiOpen, setAiOpen] = useState(() => !readOnly && !compact);
   // The assistant panel mounts the first time it
   // opens (then stays parked, listening). A job sent before that — the ask
   // bar, the first question, a block's ✦ — reached no listener. It is held
@@ -174,16 +189,11 @@ export function BlueprintStage({
     heldForAssistant.current.push(copy);
   }, []);
 
-  // Opt-IN, under its own key. The old key's absence meant "open", which was
-  // right while the tree held its own column and wrong now that it covers the
-  // canvas — an overlay that greets you closed is an overlay you asked for.
-  const [treeOpen, setTreeOpen] = useState(() => readLocalPref("yumina-stage-tree-v2") === "open");
-  const toggleTree = useCallback(() => {
-    setTreeOpen((v) => {
-      writeLocalPref("yumina-stage-tree-v2", v ? "closed" : "open");
-      return !v;
-    });
-  }, []);
+  // The desk (owner, 11/20: 「每个地方究竟都有什么用」): the canvas in
+  // the middle, and beside it one column, the player's screen running over
+  // the assistant. The outline is the canvas search's empty state and a row
+  // is edited where it is clicked, so neither takes a column of its own: a
+  // left column of them left the canvas half the screen.
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<StageDrawer | null>(null);
   /** The publish dialog's 去设置封面: the overview page opens on the cover
@@ -204,7 +214,6 @@ export function BlueprintStage({
   // the floating index belongs to the page being left.
   useEffect(() => {
     setDrawer((d) => d?.kind === "panel" ? null : d);
-    if (centre !== "blueprint") setTreeOpen(false);
     // The interface editor needs its page rail and side column (it folds them
     // into a sheet below ~880px of its own width). On a laptop the assistant
     // beside it takes exactly that room, so stepping into the player's screen
@@ -214,11 +223,17 @@ export function BlueprintStage({
   const routingSection = useRef(false);
 
   const { requireAuth } = useAuthGuard();
+  // Read through a ref: requireAuth is a new function every render, and
+  // toggleAi is handed to the shell's bar through the studio store — an
+  // unstable toggle re-published the store on every render, re-rendered the
+  // shell and looped (React #185).
+  const requireAuthRef = useRef(requireAuth);
+  requireAuthRef.current = requireAuth;
   const toggleAi = useCallback(() => {
     // A signed-out visitor's assistant could only fail: sign in first.
-    if (useEditorStore.getState().guestMode) { requireAuth("create worlds"); return; }
+    if (useEditorStore.getState().guestMode) { requireAuthRef.current("create worlds"); return; }
     setAiOpen(open => !open);
-  }, [requireAuth]);
+  }, []);
   /** A request put in the assistant's composer from elsewhere. If the
    *  assistant is closed, that lands somewhere the creator cannot see and the
    *  click reads as a no-op — so the same event that writes the sentence also
@@ -242,7 +257,6 @@ export function BlueprintStage({
     if (panelId === "frontend") {
       setDrawer(null);
       setCentre("frontend");
-      setTreeOpen(false);
       return;
     }
     // AI generation is the page beside the board — pictures and sound — not
@@ -260,7 +274,6 @@ export function BlueprintStage({
       if (!features.imageGeneration) return;
       setDrawer(null);
       setCentre("generation");
-      setTreeOpen(false);
       return;
     }
     if (DRAWER_PANELS[panelId]) {
@@ -271,9 +284,17 @@ export function BlueprintStage({
         routingSection.current = false;
       }
       setDrawer({ kind: "panel", panelId, ...(how?.focus ? { focus: true } : {}) });
-      setTreeOpen(false);
     }
   }, [features.imageGeneration]);
+  // ⋮ → full lists, in the shell's bar: a page of the stage by id.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id === "string" && DRAWER_PANELS[id]) { setCentre("blueprint"); openDrill(id); }
+    };
+    window.addEventListener(STUDIO_OPEN_PANEL_EVENT, open);
+    return () => window.removeEventListener(STUDIO_OPEN_PANEL_EVENT, open);
+  }, [openDrill]);
 
   // Reused full editors navigate through the editor store. Honor those
   // requests without making every form know about the Studio shell.
@@ -296,6 +317,23 @@ export function BlueprintStage({
     return () => window.removeEventListener("yumina:studio-canvas-focus", showCanvas);
   }, []);
 
+  // The playtest's notes ask for a value, behavior or entry on the board.
+  // Beside the board the test keeps running (a maximized sheet steps back
+  // first); over a phone-sized frame it has to end for the board to show.
+  useEffect(() => {
+    const locate = (event: Event) => {
+      const objId = (event as CustomEvent<{ objId?: string }>).detail?.objId;
+      if (!objId) return;
+      event.preventDefault();
+      const studio = useStudioStore.getState();
+      if (studio.mode === "playtest" && compact) studio.setMode("edit");
+      studio.setStagePage("blueprint");
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent("yumina:studio-canvas-focus", { detail: { objId } })), 200);
+    };
+    window.addEventListener(STUDIO_LOCATE_EVENT, locate);
+    return () => window.removeEventListener(STUDIO_LOCATE_EVENT, locate);
+  }, [compact]);
+
   // A hand-off from another surface (the classic editor's "arrange it like
   // a slide deck" banner): the sender stores which panel it wants open,
   // because an event fired before this component mounts would just be lost.
@@ -305,7 +343,6 @@ export function BlueprintStage({
       useStudioStore.getState().setMode(panelId === "playtest" ? "playtest" : "edit");
       if (canvasTarget || panelId === "blueprint" || panelId === "ai-chat" || panelId === "playtest") {
         setDrawer(null); setCentre("blueprint");
-        setTreeOpen(false);
         if (canvasTarget) {
           // Route the workspace before asking its canvas to resolve a target.
           // Its fallback drawer must not be overwritten by this handler.
@@ -371,7 +408,6 @@ export function BlueprintStage({
       if (!detail?.file) return;
       setPendingCodeJump(detail.file, detail.line ?? 1);
       setDrawer({ kind: "panel", panelId: "code-view" });
-      setTreeOpen(false);
     };
     window.addEventListener("yumina:studio-open-code", handler);
     return () => window.removeEventListener("yumina:studio-open-code", handler);
@@ -388,9 +424,25 @@ export function BlueprintStage({
     };
     window.addEventListener("yumina:studio-ai-send", handler);
     window.addEventListener("yumina:studio-attach-block", handler);
+    // An idea written on the create page arrives with the new card: it goes
+    // to the assistant in brainstorming mode, which draws it in the 构思区.
+    // It is queued, not shouted: the panel may be listening already while the
+    // stage still thinks it is not, and a second copy would land in the input.
+    const handOver = readOnly || !ideaWaiting() ? undefined : window.setTimeout(() => {
+      const idea = takeIdeaForStudio();
+      if (!idea) return;
+      const send = new CustomEvent("yumina:studio-ai-send", { detail: { message: idea, mode: "advise" } }) as CustomEvent & { redelivered?: boolean };
+      send.redelivered = true;
+      setAiOpen(true);
+      if (assistantMountedRef.current) window.dispatchEvent(send);
+      else heldForAssistant.current.push(send);
+    }, 0);
+    window.addEventListener(STUDIO_PICTURE_EVENT, handler);
     return () => {
+      if (handOver) window.clearTimeout(handOver);
       window.removeEventListener("yumina:studio-ai-send", handler);
       window.removeEventListener("yumina:studio-attach-block", handler);
+      window.removeEventListener(STUDIO_PICTURE_EVENT, handler);
     };
   }, []);
 
@@ -507,11 +559,13 @@ export function BlueprintStage({
   // hiding whatever sat under its 400px (a preview cut to one line, an
   // Overview form with its right edge gone). It now takes a real column there,
   // exactly as it does beside the canvas: the page shrinks, nothing is covered.
-  // A playtest is the player's screen across the whole frame, as it is when
-  // the card is played for real — not a column squeezed beside the board
-  // (where it also remembered the last side it was docked on, and opened on
-  // the left with the board pushed right).
-  const fullPlay = isPlaytest;
+  // A playtest is a sheet on the desk beside the board (owner, 11/23: 「试玩
+  // 也是个可以自己缩小放大的感觉」): its edge drags, its ⤢ takes the whole
+  // desk and gives it back, and the board stays live beside it, so finding
+  // what a turn touched does not end the test. On a phone-sized canvas it is
+  // still the whole frame.
+  const fullPlay = isPlaytest && compact;
+  const dockedPlay = isPlaytest && !compact;
 
   // The shell's bar stays: it holds the switch between the pages, and a page
   // you cannot switch away from is a mode. Only the canvas's own row and rail
@@ -552,11 +606,32 @@ export function BlueprintStage({
   // The playtest covers the toolbar that holds the assistant's button, so it
   // borrows the toggle to offer its own.
   const setStageAssistant = useStudioStore((s) => s.setStageAssistant);
-  useEffect(() => { setStageAssistant({ open: aiShown, toggle: toggleAi }); }, [aiShown, toggleAi, setStageAssistant]);
+  useEffect(() => {
+    const cur = useStudioStore.getState().stageAssistant;
+    if (cur && cur.open === aiShown && cur.toggle === toggleAi) return;
+    setStageAssistant({ open: aiShown, toggle: toggleAi });
+  }, [aiShown, toggleAi, setStageAssistant]);
   useEffect(() => () => setStageAssistant(null), [setStageAssistant]);
   // The block or row the assistant is changing right now glows on the canvas.
   useAgentPresence();
 
+  // The card running, on a wide screen: in the centre, under the Player interface tab, the board one tab
+  // away (the test runs on under it). It was a column of its own, and the preview before it stood over
+  // the assistant; the assistant's column is the assistant's (owner, 11/24).
+  const playShown = dockedPlay && centre !== "blueprint";
+  // On a wide screen the board's tools stand in the top bar (studio-shell holds the place): one bar,
+  // nothing floating over the board. Hidden with the board, like the row they had.
+  const toolsAway = frontendShown || generationShown || detailShown || playShown;
+  useLayoutEffect(() => {
+    if (compact) return;
+    const host = document.querySelector<HTMLDivElement>("[data-studio-toolbar-host]");
+    setToolbarHost(host);
+    if (host) host.style.visibility = toolsAway ? "hidden" : "";
+  }, [compact, toolsAway]);
+  // 清单: the finder's outline pinned on the left — beside the board only,
+  // not over a playtest, a lesson, another page or a phone.
+  const listPinned = useListDockStore((s) => s.pinned);
+  const listDocked = listPinned && !compact && !isPlaytest && !teaching && centre === "blueprint" && !detailShown;
   const stageTools: DockTool[] = [
     {
       id: "ai",
@@ -565,33 +640,25 @@ export function BlueprintStage({
       onClose: () => setAiOpen(false),
       keepMounted: true,
       bare: true,
-      defaultPosition: { direction: "right", size: 400 },
+      // One column beside the board, all of it the assistant's.
+      defaultPosition: { direction: "right", size: 360 },
       children: <div data-onboarding="assistant" className="relative z-50 flex h-full min-h-0 flex-col"><AiChatPanel {...STUB_PANEL_PROPS} /></div>,
     },
     {
-      id: "playtest",
-      title: t("studio.panels.playtest"),
-      open: false,
-      onClose: () => useStudioStore.getState().setMode("edit"),
-      defaultPosition: { direction: "right", size: 480 },
-      children: (
-        <div className="flex h-full min-h-0 flex-col">
-          {aiPlaying && (
-            <div data-ai-playtest className="flex shrink-0 items-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-              {aiPlaying}
-            </div>
-          )}
-          <div className="min-h-0 flex-1"><PlaytestPanel {...STUB_PANEL_PROPS} /></div>
-        </div>
-      ),
+      id: "list",
+      title: t("studio.listDock.title"),
+      open: listDocked,
+      // Unpinned: back into the 🔍 finder.
+      onClose: () => useListDockStore.getState().setPinned(false),
+      defaultPosition: { direction: "left", size: 280 },
+      children: <div data-list-dock="" className="flex h-full min-h-0 flex-col pt-1"><PinnedList /></div>,
     },
   ];
 
   return (
     <>
     <AiPresenceLayer />
-    <DockWorkspace scope="canvas" mainTitle={t("studio.panels.blueprint")} tools={stageTools} className="flex min-h-0 w-full flex-1">
+    <DockWorkspace scope={compact ? "canvas-phone" : "canvas"} mainTitle={t("studio.panels.blueprint")} tools={compact ? stageTools.map(tool => ({ ...tool, defaultPosition: { direction: "below" as const, size: 280 } })) : stageTools} framed={!compact} className="flex min-h-0 w-full flex-1">
     <div
       data-canvas-workspace
       className={cn(
@@ -602,7 +669,9 @@ export function BlueprintStage({
           finds the same things. */}
       {/* ── Centre: two pages, one frame ── */}
       <div className={cn("flex min-w-0 flex-1 flex-col", fullPlay && "invisible")} inert={fullPlay || undefined}>
-        {!immersive && (
+        {/* On a wide screen the board has no row of its own: its tools float on it (the dock, the corner).
+            The row stays for a full-page list's title, and on a phone-sized canvas. */}
+        {!immersive && !playShown && compact && (
         // Three columns: the page tabs, the board's tools in the middle of
         // the row, the assistant on the right. The outer two share what is
         // left equally, so the middle stays centred and never runs into the
@@ -610,45 +679,35 @@ export function BlueprintStage({
         // playtest beside the assistant leaves the board ~440px), the outer
         // buttons drop their words for their icons rather than being cut to
         // 「面」 and 「作助手」.
-        <div className="@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-white/[0.07] px-2 py-1.5">
+        <div data-onboarding="editors" className="@container grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5">
           <div className="flex min-w-0 items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><button type="button" data-onboarding="editors" className={cn(pageTab(!!detailShown), "flex items-center gap-1.5")}><PanelsTopLeft className="h-3.5 w-3.5 shrink-0" /><span className={cn("truncate", !detailShown && "@max-[46rem]:hidden")}>{detailShown && drawerMeta ? t(drawerMeta.titleKey as never) : t("studio.workspace.editors")}</span><ChevronDown className="h-3 w-3 shrink-0" /></button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-[80vh] w-60 overflow-y-auto">
-              {/* What only lives here first; then the same things the board
-                  shows, as full-page lists (folders, bulk edits, imports),
-                  labelled as such so they no longer read as a second,
-                  rival place to edit each thing. Nothing is taken out. */}
-              {/* Pages only. Not here any more: 资源市场 (its own button sits
-                  right beside this one), 语言与变体 (卡的设置 of the same card
-                  under a language switch the top bar's EN ▾ already is; a
-                  translation's 卡的设置 still opens it) and 版本历史 (a dialog,
-                  not a page — it is in ⋮ with the other history). */}
-              {["overview", "code-view", "assets"].map(id => { const meta = DRAWER_PANELS[id]!; return <DropdownMenuItem key={id} onSelect={() => openDrill(id)} className="gap-2 py-2"><meta.icon className="h-4 w-4 text-muted-foreground" />{t(meta.titleKey as never)}</DropdownMenuItem>; })}
-              {/* The same things the board shows, as whole-page lists for
-                  bulk work: one line here, opened only by someone looking. */}
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger className="gap-2 py-2 text-muted-foreground"><List className="h-4 w-4" />{t("studio.workspace.fullLists")}</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-52">
-                  {["first-message", "lorebook", "variables", "rules", "modules", "components", "audio", "scene-images"].map(id => { const meta = DRAWER_PANELS[id]!; return <DropdownMenuItem key={id} onSelect={() => openDrill(id)} className="gap-2 py-1.5"><meta.icon className="h-4 w-4 text-muted-foreground" />{t(meta.titleKey as never)}</DropdownMenuItem>; })}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {/* A full-page list names itself here; ← (or Esc) is the way back.
+              The 面板 ▾ menu that stood here offered three pages the board
+              already opens (the cover block's settings and assets, the
+              interface block's code) and the full lists, now in ⋮. */}
+          {detailShown && drawerMeta && (
+            <span data-stage-page-title="" className="flex min-w-0 items-center gap-1.5 px-2 text-[13px] font-semibold text-foreground/90">
+              <drawerMeta.icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{t(drawerMeta.titleKey as never)}</span>
+            </span>
+          )}
           {/* The board's tools (加东西, then search and view once the board
               has something to find) sit beside 面板 on the left, where a row
               of tools is read from — alone in the middle of the bar, 加东西
               read as a stray button. Portalled from the canvas; invisible
               with the board, not removed. */}
-          <div ref={setToolbarHost} data-stage-toolbar className={cn("flex min-w-0 items-center justify-start", (frontendShown || generationShown || detailShown) && "invisible")} />
+          <div ref={compact ? setToolbarHost : undefined} data-stage-toolbar className={cn("flex min-w-0 items-center justify-start", (frontendShown || generationShown || detailShown) && "invisible")} />
           </div>
 
-          {/* Only while the assistant is put away: open, it stands right
-              beside this button with a close of its own, and the two said
-              「创作助手」 side by side (owner, 11/16). */}
+          {/* The assistant's button moved to the shell's top bar (AERO), one
+              switch whether it is open or away. */}
           <div className="flex min-w-0 items-center justify-end gap-1 overflow-hidden">
-            {!aiShown && <button type="button" onClick={toggleAi} aria-pressed={false} title={t("studio.panels.aiAssistant")} className={cn(pageTab(false), "flex shrink-0 items-center gap-1.5 whitespace-nowrap")}><MessageSquare className="h-3.5 w-3.5" /><span className="@max-[46rem]:hidden">{t("studio.panels.aiAssistant")}</span></button>}
+            {centre === "blueprint" && !detailShown && !gameCard && !compact && (
+              <button type="button" onClick={() => setCentre("frontend")} data-stage-glance-toggle="" title={t("studio.glance.title")} aria-label={t("studio.glance.title")}
+                className={cn(pageTab(false), "flex shrink-0 items-center px-2")}>
+                <MonitorSmartphone className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
         )}
@@ -664,14 +723,20 @@ export function BlueprintStage({
             about whether it is open.
             Not during a playtest: collapsing the thing you are playing is not
             a state anyone means. */}
-        <div data-onboarding="blueprint" className={cn("h-full min-h-0", (frontendShown || generationShown || detailShown) && "invisible")} inert={frontendShown || generationShown || detailShown || reviewShown || showVersions} aria-hidden={frontendShown || generationShown || detailShown}>
+        {/* Under the Player interface page the desk's painting shows through, so the board is put out
+            of sight whole (opacity too: some of its parts set their own visibility). Still mounted. */}
+        <div data-onboarding="blueprint" className={cn("h-full min-h-0", (frontendShown || generationShown || detailShown || playShown) && "invisible opacity-0")} inert={frontendShown || generationShown || detailShown || playShown || reviewShown || showVersions} aria-hidden={frontendShown || generationShown || detailShown || playShown}>
         <BlueprintCanvasCore
           onDrillPanel={openDrill}
-          active={!frontendShown && !generationShown && !drawer && !showVersions && !isPlaytest}
+          active={!frontendShown && !generationShown && !drawer && !showVersions && !fullPlay && !playShown}
           edgeInsets={{ left: 12, right: 12 }}
           previewOwnedElsewhere={frontendShown || isPlaytest}
+          previewDocked={false}
           focus={isPlaytest ? undefined : { active: !aiOpen, toggle: toggleAi, kind: "rail" }}
           toolbarHost={immersive ? null : toolbarHost}
+          toolbarSplit={!compact}
+          canPinList={!compact}
+          listDocked={listDocked}
         />
 
         </div>
@@ -687,30 +752,22 @@ export function BlueprintStage({
             <GenerationAtelier worldId={serverWorldId ?? null} />
           </div>
         )}
+        {/* A playtest on a wide screen: the card running where its screen is built. Mounted for the
+            whole test, hidden while the board is looked at, so a look at the board never restarts it. */}
+        {dockedPlay && (
+          <div data-stage-playtest={playShown ? "shown" : "aside"} className={cn("absolute inset-0 z-20", DESK_GROUND, (!playShown || detailShown) && "invisible")} inert={!playShown || !!drawer || showVersions} aria-hidden={!playShown}>
+            {/* The Player interface page, playing: the page's own bar, device and side sheet (player-desk). */}
+            <PlaytestPanel {...STUB_PANEL_PROPS} desk banner={aiPlaying} />
+          </div>
+        )}
         {frontendShown && (
-          <div className={cn("absolute inset-0 z-20 bg-[#0d0c11]", detailShown && "invisible")} inert={!!drawer || showVersions} aria-hidden={!!detailShown}>
+          <div className={cn("absolute inset-0 z-20", DESK_GROUND, detailShown && "invisible")} inert={!!drawer || showVersions} aria-hidden={!!detailShown}>
             <FrontendPage
               screenFirst={screenFirst}
               active={!drawer && !showVersions}
               immersive={immersive}
               assistant={{ open: aiShown, toggle: toggleAi }}
             />
-          </div>
-        )}
-
-        {/* The index, floating. */}
-        {treeOpen && (
-          <div className="absolute bottom-2 left-2 top-2 z-40 flex w-[232px] flex-col studio-pill overflow-hidden rounded-xl border backdrop-blur-xl">
-            <div className={dockHeader}>
-              <ListTree className="h-3.5 w-3.5 shrink-0 text-violet-300" />
-              <span className={dockTitle}>{t("blueprint.tree.title")}</span>
-              <button type="button" onClick={toggleTree} title={t("studio.stage.close")} className={dockIconBtn}>
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1">
-              <StageTree />
-            </div>
           </div>
         )}
 
@@ -727,8 +784,37 @@ export function BlueprintStage({
             top bar's ← is the one way back (it closes this page first), and
             Esc does the same. */}
         {drawer && drawer.kind === "panel" && DrawerComponent && (
-          <div data-stage-focus-page={drawer.focus ? drawer.panelId : undefined} className="absolute inset-0 z-30 flex flex-col overflow-hidden bg-[#131118] text-foreground">
-            <div className="min-h-0 flex-1 overflow-hidden">
+          // A sheet of glass over the desk's painting, like every other sheet in the Studio. On a wide
+          // screen its heading is inside it: the way back, then the page's name.
+          <div data-stage-focus-page={drawer.focus ? drawer.panelId : undefined}
+            className={cn("absolute z-30 flex flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[rgba(18,19,26,0.64)] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl", compact ? "inset-0" : "inset-1.5")}>
+            {!compact && drawerMeta && (
+              <div data-onboarding="editors" className="flex h-14 shrink-0 items-center gap-2 pl-3 pr-4">
+                <button type="button" onClick={() => setDrawer(null)} data-stage-page-back="" title={`${t("studio.stage.close")} (Esc)`} aria-label={t("studio.stage.close")}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-white/[0.08] hover:text-foreground">
+                  <ArrowLeft className="h-[18px] w-[18px]" />
+                </button>
+                <span data-stage-page-title="" className="flex min-w-0 flex-1 items-center gap-2 text-[15px] font-semibold text-foreground/95">
+                  <drawerMeta.icon className="h-4 w-4 shrink-0 text-foreground/55" />
+                  <span className="truncate">{t(drawerMeta.titleKey as never)}</span>
+                </span>
+                {viewer && (
+                  <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-2.5 text-[12px] font-medium text-foreground/70">
+                    <Eye className="h-3 w-3" />
+                    {t("collab.viewOnly")}
+                  </span>
+                )}
+              </div>
+            )}
+            {/* The page covers the header and its "View only" chip. */}
+            {compact && viewer && (
+              <span className="absolute right-3 top-2 z-10 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-[#131118] px-2 text-[11px] font-medium text-muted-foreground">
+                <Eye className="h-3 w-3" />
+                {t("collab.viewOnly")}
+              </span>
+            )}
+            {/* studio-section-surface: styles/studio-sections.css dresses the section inside. */}
+            <div className="studio-section-surface min-h-0 flex-1 overflow-hidden">
               {drawerBody}
             </div>
           </div>

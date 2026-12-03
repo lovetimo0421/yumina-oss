@@ -8,7 +8,8 @@ import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import { eq, and, sql, isNull, ilike, desc, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { userAssets, assetFolders, user, worldFolderBindings, worlds } from "../db/schema.js";
+import { generationJobs, userAssets, assetFolders, user, worldFolderBindings, worlds } from "../db/schema.js";
+import { dropRigKept } from "../lib/rig/keep.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
   isS3Configured,
@@ -864,6 +865,10 @@ userAssetRoutes.delete("/:id", async (c) => {
     }, 409);
   }
 
+  // A live character's pack: the files kept for redrawing it go too (lib/rig/keep.ts).
+  const [rigJob] = await db.select({ id: generationJobs.id, params: generationJobs.params }).from(generationJobs)
+    .where(and(eq(generationJobs.userId, currentUser.id), eq(generationJobs.kind, "rig"), eq(generationJobs.assetId, assetId)));
+
   // Only saved versions, or a live public resource pack, still holding the
   // file keep its bytes (retention); the library entry goes either way.
   const retained = await db.transaction(async tx => {
@@ -873,8 +878,10 @@ userAssetRoutes.delete("/:id", async (c) => {
     else if (isS3Configured() && !(await urlServedElsewhere(tx, url, assetId))) await deleteObject(url);
     await detachGenerationAsset(tx, currentUser.id, assetId);
     await tx.delete(userAssets).where(eq(userAssets.id, assetId));
+    if (rigJob) await tx.update(generationJobs).set({ params: sql`${generationJobs.params} - 'kept'` }).where(eq(generationJobs.id, rigJob.id));
     return held;
   });
+  if (rigJob) await dropRigKept(currentUser.id, [rigJob]);
 
   return c.json({ data: { deleted: true, retained } });
 });

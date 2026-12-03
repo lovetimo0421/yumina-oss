@@ -6,16 +6,25 @@
 //   each frame: alive.frame(now, dt)  (poses and draws the rig)
 //   alive.cue("happy") · alive.talk(seconds) · alive.setMood("happy" | "calm" | "low") · alive.dispose()
 //   alive.hold("mouth", level) — the mouth follows a level you feed it (0..1), e.g. from speech you play
-//   alive.listen(audioElement | MediaStream) — lip sync to that sound; returns a function that stops it
+//   alive.listen(audioElement | MediaStream) — lip sync to that sound (its loudness, and its vowels read from the
+//   spectrum by vowel6.js); returns a function that stops it
+//   alive.voice(level, vowel) — lip sync to a voice measured elsewhere (the platform's readout plays in the host page):
+//   its level 0..1 and, when known, the vowel (0 a, 1 i, 2 o); feed it every frame or so, it lets go after 0.3 s
+//   alive.setActivity("listen" | "think" | null) — what she is doing between lines: listening (the player typing,
+//   or waiting for them) or thinking (waiting for her own reply); the performance picks clips to match
 //   alive.record(seconds) — a transparent WebM of the canvas (Chromium keeps the alpha); resolves { blob, type }
 //   alive.drive({ ParamAngleX, …, mouthOpen, mouthShape } | null) — a face tracker (track6.js) takes over the head,
-//   eyes, brows and mouth; the idle sway, pointer gaze and automatic blinks step aside while it does
+//   eyes, brows and mouth; the idle sway, pointer gaze and automatic blinks step aside while it does. It eases in, and
+//   when it lets go (null, or no frame for half a second: the face lost) the idle eases back in over a second or so
+//   new Alive(rig, canvas, { clock: () => seconds }) — run on a clock the caller steps (a video rendered frame by frame)
 //   alive.perform(MOTION6 | null) — idle, talking and moods played from real people's performances (motion6.js:
-//   head, eyelids, gaze, brows, mouth corners, read from free stock videos) instead of the formula sway and blinks
+//   head, eyelids, gaze, brows, mouth corners, read from free stock videos) instead of the formula sway and blinks;
+//   a compressed library (enc "delta-deflate") is unpacked in the background and takes over once ready
 //
 // Idle sway at Cubism's breath periods, breathing, blinks (0.1 s down, 0.05 shut, 0.15 up, sometimes twice), eye
 // saccades, the gaze following the pointer (eyes fast, head slow), cues as additive curves, talking in syllables,
 // touch: patting the head, poking the cheek, touching the body (and its soft regions spring).
+import { VowelMeter } from "./vowel6.js";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));
 const env = (t, d, a = 0.25, r = 0.4) => Math.min(ease(t / a), ease((d - t) / r));
@@ -27,25 +36,50 @@ const ARM_SPRINGS = [["ParamArmRA", 1.7, 3.0, 0.6], ["ParamArmLA", 1.7, 3.0, 0.6
 const MOODS = {
   happy: { speed: 1.25, amp: 1.3, smile: 0.55, brow: 0.25, wind: 0.8, cat: "happy" },
   annoyed: { speed: 1, amp: 0.9, smile: -0.45, brow: -0.35, wind: 0.5, cat: "annoyed" },
-  calm: { speed: 1, amp: 1, smile: 0.15, brow: 0, wind: 0.6 },
-  low: { speed: 0.75, amp: 0.6, smile: -0.4, brow: -0.5, pitch: -6, wind: 0.4 },
+  calm: { speed: 1, amp: 1, smile: 0.15, brow: 0, wind: 0.6, cat: "calm" },
+  low: { speed: 0.75, amp: 0.6, smile: -0.4, brow: -0.5, pitch: -6, wind: 0.4, cat: "sad" },
   // drowsy: slow and small, lids half down, slow long blinks, now and then nodding off and catching herself
-  sleepy: { speed: 0.55, amp: 0.45, smile: 0.05, brow: -0.15, pitch: -8, eye: 0.5, breath: 5.4, blinkSlow: 2.6, doze: true, wind: 0.35 },
+  sleepy: { speed: 0.55, amp: 0.45, smile: 0.05, brow: -0.15, pitch: -8, eye: 0.5, breath: 5.4, blinkSlow: 2.6, doze: true, wind: 0.35, cat: "sleepy" },
 };
 // a performance library (motion6.js): clips of real faces as parameter curves; a random 6-10 s stretch of a clip of the
-// current kind (talking, else the mood's), crossfaded over a second; the body follows the head late
+// current kind (talking, listening, thinking, else the mood's), crossfaded; the body follows the head late. A kind the
+// library lacks falls back to the nearest one it has (an older library has only calm, talk, happy and annoyed).
+const KIND_FALLBACK = { listen: ["listen", "calm"], think: ["think", "calm"], shy: ["shy", "happy", "calm"], sad: ["sad", "calm"],
+  sleepy: ["sleepy", "sad", "calm"], surprised: ["surprised", "happy", "calm"], happy: ["happy", "calm"], annoyed: ["annoyed", "calm"], talk: ["talk", "calm"] };
+// the library's frames as int8 (frame-major, ch per frame). Plain: base64 of that. "delta-deflate": channel-major, each
+// channel's frames as differences from the frame before (from zero at each clip's start), raw-deflated, then base64
+const decoded = new WeakMap();
+function decodeMotion(lib) {
+  if (decoded.has(lib)) return decoded.get(lib);
+  const bin = atob(lib.data), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  let out;
+  if (lib.enc !== "delta-deflate") out = new Int8Array(u.buffer);
+  else if (typeof DecompressionStream === "undefined") out = Promise.resolve(null);
+  else out = new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer().then((buf) => {
+    const d = new Int8Array(buf), nc = lib.ch.length, T = d.length / nc, q = new Int8Array(d.length);
+    const starts = new Uint8Array(T);
+    for (const L of Object.values(lib.cats)) for (const [off] of L) starts[off] = 1;
+    for (let j = 0; j < nc; j++) { let v = 0; for (let f = 0; f < T; f++) { if (starts[f]) v = 0; v = (v + d[j * T + f]) << 24 >> 24; q[f * nc + j] = v; } }
+    return q;
+  }).catch(() => null);
+  decoded.set(lib, out);
+  return out;
+}
 class Performer {
-  constructor(lib) {
-    const bin = atob(lib.data), q = new Int8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) q[i] = bin.charCodeAt(i) << 24 >> 24;
+  constructor(lib, q) {
     this.q = q; this.nc = lib.ch.length; this.sc = lib.sc; this.fps = lib.fps; this.cats = lib.cats;
     this.ix = Object.fromEntries(lib.ch.map((k, i) => [k, i]));
     this.cur = null; this.prev = null; this.bx = 0; this.bz = 0;
   }
+  kind(cat) { for (const k of KIND_FALLBACK[cat] || [cat, "calm"]) if (this.cats[k] && this.cats[k].length) return k; return Object.keys(this.cats)[0]; }
   pick(cat, now, len) {
-    const L = this.cats[cat] || this.cats.calm, [off, n] = L[Math.floor(Math.random() * L.length)];
-    const k = Math.min(n, Math.round(this.fps * (len || 6 + Math.random() * 4)));
-    return { cat, a: off + Math.floor(Math.random() * Math.max(1, n - k)), k, t0: now };
+    const L = this.cats[this.kind(cat)];
+    // not the clip that just played, when there is another
+    let i = Math.floor(Math.random() * L.length);
+    if (L.length > 1 && this.cur && L[i][0] === this.cur.off) i = (i + 1) % L.length;
+    const [off, n] = L[i], k = Math.min(n, Math.round(this.fps * (len || 6 + Math.random() * 4)));
+    return { cat, off, a: off + Math.floor(Math.random() * Math.max(1, n - k)), k, t0: now };
   }
   sample(c, now) {
     const f = Math.min(c.k - 1, Math.max(0, (now - c.t0) * this.fps)), i0 = Math.floor(f), w = f - i0, i1 = Math.min(c.k - 1, i0 + 1);
@@ -55,11 +89,14 @@ class Performer {
   }
   frame(cat, now, dt) {
     const c = this.cur;
+    // a new kind starts soon after it is asked for, but not in the first 0.6 s of a stretch (a word or two of talk
+    // would flick the head from clip to clip); talking starting or stopping crossfades quicker than a mood change
     if (!c || now - c.t0 > c.k / this.fps || (c.cat !== cat && now - c.t0 > 0.6)) { this.prev = c; this.cur = this.pick(cat, now); }
-    const a = this.sample(this.cur, now), w = this.prev ? Math.min(1, (now - this.cur.t0) / (this.prev.cat === cat ? 1 : 0.6)) : 1;
+    const fade = this.prev ? (this.prev.cat === cat ? 1 : cat === "talk" || this.prev.cat === "talk" ? 0.45 : 0.8) : 1;
+    const a = this.sample(this.cur, now), w = this.prev ? Math.min(1, (now - this.cur.t0) / fade) : 1;
     if (this.prev && w < 1) {
-      const b = this.sample(this.prev, now);
-      for (const k in a) if (k !== "EL" && k !== "ER") a[k] = b[k] * (1 - w) + a[k] * w;
+      const b = this.sample(this.prev, now), s = w * w * (3 - 2 * w);
+      for (const k in a) if (k !== "EL" && k !== "ER") a[k] = b[k] * (1 - s) + a[k] * s;
       a.EL = Math.min(a.EL, b.EL); a.ER = Math.min(a.ER, b.ER);   // blinks never blend away
     }
     const r = Math.min(1, dt / 0.45);
@@ -68,6 +105,13 @@ class Performer {
     return a;
   }
 }
+// the clip kind a move asks of the performance while it plays (a shy look plays a shy person's head and eyes)
+const CUE_KIND = { shy: "shy", heart: "shy", clasp: "shy", surprised: "surprised", recoil: "surprised", sad: "sad", sigh: "sad",
+  lookdown: "sad", doubt: "think", tilt: "think", happy: "happy", laugh: "happy", wink: "happy", angry: "annoyed", sleepy: "sleepy" };
+// how far each vowel opens the mouth at a given loudness (a, i, o)
+const VOWEL_OPEN = [1, 0.62, 0.8];
+// below this opening the drawn mouth shapes are (nearly) gone, so one can swap for another unseen
+const SHAPE_SWAP = 0.1;
 const SWAY = [["ParamAngleX", 15, 6.5345], ["ParamAngleY", 8, 3.5345], ["ParamAngleZ", 10, 5.5345], ["ParamBodyAngleX", 4, 15.5345]];
 
 // every cue: duration and the parameter offsets over time (s = the side a poke came from)
@@ -75,7 +119,7 @@ const CUES = {
   nod: { d: 1.3, f: (t) => ({ ParamAngleY: -12 * Math.sin(Math.PI * clamp(t / 0.45, 0, 1)) - 7 * Math.sin(Math.PI * clamp((t - 0.5) / 0.4, 0, 1)), ParamEyeLSmile: 0.3 * env(t, 1.3), ParamEyeRSmile: 0.3 * env(t, 1.3) }) },
   tilt: { d: 2.4, f: (t) => { const e = env(t, 2.4, 0.35, 0.5); return { ParamAngleZ: 18 * e, ParamAngleX: 6 * e, ParamBrowLY: 0.3 * e, ParamBrowRY: 0.3 * e, ParamMouthForm: 0.3 * e }; } },
   shake: { d: 1.4, f: (t) => ({ ParamAngleX: 16 * Math.sin(2 * Math.PI * t / 0.5) * env(t, 1.4, 0.2, 0.3), ParamBrowLAngle: -0.4 * env(t, 1.4), ParamBrowRAngle: -0.4 * env(t, 1.4) }) },
-  shy: { d: 3, f: (t) => { const e = env(t, 3, 0.35, 0.6); return { ParamArmRB: 55 * e, ParamArmLB: 55 * e, ParamAngleY: -14 * e, ParamAngleX: 12 * e, ParamEyeBallX: -0.7 * e, ParamEyeBallY: -0.6 * e, ParamEyeLOpen: 1 - 0.3 * e, ParamEyeROpen: 1 - 0.3 * e, ParamBrowLY: 0.3 * e, ParamBrowRY: 0.3 * e, blush: e }; } },
+  shy: { d: 3, f: (t) => { const e = env(t, 3, 0.35, 0.6); return { ParamArmRB: 55 * e, ParamArmLB: 55 * e, ParamAngleY: -14 * e, ParamAngleX: 12 * e, ParamEyeBallX: -0.7 * e, ParamEyeBallY: -0.6 * e, ParamEyeLOpen: 1 - 0.3 * e, ParamEyeROpen: 1 - 0.3 * e, ParamBrowLY: 0.3 * e, ParamBrowRY: 0.3 * e, ParamMouthForm: 0.45 * e, blush: e }; } },
   // happy, the light way: a squint, a bob and a tilt, brows up, a blush, the mouth left as drawn. Nothing AI-drawn
   // shows, so it holds on every picture; "laugh" below is the big one (drawn smiling eyes and an open smile, arms)
   happy: { d: 2.4, f: (t) => { const e = env(t, 2.4, 0.2, 0.5); const sw = Math.sin(2 * Math.PI * t / 1.1); return { ParamEyeLOpen: 1 - 0.2 * e, ParamEyeROpen: 1 - 0.2 * e, ParamEyeLSmile: 0.4 * e, ParamEyeRSmile: 0.4 * e, ParamAngleZ: 6 * sw * e, ParamAngleY: 5 * e + 2 * Math.abs(sw) * e, ParamBodyAngleY: 1.5 * Math.abs(sw) * e, ParamMouthForm: e, ParamBrowLY: 0.45 * e, ParamBrowRY: 0.45 * e, blush: 0.55 * e }; } },
@@ -92,6 +136,13 @@ const CUES = {
     return { ParamEyeLOpen: Math.max(0.02, 1 - sink) + 0.35 * jerk, ParamEyeROpen: Math.max(0.02, 1 - sink) + 0.35 * jerk,
              ParamAngleY: (t < 1.9 ? -16 * sink : -16 * Math.exp(-(t - 1.9) * 5)) * back, ParamAngleZ: 5 * sink * (t < 1.9 ? 1 : Math.exp(-(t - 1.9) * 3)),
              ParamBrowLY: 0.6 * jerk, ParamBrowRY: 0.6 * jerk }; } },
+  // moves for a character whose hands are busy (holding a book, a cup, a weapon): all head, eyes and body
+  // peek: she looks down at what she holds, then up at you with a smile
+  peek: { d: 3.6, f: (t) => { const dn = env(t, 2.0, 0.4, 0.5), up = env(t - 1.9, 1.7, 0.35, 0.6); return { ParamAngleY: -15 * dn + 5 * up, ParamEyeBallY: -0.85 * dn + 0.15 * up, ParamAngleZ: 4 * dn - 5 * up, ParamEyeLOpen: 1 - 0.3 * dn, ParamEyeROpen: 1 - 0.3 * dn, ParamEyeLSmile: 0.6 * up, ParamEyeRSmile: 0.6 * up, ParamMouthForm: 0.7 * up, ParamBodyAngleY: -2 * dn }; } },
+  // glance: her eyes go to one side first, the head after them, and back
+  glance: { d: 2.8, f: (t, s = 1) => { const ey = env(t, 2.2, 0.15, 0.4), hd = env(t - 0.25, 2.3, 0.45, 0.6); return { ParamEyeBallX: 0.85 * s * ey, ParamAngleX: 13 * s * hd, ParamAngleZ: -3 * s * hd, ParamBodyAngleX: 3 * s * hd, ParamBrowLY: 0.25 * ey, ParamBrowRY: 0.25 * ey }; } },
+  // sway: she rocks her weight from side to side, pleased
+  sway: { d: 3.4, f: (t) => { const e = env(t, 3.4, 0.5, 0.7), w = Math.sin(2 * Math.PI * t / 1.7); return { ParamBodyAngleX: 7 * w * e, ParamBodyAngleZ: 3 * w * e, ParamAngleZ: -6 * w * e, ParamAngleX: 4 * w * e, ParamEyeLSmile: 0.35 * e, ParamEyeRSmile: 0.35 * e, ParamMouthForm: 0.6 * e }; } },
   lookdown: { d: 2.6, f: (t) => { const e = env(t, 2.6, 0.4, 0.6); return { ParamAngleY: -18 * e, ParamEyeBallY: -0.8 * e, ParamEyeLOpen: 1 - 0.35 * e, ParamEyeROpen: 1 - 0.35 * e, ParamBodyAngleY: -2 * e }; } },
   // heart eyes light up, a blush, eyes a touch wider
   heart: { d: 3.2, f: (t) => { const e = env(t, 3.2, 0.35, 0.8); return { heart: e, blush: 0.7 * e, ParamEyeLOpen: 1 + 0.08 * e, ParamEyeROpen: 1 + 0.08 * e, ParamBrowLY: 0.3 * e, ParamBrowRY: 0.3 * e }; } },
@@ -102,6 +153,11 @@ const CUES = {
   // a wave with the right hand (the character's right): the upper arm out, the forearm up, the hand rocking
   wave: { d: 2.6, f: (t) => { const e = env(t, 2.6, 0.45, 0.6); const rock = Math.sin(2 * Math.PI * t / 0.42) * clamp((t - 0.35) / 0.3, 0, 1);
     return { ParamArmRA: 42 * e, ParamArmRB: -(128 + 16 * rock) * e, ParamHandROpen: e, ParamHandRAngle: 14 * rock * e, ParamAngleZ: -5 * e, ParamAngleX: -4 * e, ParamEyeLSmile: 0.6 * e, ParamEyeRSmile: 0.6 * e, ParamMouthForm: 0.7 * e, mouthOpen: 0.4 * e, mouthShape: 3 }; } },
+  // hi: the hand she already holds up in the picture rocks at the elbow, a small wave where it is (the build marks such
+  // an arm raised: its other arm moves start from an arm hanging down and are off for it). Written for both sides; only
+  // a raised arm takes it (see where a cue's values are weighed)
+  hi: { d: 2.8, f: (t) => { const e = env(t, 2.8, 0.35, 0.5), rock = Math.sin(2 * Math.PI * t / 0.7) * clamp((t - 0.25) / 0.3, 0, 1);
+    return { ParamArmRB: 7 * rock * e, ParamArmLB: 7 * rock * e, ParamHandRAngle: 9 * rock * e, ParamHandLAngle: 9 * rock * e, ParamAngleZ: -3 * e, ParamEyeLSmile: 0.5 * e, ParamEyeRSmile: 0.5 * e, ParamMouthForm: 0.6 * e }; } },
   // a shrug: both forearms out a little, shoulders' arms lifted, head tilted
   shrug: { d: 1.8, f: (t) => { const e = env(t, 1.8, 0.3, 0.5); return { ParamArmRA: 10 * e, ParamArmRB: 34 * e, ParamArmLA: 10 * e, ParamArmLB: 34 * e, ParamAngleZ: 7 * e, ParamBrowLY: 0.5 * e, ParamBrowRY: 0.5 * e, ParamMouthForm: -0.2 * e }; } },
   // hands together in front, a little shy or waiting
@@ -121,7 +177,8 @@ const norm = (s) => String(s).toLowerCase().replace(/[\s_\-·.,，。!！?？'�
 // strongest moment
 const REPEAT = ["nod", "shake", "poke", "recoil", "wave", "sleepy"];
 // what a face is made of, for the strength of expressions (the head and arms keep their size)
-const FACE = /^(Param(Eye[LR](Open|Smile)|Brow|Mouth)|mouthOpen$|blush$|heart$|angry$|sad$|surprised$|x[1-4]$)/;
+const ARMS_RE = /^Param(Arm|Hand)[RL]/;
+const FACE = /^(Param(Eye[LR](Open|Smile)|Brow|Mouth)|mouthOpen$|blush$|heart$|angry$|sad$|surprised$|x(?:[1-9]|1[0-2])$)/;
 // the moment a move shows most (its envelope's peak), where a longer cue or a hold rests
 const peakOf = (c) => {
   if (c._peak != null) return c._peak;
@@ -138,13 +195,23 @@ const peakOf = (c) => {
 // what a creator can switch off for a character (the rest are reactions to touch and dozing, not theirs to pick),
 // what is off until they switch it on, and what plays instead of one that is off (a card asking for it still gets
 // a reaction). "laugh" off also keeps the drawn smiling eyes and open smile out of the wave, the welcome and a pat.
-const CHOOSABLE = ["happy", "laugh", "surprised", "heart", "wink", "shy", "nod", "shake", "tilt", "doubt", "sigh", "lookdown", "angry", "sad", "wave", "welcome", "clasp", "chest", "shrug", "x1", "x2", "x3", "x4"];
+// the creator's own expressions, by slot (as many as RIG_SLOTS: 12)
+const OWN = Array.from({ length: 12 }, (_, i) => `x${i + 1}`);
+const CHOOSABLE = ["happy", "laugh", "surprised", "heart", "wink", "shy", "nod", "shake", "tilt", "doubt", "sigh", "lookdown", "angry", "sad", "wave", "welcome", "clasp", "chest", "shrug", ...OWN];
 const DEFAULT_OFF = ["laugh", "angry", "sad"];
-const INSTEAD = { laugh: "happy", angry: "doubt", sad: "sigh", surprised: "recoil", heart: "happy", wink: "happy", shy: "happy", wave: "nod", welcome: "nod" };
+const INSTEAD = { laugh: "happy", angry: "doubt", sad: "sigh", surprised: "recoil", heart: "happy", wink: "happy", shy: "happy", wave: "nod", welcome: "nod", clasp: "nod", chest: "nod", shrug: "tilt" };
+// the moves that are the arms; a character whose arms the build gave no skeleton (R.arms empty: most of them, the arms
+// left in the clothes) only tilted her head for them, and a creator said the wave and open arms "don't work"
+// (2026-11-26 feedback): they play as their milder stand-ins instead
+const ARM_MOVES = ["wave", "welcome", "clasp", "chest", "shrug"];
 
 class Alive {
   constructor(rig, canvas, opts = {}) {
     this.rig = rig; this.canvas = canvas; this.opts = opts;
+    // the time everything here runs on (seconds): the page's clock, or one the caller steps (a video rendered frame by
+    // frame passes its own, so a cue or a talk started between frames lands on the video's time)
+    this.clock = typeof opts.clock === "function" ? opts.clock : () => performance.now() / 1000;
+    this.driveW = 0;                        // how much a face tracker holds the pose (eased in and out)
     this.mood = MOODS.calm; this.moodId = "calm";
     this.blinkState = { next: 1.5, t: -1 }; this.noBlink = false;
     this.gaze = { x: 0, y: 0, hx: 0, hy: 0, tx: 0, ty: 0, last: -10, sx: 0, sy: 0, snext: 1 };
@@ -155,10 +222,20 @@ class Alive {
     // moves a card holds (any face by name, at a strength), eased in and out like the levels above
     this.heldMoves = {}; this.heldMovesNow = {};
     this.bounce = -1;                       // when the iris last sprang back after a blink
-    this.lip = { open: 0, shape: 0, was: 0 };  // lip sync from a level (held "mouth" or a listened sound)
+    this.lip = { open: 0, shape: 0, was: 0, wait: 0 };  // lip sync (held "mouth", a listened sound, a fed voice)
+    this.voiceIn = { level: 0, shape: -1, t: -9 };      // a voice measured elsewhere (voice())
+    this.activity = null;                               // "listen" | "think" between lines (setActivity)
+    this.accent = { slow: 0, prev: 0, last: -9, n: 0 }; // stressed syllables, and the nods and brow lifts they bring
+    this.beats = [];
     // the moves that need a drawing, and whether this character has it (a creator can leave them out when making it)
     const ids = (rig.parts || []).map((q) => String(q.id)), has = (re) => ids.some((i) => re.test(i));
-    this.drawnMoves = { laugh: has(/^v_smileclosed/), heart: has(/^v_heart/), angry: has(/^v_expr_angry/), sad: has(/^v_expr_sad/), surprised: has(/^v_expr_surprised/) };
+    // a character made without the laugh has no smiling closed eye: its plain closed eye is the only one drawn
+    this.smileClosed = has(/^v_smileclosed/);
+    // how far each move may take her arms, as her build's checks found (qa.reach: {move: 0..1}); none: all the way
+    this.reach = (rig.R && rig.R.qa && rig.R.qa.reach) || {};
+    this.drawnMoves = { laugh: this.smileClosed, heart: has(/^v_heart/), angry: has(/^v_expr_angry/), sad: has(/^v_expr_sad/), surprised: has(/^v_expr_surprised/) };
+    const arms = (rig.R && rig.R.arms) || {};
+    if (!arms.r && !arms.l) for (const m of ARM_MOVES) this.drawnMoves[m] = false;
     this.setSettings(rig.R && rig.R.settings);
     const on = (el, ev, fn) => { el.addEventListener(ev, fn); (this._off = this._off || []).push(() => el.removeEventListener(ev, fn)); };
     if (opts.input !== false) {
@@ -172,6 +249,7 @@ class Alive {
   static get CUES() { return Object.keys(CUES); }
   static get CHOOSABLE() { return CHOOSABLE.slice(); }
   static get DEFAULT_OFF() { return DEFAULT_OFF.slice(); }
+  static get ARM_MOVES() { return ARM_MOVES.slice(); }
   // is this built-in move switched off for the character (settings.off, or the defaults when the creator never chose)
   isOff(id) {
     if (this.drawnMoves && this.drawnMoves[id] === false) return true;   // the character was made without its drawing
@@ -180,7 +258,7 @@ class Alive {
   }
   // the creator's settings for this character (the pack carries them as R.settings): the feel of each kind of
   // motion as a factor (1 = as built, 0 = still, 2 = twice), the default mood, which drawing of each expression shows,
-  // and the names of their own expressions (slots x1..x4)
+  // and the names of their own expressions (slots x1..x12)
   setSettings(s) {
     s = s && typeof s === "object" ? s : {};
     this.settings = s;
@@ -192,9 +270,9 @@ class Alive {
   }
   // an expression by its name: a built-in one, or one of the creator's own by the name they gave it (or its slot)
   _slot(id) {
-    if (["angry", "sad", "surprised", "x1", "x2", "x3", "x4"].includes(id)) return id;
+    if (["angry", "sad", "surprised", ...OWN].includes(id)) return id;
     const k = norm(id), c = ((this.settings && this.settings.custom) || []).find((x) => x && (x.name === id || x.slot === id || norm(x.name) === k));
-    return c && /^x[1-4]$/.test(c.slot) ? c.slot : null;
+    return c && OWN.includes(c.slot) ? c.slot : null;
   }
   // any name a card might use for a move: its id, its label on the generation page in any language, any case or
   // spacing ("Look down", "lookDown", "低头"), or one of the creator's own expressions by name or slot
@@ -222,7 +300,35 @@ class Alive {
       if (!sl || this.isOff(sl)) return;
       c = this._exprCue(sl); id = sl;
     }
-    this.cues.push({ c, id, t0: performance.now() / 1000, s: side, k, len: secs ? Math.max(secs, c.d) : c.d });
+    const t0 = this.clock(), len = secs ? Math.max(secs, c.d) : c.d;
+    this.cues.push({ c, id, t0, s: side, k, len });
+    if (CUE_KIND[id]) this._kindHint = { cat: CUE_KIND[id], until: t0 + len + 0.8 };
+  }
+  // the arm angles (ParamArm?A, ParamArm?B) that bring a hand nearest a point of the picture (default: her chest), found
+  // by trying them on the arm's two bones as the rig turns them (rig6 _arms); null without that arm
+  _reachTo(side, target) {
+    const R = this.rig.R, arm = R.arms && R.arms[side]; if (!arm || !arm.shoulder || !arm.elbow) return null;
+    const key = side + (target ? target.join() : ""); this._reach = this._reach || {};
+    if (key in this._reach) return this._reach[key];
+    const S = arm.shoulder, E = arm.elbow, A = R.anchors, up = Math.hypot(E[0] - S[0], E[1] - S[1]) || 1, fore = Math.max(0.3 * up, (arm.len || 2 * up) - up);
+    const W = arm.hand || arm.wrist || [E[0] + (E[0] - S[0]) / up * fore, E[1] + (E[1] - S[1]) / up * fore];
+    const cx = A.head_pivot[0], T = target || [cx + 0.2 * (S[0] - cx), A.chin + 1.15 * A.unit];
+    const sg = side === "r" ? 1 : -1, D = Math.PI / 180;
+    // the chest may be out of this arm's reach (the angles are added to how the arm is drawn, and stop at their limits): of the
+    // poses that come within a quarter of a face height of the nearest it can make, the one
+    // bent least, so the sleeve is not bunched at the elbow for the last few pixels
+    const sols = [];
+    for (let pa = -30; pa <= 120; pa += 3) for (let pb = -30; pb <= 150; pb += 3) {
+      const a = sg * pa * D, b = -sg * pb * D, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+      const ex = (E[0] - S[0]) * ca - (E[1] - S[1]) * sa + S[0], ey = (E[0] - S[0]) * sa + (E[1] - S[1]) * ca + S[1];
+      const wx0 = (W[0] - S[0]) * ca - (W[1] - S[1]) * sa + S[0], wy0 = (W[0] - S[0]) * sa + (W[1] - S[1]) * ca + S[1];
+      const wx = (wx0 - ex) * cb - (wy0 - ey) * sb + ex, wy = (wx0 - ex) * sb + (wy0 - ey) * cb + ey;
+      sols.push([pa, pb, Math.hypot(wx - T[0], wy - T[1])]);
+    }
+    const near = Math.min(...sols.map((q) => q[2]));
+    let best = null, bb = 1e18;
+    for (const q of sols) if (q[2] <= near + 0.25 * A.unit && Math.abs(q[0]) + Math.abs(q[1]) < bb) { bb = Math.abs(q[0]) + Math.abs(q[1]); best = [q[0], q[1]]; }
+    return (this._reach[key] = best);
   }
   _exprCue(sl) { const m = this._exprCues || (this._exprCues = {}); return m[sl] || (m[sl] = { d: 3.2, f: (t) => ({ [sl]: env(t, 3.2, 0.3, 0.6) }) }); }
   // the time inside a move for a cue that runs longer than the move: up to its strongest moment, held there, then
@@ -236,9 +342,25 @@ class Alive {
   }
   // automatic blinks on (the default) or off; while a face lowers or closes the lids she never blinks either way
   blinking(on = true) { this.noBlink = !on; }
-  talk(seconds = 3) { const now = performance.now() / 1000; this.talkState = { t0: now, until: now + seconds }; }
+  talk(seconds = 3) { const now = this.clock(); this.talkState = { t0: now, until: now + seconds }; }
   stopTalking() { this.talkState.until = 0; }
-  perform(lib) { this.perf = lib && lib.data ? new Performer(lib) : null; }
+  perform(lib) {
+    const tok = (this._perfTok = {});
+    this.perf = null;
+    if (!lib || !lib.data) return;
+    const q = decodeMotion(lib);
+    if (q instanceof Int8Array) { this.perf = new Performer(lib, q); return; }
+    q.then((v) => { if (v && this._perfTok === tok) this.perf = new Performer(lib, v); });
+  }
+  setActivity(a) { this.activity = a === "listen" || a === "think" ? a : null; }
+  // a voice measured elsewhere: its level (0..1) and vowel (0 a, 1 i, 2 o; -1 or none when not known)
+  voice(level, vowel) {
+    const v = clamp(Number(level) || 0, 0, 1), now = this.clock(), gap = Math.max(0, now - this.voiceIn.t);
+    // raw loudness, taken against the voice's own recent peak (a quiet voice still opens the mouth, a loud one not
+    // all the way on every syllable); the peak fades over some seconds
+    this._vpk = Math.max((this._vpk || 0.2) * Math.exp(-Math.min(gap, 1) / 6), v, 0.06);
+    this.voiceIn = { level: clamp(v / (0.8 * this._vpk), 0, 1) ** 0.8, shape: vowel === 0 || vowel === 1 || vowel === 2 ? vowel : -1, t: now };
+  }
   setMood(id) { if (MOODS[id]) { this.mood = MOODS[id]; this.moodId = id; this._moodSet = true; } }
   // hold a level until changed: "heart" (0..1, heart eyes), "blush" (0..1), "eyes" (lids: 1 open .. 0 shut),
   // "angry" / "sad" / "surprised" / the creator's own (0..1, the drawn expression; one shows at a time, the strongest),
@@ -267,14 +389,25 @@ class Alive {
       const want = this.heldMoves[id] ?? 0, cur = this.heldMovesNow[id], nx = cur + (want - cur) * (1 - Math.exp(-dt * 5));
       if (!(id in this.heldMoves) && nx < 0.002) delete this.heldMovesNow[id]; else this.heldMovesNow[id] = nx;
     }
-    const plays = this.cues.map((r) => ({ o: r.c.f(this._warp(r, now - r.t0), r.s), k: r.k ?? 1 }));
-    for (const [id, lv] of Object.entries(this.heldMovesNow)) if (CUES[id]) plays.push({ o: CUES[id].f(peakOf(CUES[id]), 1), k: lv });
+    const plays = this.cues.map((r) => ({ id: r.id, o: r.c.f(this._warp(r, now - r.t0), r.s), k: r.k ?? 1 }));
+    for (const [id, lv] of Object.entries(this.heldMovesNow)) if (CUES[id]) plays.push({ id, o: CUES[id].f(peakOf(CUES[id]), 1), k: lv });
+    // a hand to the chest goes to the chest: the arm's two angles are worked out from her own arm (where its shoulder
+    // and elbow are, how long it is) instead of fixed ones, which a different arm takes somewhere else
+    for (const pl of plays) if (pl.id === "chest" && pl.o.ParamArmRB) {
+      const g = this._reachTo("r"); if (!g) continue;
+      const e = pl.o.ParamArmRB / 108; pl.o.ParamArmRA = g[0] * e; pl.o.ParamArmRB = g[1] * e;
+    }
+    for (const [id, lv] of Object.entries(this.heldMovesNow)) if (CUES[id]) plays.push({ id, o: CUES[id].f(peakOf(CUES[id]), 1), k: lv });
     // the strength: the cue's own, times the creator's for every face (tuning "expr"); lids scale toward open
     for (const pl of plays) {
       const o = {};
       for (const [key, v] of Object.entries(pl.o)) {
         if (key === "mouthShape") { o[key] = v; continue; }
-        const k = pl.k * (FACE.test(key) ? TN.expr : 1);
+        // hi is for the arm drawn raised, and no other
+        if (pl.id === "hi" && /^Param(Arm|Hand)[RL]/.test(key)) { const a = this.rig.R && this.rig.R.arms && this.rig.R.arms[/^Param(Arm|Hand)R/.test(key) ? "r" : "l"]; if (!a || !a.raised) continue; }
+        // a move her arms can't make whole (qa reach: a wide sleeve flung up by a full wave) moves them only that far
+        const r = ARMS_RE.test(key) ? this.reach[pl.id] : undefined;
+        const k = pl.k * (FACE.test(key) ? TN.expr : 1) * (Number.isFinite(r) ? r : 1);
         o[key] = /^ParamEye[LR]Open$/.test(key) ? 1 - (1 - v) * k : v * k;
       }
       pl.o = o;
@@ -288,18 +421,23 @@ class Alive {
     }
     quiet = Math.max(quiet, clamp((1 - (this.heldNow.eyes ?? 1)) * 5, 0, 1));
     const T = now * mood.speed;
-    // a tracked face drives the base pose (it stops counting half a second after its last frame)
-    const D = this.driven && now - this.driven.t < 0.5 ? this.driven.v : null;
+    // a tracked face drives the base pose (it stops counting half a second after its last frame, or when let go); it
+    // eases in quickly and back out to the idle slowly, so a face lost for a moment doesn't snap the head
+    const dOn = !!this.driven && !this.driven.off && now - this.driven.t < 0.5;
+    this.driveW += ((dOn ? 1 : 0) - this.driveW) * (1 - Math.exp(-dt * (dOn ? 8 : 2.5)));
+    if (!dOn && this.driveW < 0.003) this.driveW = 0;
+    const dw = this.driveW, D = dw > 0 && this.driven ? this.driven.v : null, Dfull = !!D && dw > 0.985;
     // a performance from the library: the head, lids, gaze, brows and mouth corners of a real face
-    const talking = now < this.talkState.until || this.lip.open > 0.08 || (this.held.mouth ?? 0) > 0.05;
+    const fed = now - this.voiceIn.t < 0.3;
+    const talking = now < this.talkState.until || this.lip.open > 0.08 || (this.held.mouth ?? 0) > 0.05 || (fed && this.voiceIn.level > 0.05);
     if (talking) this._talkSeen = now;
-    const PF = this.perf && !this.freeze && !D ? this.perf.frame(now - (this._talkSeen || -9) < 0.8 ? "talk" : mood.cat || "calm", now, dt) : null;
+    const PF = this.perf && !this.freeze && !Dfull ? this.perf.frame(this._kind(now), now, dt) : null;
     if (PF) {
       const g = 0.7 * Math.max(0.5, mood.amp) * TN.idle;
       P.ParamAngleX += g * PF.AX; P.ParamAngleY += g * PF.AY; P.ParamAngleZ += g * PF.AZ;
       P.ParamBodyAngleX += g * PF.BX; P.ParamBodyAngleZ += g * PF.BZ;
     }
-    if (!this.freeze && !D && !PF) for (const [id, amp, per] of SWAY) P[id] += amp * mood.amp * TN.idle * Math.sin(2 * Math.PI * T / per) * (id === "ParamAngleZ" ? 0.5 : 0.6);
+    if (!this.freeze && !Dfull && !PF) for (const [id, amp, per] of SWAY) P[id] += amp * mood.amp * TN.idle * Math.sin(2 * Math.PI * T / per) * (id === "ParamAngleZ" ? 0.5 : 0.6);
     P.ParamAngleY += mood.pitch || 0;
     // the arms hang loose: a little out from the body, swinging slowly and a touch after the body's sway
     if (!this.freeze) {
@@ -317,10 +455,12 @@ class Alive {
     P.ParamMouthForm = mood.smile;
     P.ParamBrowLY = P.ParamBrowRY = mood.brow;
     if (PF) {
-      P.ParamMouthForm = clamp(P.ParamMouthForm + 0.8 * PF.MF, -1, 1);
+      // the mouth corners of the performance; a smiling talker's smile stays small on a cross face
+      P.ParamMouthForm = clamp(P.ParamMouthForm + 0.8 * (mood.smile < 0 && PF.MF > 0 ? 0.3 : 1) * PF.MF, -1, 1);
       P.ParamBrowLY += 0.8 * PF.BL; P.ParamBrowRY += 0.8 * PF.BR;
       P.ParamEyeLSmile = (P.ParamEyeLSmile || 0) + PF.SM; P.ParamEyeRSmile = (P.ParamEyeRSmile || 0) + PF.SM;
-      P.ParamEyeLOpen *= PF.EL + (1 - PF.EL) * quiet; P.ParamEyeROpen *= PF.ER + (1 - PF.ER) * quiet;
+      // (a tracked face blinks for itself: the performance's lids fade out under it)
+      P.ParamEyeLOpen *= 1 - (1 - PF.EL) * (1 - quiet) * (1 - dw); P.ParamEyeROpen *= 1 - (1 - PF.ER) * (1 - quiet) * (1 - dw);
     }
     // gaze: the pointer when it moved lately, else small saccades; eyes jump fast, the head follows slowly
     const active = now - gaze.last < 3;
@@ -331,17 +471,18 @@ class Alive {
     const hgx = PF && !active ? 0 : gx, hgy = PF && !active ? 0 : gy;
     gaze.hx += (hgx - gaze.hx) * (1 - Math.exp(-dt * 4)); gaze.hy += (hgy - gaze.hy) * (1 - Math.exp(-dt * 4));
     P.ParamEyeBallX = gaze.x; P.ParamEyeBallY = gaze.y;
-    if (!D) {
+    if (!Dfull) {
       // a small turn toward the pointer: a head turned far shows the drawing's weakest angles (the back of the hair,
       // a face stretched thin), so the pointer moves it half as far as it used to
       P.ParamAngleX += 12 * TN.gaze * gaze.hx; P.ParamAngleY += 9 * TN.gaze * gaze.hy; P.ParamBodyAngleX += 2 * TN.gaze * gaze.hx;
       P.ParamAngleZ += -3 * gaze.hx * gaze.hy;
-    } else {
-      for (const [k, v] of Object.entries(D)) if (k in P && k !== "ParamEyeLOpen" && k !== "ParamEyeROpen") P[k] = v;
-      P.ParamEyeLOpen *= D.ParamEyeLOpen ?? 1; P.ParamEyeROpen *= D.ParamEyeROpen ?? 1;
+    }
+    if (D) {
+      for (const [k, v] of Object.entries(D)) if (k in P && k !== "ParamEyeLOpen" && k !== "ParamEyeROpen" && Number.isFinite(v)) P[k] += (v - P[k]) * dw;
+      P.ParamEyeLOpen *= 1 - dw + dw * (D.ParamEyeLOpen ?? 1); P.ParamEyeROpen *= 1 - dw + dw * (D.ParamEyeROpen ?? 1);
     }
     let blush = this.moodId === "happy" ? 0.15 : 0, mouthOpen = 0, mouthShape = 0, heart = 0;
-    const EXPR = ["angry", "sad", "surprised", "x1", "x2", "x3", "x4"], expr = { angry: 0, sad: 0, surprised: 0, x1: 0, x2: 0, x3: 0, x4: 0 };
+    const EXPR = ["angry", "sad", "surprised", ...OWN], expr = Object.fromEntries(EXPR.map((k) => [k, 0]));
     for (const k of ["heart", "blush", "eyes", ...EXPR]) {
       const want = k in this.held ? this.held[k] : (k === "eyes" ? 1 : 0), cur = this.heldNow[k] ?? want;
       this.heldNow[k] = cur + (want - cur) * (1 - Math.exp(-dt * 5));
@@ -390,7 +531,7 @@ class Alive {
     const top = EXPR.reduce((a, k) => (expr[k] > expr[a] ? k : a), EXPR[0]);
     for (const k of EXPR) P["ParamExpr" + k[0].toUpperCase() + k.slice(1)] = k === top ? Math.min(1, expr[k]) : 0;
     if ((expr[top] > 0.3 || quiet > 0.5) && blink.t < 0) blink.next = Math.max(blink.next, now + 0.6);
-    if (D || PF) { blink.t = -1; blink.next = now + 1; }     // tracked or performed eyes blink for themselves
+    if (Dfull || PF) { blink.t = -1; blink.next = now + 1; }     // tracked or performed eyes blink for themselves
     if (blink.t < 0 && now > blink.next) blink.t = now;
     if (blink.t >= 0) {
       const k = mood.blinkSlow || 1, b = (now - blink.t) / k;
@@ -400,6 +541,13 @@ class Alive {
       if (b >= 0.3) { blink.t = -1; blink.next = now + (Math.random() < 0.15 ? 0.25 : (1.5 + Math.random() * 5) / TN.blink) * k; }
     }
     P.ParamCheek = blush; P.ParamHeart = heart;
+    // a smile fades the plain closed eye out for the smiling one; with no smiling one drawn, a wink (one eye shut in a
+    // smile) showed neither: a patch of bare lid where the eye was (7 of 18 creators' characters, 2026-11-26). There the
+    // smile gives way as the eye closes; an open eye's smile (happy) is untouched.
+    if (!this.smileClosed) {
+      P.ParamEyeLSmile = (P.ParamEyeLSmile || 0) * clamp(P.ParamEyeLOpen / 0.25, 0, 1);
+      P.ParamEyeRSmile = (P.ParamEyeRSmile || 0) * clamp(P.ParamEyeROpen / 0.25, 0, 1);
+    }
     // the brows come down a little as the lids close (any closing: blinks, smiles, dozing)
     P.ParamBrowLY -= 0.22 * (1 - clamp(P.ParamEyeLOpen, 0, 1)); P.ParamBrowRY -= 0.22 * (1 - clamp(P.ParamEyeROpen, 0, 1));
     // after a blink the iris overshoots: a quick squash and stretch that dies away in half a second
@@ -411,9 +559,10 @@ class Alive {
     }
     rig.fx.iris = [isx, isy];
     rig.fx.wind = this.freeze ? 0 : (mood.wind ?? 0.6) * TN.wind;
-    // talking: syllables (open fast, close slower), a vowel per syllable chosen while the mouth is shut
+    // talking with no voice to follow (a reply streaming in, talk(seconds)): syllables (open fast, close slower), a
+    // vowel per syllable chosen while the mouth is shut, the head dipping on the stronger ones
     const tk = this.talkState;
-    if (now < tk.until) {
+    if (now < tk.until && !fed) {
       const t = now - tk.t0, syl = 0.21, k = (t % syl) / syl, n = Math.floor(t / syl);
       const amp = 0.45 + 0.55 * Math.abs(Math.sin(n * 2.399));
       const e = k < 0.35 ? k / 0.35 : 1 - (k - 0.35) / 0.65;
@@ -421,18 +570,47 @@ class Alive {
       mouthOpen = Math.max(mouthOpen, amp * e * fade);
       mouthShape = [0, 1, 0, 2, 0, 1, 2, 0][n % 8];
       if (!PF) { P.ParamAngleY += 2.5 * e * fade; P.ParamAngleX += 3 * Math.sin(t * 1.3) * fade; }
+      if (n !== tk.n) { tk.n = n; if (amp > 0.9 && fade > 0.9 && now - this.accent.last > 0.7) { this.accent.last = now; this._beat(now, 0.7); } }
     }
-    // lip sync: a level from outside (held "mouth", or a sound being listened to); each new syllable (the level
-    // rising out of a near-closed mouth) picks a vowel, so the shape changes only while the mouth is nearly shut
-    const lvl = Math.max(this.held.mouth ?? 0, this._listenLevel ? this._listenLevel() : 0);
-    if (D && D.mouthOpen > mouthOpen) { mouthOpen = D.mouthOpen; mouthShape = D.mouthShape ?? 0; }
+    // lip sync to a level from outside (held "mouth", a sound being listened to, a voice fed from the host) and its
+    // vowel when one is known
+    let lvl = this.held.mouth ?? 0, vowel = -1;
+    if (this._listenLevel) { const r = this._listenLevel(); if (r.level >= lvl) { lvl = r.level; vowel = r.shape; } }
+    if (fed && this.voiceIn.level >= lvl) { lvl = this.voiceIn.level; vowel = this.voiceIn.shape; }
+    if (D && (D.mouthOpen || 0) * dw > mouthOpen) { mouthOpen = D.mouthOpen * dw; mouthShape = D.mouthShape ?? 0; }
     const lp = this.lip;
-    lp.open += (lvl - lp.open) * (1 - Math.exp(-dt * (lvl > lp.open ? 30 : 14)));
-    if (lp.open > 0.18 && lp.was <= 0.18) lp.shape = [0, 1, 2, 0, 1][Math.floor(Math.random() * 5)];
+    // a pause between words shuts the mouth; an i opens it less than an a
+    let want = lvl < 0.07 ? 0 : lvl * (vowel >= 0 ? VOWEL_OPEN[vowel] : 1), quick = false;
+    if (vowel < 0) {
+      // no vowel known: each new syllable (the level rising out of a nearly shut mouth) picks one
+      if (lp.open > 0.18 && lp.was <= 0.18) lp.shape = [0, 1, 2, 0, 1][Math.floor(Math.random() * 5)];
+      lp.wait = 0;
+    } else if (vowel !== lp.shape) {
+      // the drawn shapes don't blend, so a new vowel swaps in only where the mouth is nearly shut; one that holds a
+      // moment closes the mouth a little to get there (as the consonant between two vowels would)
+      if (lp.open < SHAPE_SWAP) { lp.shape = vowel; lp.wait = 0; }
+      else if ((lp.wait += dt) > 0.05) { want = Math.min(want, SHAPE_SWAP * 0.5); quick = true; }
+    } else lp.wait = 0;
+    lp.open += (want - lp.open) * (1 - Math.exp(-dt * (want > lp.open ? 30 : quick ? 45 : 16)));
+    if (lp.open < SHAPE_SWAP && vowel >= 0) lp.shape = vowel;
     lp.was = lp.open;
     if (lp.open > mouthOpen) { mouthOpen = lp.open; mouthShape = lp.shape; }
+    // stressed syllables in a voice: the level jumping well above where it has been running
+    const ac = this.accent, voiced = fed || !!this._listenLevel || (this.held.mouth ?? 0) > 0;
+    ac.slow += (lvl - ac.slow) * (1 - Math.exp(-dt * 3));
+    if (voiced && !Dfull && lvl > 0.4 && lvl - ac.slow > 0.2 && lvl >= ac.prev && now - ac.last > 0.55) { ac.last = now; this._beat(now, clamp(lvl, 0.5, 1)); }
+    ac.prev = lvl;
+    this.beats = this.beats.filter((b) => now - b.t0 < 0.5);
+    for (const b of this.beats) {
+      const e = Math.sin(Math.PI * clamp((now - b.t0) / 0.45, 0, 1));
+      P.ParamAngleY -= 4 * b.k * e;
+      if (b.brow) { P.ParamBrowLY += 0.3 * b.k * e; P.ParamBrowRY += 0.3 * b.k * e; }
+      if (b.tilt) P.ParamAngleZ += 3 * b.tilt * b.k * e;
+    }
     mouthOpen = Math.min(1, mouthOpen * TN.mouth);
     P.ParamMouthOpenY = mouthOpen; P.ParamMouthShape = mouthShape;
+    // the closed mouth's smile or frown (packs drawn with it; on older ones nothing has that keyform and it does nothing)
+    P.ParamMouthForm = clamp(P.ParamMouthForm || 0, -1, 1);
     rig.fx.jaw = mouthOpen * [1, 0.45, 0.85, 0.7][mouthShape | 0];
     // the arms follow their targets through springs (ARM_SPRINGS), so a gesture flows and settles instead of starting
     // and stopping all at once; raising an arm lifts that shoulder, the body leaning a little the other way
@@ -459,7 +637,21 @@ class Alive {
     for (const [k, v] of Object.entries(this.manual)) P[k] = v;
     return P;
   }
-  drive(v) { this.driven = v ? { v, t: performance.now() / 1000 } : null; }
+  // the kind of clip the performance plays now: talking, a move's own kind for a while, listening or thinking between
+  // lines, else the mood's
+  _kind(now) {
+    if (now - (this._talkSeen || -9) < 0.8) return "talk";
+    if (this._kindHint && now < this._kindHint.until) return this._kindHint.cat;
+    return this.activity || this.mood.cat || "calm";
+  }
+  // a stressed syllable: the head dips a little on it, every other one the brows lift, now and then a small tilt
+  _beat(now, k) {
+    const n = ++this.accent.n;
+    this.beats.push({ t0: now, k: k * this.tuning.expr, brow: n % 2 === 0, tilt: n % 3 === 0 ? (n % 6 === 0 ? 1 : -1) : 0 });
+    if (this.beats.length > 4) this.beats.shift();
+  }
+  // a face tracker's frame (null lets go: the pose eases back to the idle)
+  drive(v) { if (v) this.driven = { v, t: this.clock() }; else if (this.driven) this.driven.off = true; }
   // lip sync to a sound: an <audio>/<video> element (played through here as well) or a MediaStream (a microphone)
   listen(src) {
     this.unlisten();
@@ -470,16 +662,20 @@ class Alive {
     let node;
     if (src instanceof MediaStream) node = ac.createMediaStreamSource(src);
     else { node = src.__rigNode || (src.__rigNode = ac.createMediaElementSource(src)); node.connect(ac.destination); }
-    const an = ac.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.2;
+    const an = ac.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
     node.connect(an);
-    const buf = new Float32Array(an.fftSize);
-    let floor = 0.004, peak = 0.05;
+    const buf = new Float32Array(an.fftSize), spec = new Float32Array(an.frequencyBinCount), vm = new VowelMeter();
+    let floor = 0.004, peak = 0.05, last = 0;
     this._listenLevel = () => {
       an.getFloatTimeDomainData(buf);
       let e = 0; for (let i = 0; i < buf.length; i++) e += buf[i] * buf[i];
       const rms = Math.sqrt(e / buf.length);
       floor = Math.min(floor * 1.002 + 1e-6, Math.max(rms, 0.001)); peak = Math.max(peak * 0.995, rms, floor * 4);
-      return clamp((rms - floor * 1.5) / (peak - floor * 1.5), 0, 1) ** 0.7;
+      const level = clamp((rms - floor * 1.5) / (peak - floor * 1.5), 0, 1) ** 0.7;
+      an.getFloatFrequencyData(spec);
+      const now = performance.now() / 1000, r = vm.step(spec, ac.sampleRate / an.fftSize, level, clamp(now - last, 0.005, 0.1));
+      last = now;
+      return { level, shape: r.shape };
     };
     this._unlisten = () => { try { node.disconnect(an); } catch (_) {} this._listenLevel = null; };
     return () => this.unlisten();
@@ -518,7 +714,7 @@ class Alive {
     // the eyes go at most 0.6 of the way to their corners after the pointer (all the way, the whites show wide)
     this.gaze.tx = clamp((x - A.head_c[0]) / (2.2 * A.unit), -0.6, 0.6);
     this.gaze.ty = clamp(-(y - A.eye_y) / (2.2 * A.unit), -0.6, 0.6);
-    this.gaze.last = performance.now() / 1000;
+    this.gaze.last = this.clock();
   }
   hitOf([x, y]) {
     const A = this.rig.R.anchors;
@@ -532,7 +728,7 @@ class Alive {
     if (!this.rig.R) return;
     this._look(e);
     if (this.down && this.down.part === "head") {
-      const [x] = this.toRig(e), now = performance.now() / 1000;
+      const [x] = this.toRig(e), now = this.clock();
       if (Math.abs(x - this.down.x) > 4) { this.pat.dir = x > this.down.x ? 1 : -1; this.down.x = x; }
       this.pat.until = Math.max(this.pat.until, now + 0.9);
     }
@@ -540,7 +736,7 @@ class Alive {
   _down(e) {
     if (!this.rig.R) return;
     this._look(e);
-    const p = this.toRig(e), part = this.hitOf(p), now = performance.now() / 1000;
+    const p = this.toRig(e), part = this.hitOf(p), now = this.clock();
     this.down = { part, x: p[0] };
     const soft = this.rig.poke ? this.rig.poke(p[0], p[1]) : false;
     if (part === "head") this.pat = { until: now + 1.6, dir: 0, t0: now };

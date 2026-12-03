@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { transform } from "sucrase";
+import * as defaultApi from "../../../sandbox/default-api";
 import { createVoiceAPI, VOICE_EVENT } from "../../../sandbox/voice-api";
 import { formatVoiceSceneReaction, isVoiceSceneReaction, isVoiceSceneReference, type VoiceSceneReaction, type VoiceSceneReference } from "../../../sandbox/voice-types";
 import { hydrateVoiceSceneNotice } from "./voice-scene-notice";
@@ -262,6 +263,8 @@ test("assembled SDK keeps transcription/TTS independent and awaits only confirme
     "./chat/player-note-draft": playerNoteDraft,
     // sandbox-context resolves its own relative imports here; the oncin gallery hook is unrelated to voice.
     "./legacy-gallery": { useLegacyGallery: () => undefined },
+    // the defaults sandbox-context builds on (plain values, no host)
+    "./default-api": defaultApi,
   };
   const module = { exports: {} as { buildAPI: typeof BuildAPI; resolveApiCall: (id: string, result: unknown) => void } };
   new Function("require", "module", "exports", transform(source, { transforms: ["typescript", "jsx", "imports"], jsxRuntime: "automatic" }).code)(
@@ -271,9 +274,10 @@ test("assembled SDK keeps transcription/TTS independent and awaits only confirme
   Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
   try {
     const api = module.exports.buildAPI({ sessionId: "session", mode: "session", readOnly: false, capabilities: { canUseSessionApis: true } } as SandboxState);
-    assert.deepEqual(Object.keys(api.voice).sort(), ["cancel", "prepare", "record", "setPrefs", "stop"]);
+    assert.deepEqual(Object.keys(api.voice).sort(), ["cancel", "listen", "listenPause", "listenStop", "prepare", "record", "setPrefs", "stop"]);
     assert.deepEqual(Object.keys(api.realtimeVoice).sort(), ["cancelSceneReaction", 'finish', 'getConfig', "interrupt", "markActive", "onEvent", "prepare", "reactToScene", "resolveDelegation", "resolveTool", "setMuted", "setSpatial", "start", "stop", "updateContext", "updateInstructions"]);
-    assert.deepEqual(Object.keys(api.tts).sort(), ["onPlaybackFrame", "prefetch", "preview", "setPrefs", "setSpeakerVoice", "speak", "stop"]);
+    assert.deepEqual(Object.keys(api.tts).sort(), ["lipSync", "onPlaybackFrame", "prefetch", "preview", "setPrefs", "setSpeakerVoice", "speak", "stop"]);
+    assert.deepEqual(Object.keys(api.camera).sort(), ["onFrame", "start", "stop"]);
     api.voice.stop(); api.voice.cancel(); api.voice.setPrefs({ enabled: false }); api.tts.stop(); api.realtimeVoice.stop();
     assert.deepEqual(calls.map(call => call.method), ["voice.stop", "voice.cancel", "voice.setPrefs", "tts.stop", "realtimeVoice.stop"]);
     actionResponse = { intent: "assembled-host-intent" };

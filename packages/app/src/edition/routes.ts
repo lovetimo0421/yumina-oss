@@ -12,7 +12,7 @@ import { getEditionInfo } from "./edition";
  * exists in the current edition.
  */
 export const HOSTED_ROUTES: Record<
-  "hub" | "community" | "communityNew" | "admin" | "partner" | "plans" | "creator" | "generate" | "prompts",
+  "hub" | "community" | "communityNew" | "admin" | "partner" | "plans" | "creator" | "generate" | "prompts" | "mods" | "developer",
   string
 > = {
   hub: "/",
@@ -24,6 +24,8 @@ export const HOSTED_ROUTES: Record<
   creator: "/creator",
   generate: "/app/generate",
   prompts: "/app/prompts",
+  mods: "/app/mods",
+  developer: "/app/developer",
 };
 
 /** Where `/app` and post-login land: Discover (the home address) when the hub exists, else the library. */

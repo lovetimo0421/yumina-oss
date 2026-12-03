@@ -1,0 +1,500 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Studio assistant — the creation assistant's column (features/studio/
+   panels/ai-chat-panel.tsx) in the Studio's material (studio-material.css):
+   painting → glass sheet → content.
+
+   Everything here is scoped to `.studio-assistant`, the class on the panel's
+   root, so the same components keep their own look anywhere else they are
+   used (the playtest's key notice, the live character's progress).
+
+   Gold is spent once: the send button, and only when there is something to
+   send. What the parts were written with (text-primary, bg-primary/10,
+   border-border …) is re-pointed at the Studio's inks, so a spinner, a
+   selected rating, a chip or a card's main button reads by light, not by
+   colour. A card's one action is a pale pill; everything else is words on
+   a faint fill.
+
+   Type: a reply and a message are 15px / 1.6. Secondary lines are 13px, the
+   smallest thing is 12px.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.studio-assistant {
+  --sa-ink: var(--studio-ink);
+  --sa-ink-2: var(--studio-ink-2);
+  --sa-ink-3: var(--studio-ink-3);
+  --sa-ink-4: var(--studio-ink-4);
+  --sa-fill-1: rgba(255, 255, 255, 0.045);
+  --sa-fill-2: rgba(255, 255, 255, 0.075);
+  --sa-fill-3: rgba(255, 255, 255, 0.11);
+  --sa-line: rgba(255, 255, 255, 0.07);
+  --sa-pale: #ebe7de;
+  --sa-pale-ink: #15161d;
+  --sa-gold: #d9ad5c;
+  --sa-gold-ink: #1a160e;
+  --sa-danger: #e58a84;
+
+  /* The site's theme, re-pointed (not --color-background: on a phone the
+     panel's own root is that colour, solid). */
+  --color-foreground: var(--sa-ink);
+  --color-muted-foreground: var(--sa-ink-2);
+  --color-primary: var(--sa-pale);
+  --color-primary-foreground: var(--sa-pale-ink);
+  --color-primary-hover: var(--sa-pale);
+  --color-border: var(--sa-line);
+  --color-muted: rgba(255, 255, 255, 0.05);
+  --color-accent: var(--sa-fill-2);
+  --color-popover: rgba(24, 26, 36, 0.94);
+  --color-popover-foreground: var(--sa-ink);
+  --color-destructive: var(--sa-danger);
+  --color-ring: rgba(235, 231, 222, 0.5);
+
+  color: var(--sa-ink);
+}
+
+/* Nothing below 12px. */
+.studio-assistant .text-xs { font-size: 13px; line-height: 1.5; }
+.studio-assistant .text-\[11px\] { font-size: 12.5px; line-height: 1.5; }
+.studio-assistant .text-\[10px\],
+.studio-assistant .text-\[10\.5px\],
+.studio-assistant .text-\[9px\],
+.studio-assistant .text-\[9\.5px\] { font-size: 12px; line-height: 1.45; }
+.studio-assistant .uppercase { text-transform: none; letter-spacing: 0; }
+
+.studio-assistant .sa-sheet { container: sa / inline-size; }
+
+/* ── Buttons ───────────────────────────────────────────────────────────
+   sa-btn: words on a faint fill. is-main: the one action of a card or a
+   notice, a pale pill. is-bare: words only. */
+.studio-assistant .sa-btn {
+  display: inline-flex;
+  min-height: 34px;
+  max-width: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--sa-fill-2);
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--sa-ink);
+  transition: background-color 140ms, color 140ms, opacity 140ms;
+}
+.studio-assistant .sa-btn:hover:not(:disabled) { background: var(--sa-fill-3); }
+.studio-assistant .sa-btn.is-main {
+  background: var(--sa-pale);
+  color: var(--sa-pale-ink);
+  font-weight: 600;
+}
+.studio-assistant .sa-btn.is-main:hover:not(:disabled) { background: #f6f3ec; }
+.studio-assistant .sa-btn.is-bare { background: transparent; color: var(--sa-ink-2); padding: 0 10px; }
+.studio-assistant .sa-btn.is-bare:hover:not(:disabled) { background: var(--sa-fill-1); color: var(--sa-ink); }
+.studio-assistant .sa-btn.is-danger { background: rgba(229, 138, 132, 0.14); color: var(--sa-danger); }
+.studio-assistant .sa-btn.is-danger:hover:not(:disabled) { background: rgba(229, 138, 132, 0.22); }
+.studio-assistant .sa-btn.is-small { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.studio-assistant .sa-btn:disabled { cursor: not-allowed; opacity: 0.45; }
+@media (pointer: coarse) {
+  .studio-assistant .sa-btn { min-height: 40px; }
+  .studio-assistant .sa-btn.is-small { min-height: 36px; }
+}
+
+/* A round button that is only an icon (the side toggle, attach). */
+.studio-assistant .sa-icon {
+  display: inline-flex;
+  height: 32px;
+  width: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--sa-ink-3);
+  transition: background-color 140ms, color 140ms;
+}
+.studio-assistant .sa-icon:hover:not(:disabled) { background: var(--sa-fill-2); color: var(--sa-ink); }
+.studio-assistant .sa-icon:disabled { opacity: 0.3; }
+
+/* A text button in the composer's row (构思/搭建, the model). */
+.studio-assistant .sa-text {
+  display: inline-flex;
+  height: 32px;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+  border-radius: 9999px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sa-ink-2);
+  transition: background-color 140ms, color 140ms;
+}
+.studio-assistant .sa-text:hover:not(:disabled),
+.studio-assistant .sa-text[aria-expanded="true"] { background: var(--sa-fill-2); color: var(--sa-ink); }
+.studio-assistant .sa-text:disabled { opacity: 0.5; }
+
+/* ── Heading ───────────────────────────────────────────────────────────*/
+.studio-assistant .sa-title {
+  display: inline-flex;
+  height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  padding: 0 10px 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--sa-ink);
+  transition: background-color 140ms;
+}
+.studio-assistant .sa-title:hover,
+.studio-assistant .sa-title[aria-expanded="true"] { background: var(--sa-fill-2); }
+.studio-assistant .sa-new {
+  display: inline-flex;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 0 12px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sa-ink-2);
+  transition: background-color 140ms, color 140ms;
+}
+.studio-assistant .sa-new:hover { background: var(--sa-fill-3); color: var(--sa-ink); }
+/* A column dragged very narrow: the button keeps its pen and gives up its words. */
+@container sa (max-width: 290px) {
+  .studio-assistant .sa-new { width: 32px; justify-content: center; padding: 0; }
+  .studio-assistant .sa-new > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* ── Menus (conversations, 构思/搭建): the desk's rounded glass ─────────*/
+.studio-assistant .sa-menu {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  /* Solid: the sheet it opens on is itself blurred glass, and a blur inside
+     a blur shows the words underneath. */
+  background: #1c1e2a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px -22px rgba(0, 0, 0, 0.95);
+  padding: 6px;
+}
+.studio-assistant .sa-menu-item {
+  display: flex;
+  min-height: 36px;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--sa-ink-2);
+  transition: background-color 120ms, color 120ms;
+}
+.studio-assistant .sa-menu-item:hover { background: var(--sa-fill-2); color: var(--sa-ink); }
+.studio-assistant .sa-menu-item.is-on { background: rgba(255, 255, 255, 0.1); color: var(--sa-ink); }
+.studio-assistant .sa-menu-rule { height: 1px; margin: 6px 8px; background: rgba(255, 255, 255, 0.07); }
+
+/* ── The conversation ──────────────────────────────────────────────────*/
+.studio-assistant .sa-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+/* Words leave under the heading and the field through a short fade, not a cut. */
+.studio-assistant [data-ai-chat-messages] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+}
+/* Wider than a comfortable line, the column keeps its text in the middle. */
+.studio-assistant .sa-thread {
+  display: flex;
+  min-height: 100%;
+  width: 100%;
+  max-width: 760px;
+  flex-direction: column;
+  gap: 20px;
+  margin: 0 auto;
+}
+/* A new request starts a new turn: more air above the creator's bubble. */
+.studio-assistant .sa-thread > .sa-turn[data-role="user"]:not(:first-child) { margin-top: 12px; }
+/* A step that only changed things is one line; a run of them reads as a list. */
+.studio-assistant .sa-thread > .sa-turn[data-step] { margin-top: -14px; }
+
+.studio-assistant .sa-bubble {
+  max-width: 100%;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 9px 15px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--sa-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The assistant's words stand on the glass, no bubble. */
+.studio-assistant .sa-prose {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: rgba(235, 231, 222, 0.92);
+  overflow-wrap: anywhere;
+}
+.studio-assistant .sa-prose > :first-child { margin-top: 0; }
+.studio-assistant .sa-prose > :last-child { margin-bottom: 0; }
+.studio-assistant .sa-prose p { margin: 0 0 0.8em; }
+.studio-assistant .sa-prose :is(h1, h2, h3, h4) {
+  margin: 1.2em 0 0.45em;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  color: var(--sa-ink);
+}
+.studio-assistant .sa-prose h1 { font-size: 18px; }
+.studio-assistant .sa-prose h2 { font-size: 16.5px; }
+.studio-assistant .sa-prose :is(h3, h4) { font-size: 15px; }
+.studio-assistant .sa-prose strong { font-weight: 600; color: var(--sa-ink); }
+.studio-assistant .sa-prose :is(ul, ol) { margin: 0 0 0.8em; padding-left: 1.35em; }
+.studio-assistant .sa-prose ul { list-style: disc; }
+.studio-assistant .sa-prose ol { list-style: decimal; }
+.studio-assistant .sa-prose li { margin: 0.25em 0; padding-left: 0.15em; }
+.studio-assistant .sa-prose li::marker { color: var(--sa-ink-3); }
+.studio-assistant .sa-prose li > :is(ul, ol) { margin: 0.25em 0 0; }
+.studio-assistant .sa-prose a { color: var(--sa-ink); text-decoration: underline; text-decoration-color: var(--sa-ink-4); text-underline-offset: 3px; }
+.studio-assistant .sa-prose a:hover { text-decoration-color: var(--sa-ink-2); }
+.studio-assistant .sa-prose blockquote {
+  margin: 0 0 0.8em;
+  border-left: 2px solid rgba(255, 255, 255, 0.14);
+  padding-left: 12px;
+  color: var(--sa-ink-2);
+}
+.studio-assistant .sa-prose hr { margin: 1.1em 0; border: 0; border-top: 1px solid var(--sa-line); }
+.studio-assistant .sa-prose :not(pre) > code {
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.12em 0.4em;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.87em;
+  color: var(--sa-ink);
+}
+/* Code and JSON scroll inside themselves; the column never does sideways. */
+.studio-assistant .sa-prose pre {
+  max-width: 100%;
+  max-height: 360px;
+  margin: 0 0 0.9em;
+  overflow: auto;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(8, 9, 14, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  padding: 12px 14px;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: rgba(235, 231, 222, 0.86);
+  white-space: pre;
+  overflow-wrap: normal;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.studio-assistant .sa-prose pre code { background: none; padding: 0; font-size: inherit; color: inherit; white-space: inherit; }
+.studio-assistant .sa-prose table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 0.9em;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.studio-assistant .sa-prose :is(th, td) { border-bottom: 1px solid var(--sa-line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+.studio-assistant .sa-prose th { font-weight: 600; color: var(--sa-ink-2); }
+.studio-assistant .sa-prose img { max-width: 100%; border-radius: 12px; }
+
+/* A quiet line in the thread: what it changed, what it is doing, a small
+   thing to press under a reply. */
+.studio-assistant .sa-line {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9999px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sa-ink-3);
+  transition: background-color 140ms, color 140ms;
+}
+.studio-assistant .sa-line:hover:not(:disabled) { background: var(--sa-fill-1); color: var(--sa-ink); }
+@media (pointer: coarse) { .studio-assistant .sa-line { min-height: 36px; } }
+
+/* A chip: something attached or pointed at. */
+.studio-assistant .sa-chip {
+  display: inline-flex;
+  min-height: 28px;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: var(--sa-fill-2);
+  padding: 0 6px 0 10px;
+  font-size: 12.5px;
+  color: var(--sa-ink-2);
+}
+.studio-assistant .sa-chip > svg:first-child { color: var(--sa-ink-3); }
+.studio-assistant .sa-chip-x {
+  display: inline-flex;
+  height: 20px;
+  width: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--sa-ink-3);
+  transition: background-color 120ms, color 120ms;
+}
+.studio-assistant .sa-chip-x:hover { background: rgba(255, 255, 255, 0.1); color: var(--sa-ink); }
+
+/* ── Cards and notices: a pane of the sheet, no outline ────────────────*/
+.studio-assistant .sa-card {
+  min-width: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--sa-fill-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 14px;
+}
+.studio-assistant .sa-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sa-ink);
+}
+.studio-assistant .sa-notice-title > svg { flex: none; color: var(--sa-ink-3); }
+.studio-assistant .sa-notice-body { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--sa-ink-2); overflow-wrap: anywhere; }
+
+/* The key notice is shared with the playtest: dressed from outside. */
+.studio-assistant [data-testid="no-api-key-notice"] {
+  border: 0;
+  border-radius: 18px;
+  background: var(--sa-fill-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 14px;
+}
+.studio-assistant [data-testid="no-api-key-notice"] > p:first-child { gap: 8px; font-size: 14px; font-weight: 600; color: var(--sa-ink); }
+.studio-assistant [data-testid="no-api-key-notice"] > p:first-child > svg { color: var(--sa-ink-3); }
+.studio-assistant [data-testid="no-api-key-notice"] > p + p { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--sa-ink-2); }
+.studio-assistant [data-testid="no-api-key-notice"] > button {
+  margin-top: 12px;
+  min-height: 34px;
+  border-radius: 9999px;
+  background: var(--sa-pale);
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sa-pale-ink);
+}
+.studio-assistant [data-testid="no-api-key-notice"] > button:hover { background: #f6f3ec; }
+
+/* The media card (features/generation/assistant): the same pane, and its one
+   button is the pale pill here: the column's gold is the send button's. */
+.studio-assistant .amc {
+  margin-top: 10px;
+  border-radius: 18px;
+  background: var(--sa-fill-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.studio-assistant .amc-btn { height: 36px; font-size: 13.5px; }
+.studio-assistant .amc-link { height: 36px; font-size: 13.5px; }
+.studio-assistant .amc-btn.is-gold { background: var(--sa-pale); color: var(--sa-pale-ink); }
+.studio-assistant .amc-btn.is-gold:hover:not(:disabled) { background: #f6f3ec; filter: none; }
+.studio-assistant .amc-price { color: rgba(21, 22, 29, 0.66); }
+.studio-assistant .amc-done svg { color: var(--sa-ink-2); }
+.studio-assistant .amc-grid .amc-frame.is-on::after { box-shadow: inset 0 0 0 3px var(--sa-pale); }
+
+/* ── The composer ──────────────────────────────────────────────────────
+   One soft field: what is attached at its top, the words, then the row of
+   what it runs on. */
+.studio-assistant .sa-composer {
+  border: 1px solid var(--sa-line);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 14px 30px -22px rgba(0, 0, 0, 0.9);
+  transition: background-color 160ms, border-color 160ms;
+}
+.studio-assistant .sa-composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.065);
+}
+.studio-assistant .sa-composer textarea {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--sa-ink);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+.studio-assistant .sa-composer textarea::placeholder { color: var(--sa-ink-4); }
+
+/* Send: unlit glass with nothing to send, the column's one gold with something. */
+.studio-assistant .sa-send {
+  display: inline-flex;
+  height: 32px;
+  width: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--sa-gold);
+  color: var(--sa-gold-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 6px 16px -8px rgba(217, 173, 92, 0.7);
+  transition: background-color 160ms, color 160ms, box-shadow 160ms;
+}
+.studio-assistant .sa-send:hover:not(:disabled) { background: #e3ba6d; }
+.studio-assistant .sa-send:disabled {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--sa-ink-4);
+  box-shadow: none;
+  cursor: default;
+}
+/* Stop: the brightest thing in the row while the assistant works. */
+.studio-assistant .sa-stop {
+  display: inline-flex;
+  height: 32px;
+  width: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--sa-pale);
+  color: var(--sa-pale-ink);
+  transition: background-color 140ms;
+}
+.studio-assistant .sa-stop:hover { background: #f6f3ec; }
+
+/* Working: three dots breathing, where the next words will appear. */
+.studio-assistant .sa-dots { display: inline-flex; align-items: center; gap: 4px; }
+.studio-assistant .sa-dots > i {
+  height: 5px;
+  width: 5px;
+  border-radius: 9999px;
+  background: var(--sa-ink-2);
+  animation: sa-dot 1.2s ease-in-out infinite;
+}
+.studio-assistant .sa-dots > i:nth-child(2) { animation-delay: 0.15s; }
+.studio-assistant .sa-dots > i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes sa-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-assistant .sa-dots > i { animation: none; opacity: 0.6; }
+}

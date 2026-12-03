@@ -23,6 +23,8 @@ It can write lore and openings, add variables and behaviors, open scenarios, add
 
 ![The Creation assistant](./images/canvas/assistant.webp)
 
+When Studio builds card navigation, it places a button directly on the gameplay screen that opens [Play settings](/creator/player-view#play-settings-in-a-custom-card). Studio uses the shared panel unless you explicitly request your own page. You can also request a themed button and keep the shared panel. Players can switch models and adjust their preferences even when the card has its own composer.
+
 ### Two modes
 
 New conversations start in **Plan**. Once the scope is clear, the assistant offers a build confirmation with a summary and concrete steps. **Start building** switches modes and executes the exact plan you reviewed. **Keep brainstorming** leaves the card unchanged; the same plan will not pop up repeatedly. Use **Review build plan** to reopen it.

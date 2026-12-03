@@ -3,9 +3,11 @@ import { describe, it, beforeEach, afterEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { agentRuns, user, worlds, studioConversations } from "../db/schema.js";
+import { agentRuns, imageBatches, imageBatchItems, user, worlds, studioConversations } from "../db/schema.js";
 import {
   deleteStudioConversationForWorld,
+  describeImageBatchForHistory,
+  describeMediaJobsForHistory,
   loadAgentHistoryForConversation,
   loadStudioConversationForDisplay,
   loadStudioConversationForWorld,
@@ -471,6 +473,44 @@ describe("studio conversation world scoping", () => {
     });
 
     assert.deepEqual(history, []);
+  });
+
+  it("tells the next run what each picture of its batch became", async () => {
+    const runId = crypto.randomUUID();
+    await db.insert(agentRuns).values({
+      id: runId, userId, worldId: worldBId, conversationId: convBId,
+      status: "completed", model: "test-model", messages: [],
+      context: { ...withStudioUserMessageContext(undefined, { role: "user", content: "画六个角色" }), imageBatchSubmitted: true },
+      committedTurns: [{ iteration: 0, textContent: "先出立绘。", lane: "answer", commitId: "pics", createdAt: new Date().toISOString() }],
+    });
+    const [batch] = await db.insert(imageBatches).values({
+      userId, worldId: worldBId, runId, toolCallId: "batch-call", requestHash: "h",
+      proposal: { purpose: "3D 参考图", model: "m", aspectRatio: "3:4", items: [] } as never, status: "partial",
+    }).returning();
+    await db.insert(imageBatchItems).values([
+      { batchId: batch!.id, itemId: "a", position: 0, label: "皮总", prompt: "p", status: "running" },
+      { batchId: batch!.id, itemId: "b", position: 1, label: "周慧", prompt: "p", status: "failed", errorCode: "CONTENT_FILTERED" },
+    ]);
+    const history = await loadAgentHistoryForConversation({ userId, worldId: worldBId, conversationId: convBId });
+    assert.deepEqual(history!.slice(-2), [
+      { role: "user", content: "画六个角色" },
+      { role: "assistant", content: "先出立绘。\n〔批量生图结果（3D 参考图）：皮总：还在生成；周慧：没有生成（CONTENT_FILTERED）〕" },
+    ]);
+  });
+
+  it("names what each workshop job became, and warns off redoing one still running", () => {
+    assert.equal(describeMediaJobsForHistory([
+      { id: "d6bd", templateId: "to-3d-character", status: "succeeded", assetId: "db69" },
+      { id: "11111111-2222-3333-4444-555555555555", templateId: "bgm", status: "running" },
+      { id: "x", templateId: "sfx", status: "failed", errorCode: "PROVIDER_REJECTED" },
+    ]), "〔工坊结果：to-3d-character → @asset:db69；bgm：还在做（get_media_job 11111111-2222-3333-4444-555555555555），不要重做；sfx：没有做成（PROVIDER_REJECTED，已退款）〕");
+  });
+
+  it("names each finished picture by the asset reference the tools take", () => {
+    assert.equal(describeImageBatchForHistory({ items: [
+      { label: "Coco", status: "succeeded", assetId: "4c20" },
+      { label: "钱总", status: "skipped" },
+    ] }), "〔批量生图结果：Coco → @asset:4c20；钱总：没有生成（skipped）〕");
   });
 
   it("restores a tool-only batch card after disconnect, trusts run status, and respects a later undo", async () => {

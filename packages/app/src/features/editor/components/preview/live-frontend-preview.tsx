@@ -2,11 +2,10 @@ import { previewMacroNames, resolveDisplayMacros } from "@/lib/resolve-display-m
 import { fetchAssetBytes } from "@/lib/fetch-asset-bytes";
 import React, { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { previewPlaySettings } from "../../../../../sandbox/chat/play-settings-labels";
 import { useTranslation } from "react-i18next";
 import { useEditorStore } from "@/stores/editor";
 import {
-  type YuminaAPI,
-  type PreviewEntry,
   type TrackedListener,
   applyRuntimeStyleFixes,
   hardenImages,
@@ -23,16 +22,20 @@ import { LiveStageLayout } from "@/../sandbox/chat/live-stage-layout";
 import { ChatBackground } from "@/../sandbox/chat/chat-background";
 import {
   DESIGNED_MESSAGE_CSS,
+  DesignedChoices,
   DesignedMessage,
   type DesignedMessageHost,
   type MessageDesign,
 } from "@/../sandbox/chat/designed-message";
 import { useAudioStore } from "@/stores/audio";
+import { defaultAPI } from "@/../sandbox/default-api";
+import type { SandboxEntry, SandboxedYuminaAPI } from "@/../sandbox/sandbox-context";
 import { Layers, AlertCircle } from "lucide-react";
 import { CodeDiagnosticBoundary } from "@/lib/tsx/diagnostic-card";
 import { createCodeDiagnostic } from "@/lib/tsx/diagnostics";
 import { StudioCodeDiagnostic, askAboutCodeDiagnostic } from "@/features/studio/lib/code-diagnostic";
 import { resolvePreviewOpening } from "./preview-opening";
+import { SandboxedFrontendCanvas } from "./sandboxed-frontend-canvas";
 import { resolvePreviewVariables } from "./preview-variables";
 
 // ── Mock bubble props for canvas preview ────────────────────────────
@@ -223,7 +226,9 @@ interface PreviewRuntimeData {
   background: ResolvedBackground | null;
   play: PreviewPlay | null;
   /** The card's entries, so a part listing them shows what play will. */
-  entries: PreviewEntry[];
+  entries: SandboxEntry[];
+  /** The Studio's interface language, which play hands a card as api.language. */
+  language: string;
 }
 
 const PreviewRuntimeContext = createContext<PreviewRuntimeData | null>(null);
@@ -246,9 +251,31 @@ function readPreviewRuntime(latest: React.RefObject<PreviewRuntimeData>): Previe
  *  can read back what it wrote while the author clicks around. */
 const previewStorage = new Map<string, string>();
 
-function buildPreviewApi({ previewVars, worldName, mockMessages, play, entries }: PreviewRuntimeData): YuminaAPI {
+/** The useYumina() a card gets in the in-page preview. It is the play
+ *  sandbox's whole API, starting from the sandbox's own inert defaults, with
+ *  the parts the preview can answer filled in. It used to be a short list of
+ *  its own, and any card calling something off that list (renderMarkdown,
+ *  copyToClipboard, pendingChoices...) crashed here while it played fine. Typed
+ *  as the full interface, a member added to play cannot go missing here again. */
+export function buildPreviewApi({ previewVars, worldName, mockMessages, play, entries, language }: PreviewRuntimeData): SandboxedYuminaAPI {
+  const greeting = mockMessages.find((m) => m.role === "assistant");
   return {
+    ...defaultAPI,
+    playSettings: previewPlaySettings(language),
+    // The preview looks like a running session, so a card that hides its
+    // controls while the view is read-only still shows them here.
+    readOnly: false,
+    language,
+    greetingContent: greeting?.rawContent ?? null,
+    // Markdown the way the player's transcript draws it.
+    renderMarkdown: renderMessage,
+    getEntry: (name: string) => entries.find((e) => e.name === name) ?? null,
+    // Nothing to ask a host for here: write to this page's clipboard directly.
+    copyToClipboard: (text: string) => {
+      try { void navigator.clipboard?.writeText(String(text)).catch(() => {}); } catch { /* no clipboard in this browser */ }
+    },
     ai: {
+      ...defaultAPI.ai,
       complete: async () => {
         play?.onAiUnavailable();
         throw new Error("AI is unavailable in Canvas preview. Use the card's fallback or Playtest.");
@@ -257,23 +284,24 @@ function buildPreviewApi({ previewVars, worldName, mockMessages, play, entries }
     entries,
     // No real board in the canvas preview: a sample one, so the card's layout shows.
     leaderboard: {
-      submit: async (_board: string, score: number) => ({ ok: true as const, best: score, rank: 2, total: 3, improved: true, order: "desc" as const }),
+      submit: async (_board: string, score: number) => ({ ok: true as const, best: score, rank: 2, total: 3, improved: true, order: "desc" as const, playerId: "p000000000002" }),
       get: async () => ({
         ok: true as const,
         order: "desc" as const,
         total: 3,
         entries: [
-          { rank: 1, name: "Mia", image: null, score: 12800, details: null, me: false },
-          { rank: 2, name: "You", image: null, score: 9400, details: null, me: true },
-          { rank: 3, name: "Kai", image: null, score: 7100, details: null, me: false },
+          { rank: 1, playerId: "p000000000001", name: "Mia", image: null, score: 12800, details: null, me: false },
+          { rank: 2, playerId: "p000000000002", name: "You", image: null, score: 9400, details: null, me: true },
+          { rank: 3, playerId: "p000000000003", name: "Kai", image: null, score: 7100, details: null, me: false },
         ],
-        me: { rank: 2, score: 9400 },
+        me: { rank: 2, score: 9400, playerId: "p000000000002" },
+        // The author is looking at their own card: the moderation controls show.
+        canModerate: true,
       }),
+      remove: async () => ({ ok: true as const, removed: 1 }),
+      reset: async () => ({ ok: true as const, removed: 3 }),
     },
-    sendMessage: () => {},
     setVariable: play ? (id, value) => play.setVariable(id, value as PreviewVars[string]) : () => {},
-    executeAction: () => {},
-    navigateTo: () => {},
     variables: previewVars,
     globalVariables: previewVars,
     worldName,
@@ -313,15 +341,11 @@ function buildPreviewApi({ previewVars, worldName, mockMessages, play, entries }
       const s = useAudioStore.getState();
       return type === "bgm" ? s.bgmVolume : s.sfxVolume;
     },
-    switchGreeting: play ? (index: number) => play.switchGreeting(index) : () => {},
+    switchGreeting: async (index: number) => { play?.switchGreeting(index); },
     // The card's own assets as bytes, the same reader play has: a card that draws its character from a model
     // file (Live2D, .vrm, .rig6) asks for it here, and without it the canvas showed "api.fetchAsset is not a
     // function" where the character should be.
     fetchAsset: (ref: string) => fetchAssetBytes(ref, import.meta.env.VITE_API_URL || ""),
-    // 现场 / story events: a preview makes no AI calls, so nothing to tell
-    // and nothing to hear — but a card that calls them must still render.
-    setScene: () => {},
-    onStoryEvent: () => () => {},
     storage: {
       get: async (key: string) => previewStorage.get(key) ?? null,
       set: async (key: string, value: string) => { previewStorage.set(key, String(value)); },
@@ -385,11 +409,13 @@ function RootComponentCanvas({ previewVars, entryFileOverride, inspect, greeting
   const entries = useEditorStore(s => s.worldDraft.entries);
   // The entries as play hands them to a card (see world-renderer's
   // slimEntries); the portrait stays a ref for resolveAssetUrl.
-  const previewEntries = useMemo<PreviewEntry[]>(() => (entries ?? [])
+  const previewEntries = useMemo<SandboxEntry[]>(() => (entries ?? [])
     .filter((e) => e.enabled !== false)
     .slice()
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map((e) => ({ id: e.id, name: e.name, content: e.content, role: e.role ?? "lore", folderId: e.folderId, audience: e.audience, portrait: e.portrait ?? null,
+      keywords: Array.isArray(e.keywords) ? e.keywords : [], position: e.position, section: e.section, enabled: e.enabled,
+      tags: e.tags, worldbookId: e.worldbookId, conditions: e.conditions ?? [], conditionLogic: e.conditionLogic ?? "all",
       portraitLive: e.role === "character" && hasLivePortrait(e) ? e.portraitLive!.trim() : null })), [entries]);
   const backgrounds = useEditorStore(s => s.worldDraft.backgrounds);
   const cover = useEditorStore(s => s.worldDraft.avatar);
@@ -459,8 +485,8 @@ function RootComponentCanvas({ previewVars, entryFileOverride, inspect, greeting
   // draft edit recompiled and REMOUNTED the card, restarting its BGM, timers
   // and entrance on each keystroke.
   const runtimeData = useMemo<PreviewRuntimeData>(
-    () => ({ previewVars, worldName, mockMessages, background, play, entries: previewEntries }),
-    [previewVars, worldName, mockMessages, background, play, previewEntries],
+    () => ({ previewVars, worldName, mockMessages, background, play, entries: previewEntries, language: sampleLang }),
+    [previewVars, worldName, mockMessages, background, play, previewEntries, sampleLang],
   );
   const latestRuntime = useRef(runtimeData);
   latestRuntime.current = runtimeData;
@@ -468,8 +494,8 @@ function RootComponentCanvas({ previewVars, entryFileOverride, inspect, greeting
   // A stub useYumina hook with preview variables + mock session data. Stable
   // for the life of this canvas: the values come from context at call time.
   const useYuminaStub = useMemo(() => {
-    const apis = new WeakMap<PreviewRuntimeData, YuminaAPI>();
-    return function useYumina(): YuminaAPI {
+    const apis = new WeakMap<PreviewRuntimeData, SandboxedYuminaAPI>();
+    return function useYumina(): SandboxedYuminaAPI {
       const data = readPreviewRuntime(latestRuntime);
       let api = apis.get(data);
       if (!api) { api = buildPreviewApi(data); apis.set(data, api); }
@@ -602,6 +628,19 @@ function RootComponentCanvas({ previewVars, entryFileOverride, inspect, greeting
                       content={m.content}
                       role={m.role}
                       messageId={`__preview-${i}`}
+                      isLastMessage={i === list.length - 1}
+                      isGreeting={hasGreeting && i === 0}
+                      renderMarkdown={renderMessage}
+                    />
+                  </div>
+                  {/* Choices sit under the bubble, as the played transcript draws them. */}
+                  <div className="play-message-after" style={{ width: "100%" }}>
+                    <DesignedChoices
+                      design={design}
+                      fontMap={fontMap}
+                      host={previewHost}
+                      content={m.content}
+                      role={m.role}
                       isLastMessage={i === list.length - 1}
                       isGreeting={hasGreeting && i === 0}
                       renderMarkdown={renderMessage}
@@ -1049,7 +1088,13 @@ export function LiveFrontendPreview({
   } : null), [play, token]);
   return <div className="flex h-full min-h-0 flex-col">
     <div className="min-h-0 flex-1">
-      <RootComponentCanvas key={scopeKey} previewVars={previewVars} inspect={inspect} greetingId={shownGreeting} fitToFrame={fitToFrame} play={playApi} />
+      {inspect
+        // The visual editor reads and moves the card's own elements, which it
+        // can only do while the card is drawn in this page.
+        ? <RootComponentCanvas key={scopeKey} previewVars={previewVars} inspect={inspect} greetingId={shownGreeting} fitToFrame={fitToFrame} play={playApi} />
+        // Everywhere the card is only looked at or played, its code runs in
+        // the play sandbox (see SandboxedFrontendCanvas).
+        : <SandboxedFrontendCanvas key={scopeKey} previewVars={previewVars} greetingId={shownGreeting} play={playApi} interactive={play} />}
     </div>
     {play && aiSkipped === token && <p role="status" className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">{t("studio.canvas.aiSkipped")}</p>}
   </div>;

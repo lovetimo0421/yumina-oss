@@ -29,6 +29,10 @@ import { worldAiModel } from "./role-model.js";
 import { thinSnapshotForStorage } from "./snapshot.js";
 import { SESSION_NOT_FOUND, withSessionRowLock } from "./session-lock.js";
 import { liveSceneMessage, takeStoryEvents, type LiveScene } from "./live-scene.js";
+import { stripStageNotes } from "@yumina/engine";
+
+// Kept as this module's export: the function lives in the engine (room/voices.ts).
+export { stripStageNotes };
 
 /**
  * Quiet stations — the AIs on a card that speak when nothing has happened.
@@ -176,17 +180,6 @@ export function buildQuietPrompt(args: {
   ];
 }
 
-/** Lines a model writes ABOUT the prompt rather than in the story — an echoed
- *  "[30 seconds pass]", a "(silence)" placeholder — are not narration. */
-export function stripStageNotes(text: string): string {
-  return text
-    .split("\n")
-    // A model that echoes its own role name ("assistant") before the line.
-    .filter((line, i) => !(i === 0 && /^\s*(assistant|ai|narrator|旁白)\s*[:：]?\s*$/i.test(line)))
-    .filter((line) => !/^\s*[[(（【]\s*(\d+\s*(seconds?|s|秒)|silence|沉默|安静|……|\.\.\.)[^\])）】]*[\])）】]\s*$/i.test(line))
-    .join("\n")
-    .trim();
-}
 
 export type QuietTickResult =
   | { ran: false; reason: "none" | "not-due" | "busy" }

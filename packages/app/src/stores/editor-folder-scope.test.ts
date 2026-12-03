@@ -163,3 +163,25 @@ test("a folder can be put before or after another folder of its section", () => 
   store.reorderFolder(a, a, "before");
   assert.equal(useEditorStore.getState().worldDraft, before);
 });
+
+test("given keywords, an entry files itself under sent-when-mentioned, out of its folder, in one undo step", () => {
+  useEditorStore.getState().addFolder("system-presets", "A folder", "book-a");
+  const folder = useEditorStore.getState().worldDraft.entryFolders![0]!;
+  useEditorStore.getState().updateEntry("entry-a", { folderId: folder.id, alwaysSend: true });
+  const before = useEditorStore.getState().worldDraft;
+
+  useEditorStore.getState().updateEntry("entry-a", { keywords: ["inn"] });
+  const filed = useEditorStore.getState().worldDraft.entries.find((item) => item.id === "entry-a")!;
+  assert.equal(filed.section, "chat-history");
+  assert.equal(filed.alwaysSend, false);
+  assert.deepEqual(filed.keywords, ["inn"]);
+  assert.equal(filed.folderId, undefined);
+
+  // Taking the keywords away leaves it where it is.
+  useEditorStore.getState().updateEntry("entry-a", { keywords: [] });
+  assert.equal(useEditorStore.getState().worldDraft.entries.find((item) => item.id === "entry-a")!.section, "chat-history");
+
+  useEditorStore.getState().undo();
+  useEditorStore.getState().undo();
+  assert.deepEqual(useEditorStore.getState().worldDraft, before);
+});

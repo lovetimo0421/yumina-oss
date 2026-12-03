@@ -5,6 +5,9 @@ description: Write React TSX for a world's custom visual layer — the rootCompo
 
 # Skill: Custom TSX — rootComponent
 
+When creating a frontend or rebuilding navigation, add or reuse a Settings entry directly on the gameplay screen. Load **play-settings** before changing navigation. Skin the button or build a custom settings page only when the creator explicitly requests that change.
+
+
 Every world has exactly **one** rootComponent — a virtual filesystem of `.tsx` files that renders the entire visual experience. No surfaces. No message/app distinction. One root React component; compose what you need inside it using the building blocks (`<Chat>`, `<MessageList>`, `<MessageInput>`) the platform provides.
 
 Two tools for modifying TSX:
@@ -85,7 +88,7 @@ The `renderBubble` callback receives per-message props — see the **Customizing
 2. Never import platform globals (React, useYumina, Chat, MessageList, Icons, Tailwind) -- they are pre-injected; use them directly. (Relative imports between a rootComponent's OWN files, e.g. `import Bubble from "./bubble"`, ARE supported.)
 3. `React.useState()` not `useState()` -- React is in scope, not individual hooks
 4. `const`/`let`/`var` all work — no scoping issues in the sandbox runtime
-5. No TypeScript syntax -- no generics, interfaces, `as` casts, type annotations
+5. Standard TypeScript type annotations (`interface`, `type`, generics, `as` casts) ARE supported and stripped at compile time — avoid runtime-only TS constructs like `namespace` or `const enum`
 6. No external/npm imports -- define helpers inline. 3D is the one thing built in: `loadWorld()` for a place to walk around in, `loadThree()` for three.js itself (see **Pattern: A 3D scene the player walks around in**). A rootComponent may span multiple files; relative-import siblings as in rule 2.
 
 > TSX is compiled server-side before approval. If your code has a syntax error the write tool returns a compile error — read it, fix the code, and call the write tool again.
@@ -316,7 +319,7 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 | **User & Rooms** | |
 | `user` | **Use this for role-play rendering.** `{ name: string, avatar: string \| null }`. Persona-aware — follows the same branching as the `{{user}}` macro: if the player has an active persona, returns persona name + persona.avatarUrl; otherwise returns the Yumina account name + account image. Example: `<img src={user.avatar} alt={user.name} />`. |
 | `currentUser` | `{id, name?, image?}` or null. **Raw Yumina account** — NOT persona-aware. Use only for account-level UI (profile link, logout, identifying the logged-in human regardless of role-play). For anything inside the world/chat/card rendering, use `user` instead, otherwise a player with an active persona "Alice" will still see their account name/avatar in your component while the chat says "Alice." |
-| `room` | Multiplayer tables: `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.onFrame(cb)`, `room.invite({ roomId? })`, `room.pendingTable()`, `room.leave()`. For a multiplayer card (the card's rules file runs on the server); load the multiplayer skill before using it. |
+| `room` | Multiplayer tables: `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.onFrame(cb)`, `room.invite({ roomId? })`, `room.pendingTable()`, `room.listTables()`, `room.setPublic(bool)`, `room.leave()`. For a multiplayer card (the card's rules file runs on the server); load the multiplayer skill before using it. |
 | `globalVariables` | Alias for `variables` (older cards) |
 | `permissions` | User permissions object or null |
 | **Audio** (see audio skill) | |
@@ -335,7 +338,9 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 | `toggleImmersive()` | Toggle browser fullscreen + hide sidebar |
 | `openPersonaManager()` | Open the player's persona manager (switch / create / edit personas) without leaving the world — the same panel the built-in composer "+" menu opens. In play, selection changes the current session's saved Persona. If the card saved a separate imported profile, offer an explicit re-import to change that copy. |
 | `getPersonaProfile()` | Explicitly import the current session's selected Persona: returns a Promise of `{name, appearance, personality, backstory, entries?: Array<{title, content}>}` or `null` when none is selected; failures reject. Reads the same saved selection displayed by the Persona manager, including an explicit No Persona; never substitutes account defaults. Private notes are excluded. Call when the player chooses import, allow review/editing, and save a copy per run if identity must stay fixed. Older hosts may not expose this method; offer manual entry as a fallback. |
-| `openSupport()` | Open the "support the creator" dialog (dollar tip / mushie gift) for the world being played — the play header's heart button is unreachable under a fullscreen card, so offer your own entry. **Returns a promise**: `{opened:true}`, or `{opened:false, reason}` where reason is `"self"` (the viewer IS the creator), `"signed-out"`, or `"unavailable"` (editor preview). Always `await` it and surface the reason — the creator testing their own card presses this first, and a silent no-op looks broken. |
+| `pickPersonaProfile()` | Open a picker so the player can copy any of their saved personas into this world. Returns the same role-play fields as `getPersonaProfile()`, or `null` on cancel. The player keeps their current active identity. Save the returned copy in the run if later turns need it. |
+| `await confirmPersonaImport()` | Call when the player accepts an imported character. This turns off automatic persona inclusion in this session’s AI replies and waits for the server to confirm. Then apply the copied character. If saving fails, keep the draft and let the player retry. Picking a preview or canceling leaves the setting alone. |
+| `openSupport()` | Open the "support the creator" dialog (dollar tip / mushie gift) for the world being played — the shared Settings panel already includes this action. Add a shortcut only on explicit request. **Returns a promise**: `{opened:true}`, or `{opened:false, reason}` where reason is `"self"` (the viewer IS the creator), `"signed-out"`, or `"unavailable"` (editor preview). Always `await` it and surface the reason — the creator testing their own card presses this first, and a silent no-op looks broken. |
 | `fetchAsset(ref)` | Read one of this world's assets as raw bytes — the ONLY way binary data enters the sandbox. Takes an asset id (`"@asset:<uuid>"` or bare uuid), **never a URL**. `Promise<{ok, bytes?, contentType?, error?}>`; check `ok` first. Use for `.glb` models, large JSON tables, sprite atlases. Images do NOT need this — use `<img src={api.resolveAssetUrl(ref)}>`, and for a WebGL texture set `crossOrigin="anonymous"` on the Image. |
 | `switchGreeting(index)` | Switch to a different greeting (multiple greetings are a built-in feature — create multiple `role: "greeting"` entries) |
 | `copyToClipboard(text)` | Copy text to user's clipboard |
@@ -364,19 +369,23 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 | `pinModel(modelId)` | Pin a model to favorites (async). Returns `{ pinnedModels, accepted }` — `accepted: false` means the list is full (max 8). Render the returned list, never an optimistic guess |
 | `unpinModel(modelId)` | Unpin a model (async). Returns `{ pinnedModels, accepted }` |
 | **Session Memory & Story Summary** (the "会话记忆与剧情摘要 / Session Context" extension) | |
-| `memorySummaryEnabled` | boolean — `true` when the player has the **Session Memory & Story Summary** extension installed. Gate the session-memory button on this; render nothing when `false`. This is the ONLY hook you need — the modal owns all the rest. |
+| `memorySummaryEnabled` | True when Session Memory & Story Summary is enabled. Settings routes Memory to the appropriate panel automatically. |
 | `injectContext(text, opts?)` | One-shot hidden context for the NEXT AI turn. **This is NOT session memory** — do not build a session-memory panel out of it. Keep them separate. |
 | **Assets** | |
 | `resolveAssetUrl(ref)` | Convert `@asset:id` to CDN URL |
 | **Markdown** | |
 | `renderMarkdown(text)` | Convert markdown string to safe HTML string. |
 | **AI Completions** (raw LLM calls, no chat pipeline) | |
-| `ai.complete({ messages, onDelta?, model?, maxTokens?, temperature?, context?, includeLorebook?, responseFormat? })` | Make a side LLM call. Returns full text (Promise). `messages`: array of `{role, content, attachments?}`. User messages accept the same image attachments as `sendMessage`, or `content: [{type:"text",text:"Look"},{type:"image_url",image_url:{url:dataUrl}}]`. Image URLs must be data URLs or Yumina `/cdn/key/` URLs. Preserve text/image ordering. Rendering `<img>` or putting its URL in plain text does not send its pixels. The selected model must support image input; `getModels()` exposes `supportsImages` when verified. Catch failures and retain the draft; never switch paid models automatically. `onDelta`: callback for streaming chunks. `model` defaults to the player's currently selected chat model (so phones/NPCs honor the player's model + BYOK choice) — only pass `model` when the creator asks, and only an exact id from Yumina's model catalog; a player whose plan cannot run it falls back rather than failing. `temperature` / `maxTokens` likewise default to the player's own settings: omit them unless the call's job needs a fixed value (e.g. `temperature: 0.2` for a JSON judge or scorer); set values are clamped to safe ranges (temperature 0–1.5). `includeLorebook` (see below) auto-injects world lore. Does NOT create a chat message or trigger state effects. Use for NPC dialogue, translations, descriptions, etc. |
+| `callAi(ai, input?)` | **The standard way to use a second AI.** Runs an AI declared on the card (`write_worldbook` with `host` and `station: { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }`) by name or id. `input` is a string or a small object. Resolves `{ text, fields, fallback }`, or `null` when it could not run (not in play, cooling down, busy). The card holds its job, model, what it sees, its answer fields and its fallback lines; the answer is checked before you get it (numbers clamped, a choice limited to its options), asked for again once with the reason, then a fallback line stands in. Your code holds no prompt and no model. See **Pattern: A second AI the card declares**. |
+| `onAiOutput(channel?, cb)` | Hear words an AI sends to an interface channel (`station.say: "<channel>"`). `cb({ channel, id, name, text, fields })`. Returns an unsubscribe function. |
+| `ai.complete({ messages, onDelta?, model?, maxTokens?, temperature?, context?, includeLorebook?, responseFormat? })` | A raw side LLM call, where you write the prompt and manage the history yourself. **Not the default: declare the AI and use `callAi` unless you need one of three things it does not do** (text streamed into your own UI with `onDelta`, image attachments, or a message list you build yourself). Returns full text (Promise). `messages`: array of `{role, content, attachments?}`. User messages accept the same image attachments as `sendMessage`, or `content: [{type:"text",text:"Look"},{type:"image_url",image_url:{url:dataUrl}}]`. Image URLs must be data URLs or Yumina `/cdn/key/` URLs. Preserve text/image ordering. Rendering `<img>` or putting its URL in plain text does not send its pixels. The selected model must support image input; `getModels()` exposes `supportsImages` when verified. Catch failures and retain the draft; never switch paid models automatically. `onDelta`: callback for streaming chunks. `model` defaults to the player's currently selected chat model (so phones/NPCs honor the player's model + BYOK choice) — only pass `model` when the creator asks, and only an exact id from Yumina's model catalog; a player whose plan cannot run it falls back rather than failing. `temperature` / `maxTokens` likewise default to the player's own settings: omit them unless the call's job needs a fixed value (e.g. `temperature: 0.2` for a JSON judge or scorer); set values are clamped to safe ranges (temperature 0–1.5). `includeLorebook` (see below) auto-injects world lore. Does NOT create a chat message or trigger state effects. Use for NPC dialogue, translations, descriptions, etc. |
 | `ai.complete({ ..., context: "session" })` | Opt into current/locked/no-persona selection (never private notes), applicable enabled user prompts, player generation preferences and native state-aware lore. Omitted lore mode becomes `"matched"`, scanning all supplied user messages so repairs retain scene cues. `false` excludes world lore; `"all"` bypasses keywords while retaining activation and condition gates. Native sections, examples and depth use the caller's history; saved chat/summaries are not imported. Caller system instructions follow narrative presets; `responseFormat: {type:"json_object"}` adds a final JSON-only protocol instruction. Validate the returned schema yourself. Explicit maxTokens/temperature (clamped to safe ranges) win over player settings, then world settings, then defaults; max output is 8192 tokens. The host supplies preferences, never a card `overrides` object. Omit context to retain raw behavior. |
-| `ai.complete({ ..., includeLorebook: true \| "matched" })` | **Recommended for in-character side calls (phones, NPCs, support characters).** `true` / `"all"` injects every enabled non-greeting entry as a system message before your `messages`. `"matched"` runs the same keyword matcher the main chat uses against the LAST user message in `messages` and injects only triggered entries (lower token cost). Without this flag, side calls bypass the lorebook entirely — the AI plays roles "from the name alone" and drifts away from main-chat persona. |
+| `ai.complete({ ..., includeLorebook: true \| "matched" })` | For a raw side call that must stay in character. `true` / `"all"` injects every enabled non-greeting entry as a system message before your `messages`. `"matched"` runs the same keyword matcher the main chat uses against the LAST user message in `messages` and injects only triggered entries (lower token cost). Without this flag, side calls bypass the lorebook entirely — the AI plays roles "from the name alone" and drifts away from main-chat persona. |
 | **Lorebook** (read-only, for cards that need to inspect or hand-pick entries) | |
 | `entries` | Array of enabled lorebook entries (sorted by position). Shape: `{ id, name, content, keywords, position, section, enabled, role, tags? }`. Use this when you want surgical control — pick specific entries to inline. For most cases prefer `ai.complete({ includeLorebook: ... })` instead. |
 | `getEntry(name)` | Find a single entry by exact name. Returns `null` if missing. In dev (localhost) misses log a warning with available names — handy when an author renames an entry and forgets to update the card. |
+
+To control automatic persona prompting from the card, define a boolean variable with the ID `yuminaPersonaPromptEnabled`. Set it to `false` to omit the platform persona block on send, regenerate, and continue. A missing variable defaults to enabled. Imported copies and any persona content the card explicitly includes are separate.
 
 `SandboxEntry.section` is one of: `"system-presets"`, `"examples"`, `"chat-history"`, `"post-history"`.
 | **Context Injection** (cross-channel awareness) | |
@@ -394,11 +403,11 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 - `Chat` — The chat building block. `<Chat />` gives the full platform chat experience (messages, input, streaming, editing, swipes, checkpoints, auto-scroll, read-only). Optional `renderBubble` customizes each bubble (props: see **Customizing Message Bubbles**). Also supports `className` and `children` (rendered above the message list, e.g. a header), and `aboveInput` (rendered between the message list and the input box: `<Chat aboveInput={<StatusBar />} />`). When the creator wants something "after the story, before the input box" (a folding status bar, quick-reply buttons, a mood strip), use `aboveInput`. Never place it after `<Chat />` (the chat fills the screen, so it lands below the input and off screen) and never `position: fixed/absolute` it over the chat (it covers the transcript on phones).
 - `MessageList` — Granular building block: just the scrolling message list (no input box). Use when you need complete control over the input area.
 - `MessageInput` — Granular building block: just the text input with send button. Pair with `MessageList` for full control.
-- `ModelPickerModal` — The official platform model selector. Props: `{ open: boolean, onClose: () => void }`. Pair with `ModelTrigger` to open it. Prefer it over a hand-rolled dropdown — see **Pattern: Official Model Picker** below for why and how.
-- `ModelTrigger` — Pill-shaped button that displays the current model name + tier dot. Props: `{ onClick: () => void }`. Drops in next to a chat composer or anywhere in a card; pair its `onClick` with state that opens `<ModelPickerModal>`.
-- `SessionMemoryModal` — The official **Session Memory & Story Summary** panel (the "会话记忆与剧情摘要 / Session Context" extension: Systems / Memory / Story Summary / Summaryception tabs). Props: `{ open: boolean, onClose: () => void }`. This is the SAME modal the built-in chat composer opens from its "Context" button. **When a card ships a custom composer (its own `<input>`/`<textarea>` instead of the built-in one), that Context button is gone — you MUST re-add this modal yourself, or the player loses session memory entirely.** Gate it on `api.memorySummaryEnabled` (see **Pattern: Session Memory Button** below). Do NOT hand-roll a memory/summary panel and do NOT substitute `api.injectContext` — that is a different feature.
+- `ModelPickerModal` — The official platform model selector. A settings control or requested model shortcut opens the picker with `api.openModelPicker()`.
+- `ModelTrigger` — Optional pill for an explicitly requested model shortcut. Use `onClick={() => api.openModelPicker()}`.
+- `SessionMemoryModal` — The official extension panel. Settings opens it when enabled, including on cards with handwritten composers. See **Pattern: Explicitly requested Memory shortcut**.
 - `RoomParty` — The players at a story room's table (multiplayer): one picture per player (their role's art, else avatar, else initial), the role or name under it, a ring on whoever acted this round. Renders nothing outside a room, so a card can always include it. Props: `layout` (`"row"` default, or `"column"`), `size` (px, default 44), `showNames` (default true), `accent` (ring colour), `className`, `style`. Put it where the card has room, e.g. a header row or a side column: `<RoomParty />`, `<RoomParty layout="column" size={56} />`.
-- `RigCharacter` — A **live character** made from one picture (`make_live_character`, or the creator's own from the AI generation page). **A card without its own interface needs no code for it:** `write_entry` with `portraitLive: "@rig:<id>"` on her character entry, and the stock `<Chat />` shows her beside the conversation (a column on desktop, a strip above the chat on a phone) while the platform has the AI open each reply with `[face: …]`, so her face follows the story. Use `RigCharacter` only inside an interface of the card's own. It breathes, blinks, follows the pointer, talks, shows expressions, reacts to touch, hair sways. Props: `{ pack: "@rig:…" (the character: whichever version the creator uses now, with the feel, resting mood, expression drawings and own expressions they set on the AI generation page; "@asset:…" is one fixed pack as built), mood?: "happy"|"calm"|"annoyed"|"low"|"sleepy", voice?: boolean, performance?: boolean (default on: idling, talking and moods move like real people, from a built-in library of performances; false = a simple formula sway), ctl?: ref, onTouch?: (part, soft) => void, className?, style? }`. `voice` makes the mouth move while the platform reads a reply aloud. It fills its parent, so give the parent a size (e.g. a 360×520 box beside the chat, or the right half of the screen); a transparent background, so it stands on whatever is behind it. Drive it from the story through `ctl`: `ref.current.cue(id)` with id `nod tilt shake shy happy laugh surprised angry sad sigh lookdown sleepy heart wink doubt` (`happy` is light and safe on every character; `laugh` is the big drawn one; `angry`, `sad` and `surprised` show the eyes, brows and mouth drawn for that character's expression; the creator can switch any of these off for their character, and `laugh`, `angry` and `sad` start off, so a cue that's off plays a gentler move instead: call the expression the story needs and let the character's settings decide), and the creator's own expressions by the names they gave them on the generation page (e.g. `cue("坏笑")`), and the arm moves `wave clasp chest welcome shrug` (a character whose arms show: the rest of the body stays put on one without), `.cue(id, { seconds, strength })` keeps it showing that long (a face rests at its strongest moment; nod and shake repeat) at a strength 0..1.5: use it to keep a face for the whole reply, e.g. `cue("angry", { seconds: 6 })` (a plain cue lasts 1.3 to 3.6 s), `.talk(seconds)` while the reply streams and `.stopTalking()` when it ends, `.setMood(mood)`, `.hold(name, 0..1 or null)` holds any cue or own expression at that strength until set back to null (`hold("doubt", 0.6)`), and the levels `"heart"`, `"blush"`, `"eyes"` (lids, 1 open) and `"mouth"` (opens the mouth to a level you feed it, e.g. from your own sound); below full strength the drawn faces look most natural. `.blink(false)` stops the automatic blinks (`.blink(true)` brings them back); she never blinks while a face lowers or closes her lids. cue and hold take the same names: the ids above, the label the generation page shows in any language and any case (`"Look down"`, `"Smitten"`, `"低头"`), or the creator's own expression names. A common wiring: a variable the AI sets (e.g. `expression`) → `ctl.current.cue(expression, { seconds: 6 })` in an effect; `api.isStreaming` → talk/stopTalking. `onTouch` gives the part touched (`"head"`, `"face"`, `"body"`…), e.g. to send a message or change a variable.
+- `RigCharacter` — A **live character** made from one picture (`make_live_character`, lite or full, with the drawn expressions the creator picks; or the creator's own from the AI generation page). **A card without its own interface needs no code for it:** `write_entry` with `portraitLive: "@rig:<id>"` on her character entry, and the stock `<Chat />` shows her beside the conversation (a column on desktop, a strip above the chat on a phone) while the platform has the AI open each reply with `[face: …]`, so her face follows the story. When she has her own voice, an entry with no voice takes it too (audio skill, Voice readout). Use `RigCharacter` only inside an interface of the card's own. It breathes, blinks, follows the pointer, talks, shows expressions, reacts to touch, hair sways. Props: `{ pack: "@rig:…" (the character: whichever version the creator uses now, with the feel, resting mood, expression drawings and own expressions they set on the AI generation page; "@asset:…" is one fixed pack as built), mood?: "happy"|"calm"|"annoyed"|"low"|"sleepy", voice?: boolean, speaker?: string, paused?: boolean, performance?: boolean (default on: idling, talking and moods move like real people, from a built-in library of performances; false = a simple formula sway), ctl?: ref, onTouch?: (part, soft) => void, className?, style? }`. `voice` makes the mouth follow the platform's voice when it reads a reply aloud: its loudness and its vowels (a, i, o), shut between words, with small nods and brow lifts on stressed syllables. Add `speaker="<her character entry's name>"` so the mouth moves for her own lines only: the readout says who speaks each line, and through narration and other characters' lines she stays quiet and listens (two characters on screen: give each its own `speaker`). `paused` stops drawing one you keep loaded but hidden. It fills its parent, so give the parent a size (e.g. a 360×520 box beside the chat, or the right half of the screen); a transparent background, so it stands on whatever is behind it. Drive it from the story through `ctl`: `ref.current.cue(id)` with id `nod tilt shake shy happy laugh surprised angry sad sigh lookdown sleepy heart wink doubt` (`happy` is light and safe on every character; `laugh` is the big drawn one; `angry`, `sad` and `surprised` show the eyes, brows and mouth drawn for that character's expression; the creator can switch any of these off for their character, and `laugh`, `angry` and `sad` start off, so a cue that's off plays a gentler move instead: call the expression the story needs and let the character's settings decide), and the creator's own expressions by the names they gave them on the generation page (e.g. `cue("坏笑")`), and the arm moves `wave clasp chest welcome shrug` (a character whose arms show: the rest of the body stays put on one without), `.cue(id, { seconds, strength })` keeps it showing that long (a face rests at its strongest moment; nod and shake repeat) at a strength 0..1.5: use it to keep a face for the whole reply, e.g. `cue("angry", { seconds: 6 })` (a plain cue lasts 1.3 to 3.6 s), `.talk(seconds)` while the reply streams and `.stopTalking()` when it ends, `.setMood(mood)`, `.hold(name, 0..1 or null)` holds any cue or own expression at that strength until set back to null (`hold("doubt", 0.6)`), and the levels `"heart"`, `"blush"`, `"eyes"` (lids, 1 open) and `"mouth"` (opens the mouth to a level you feed it, e.g. from your own sound); below full strength the drawn faces look most natural. `.activity("listen" | "think" | null)` says what she does between lines (listening while the player types or while she waits for them, thinking while her reply is on its way): her idle moves come from people doing that. `.blink(false)` stops the automatic blinks (`.blink(true)` brings them back); she never blinks while a face lowers or closes her lids. cue and hold take the same names: the ids above, the label the generation page shows in any language and any case (`"Look down"`, `"Smitten"`, `"低头"`), or the creator's own expression names. A common wiring: a variable the AI sets (e.g. `expression`) → `ctl.current.cue(expression, { seconds: 6 })` in an effect; `api.isStreaming` → talk/stopTalking. `onTouch` gives the part touched (`"head"`, `"face"`, `"body"`…), e.g. to send a message or change a variable.
 
 A whole screen of the card's own with the character beside the chat (for the plain chat, `portraitLive` above does all of this with no code). The root element itself is the full-height layout: wrapping it in a bare `<div>` (no height) collapses everything to a strip. `mood` takes only `happy calm annoyed low sleepy`; an expression like `shy` or `surprised` is a `cue`. Always `pack="@rig:<id>"`, never the `@asset:` of one pack: `@rig` follows the creator's later tuning and version switches. Give a face `seconds` so it lasts the whole reply (a plain cue is gone in about 2 seconds).
 
@@ -417,7 +426,7 @@ export default function MyWorld() {
   return (
     <div style={{ display: "flex", height: "100%" }}>
       <div style={{ width: 300, flex: "none" }}>
-        <RigCharacter pack="@rig:…" mood="calm" voice ctl={ctl} onTouch={function (part) { if (part === "head") ctl.current.cue("shy", { seconds: 3 }); }} />
+        <RigCharacter pack="@rig:…" mood="calm" voice speaker="Mia" ctl={ctl} onTouch={function (part) { if (part === "head") ctl.current.cue("shy", { seconds: 3 }); }} />
       </div>
       <div style={{ flex: 1, minWidth: 0 }}><Chat /></div>
     </div>
@@ -426,6 +435,7 @@ export default function MyWorld() {
 ```
 To keep a face until the story changes it (not for a set time), use `hold`: `ctl.current.hold(expression, 0.85)`, and `hold(previous, null)` before holding the next one.
 On a phone, put the character in a strip above the chat instead (`flexDirection: "column"`, the character's box `height: 220`).
+The player's own face can drive her (VTuber style): add `camera` (`<RigCharacter … camera />`) and a button whose click calls `api.camera.start()` (Yumina asks the player first; it answers `{ ok, reason }`), and `api.camera.stop()` to end it. Only head, eye, brow and mouth movement reaches the card, never a picture; when the face is lost or the camera stops she eases back to her idle. Offer it, never require it.
 
 ## Leaderboards (`api.leaderboard`)
 
@@ -435,7 +445,10 @@ A card's own high-score boards, Steam-style: name a board, submit scores, read s
 const r = await api.leaderboard.submit("High score", score, { details: { ship: "falcon" } });
 if (r.ok) setResult({ best: r.best, rank: r.rank, total: r.total, improved: r.improved });
 const board = await api.leaderboard.get("High score", { range: "top", limit: 10 });   // or "around" / "friends"
-if (board.ok) setRows(board.entries);          // [{ rank, name, image, score, details, me }]; board.me = { rank, score } | null
+if (board.ok) setRows(board.entries);          // [{ rank, playerId, name, image, score, details, me }]; board.me = { rank, score, playerId } | null
+// board.canModerate: the viewer is the card's creator or an editor. Then:
+await api.leaderboard.remove("High score", row.playerId);   // delete one row (a cheated score)
+await api.leaderboard.reset("High score");                  // empty the board
 await api.leaderboard.submit("Fastest run", seconds, { order: "asc" });               // lower is better; the first score sets the order
 ```
 
@@ -444,6 +457,8 @@ The board's look is entirely the card's: there is no platform widget, so draw it
 - tabs for `top` / `around` / `friends`, the player's row highlighted (`me`), and a line from `board.me` when the player is off the page;
 - accents for the top three, avatars from `image` (initial-letter fallback), and `details` as a small note beside the score (character, level, taps per second);
 - loading, empty ("be the first") and guest states. `reason: "sign-in"` means a guest (reading also needs sign-in): show a short sign-in hint and keep the game playable.
+
+Tell players apart by `playerId` (stable per player on this card, never an account id; the same id as their seat at the card's rules tables), not by name. Offer remove/reset controls only when `board.canModerate`. Before the card is published its boards are separate test boards for its creator, editors and testers.
 
 Submit once per finished run, never per frame or per point. Board names 1–40 characters, at most 20 boards per card, 30 submits a minute per player, `details` ≤ 500 characters of JSON, `limit` ≤ 50. Scores are computed by the card, so never tie rewards to rank. The Studio canvas preview returns a sample board so the layout can be checked; real rows appear in play.
 
@@ -658,32 +673,9 @@ When creating an interactive greeting, also:
 2. Update the greeting entry with narrative that sets up the choice
 3. Update system prompt so AI knows about the player's selection
 
-## Pattern: Official Model Picker in a Custom UI
+## Pattern: Explicitly requested model shortcut
 
-When the creator wants an in-card model switcher (so players can change model without leaving the card), use the official building blocks — do NOT hand-roll a dropdown.
-
-```tsx
-export default function App() {
-  var open = React.useState(false);
-  var isOpen = open[0];
-  var setOpen = open[1];
-
-  return (
-    <div className="relative h-full">
-      {/* Floating switcher in a corner */}
-      <div className="absolute top-3 right-3 z-20">
-        <ModelTrigger onClick={function() { setOpen(true); }} />
-      </div>
-
-      <Chat />
-
-      <ModelPickerModal open={isOpen} onClose={function() { setOpen(false); }} />
-    </div>
-  );
-}
-```
-
-`<ModelTrigger>` needs only `onClick`; the modal handles everything else (official/BYOK toggle, pinning, search, plan warnings, i18n). Any custom button/icon works as the trigger — just flip the state that drives `<ModelPickerModal>`'s `open`. A plain icon can also call `api.openModelPicker()`, which opens the same picker as the chat; `api.selectedModel` is the model in use.
+The shared settings panel includes Model. When the creator asks for a separate shortcut or a custom settings page, wire its model button to `api.openModelPicker()`. Keep the dedicated Settings button reachable.
 
 ## Pattern: Voice Companion (a character who talks out loud, listens, and floats)
 
@@ -796,41 +788,9 @@ export default function CallCard() {
 
 In a 3D world, start the call from the `onUse` of the person or the screen the player walks up to: walk up, press E or tap, speak.
 
-## Pattern: Session Memory Button (会话记忆与剧情摘要 / Session Context)
+## Pattern: Explicitly requested Memory shortcut
 
-When a creator asks for the **Session Memory & Story Summary** plugin (aka "会话记忆与剧情摘要（Beta）" / "Session Context") in a custom UI, the answer is ALWAYS this: a button gated on `api.memorySummaryEnabled` that opens the official `<SessionMemoryModal>`. Do NOT invent your own memory/summary panel, and do NOT wire it to `api.injectContext` (that is a separate one-shot feature). The modal already contains all four tabs (Systems / Memory / Story Summary / Summaryception), edit/regenerate, thresholds, and model selection — you only supply the button and open/close state.
-
-**Why this is needed:** the platform's built-in chat composer already shows a "Context" button that opens this exact modal. But the moment a card replaces the built-in composer with its own `<input>`/`<textarea>` (or renders `<MessageList>` without the built-in `<MessageInput>`), that button disappears. Re-adding `<SessionMemoryModal>` is the only way to give those players session memory back.
-
-```tsx
-export default function ChatShell() {
-  var api = useYumina();
-  var memOpen = React.useState(false);
-  var isOpen = memOpen[0];
-  var setOpen = memOpen[1];
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-end gap-2 p-2">
-        {/* Only render when the player has the extension installed */}
-        {api.memorySummaryEnabled && (
-          <button onClick={function() { setOpen(true); }} title="Session Context">
-            <Icons.Brain size={16} />
-          </button>
-        )}
-      </div>
-
-      <MessageList />
-      {/* ...your custom composer / textarea calling api.sendMessage()... */}
-
-      {/* The real plugin. Renders nothing unless open; safe to always mount. */}
-      <SessionMemoryModal open={isOpen} onClose={function() { setOpen(false); }} />
-    </div>
-  );
-}
-```
-
-If `api.memorySummaryEnabled` is `false`, the player has not installed the extension — hide the button (the modal would have nothing to show). The modal handles its own i18n (zh/en), so no translated strings are needed.
+Keep Settings reachable through the card’s own navigation when building a custom composer. Core Memory is under Composer tools. With Session Memory & Story Summary enabled, Memory appears under Extensions. Only add a separate shortcut when explicitly requested. Use `api.openPlaySetting("memory")` to open the appropriate official panel. For an extension-only shortcut, show the button when `api.memorySummaryEnabled` is true.
 
 ## Pattern: HUD Below Messages
 
@@ -1200,13 +1160,82 @@ For 3D that is not a walk-in place. Rules that keep it working in the sandbox:
 - Pictures: `new THREE.TextureLoader().load(api.resolveAssetUrl("@asset:<id>"))`. Models: `var res = await api.fetchAsset("<id>"); var gltf = await kit.parseGLB(res.bytes)`. Never `loader.load(url)`: the sandbox has no fetch, so it never finishes; `parseGLB` also loads the pictures packed inside a .glb.
 - Looking around: mouse drag and touch drag must both work; pointer lock is a bonus the browser may refuse (catch its rejection).
 
-## Pattern: Implementing a custom AI slot (自定义 AI)
+## Pattern: A second AI the card declares (NPC, shopkeeper, judge, phone contact)
 
-A module whose station is `{ kind: "custom" }` is an AI the creator declared on the canvas for code to implement; its sticky note says what it should do. Implement it with a side call that reads that module's lore: `api.ai.complete({ messages, context: "session", includeLorebook: "matched", worldbookIds: ["<module id>"], responseFormat: { type: "json_object" } })`. The canvas then shows the call as that AI's implementation. Keep the station as it is.
+This is the standard. An AI is declared once on the card, like a function, and code calls it by name. The creator sees it on the canvas, can change its model and its job without touching code, and every answer is checked before the interface gets it. Do this for any AI call that is part of the game.
 
-## Pattern: Separate AI Conversation (Phone, NPC Dialogue)
+**1. Declare it** with `write_worldbook` (one module per AI):
 
-Use `api.ai.complete()` for any AI conversation that should NOT appear in the main chat. The component manages its own message history in React state.
+```json
+{
+  "name": "Shopkeeper",
+  "host": "card",
+  "station": {
+    "kind": "worker",
+    "trigger": { "on": "ui" },
+    "task": "The interface hands you an item and the player's offer. Haggle over it. Never go below half price.",
+    "sees": { "variables": ["gold", "reputation"], "history": 6, "ownThread": true },
+    "output": [
+      { "name": "line", "type": "text", "to": { "kind": "say" } },
+      { "name": "deal", "type": "choice", "options": ["accept", "refuse", "counter"] },
+      { "name": "price", "type": "number", "min": 1, "max": 500 }
+    ],
+    "say": "none",
+    "onError": { "retries": 1, "fallback": ["The shopkeeper squints and says nothing."], "randomChoice": true }
+  }
+}
+```
+
+- `host`: `"card"` (always there) or a situation's id (only while it is on).
+- The module's own entries are who the AI is. `task` is its job; say in it what the interface hands over.
+- `sees`: the variables it is shown, how many recent story messages it reads, and `ownThread: true` to remember its own earlier calls (a phone contact, a running negotiation).
+- `output`: the fields it must answer with. Leave it out for plain words. `to` sends a field somewhere: `{ "kind": "say" }` (its words), `{ "kind": "variable", "variableId", "op" }`, `{ "kind": "event" }`. A field with no `to` is only handed back.
+- `say`: `"story"` (default) puts its words in the chat, `"none"` hands them back only, any other name is an interface channel (`api.onAiOutput`).
+- Leave `model` out. The player's model is the right default.
+
+**2. Call it:**
+
+```tsx
+function Shop() {
+  var api = useYumina();
+  var s = React.useState(null); var answer = s[0]; var setAnswer = s[1];
+  var b = React.useState(false); var busy = b[0]; var setBusy = b[1];
+
+  function offer(item, gold) {
+    setBusy(true);
+    api.callAi("Shopkeeper", { item: item, offer: gold }).then(function (res) {
+      setBusy(false);
+      if (!res) return;                       // not in play, cooling down or busy: leave the screen as it is
+      setAnswer(res);
+      if (res.fields.deal === "accept") api.setVariable("gold", (api.variables.gold || 0) - res.fields.price);
+    });
+  }
+
+  return (
+    <div>
+      <Chat />
+      <div className="shop">
+        <p>{answer ? answer.text : ""}</p>
+        <button disabled={busy} onClick={function () { offer("lantern", 40); }}>Offer 40</button>
+      </div>
+    </div>
+  );
+}
+```
+
+**Key points:**
+- No prompt, no model and no JSON parsing in the code. `res.fields` already holds checked values: `price` is inside 1 to 500, `deal` is one of the three options.
+- `res.fallback` is `true` when every try failed and a fallback line stands in. The game still moves.
+- The game's own rules stay in code: the AI proposes `accept`, and the code decides whether the gold changes hands.
+- A button in the Player interface can call it with no code at all (a **Call an AI** step).
+
+### A custom AI slot (自定义 AI)
+
+A module whose station is `{ kind: "custom" }` is a contract the creator declared for code to implement; its sticky note says what it should do. The creator chose this kind, so leave it as it is and implement it with the raw call below, passing `worldbookIds: ["<module id>"]` so the canvas shows the call as that AI's implementation. When the contract fits the declared form above (a job, some fields, a fallback), say so and offer to swap it for `{ kind: "worker", trigger: { on: "ui" }, … }` called with `api.callAi`. Do not convert it on your own.
+
+## Pattern: A raw side call (streaming, images, your own message list)
+
+Use `api.ai.complete()` only when a declared AI cannot do the job: the reply must stream into your own UI as it is written (`onDelta`), the player sends the AI an image, or the code must build the message list itself. The prompt and the history then live in your code, where the creator cannot see or tune them, so keep the prompt short and put who the character is in lore entries.
 
 For in-character calls, use `context: "session"` to share the player's persona, prompts and generation preferences with native matched lore. Use raw `includeLorebook: "matched"` when only lore is wanted. Both use only the side history you supply; include the physical scene explicitly.
 
@@ -1214,7 +1243,7 @@ For in-character calls, use `context: "session"` to share the player's persona, 
 export default function PhoneApp() {
   var api = useYumina();
   var historyState = React.useState([
-    { role: "system", content: "You are a grumpy shopkeeper. The player has " + (api.variables.gold || 0) + " gold." }
+    { role: "system", content: "Reply as the contact the player is texting. One or two short lines." }
   ]);
   var history = historyState[0];
   var setHistory = historyState[1];
@@ -1222,8 +1251,8 @@ export default function PhoneApp() {
   var reply = replyState[0];
   var setReply = replyState[1];
 
-  function askNPC(text) {
-    var updated = history.concat([{ role: "user", content: text }]);
+  function text(body) {
+    var updated = history.concat([{ role: "user", content: body }]);
     setReply("");
     api.ai.complete({
       messages: updated,
@@ -1232,17 +1261,15 @@ export default function PhoneApp() {
       onDelta: function(chunk) { setReply(function(r) { return r + chunk; }); },
     }).then(function(fullText) {
       setHistory(updated.concat([{ role: "assistant", content: fullText }]));
-      // Optionally tell the main AI what happened
-      api.injectContext("Player just bought a sword from the shopkeeper for 50 gold.");
     });
   }
 
   return (
     <div>
       <Chat />
-      <div className="npc-panel">
+      <div className="phone">
         <p>{reply}</p>
-        <button onClick={function() { askNPC("What do you sell?"); }}>Talk</button>
+        <button onClick={function() { text("Are you awake?"); }}>Send</button>
       </div>
     </div>
   );
@@ -1250,10 +1277,9 @@ export default function PhoneApp() {
 ```
 
 **Key points:**
-- `ai.complete()` — separate LLM call, no chat pipeline, no visible message
-- `includeLorebook: "matched"` — pulls relevant lore for this turn (modes: see the `ai.complete` SDK entry)
-- `injectContext()` — optional, tells main AI about what happened (consumed on next turn)
-- `setVariable()` — for persistent cross-channel state (e.g., gold changed after purchase)
+- `ai.complete()`: a separate LLM call, no chat pipeline, no visible message, nothing checked. Validate anything machine-readable yourself.
+- `includeLorebook: "matched"` pulls relevant lore for this turn (modes: see the `ai.complete` SDK entry).
+- `injectContext()` (optional) tells the main AI what happened (consumed on next turn).
 - History in React state is session-ephemeral. Use bounded `api.sessionStorage` records for cloud persistence with the save; `api.storage` is only for browser-local drafts/cache.
 
 ### Loading lorebook context into a side call

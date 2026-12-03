@@ -4,8 +4,11 @@ import { db } from "../db/index.js";
 import { cardLeaderboardEntries, cardLeaderboards, worlds } from "../db/schema.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { slidingWindowCheck } from "../middleware/rate-limit.js";
+import { cardPlayerId } from "../lib/player-id.js";
 import { listFriends } from "../lib/friends.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
+import { rulesPlayAccessSql } from "../lib/rules-room.js";
+import { canEditWorldSql } from "../lib/world-collaborators.js";
 
 /**
  * A card's own high-score boards, the way Steam does leaderboards: the card
@@ -13,8 +16,15 @@ import { resolveImageCdn } from "../lib/cdn-url.js";
  * each player's best, ranks them, and hands back slices (top, around me,
  * friends). How a board looks is the card's business.
  *
- *   POST /api/leaderboards/:worldId/:board   { score, details?, order? }
- *   GET  /api/leaderboards/:worldId/:board?range=top|around|friends&limit=10
+ *   POST   /api/leaderboards/:worldId/:board   { score, details?, order? }
+ *   GET    /api/leaderboards/:worldId/:board?range=top|around|friends&limit=10
+ *   DELETE /api/leaderboards/:worldId/:board/entries/:playerId   (the card's team)
+ *   DELETE /api/leaderboards/:worldId/:board                     (the card's team: reset)
+ *
+ * Each row carries a `playerId`: stable for one player on one card, the same
+ * on every board of it, and meaningless anywhere else (a salted hash, never
+ * the account id). A card tells two players with one name apart by it, and
+ * its team removes a row by it.
  */
 export const leaderboardRoutes = new Hono<{ Variables: { user: { id: string } } }>();
 leaderboardRoutes.use("*", authMiddleware);
@@ -32,23 +42,39 @@ export function cleanBoardName(raw: unknown): string | null {
   return name && [...name].length <= 40 ? name : null;
 }
 
-/** The board's owner: the card's language group, so every language version shares one board. */
-async function cardKeyFor(worldId: string, userId: string): Promise<string | null> {
+/**
+ * The board's owner: the card's language group, so every language version
+ * shares one board. A card still in development keeps its boards apart
+ * (`draft:`), so test scores never land on the boards players see once it is
+ * published. Who may use them is who may play the card: everyone on a
+ * published card, the creator, editors and testers on a draft.
+ */
+async function cardKeyFor(worldId: string, userId: string): Promise<{ key: string; idKey: string; team: boolean } | null> {
   const [w] = await db
-    .select({ id: worlds.id, group: worlds.languageGroupId, status: worlds.status, isPublished: worlds.isPublished, creatorId: worlds.creatorId })
+    .select({
+      id: worlds.id, group: worlds.languageGroupId, status: worlds.status, isPublished: worlds.isPublished,
+      mayPlay: rulesPlayAccessSql(userId), team: sql<boolean>`(${canEditWorldSql(userId)})`,
+    })
     .from(worlds)
     .where(eq(worlds.id, worldId))
     .limit(1);
-  if (!w) return null;
-  const playable = w.status === "published" || w.isPublished === true || w.creatorId === userId;
-  return playable ? w.group ?? w.id : null;
+  if (!w || !w.mayPlay) return null;
+  const published = w.status === "published" || w.isPublished === true;
+  const group = w.group ?? w.id;
+  // Player ids use the group alone: a tester keeps theirs from the draft to
+  // the published card, and it matches their seat at the card's rules tables.
+  return { key: published ? group : `draft:${group}`, idKey: group, team: w.team === true };
 }
+
+/** A row's player id: the same id the card's rules tables give this person (lib/player-id.ts). */
+export const playerIdFor = (idKey: string, userId: string) => cardPlayerId(idKey, userId);
 
 type Row = { userId: string; name: string | null; image: string | null; score: number; details: unknown; rank: number };
 
-function present(rows: readonly Row[], meId: string) {
+function present(rows: readonly Row[], meId: string, idKey: string) {
   return rows.map((r) => ({
     rank: Number(r.rank),
+    playerId: playerIdFor(idKey, r.userId),
     name: r.name ?? "",
     image: r.image ? resolveImageCdn(r.image) : null,
     score: Number(r.score),
@@ -78,8 +104,9 @@ leaderboardRoutes.post("/:worldId/:board", async (c) => {
     if (!text || text.length > DETAILS_MAX_CHARS) return c.json({ error: `Details must be JSON under ${DETAILS_MAX_CHARS} characters`, code: "bad-details" }, 400);
     details = JSON.parse(text);
   }
-  const cardKey = await cardKeyFor(c.req.param("worldId"), me);
-  if (!cardKey) return c.json({ error: "Card not found", code: "not-found" }, 404);
+  const card = await cardKeyFor(c.req.param("worldId"), me);
+  if (!card) return c.json({ error: "Card not found", code: "not-found" }, 404);
+  const cardKey = card.key;
   const limited = await slidingWindowCheck(`leaderboard:${me}`, SUBMITS_PER_MINUTE, 60_000);
   if (limited) return c.json({ error: "Too many scores at once", code: "rate-limited" }, 429);
 
@@ -116,19 +143,20 @@ leaderboardRoutes.post("/:worldId/:board", async (c) => {
         AND ${ascending ? sql`score < ${best}` : sql`score > ${best}`}) + 1 AS rank,
       (SELECT count(*)::int FROM card_leaderboard_entries WHERE card_key = ${cardKey} AND board = ${board}) AS total`);
   const row = result.rows[0] as { rank: number; total: number };
-  return c.json({ data: { best, improved: better, rank: Number(row.rank), total: Number(row.total), order: ascending ? "asc" : "desc" } });
+  return c.json({ data: { best, improved: better, rank: Number(row.rank), total: Number(row.total), order: ascending ? "asc" : "desc", playerId: playerIdFor(card.idKey, me) } });
 });
 
 leaderboardRoutes.get("/:worldId/:board", async (c) => {
   const me = c.get("user").id;
   const board = cleanBoardName(decodeURIComponent(c.req.param("board")));
   if (!board) return c.json({ error: "Board names are 1 to 40 characters", code: "bad-board" }, 400);
-  const cardKey = await cardKeyFor(c.req.param("worldId"), me);
-  if (!cardKey) return c.json({ error: "Card not found", code: "not-found" }, 404);
+  const card = await cardKeyFor(c.req.param("worldId"), me);
+  if (!card) return c.json({ error: "Card not found", code: "not-found" }, 404);
+  const cardKey = card.key;
   const range = c.req.query("range") === "around" ? "around" : c.req.query("range") === "friends" ? "friends" : "top";
   const limit = Math.max(1, Math.min(LIST_MAX, Number(c.req.query("limit")) || 10));
   const [meta] = await db.select().from(cardLeaderboards).where(and(eq(cardLeaderboards.cardKey, cardKey), eq(cardLeaderboards.board, board))).limit(1);
-  if (!meta) return c.json({ data: { order: "desc", total: 0, entries: [], me: null } });
+  if (!meta) return c.json({ data: { order: "desc", total: 0, entries: [], me: null, canModerate: card.team } });
   const base = ranked(cardKey, board, meta.ascending);
 
   const meRow = ((await db.execute(sql`SELECT "rank", "score" FROM (${base}) t WHERE "userId" = ${me}`)).rows[0] ?? null) as { rank: number; score: number } | null;
@@ -148,8 +176,48 @@ leaderboardRoutes.get("/:worldId/:board", async (c) => {
     data: {
       order: meta.ascending ? "asc" : "desc",
       total,
-      entries: present(rows, me),
-      me: meRow ? { rank: Number(meRow.rank), score: Number(meRow.score) } : null,
+      entries: present(rows, me, card.idKey),
+      me: meRow ? { rank: Number(meRow.rank), score: Number(meRow.score), playerId: playerIdFor(card.idKey, me) } : null,
+      canModerate: card.team,
     },
   });
+});
+
+/** The card's team (creator and editors) keeps its boards clean. */
+async function teamCardKey(worldId: string, me: string): Promise<{ key: string; idKey: string } | { status: 403 | 404 | 429; body: { error: string; code: string } }> {
+  const card = await cardKeyFor(worldId, me);
+  if (!card) return { status: 404 as const, body: { error: "Card not found", code: "not-found" } };
+  if (!card.team) return { status: 403 as const, body: { error: "Only the card's creator and editors can do that", code: "not-team" } };
+  if (await slidingWindowCheck(`leaderboard-mod:${me}`, 60, 60_000)) return { status: 429 as const, body: { error: "Too many changes at once", code: "rate-limited" } };
+  return { key: card.key, idKey: card.idKey };
+}
+
+// DELETE /:worldId/:board/entries/:playerId: remove one player's row (a cheat, a joke name).
+leaderboardRoutes.delete("/:worldId/:board/entries/:playerId", async (c) => {
+  const me = c.get("user").id;
+  const board = cleanBoardName(decodeURIComponent(c.req.param("board")));
+  const playerId = c.req.param("playerId");
+  if (!board || !/^p[0-9a-f]{12}$/.test(playerId)) return c.json({ error: "Bad board or player", code: "bad-request" }, 400);
+  const card = await teamCardKey(c.req.param("worldId"), me);
+  if (!("key" in card)) return c.json(card.body, card.status);
+  // Ids are an HMAC, not reversible: find the row among the board's players.
+  const players = await db.select({ userId: cardLeaderboardEntries.userId }).from(cardLeaderboardEntries)
+    .where(and(eq(cardLeaderboardEntries.cardKey, card.key), eq(cardLeaderboardEntries.board, board)));
+  const target = players.find((p) => playerIdFor(card.idKey, p.userId) === playerId);
+  if (!target) return c.json({ data: { removed: 0 } });
+  const result = await db.execute(sql`DELETE FROM card_leaderboard_entries
+    WHERE card_key = ${card.key} AND board = ${board} AND user_id = ${target.userId} RETURNING 1`);
+  return c.json({ data: { removed: result.rows.length } });
+});
+
+// DELETE /:worldId/:board: reset a board. Every row and its order go.
+leaderboardRoutes.delete("/:worldId/:board", async (c) => {
+  const me = c.get("user").id;
+  const board = cleanBoardName(decodeURIComponent(c.req.param("board")));
+  if (!board) return c.json({ error: "Board names are 1 to 40 characters", code: "bad-board" }, 400);
+  const card = await teamCardKey(c.req.param("worldId"), me);
+  if (!("key" in card)) return c.json(card.body, card.status);
+  const result = await db.execute(sql`DELETE FROM card_leaderboard_entries WHERE card_key = ${card.key} AND board = ${board} RETURNING 1`);
+  await db.delete(cardLeaderboards).where(and(eq(cardLeaderboards.cardKey, card.key), eq(cardLeaderboards.board, board)));
+  return c.json({ data: { removed: result.rows.length } });
 });

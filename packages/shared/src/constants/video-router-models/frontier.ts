@@ -20,20 +20,11 @@ import type { VideoModelSpec } from "../video-models.js";
  * (+3.02 per input picture) — exactly 1.43× xAI's bill — and does not list
  * Lite, so 1.5 is priced at the card and Lite at xAI × 1.43, rounded up.
  * xAI charges for moderated (refused) videos too, and Router passes that on.
+ *
+ * Veo 3.1 Lite left 2026-11-22: Router answered 502 on 9 of its last 12 runs
+ * in production (30 days), the rest of the family kept working.
  */
 export const FRONTIER_VIDEO_MODELS: readonly VideoModelSpec[] = [
-  {
-    id: "veo-3.1-lite", name: "Veo 3.1 Lite", provider: "comfy-router", family: "veo", routerModel: "veo/veo-3.1-lite-generate-001",
-    aspects: ["16:9", "9:16"],
-    resolutions: ["720p", "1080p"], defaultResolution: "720p",
-    durations: [4, 6, 8], defaultDuration: 6,
-    frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 0,
-    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
-    // veo-3.1-lite: 720p 6.33 / 10.55, 1080p 10.55 / 16.88 credits a second
-    // without / with audio. A 4 s 720p clip took 40 s end to end, 1080p 96 s.
-    etaSeconds: 50,
-    perSecond: { "720p": 30, "1080p": 50 }, perSecondSound: { "720p": 50, "1080p": 80 },
-  },
   {
     id: "veo-3.1-fast", name: "Veo 3.1 Fast", provider: "comfy-router", family: "veo", routerModel: "veo/veo-3.1-fast-generate-001",
     aspects: ["16:9", "9:16"],

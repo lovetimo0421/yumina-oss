@@ -10,6 +10,8 @@ import { useUserAssetStore } from "@/stores/user-assets";
 const RETRYABLE = new Set(["ARCHIVE_STORAGE_ERROR", "ARCHIVE_INTERRUPTED", "ARCHIVE_QUOTA_EXCEEDED"]);
 const primaryClass = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 const secondaryClass = "inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-4 py-2.5 text-sm text-foreground disabled:opacity-50";
+const POLL_MS = 3000;
+const POLL_MAX_MS = 60_000;
 function size(bytes: number) { return bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`; }
 
 /** A single global host keeps the accepted mobile sheet alive across editor tabs/navigation. */
@@ -23,12 +25,45 @@ export function AssetImportDialog() {
   const userId = session?.user.id ?? null;
 
   useEffect(() => { if (!isPending) void setOwner(userId); }, [isPending, userId, setOwner]);
+  // This host is mounted on every page, so the check runs only while there is something to watch: an import in
+  // progress (every 3s, as before) or a failed check to retry (each wait twice the last, up to a minute). One
+  // check always follows sign-in, which is what recovers a list that failed to load. A new import wakes it.
   useEffect(() => {
     if (!userId) return;
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 3000);
-    const resume = () => { if (document.visibilityState === "visible") void refresh(); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = POLL_MS;
+    let checking = false;
+    let checkedOnce = false;
+    let stopped = false;
+    const watching = () => {
+      const { pollError, items } = useAssetImportStore.getState();
+      return pollError || items.some(item => item.job && isAssetImportActive(item.job.status));
+    };
+    const arm = () => {
+      if (stopped || checking || timer !== undefined || (checkedOnce && !watching())) return;
+      timer = setTimeout(check, delay);
+    };
+    const check = () => {
+      timer = undefined;
+      // A hidden tab waits; `resume` checks again the moment it is shown.
+      if (stopped || document.visibilityState !== "visible") return;
+      checking = true;
+      void refresh().finally(() => {
+        checking = false;
+        checkedOnce = true;
+        delay = useAssetImportStore.getState().pollError ? Math.min(delay * 2, POLL_MAX_MS) : POLL_MS;
+        arm();
+      });
+    };
+    const resume = () => {
+      if (document.visibilityState !== "visible" || checking) return;
+      clearTimeout(timer);
+      check();
+    };
+    arm();
+    const unsubscribe = useAssetImportStore.subscribe(arm);
     document.addEventListener("visibilitychange", resume);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", resume); };
+    return () => { stopped = true; clearTimeout(timer); unsubscribe(); document.removeEventListener("visibilitychange", resume); };
   }, [userId, refresh]);
 
   return (

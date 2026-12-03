@@ -62,7 +62,7 @@ async function loadPicture(ref: string): Promise<Loaded> {
   }
   // Same rule as the public CDN: the review reads only what anyone could open
   // there, never another account's private file.
-  if (ref.includes("..") || !isPublicCdnKey(ref)) return "unseen";
+  if (!isPublicCdnKey(ref)) return "unseen";
   const { buffer, contentType } = await getObjectBuffer(ref, { maxBytes: MAX_IMAGE_BYTES });
   return byType(contentType, buffer);
 }

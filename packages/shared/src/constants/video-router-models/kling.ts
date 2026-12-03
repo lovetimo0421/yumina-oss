@@ -64,7 +64,7 @@ export const KLING_VIDEO_MODELS: readonly VideoModelSpec[] = [
   },
   {
     // Kling O1: 5 or 10 s, no sound, no 4K.
-    id: "kling-o1", name: "Kling O1", provider: "comfy-router", family: "kling", routerModel: "kling/kling-video-o1",
+    id: "kling-o1", name: "Kling O1", retired: "2026-11-27: 3 of 4 runs refused by the content filter", provider: "comfy-router", family: "kling", routerModel: "kling/kling-video-o1",
     aspects: ["16:9", "9:16", "1:1"],
     resolutions: ["720p", "1080p"], defaultResolution: "720p",
     durations: [5, 10], defaultDuration: 5,

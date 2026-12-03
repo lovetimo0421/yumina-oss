@@ -11,6 +11,7 @@ import type { SessionData } from "@/stores/chat";
 import type { Persona } from "@/stores/personas";
 import { createChatPersonaController, PersonaSaveUnconfirmedError } from "@/lib/refresh-chat-persona";
 import { readPersonaProfile } from "@/lib/persona-profile";
+import { savePersonaPromptSetting } from "@/lib/save-persona-prompt-setting";
 
 // Exercise the actual manager's hooks and wiring while replacing only visual shells
 // and external stores. This keeps the test offline and does not open a browser.
@@ -25,7 +26,7 @@ test("manager follows global changes until a session selection locks it, queues 
   const session: SessionData = { id: "chat", worldId: "world", createdAt: "", updatedAt: "",
     state: { variables: { hp: 9 }, metadata: { activeAudio: "song", personaName: a.name } },
     sessionPersona: { persona: { id: a.id, name: a.name } } };
-  const chat = create(() => ({ session, isStreaming: false }));
+  const chat = create(() => ({ session, isStreaming: false, gameState: { hp: 9 } as Record<string, number | boolean> }));
   let fetches = 0;
   const personas = create(() => ({ personas: [a, b], fetchPersonas: async (invalidate?: boolean) => {
     assert.equal(invalidate, true, "tab return invalidates any older profile list request");
@@ -36,8 +37,14 @@ test("manager follows global changes until a session selection locks it, queues 
   let selected = a;
   let lockedPersona: Persona | null = null;
   let finishSave!: () => void;
+  let finishPrompt!: (response: Response) => void;
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
+    if (init?.method === "PATCH") {
+      assert.equal(String(url), "/api/sessions/chat/state");
+      assert.equal(new Headers(init.headers).get("X-Yumina-State-Acknowledgement"), "required");
+      return new Promise<Response>(resolve => { finishPrompt = resolve; });
+    }
     if (init?.method === "PUT") {
       assert.equal(String(url), "/api/sessions/chat/persona-lock");
       assert.deepEqual(JSON.parse(String(init.body)), { locked: true, personaId: "A", expectedVersion: "" });
@@ -61,7 +68,9 @@ test("manager follows global changes until a session selection locks it, queues 
     "@/features/personas/persona-carousel": { PersonaCarousel: ({ sessionSelection }: { sessionSelection: { personaId: string | null; onSelect: (id: string) => Promise<void> } }) =>
       createElement("button", { "data-persona": sessionSelection.personaId, onClick: () => void sessionSelection.onSelect("A") }, "Select A") },
     "@/features/personas/persona-edit-modal": { PersonaEditModal: () => null },
-    "@/components/ui/field-error": { FieldError: () => null },
+    "@/components/ui/field-error": { FieldError: ({ message }: { message?: string }) =>
+      message ? createElement("span", { role: "alert" }, message) : null },
+    "@/lib/save-persona-prompt-setting": { savePersonaPromptSetting },
     "@/stores/chat": { useChatStore: chat },
     "@/stores/personas": { usePersonasStore: personas },
     "@/lib/refresh-chat-persona": { createChatPersonaController, PersonaSaveUnconfirmedError },
@@ -154,6 +163,29 @@ test("manager follows global changes until a session selection locks it, queues 
     });
     assert.equal(calls.length, beforeEntryEdit + 1, "locked personas also refresh entry-only edits");
     assert.deepEqual(readPersonaProfile("chat", chat.getState().session)?.entries, entries);
+    await act(async () => render(true));
+    const inclusion = dom.window.document.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    await act(async () => inclusion.click());
+    assert.equal(inclusion.disabled, true);
+    assert.equal(inclusion.checked, true, "keep the last confirmed setting while saving");
+    assert.deepEqual(JSON.parse(String(calls.at(-1)?.init?.body)), { state: { variables: { yuminaPersonaPromptEnabled: false } } });
+    await act(async () => finishPrompt(new Response(null, { status: 409 })));
+    assert.equal(inclusion.checked, true);
+    assert.equal(dom.window.document.querySelector("[role=alert]")?.textContent, "persona.session.saveError");
+    await act(async () => inclusion.click());
+    await act(async () => {
+      chat.setState({ gameState: { hp: 17 } });
+      finishPrompt(Response.json({ data: { id: "chat", state: { variables: { hp: 9, yuminaPersonaPromptEnabled: false } } } }));
+    });
+    assert.equal(inclusion.checked, false);
+    assert.deepEqual(chat.getState().session.state.variables, { hp: 17, yuminaPersonaPromptEnabled: false });
+    assert.equal(dom.window.document.querySelector("[role=alert]"), null);
+    await act(async () => inclusion.click());
+    await act(async () => {
+      chat.setState({ session: { ...session, id: "other" }, gameState: { hp: 3 } });
+      finishPrompt(Response.json({ data: { id: "chat", state: { variables: { yuminaPersonaPromptEnabled: true } } } }));
+    });
+    assert.deepEqual(chat.getState().gameState, { hp: 3 }, "a late save cannot change the next session");
     const beforeUnmount = calls.length;
     await act(async () => root.unmount());
     await act(async () => {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { faceOf, showFace } from "../../../sandbox/chat/live-stage";
+import { EMOTION_FACE, faceOf, liveIndexOf, showEmotion, showFace } from "../../../sandbox/chat/live-stage";
 import { resolveSpeaker } from "../../../sandbox/chat/speaker";
-import type { RigControls } from "../../../sandbox/building-blocks/rig-character";
+import { sameCharacter, voiceFrameIsFor, type RigControls } from "../../../sandbox/building-blocks/rig-character";
 
 function recorder() {
   const calls: string[] = [];
@@ -10,7 +10,7 @@ function recorder() {
     cue: (id, opts) => { calls.push(`cue ${id}${opts ? ` ${JSON.stringify(opts)}` : ""}`); },
     talk: () => {}, stopTalking: () => {},
     setMood: (m) => { calls.push(`mood ${m}`); },
-    hold: () => {}, blink: () => {},
+    hold: () => {}, blink: () => {}, activity: () => {},
   };
   return { ctl, calls };
 }
@@ -71,4 +71,44 @@ test("the fold is remembered per card, shown by default, and never breaks on sto
   assert.equal(await readFolded(broken), false);
   await writeFolded(broken, true);
   assert.equal(await readFolded(undefined), false);
+});
+
+test("a readout line's emotion plays a face for about the line: calm keeps the reply's face, whisper is light", () => {
+  let r = recorder();
+  assert.equal(showEmotion(r.ctl, "excited", 3.2), true);
+  assert.deepEqual(r.calls, ["mood happy", `cue laugh {"seconds":3.2,"strength":0.85}`]);
+  r = recorder();
+  assert.equal(showEmotion(r.ctl, "whisper"), true);
+  assert.deepEqual(r.calls, ["mood calm", `cue lookdown {"seconds":6,"strength":0.45}`]);
+  r = recorder();
+  assert.equal(showEmotion(r.ctl, "calm"), false);
+  assert.equal(showEmotion(r.ctl, "giddy"), false);
+  assert.deepEqual(r.calls, []);
+  assert.deepEqual(Object.fromEntries(Object.entries(EMOTION_FACE).map(([k, v]) => [k, v?.face ?? null])), {
+    happy: "happy", excited: "laugh", sad: "sad", angry: "angry", afraid: "surprised", tender: "shy", whisper: "lookdown", calm: null,
+  });
+});
+
+test("the readout names a line's speaker: the live character it belongs to, label or not, any case", () => {
+  const live = [{ name: "人物：Mia" }, { name: "Leo Grant" }];
+  assert.equal(liveIndexOf(live, "mia"), 0);
+  assert.equal(liveIndexOf(live, "leogrant"), 1);
+  assert.equal(liveIndexOf(live, "Narrator"), -1);
+  assert.equal(liveIndexOf(live, undefined), -1);
+  assert.ok(sameCharacter("人物：Mia", "Mia"));
+  assert.ok(!sameCharacter("Mia", "Mira"));
+});
+
+test("her mouth moves for her own lines only; unnamed lines only on a one-character card's chat readout", () => {
+  const readout = (f: object) => ({ source: "readout" as const, ...f });
+  // no speaker prop: every frame, as before
+  assert.ok(voiceFrameIsFor(readout({ kind: "narration" }), undefined, 2));
+  assert.ok(voiceFrameIsFor(readout({ speaker: "Mia", kind: "dialogue" }), "人物：Mia", 2));
+  assert.ok(!voiceFrameIsFor(readout({ speaker: "Leo", kind: "dialogue" }), "Mia", 2));
+  assert.ok(!voiceFrameIsFor(readout({ kind: "narration" }), "Mia", 1));
+  assert.ok(voiceFrameIsFor(readout({}), "Mia", 1));
+  assert.ok(!voiceFrameIsFor(readout({}), "Mia", 2));
+  assert.ok(!voiceFrameIsFor({ source: "preview" }, "Mia", 1));
+  assert.ok(!voiceFrameIsFor({ source: "card" }, "Mia", 1));
+  assert.ok(voiceFrameIsFor({ source: "card", speaker: "Mia" }, "Mia", 3));
 });

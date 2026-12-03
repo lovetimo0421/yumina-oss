@@ -179,8 +179,8 @@ export function buildSpeakerFormatBlock(world: Pick<WorldDefinition, "entries" |
     aiVoiceCharacters(world).length > 0 ? `Characters: ${names.join(", ")}.` : `Characters with portraits: ${names.join(", ")}.`,
     "Begin EVERY reply with a speaker tag as the very first thing, before any prose:",
     "  [speaker: Name]",
-    "Name is exactly one of the names above — the character whose voice the reply is mainly in.",
-    `For pure narration, or when no listed character is speaking, write [speaker: ${NARRATOR_SPEAKER}].`,
+    "Name is exactly one of the names above: the character whose lines the reply carries (the one with the most, when several speak), even when it opens with narration.",
+    `Write [speaker: ${NARRATOR_SPEAKER}] only when no listed character speaks at all.`,
     "The tag is stripped before the player sees the reply; never mention it in the text.",
     "</speaker-format>",
   ].join("\n");

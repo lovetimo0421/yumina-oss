@@ -460,7 +460,33 @@ export async function onUsageLogged(
       console.error("[achievements] onUsageLogged bump failed:", (err as Error).message);
     }
   }
+  // distinct_models_used counts every usage_logs row the player has (5-9 s on the replica for
+  // heavy players, ~80 runs in a few minutes of prod logs on 2026-11-23), yet it can only move
+  // when a model shows up that this player hasn't used. Recount only then; the first call per
+  // player in this process recounts once, and the daily batch re-derives it as the self-heal.
+  if (model && !firstSightOfModel(userId, model)) return;
   coalesceHot(`usage:${userId}`, () => evaluate(userId, ["distinct_models_used"]));
+}
+
+const SEEN_MODELS_MAX_PLAYERS = 20_000;
+const seenModels = new Map<string, Set<string>>();
+
+/** True when this process hasn't seen `model` for `userId` yet (and records it). LRU by player. */
+function firstSightOfModel(userId: string, model: string): boolean {
+  const seen = seenModels.get(userId);
+  if (seen) {
+    seenModels.delete(userId);
+    seenModels.set(userId, seen);
+    if (seen.has(model)) return false;
+    seen.add(model);
+    return true;
+  }
+  seenModels.set(userId, new Set([model]));
+  if (seenModels.size > SEEN_MODELS_MAX_PLAYERS) {
+    const oldest = seenModels.keys().next().value;
+    if (oldest !== undefined) seenModels.delete(oldest);
+  }
+  return true;
 }
 
 /**

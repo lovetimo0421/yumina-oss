@@ -32,9 +32,11 @@ import { resolveDisplayMacros } from "@/lib/resolve-display-macros";
 import { TOP_EDGE_ALWAYS_PX, TOP_EDGE_PX } from "@/lib/top-edge-gate";
 import { useUiStore } from "@/stores/ui";
 import { useUserProfileStore } from "@/stores/user-profile";
-import { checkPendingBackgroundConsent, setBackgroundConsentHeld } from "@/features/background-charges/background-consent-store";
+import { checkPendingBackgroundConsent, setBackgroundConsentHeld, useBackgroundConsentStore } from "@/features/background-charges/background-consent-store";
+import { LiveVoiceAskDialog, liveVoiceAskSubject } from "./live-voice-ask";
 import { useImmersiveMode } from "@/hooks/use-fullscreen";
 import { isIOS, useTouchDevice } from "@/hooks/use-touch-device";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePlaytimeTracker } from "./use-playtime-tracker";
 import { CombatPanel } from "./combat-panel";
 import { RoomBar } from "@/features/story-room/room-bar";
@@ -55,17 +57,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ModelBrowser } from "./model-browser";
-import { sessionRecommendedModel } from "./recommended-model";
 import {
   FullscreenFloatingControls,
   shouldPauseFloatingBarAutoHide,
 } from "./fullscreen-floating-controls";
-import { useModelsStore } from "@/stores/models";
 import {
   DISPLAY_MODE_CONFIRM_TIMEOUT_MS,
   getDisplayModeConfirmationStep,
   getDisplayModeSecondsRemaining,
+  shouldAskDisplayMode,
 } from "./display-mode-confirmation";
 import { navigateToStoryReturn, type StoryReturnContext } from "@/lib/story-return";
 import { navigateBackSafely } from "@/lib/safe-back";
@@ -97,6 +97,7 @@ export function ChatView({
   embedded = false,
 }: ChatViewProps) {
   const { t, i18n } = useTranslation("chat");
+  const [settingsCatalog, setSettingsCatalog] = useState<import("../../../sandbox/protocol").PlaySettingEntry[]>([]);
   const session = useChatStore(s => s.session);
   const messages = useChatStore(s => s.messages);
   const gameState = useChatStore(s => s.gameState);
@@ -438,20 +439,63 @@ export function ChatView({
   // editor's. `takesOverScreen` gates all three: the ask, the auto-enter and
   // the Escape that would leave the page.
   const takesOverScreen = fullScreenMode && !embedded;
-  const shouldAskAutoFullscreen =
-    autoFullscreenPrefUnset && !readOnly && !moderationGroupKey;
+  // A phone is never asked (nothing to choose on one screen-sized window).
+  // The second clause is the same phone held sideways, so turning it does not
+  // bring the question up.
+  const isPhoneViewport = useMediaQuery("(max-width: 767px), (orientation: landscape) and (max-height: 500px)");
+  const shouldAskAutoFullscreen = shouldAskDisplayMode({
+    prefUnset: autoFullscreenPrefUnset,
+    readOnly: Boolean(readOnly),
+    moderated: Boolean(moderationGroupKey),
+    phone: isTouch && isPhoneViewport,
+  });
   const [fullscreenAskOpen, setFullscreenAskOpen] = useState(false);
   const [fullscreenPendingChoice, setFullscreenPendingChoice] = useState<boolean | null>(null);
   const fullscreenPreviousModeRef = useRef(false);
+  const fullscreenAnsweredRef = useRef(false);
   useEffect(() => {
-    if (!takesOverScreen || !isActive || !shouldAskAutoFullscreen) return;
+    if (!takesOverScreen || !isActive || !shouldAskAutoFullscreen || fullscreenAnsweredRef.current) return;
     setFullscreenAskOpen(true);
   }, [takesOverScreen, isActive, shouldAskAutoFullscreen]);
-  // One question at a time: the mushie-charge question waits for this one.
+  const [fullscreenAskShown, setFullscreenAskShown] = useState(false);
+  useEffect(() => { if (fullscreenAskOpen) setFullscreenAskShown(true); }, [fullscreenAskOpen]);
+
+  // Once, on a card whose live character has a voice: "hear her?" (readout off, never asked). After the display-mode
+  // question, before the mushie-charge one; a dismissal asks again on the next visit.
+  const playerPreferences = useUserProfileStore((s) => s.profile?.preferences ?? null);
+  const signedIn = useUserProfileStore((s) => s.profile != null);
+  const liveVoiceSubject = useMemo(
+    () => (signedIn && !readOnly && !embedded && !moderationGroupKey && session?.id === sessionId
+      ? liveVoiceAskSubject(worldDef?.entries, playerPreferences)
+      : null),
+    [signedIn, readOnly, embedded, moderationGroupKey, session?.id, sessionId, worldDef?.entries, playerPreferences],
+  );
+  const backgroundAskWaiting = useBackgroundConsentStore((s) => s.asks.length > 0 && !s.held);
+  const [liveVoiceAskOpen, setLiveVoiceAskOpen] = useState(false);
+  const liveVoiceDismissedFor = useRef<string | null>(null);
+  const fullscreenAskFirst = fullscreenAskOpen || (takesOverScreen && isActive && shouldAskAutoFullscreen && !fullscreenAskShown);
+  useEffect(() => {
+    if (!liveVoiceSubject) { setLiveVoiceAskOpen(false); return; }
+    if (!isActive || fullscreenAskFirst || backgroundAskWaiting || liveVoiceDismissedFor.current === sessionId) return;
+    setLiveVoiceAskOpen(true);
+  }, [liveVoiceSubject, isActive, fullscreenAskFirst, backgroundAskWaiting, sessionId]);
+  const answerLiveVoice = useCallback((listen: boolean) => {
+    setLiveVoiceAskOpen(false);
+    void import("@/lib/tts-playback").then((m) => {
+      m.answerLiveVoiceAsk(listen);
+      if (listen) m.readLatestReply(sessionId);
+    }).catch(() => {});
+  }, [sessionId]);
+  const dismissLiveVoice = useCallback(() => {
+    liveVoiceDismissedFor.current = sessionId;
+    setLiveVoiceAskOpen(false);
+  }, [sessionId]);
+
+  // One question at a time: the mushie-charge question waits for these.
   useLayoutEffect(() => {
-    setBackgroundConsentHeld(fullscreenAskOpen && isActive);
+    setBackgroundConsentHeld((fullscreenAskOpen || liveVoiceAskOpen) && isActive);
     return () => setBackgroundConsentHeld(false);
-  }, [fullscreenAskOpen, isActive]);
+  }, [fullscreenAskOpen, liveVoiceAskOpen, isActive]);
 
   const setDisplayMode = useCallback((enableFullscreen: boolean) => {
     if (useUiStore.getState().theaterMode === enableFullscreen) return;
@@ -488,6 +532,16 @@ export function ChatView({
     const enable = fullscreenPendingChoice;
     setFullscreenPendingChoice(null);
     setFullscreenAskOpen(false);
+    // Answered: not asked again on this page, and the profile says so at once. Until the save and the refetch
+    // land, the preference read as unset, and anything that re-ran the ask in that window (a remount, a profile
+    // read that started before the save) showed the question again right after it was answered.
+    fullscreenAnsweredRef.current = true;
+    const profileStore = useUserProfileStore.getState();
+    if (profileStore.profile) {
+      useUserProfileStore.setState({
+        profile: { ...profileStore.profile, preferences: { ...profileStore.profile.preferences, autoFullscreenOnPlay: enable } },
+      });
+    }
     void (async () => {
       try {
         const res = await fetch(`${apiBase}/api/users/me`, {
@@ -496,9 +550,12 @@ export function ChatView({
           credentials: "include",
           body: JSON.stringify({ preferences: { autoFullscreenOnPlay: enable } }),
         });
-        if (res.ok) await useUserProfileStore.getState().forceFetchProfile();
+        await useUserProfileStore.getState().forceFetchProfile();
+        if (!res.ok) fullscreenAnsweredRef.current = false;
       } catch {
         // Save failed — the pref stays unset and the ask returns next entry.
+        fullscreenAnsweredRef.current = false;
+        void useUserProfileStore.getState().forceFetchProfile();
       }
     })();
   }, [fullscreenPendingChoice]);
@@ -540,7 +597,9 @@ export function ChatView({
     };
   }, [takesOverScreen, toggleImmersive, isActive, isTouch, mobileAutoSystemFullscreen, autoFullscreenOnPlay, shouldAskAutoFullscreen, fullscreenPendingChoice]);
 
-  // ESC: first press exits immersive mode, second press navigates to library
+  // ESC leaves full screen and does nothing more. A second Esc used to carry on back to the library, which threw
+  // people out of a game they were only trying to un-full-screen, and games use Esc themselves. Leaving the game
+  // is the back arrow; getting back into full screen is the button on the sidebar.
   useEffect(() => {
     if (!takesOverScreen || !isActive) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -551,16 +610,12 @@ export function ChatView({
         // Holding Escape to leave fullscreen repeats the key; only the first
         // press counts, or the repeats would carry on back to the library.
         if (event.repeat) return;
-        if (useUiStore.getState().theaterMode) {
-          toggleImmersive();
-        } else {
-          navigateBackFromPlay();
-        }
+        if (useUiStore.getState().theaterMode) toggleImmersive();
       }
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [takesOverScreen, navigateBackFromPlay, toggleImmersive, isActive, fullscreenAskOpen]);
+  }, [takesOverScreen, toggleImmersive, isActive, fullscreenAskOpen]);
 
   // A card's "Back to Yumina" (api.backToYumina): what the back button does,
   // after leaving fullscreen. The Studio playtest has nowhere to go back to.
@@ -968,6 +1023,7 @@ export function ChatView({
     >
       {fullScreenMode && !theaterMode && (
         <FullscreenFloatingBar
+          settingsCatalog={settingsCatalog}
           moderationGroupKey={moderationGroupKey}
           returnTo={returnContext.returnTo}
           hideBack={embedded}
@@ -982,6 +1038,7 @@ export function ChatView({
       {!fullScreenMode && !theaterMode && <SessionHeader showSidebarToggle={false} onBack={navigateBackFromPlay} hideBack={embedded} />}
       {sessionId && !embedded && !moderationGroupKey && <RoomBar sessionId={sessionId} />}
       <WorldRenderer
+        onSettingsCatalog={setSettingsCatalog}
         entryFile={rc.entryFile}
         files={rc.files}
         precompiled={rc.compiled}
@@ -998,6 +1055,7 @@ export function ChatView({
         worldbooks={worldDef?.worldbooks ?? []}
         replyRules={worldDef?.replyRules}
         speakerBubbles={worldDef?.settings?.speakerBubbles === true}
+        fullscreenAvailable={takesOverScreen && isActive}
         composeAssistOff={worldDef?.settings?.composeAssist === false}
       />
       {sessionId && !embedded && <Suspense fallback={null}><StoryPublishHost /></Suspense>}
@@ -1049,6 +1107,12 @@ export function ChatView({
         onConfirm={confirmAutoFullscreen}
         onRevert={revertAutoFullscreenPreview}
         onCancel={cancelAutoFullscreenPreview}
+      />
+      <LiveVoiceAskDialog
+        subject={liveVoiceSubject}
+        open={liveVoiceAskOpen && isActive}
+        onAnswer={answerLiveVoice}
+        onDismiss={dismissLiveVoice}
       />
     </div>
   );
@@ -1310,6 +1374,7 @@ function useRawOutputTrigger(isActive: boolean) {
 }
 
 function FullscreenFloatingBar({
+  settingsCatalog,
   moderationGroupKey,
   onBack,
   revealNonce = 0,
@@ -1319,6 +1384,7 @@ function FullscreenFloatingBar({
 }: {
   moderationGroupKey?: string;
   onBack: () => void;
+  settingsCatalog: import("../../../sandbox/protocol").PlaySettingEntry[];
   /** Bumped by ChatView on every theater→windowed transition; each bump re-reveals the bar. */
   revealNonce?: number;
   /** Where onBack lands — a playtest launched from the editor returns there,
@@ -1347,9 +1413,6 @@ function FullscreenFloatingBar({
   const storyRoomOffered = useChatStore((s) => !!storyRoomSetting(s.session?.world ?? null));
   const { t: tCommon } = useTranslation("common");
   const [visible, setVisible] = useState(false);
-  const [modelBrowserOpen, setModelBrowserOpen] = useState(false);
-  const selectedModel = useConfigStore((s) => s.selectedModel);
-  const setConfig = useConfigStore((s) => s.setConfig);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Set while the cursor rests on the bar. Without it the top-edge reveals —
@@ -1502,7 +1565,9 @@ function FullscreenFloatingBar({
         >
           <button
             onClick={reveal}
-            className="flex h-3.5 w-14 items-center justify-center rounded-b-md bg-black/55 text-white/55 backdrop-blur-sm transition-colors hover:bg-black/80 hover:text-white"
+            // 13px tall on purpose, so it hides little of the game. Its touch area reaches 24px further down and 12px to
+            // each side: enough for a thumb, small enough to leave the game's own top row alone.
+            className="relative flex h-3.5 w-14 items-center justify-center rounded-b-md bg-black/55 text-white/55 backdrop-blur-sm transition-colors after:absolute after:-inset-x-3 after:top-0 after:-bottom-6 after:content-[''] hover:bg-black/80 hover:text-white"
             title={t("view.showPlayControls")}
             aria-label={t("view.showPlayControls")}
           >
@@ -1530,6 +1595,11 @@ function FullscreenFloatingBar({
                   ? t("view.backToEditor")
                   : t("view.backToLibrary")
           }
+          settingsLabel={!reviewGroupKey && !chatReadOnly && settingsCatalog.length > 0 ? tCommon("nav.settings") : undefined}
+          onSettings={() => {
+            window.dispatchEvent(new Event("yumina:request-play-settings"));
+            setVisible(false);
+          }}
           moreLabel={t("header.moreActions")}
           modelLabel={t("view.switchModel")}
           gallery={
@@ -1574,7 +1644,7 @@ function FullscreenFloatingBar({
           showActions={!(isTouch && reviewGroupKey)}
           onBack={handleBack}
           onModel={() => {
-            setModelBrowserOpen(true);
+            window.dispatchEvent(new CustomEvent("yumina:request-play-settings", { detail: "model" }));
             setVisible(false);
           }}
           onMemory={() => {
@@ -1591,16 +1661,6 @@ function FullscreenFloatingBar({
           }}
         />
       </div>
-      <ChatModelBrowser
-        open={modelBrowserOpen}
-        onClose={() => setModelBrowserOpen(false)}
-        selectedModel={selectedModel}
-        onSelect={(id) => {
-          setConfig("selectedModel", id);
-          useModelsStore.getState().addToRecent(id);
-          setModelBrowserOpen(false);
-        }}
-      />
     </>
   );
 }
@@ -1714,22 +1774,4 @@ function ImmersiveExitButton() {
       </button>
     </div>
   );
-}
-
-/**
- * The model browser opened from a chat: pass the tokens the next reply will read
- * (the last reply's total token count is the closest thing we have) so the
- * measured cost estimate is scaled to THIS chat instead of the fleet median.
- */
-function ChatModelBrowser(props: Omit<Parameters<typeof ModelBrowser>[0], "contextTokens">) {
-  const contextTokens = useChatStore((s) => {
-    for (let i = s.messages.length - 1; i >= 0; i--) {
-      const count = s.messages[i]?.tokenCount;
-      if (typeof count === "number" && count > 0) return count;
-    }
-    return null;
-  });
-  // The card's recommended model is marked in the list, never chosen.
-  const recommendedModel = useChatStore((s) => sessionRecommendedModel(s.session));
-  return <ModelBrowser {...props} contextTokens={contextTokens} recommendedModel={recommendedModel} />;
 }

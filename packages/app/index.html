@@ -87,6 +87,21 @@
       })();
     </script>
     <script>
+      // Firefox for Android (Fenix, Focus, other GeckoView browsers): its
+      // phone compositor redraws backdrop-filter glass, and masked layers that
+      // hold a running animation, on every scrolled frame. A player reported
+      // the site lagging badly there while Edge on the same phone was smooth
+      // (Discord, 2026-11-29). Tag it so globals.css (html.ff-android) can
+      // flatten the glass and hold decorative loops still. Firefox on iOS is
+      // WebKit and says FxiOS, not Firefox/, so it is not matched.
+      (function () {
+        var ua = navigator.userAgent;
+        if (/Android/.test(ua) && /\bFirefox\//.test(ua)) {
+          document.documentElement.className += " ff-android";
+        }
+      })();
+    </script>
+    <script>
       // iOS ONLY: append maximum-scale=1 to suppress Safari's sticky auto-zoom
       // when a sub-16px input gains focus (the zoom never reverts and pushes
       // fixed-layout cards' send button off-screen). iOS ignores maximum-scale
@@ -99,6 +114,23 @@
         if (!iOS) return;
         var m = document.querySelector('meta[name="viewport"]');
         if (m) m.setAttribute("content", m.getAttribute("content") + ", maximum-scale=1");
+      })();
+    </script>
+    <script>
+      // ANDROID, IN A BROWSER TAB: no viewport-fit=cover. A tab's page already
+      // starts under the browser's own address bar, yet some Android browsers
+      // still report the status bar as env(safe-area-inset-top) when the page
+      // asks to cover, so every page's header sat under an empty band about a
+      // status bar tall (seen on a phone recording of Studio, 2026-11-28).
+      // Installed (standalone/fullscreen) the page does run under the status
+      // bar and keeps cover. iOS keeps it everywhere: Safari reports 0 there in
+      // a tab and its floating toolbar is laid out around the cover insets.
+      (function () {
+        if (!/Android/.test(navigator.userAgent)) return;
+        var mm = window.matchMedia;
+        if (mm && (mm("(display-mode: standalone)").matches || mm("(display-mode: fullscreen)").matches)) return;
+        var m = document.querySelector('meta[name="viewport"]');
+        if (m) m.setAttribute("content", m.getAttribute("content").replace(/,\s*viewport-fit=cover/, ""));
       })();
     </script>
     <meta name="google" content="notranslate" />
@@ -130,6 +162,17 @@
         background: #121316;
         color: #E8E2D2;
         transition: opacity 0.35s ease;
+      }
+      /* Opened from the home screen, WebKit pins fixed boxes to a viewport shorter than the screen
+         (bugs.webkit.org 237961, the one the app frame measures its way around in lib/mobile-viewport.ts), so
+         `inset: 0` stopped above the home indicator and the page showed under the splash as a lighter strip.
+         There the splash takes the screen's own height instead. */
+      @media (display-mode: standalone), (display-mode: fullscreen) {
+        #app-splash {
+          bottom: auto;
+          height: 100vh;
+          height: 100lvh;
+        }
       }
       #app-splash.is-hidden {
         opacity: 0;
@@ -473,9 +516,9 @@
       }
     }
     </script>
-    <!-- Prefetch wallpapers (low priority — loads when idle, no console warnings) -->
-    <link rel="prefetch" as="image" href="/starry-night-bg.jpg" />
-    <link rel="prefetch" as="image" href="/libary-bg.jpg" />
+    <!-- No wallpaper prefetch here: the two tags that used to sit here asked for 770 kB of JPEG alongside the
+         app bundle on every first visit. The stylesheet above (phones) and the app shell request the wallpaper a
+         page actually shows. -->
     <!-- The sandbox iframe's bundle is warmed by src/lib/sandbox-prewarm.ts, not by a
          prefetch tag. A tag here cannot name the document: its URL is content-hashed at
          build time. Worse, the tag that used to sit here made Vite treat the sandbox HTML

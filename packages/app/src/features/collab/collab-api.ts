@@ -59,6 +59,9 @@ export const collabApi = {
   decline: (worldId: string) => call<{ ok: boolean }>(`/invites/${worldId}/decline`, { method: "POST" }),
   shared: () => call<SharedWorld[]>(`/shared`),
   mine: () => call<Record<string, number>>(`/mine`),
+  /** People called by @name in a comment or reply on the board: each gets a notice. */
+  mention: (worldId: string, body: { userIds: string[]; noteId: string; replyId?: string }) =>
+    call<{ notified: string[] }>(`/worlds/${worldId}/mention`, { method: "POST", body: JSON.stringify(body) }),
   /** Fire and forget: the next one replaces it anyway. */
   cursor: (worldId: string, body: { clientId: string; x?: number; y?: number; out?: boolean; sel?: string | null; view?: { x: number; y: number; zoom: number } }) => {
     void fetch(`${apiBase}/api/world-collab/worlds/${worldId}/cursor`, {

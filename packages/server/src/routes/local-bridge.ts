@@ -50,6 +50,7 @@ function sanitizeModels(input: unknown): AdvertisedModel[] {
       id,
       ...(typeof rec.name === "string" && rec.name.length <= MAX_MODEL_ID && { name: rec.name }),
       ...(ctx !== undefined && { contextLength: ctx }),
+      ...(rec.thinks === true && { thinks: true }),
     });
   }
   return out;
@@ -106,6 +107,7 @@ localBridgeRoutes.post("/report", async (c) => {
     requestId?: string;
     kind?: string;
     delta?: string;
+    reasoning?: string;
     message?: string;
     stopReason?: string;
     usage?: { promptTokens?: number; completionTokens?: number };
@@ -121,10 +123,13 @@ localBridgeRoutes.post("/report", async (c) => {
   // can't probe ids at all.
   if (body.kind === "chunk") {
     const delta = typeof body.delta === "string" ? body.delta : "";
-    if (delta.length > MAX_DELTA_CHARS) {
+    const reasoning = typeof body.reasoning === "string" ? body.reasoning : "";
+    if (delta.length + reasoning.length > MAX_DELTA_CHARS) {
       return c.json({ error: "delta too large" }, 413);
     }
-    if (delta.length > 0) submitEvent({ kind: "chunk", requestId: body.requestId, delta });
+    if (delta.length > 0 || reasoning.length > 0) {
+      submitEvent({ kind: "chunk", requestId: body.requestId, delta, ...(reasoning && { reasoning }) });
+    }
     return c.json({ ok: true });
   }
 

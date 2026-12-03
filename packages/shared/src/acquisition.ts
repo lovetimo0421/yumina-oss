@@ -27,7 +27,8 @@ export function signupAttribution(p: Record<string, unknown>) {
   const field = (name: string) => typeof p[name] === "string" ? (p[name] as string).trim().slice(0, 200) : "";
   const campaignSource = (source: string) => ({ reddit: "Reddit", youtube: "YouTube", google: "Google", facebook: "Facebook", instagram: "Instagram", twitter: "X", x: "X", "chatgpt.com": "ChatGPT" })[source.toLowerCase()] || source;
   // New first-party arrival survives OAuth and PostHog identity resets.
-  if (field("arrival_source")) return { source: field("arrival_source"), medium: field("arrival_medium"), campaign: field("arrival_campaign") };
-  if (field("utm_source")) return { source: campaignSource(field("utm_source")), medium: field("utm_medium"), campaign: field("utm_campaign") };
-  return { source: acquisitionSource(field("$referring_domain") || field("$referrer")) || "Unattributed", medium: "", campaign: "" };
+  // content = utm_content: which ad (paid links pass the ad id, e.g. Reddit's {{AD_ID}} macro).
+  if (field("arrival_source")) return { source: field("arrival_source"), medium: field("arrival_medium"), campaign: field("arrival_campaign"), content: field("arrival_content") };
+  if (field("utm_source")) return { source: campaignSource(field("utm_source")), medium: field("utm_medium"), campaign: field("utm_campaign"), content: field("utm_content") };
+  return { source: acquisitionSource(field("$referring_domain") || field("$referrer")) || "Unattributed", medium: "", campaign: "", content: "" };
 }

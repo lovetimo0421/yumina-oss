@@ -67,7 +67,7 @@ export function VerificationPending({ email }: VerificationPendingProps) {
 
   return (
     <AuthLayout wide>
-        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl text-center">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#212124]/80 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl max-md:bg-[#212124]/95 max-md:backdrop-blur-none text-center">
           {/* Email icon */}
           <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-gold/10 shadow-[0_0_30px_rgba(201,162,94,0.1)]">
             <svg className="h-8 w-8 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">

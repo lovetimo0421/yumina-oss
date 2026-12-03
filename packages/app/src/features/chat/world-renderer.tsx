@@ -1,6 +1,8 @@
 import { openStoryPublish } from "@/edition/slots";
-import { composeAssistModel, FOLLOW_STORY_MODEL, makeTextRule, REGEX_RULES_MAX } from "@yumina/shared";
+import { canNeverShow, composeAssistModel, FOLLOW_STORY_MODEL, makeNeverShowRule, REGEX_RULES_MAX } from "@yumina/shared";
 import { fetchAssetBytes } from "@/lib/fetch-asset-bytes";
+import { PersonaImportDialog } from "./persona-import-dialog";
+import type { PersonaProfile } from "@/lib/persona-profile";
 import { withSessionHistoryMutation } from "@/lib/session-history-operations";
 import { readLegacyGallery } from './legacy-gallery-migration';
 import { ChatAssetPicker } from "./chat-asset-picker";
@@ -22,6 +24,7 @@ import { useStoryNavigation } from "@/hooks/use-story-navigation";
  */
 
 import { queueSessionStateOperation } from "@/lib/session-state-queue";
+import { savePersonaPromptSetting } from "@/lib/save-persona-prompt-setting";
 import { reconcileSessionStateConfirmation } from "@/lib/session-state-confirmation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -31,9 +34,12 @@ import posthog from "posthog-js";
 import { useSandbox } from "../sandbox/use-sandbox";
 import { createCodeDiagnostic } from "@/lib/tsx/diagnostics";
 import { GameRoomConnection } from "./game-room-connection";
+import { cardRoomCommand, createRulesTablePrompt, PLATFORM_FLAG } from "./rules-table-prompt";
+import { billingOf, useRulesBilling } from "./rules-table-billing";
 import { VoiceChat } from "@/lib/voice-chat";
 import { useWorldVoice } from "./use-world-voice";
 import { VoiceConsent } from "./voice-consent";
+import { CareCard, CareHotlinesDialog } from "./care-hotlines-dialog";
 import { VoiceHostStatus } from './voice-host-status';
 import { isVoiceAttempt, type VoiceEvent } from "../../../sandbox/voice-types";
 import { slimMessages } from "./slim-messages";
@@ -60,10 +66,11 @@ import type {
 } from "@/../sandbox/protocol";
 import { useLocalModelStore } from "@/features/local-model/store";
 import { runtimeNames } from "@/features/local-model/detect";
+import { localThinkingFor, localTurnEffort, toLocalEffort, useLocalThinkingStore } from "@/features/local-model/thinking";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { useModelsStore } from "@/stores/models";
-import { useAudioStore, onAudioTrackEnded, onVoicePlaybackFrame } from "@/stores/audio";
-import { useUiStore, FONT_SIZE_SCALE } from "@/stores/ui";
+import { useAudioStore, onAudioTrackEnded, onVoicePlaybackFrame, setVoiceLipSync, primeVoiceMeter } from "@/stores/audio";
+import { useUiStore, FONT_SIZE_SCALE, isFontSize } from "@/stores/ui";
 import { useCreditStore } from "@/edition/slots.state";
 import { canWriteGameState, useChatStore } from "@/stores/chat";
 import { useConfigStore } from "@/stores/config";
@@ -94,6 +101,7 @@ import { getVideoController, type RealtimeVideoController, type VideoStartOption
 import { FastForwardVeil } from "./realtime-video/fast-forward-veil";
 import { filmText, type FilmT } from "./realtime-video/film-text";
 import appI18n from "@/lib/i18n";
+import { CardCameraPill, useCardCamera } from "./card-camera";
 import { toPillText } from "@/lib/feedback-policy";
 
 /**
@@ -148,6 +156,7 @@ const SESSION_CAPABILITIES: SandboxCapabilities = {
 };
 
 interface WorldRendererProps {
+  onSettingsCatalog?: (entries: import("../../../sandbox/protocol").PlaySettingEntry[]) => void;
   /** Entry file name */
   entryFile: string | undefined;
   /** Virtual file system: filename → TSX code */
@@ -212,10 +221,12 @@ interface WorldRendererProps {
   /** The card's setting: split one reply into a bubble per speaker. */
   speakerBubbles?: boolean;
   /** The card turned 帮我写 off (settings.composeAssist === false). */
+  fullscreenAvailable?: boolean;
   composeAssistOff?: boolean;
 }
 
 export function WorldRenderer({
+  onSettingsCatalog,
   entryFile,
   files: incomingFiles,
   precompiled,
@@ -235,6 +246,7 @@ export function WorldRenderer({
   worldbooks,
   replyRules,
   speakerBubbles,
+  fullscreenAvailable = false,
   composeAssistOff,
 }: WorldRendererProps) {
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
@@ -273,6 +285,8 @@ export function WorldRenderer({
   // Voice readout: live playback (drives per-message speaker button states in
   // the sandbox) + account prefs. Subscribed so changes re-push the UI channel.
   const voicePlayback = useAudioStore((s) => s.voicePlayback);
+  // this renderer's claim on lip-sync measuring (tts.lipSync), dropped when it goes
+  const [lipSyncOwner] = useState(() => ({}));
   // Opt-in: off unless the player turned it on in Settings › Display.
   const ttsEnabledPref = useUserProfileStore((s) => isTtsOptedIn(s.profile?.preferences));
   const ttsAutoPlayPref = useUserProfileStore((s) => s.profile?.preferences?.ttsAutoPlay === true);
@@ -334,9 +348,12 @@ export function WorldRenderer({
   // to send" and font-size settings silently didn't apply in-play.
   const messageButtonColor = useUiStore((s) => s.messageButtonColors?.[sessionId] ?? "default");
   const playColorMode = useUiStore((s) => s.playColorMode);
+  const composerPins = useUiStore((s) => s.composerPins);
   const composerSendKey = useUiStore((s) => s.composerSendKey ?? "enter");
   const uiFontSize = useUiStore((s) => s.fontSize ?? "default");
-  const uiFontScale = FONT_SIZE_SCALE[uiFontSize] ?? 1;
+  // A size the player picked for this card in the "+" menu wins over Settings.
+  const worldFontSize = useUiStore((s) => s.worldFontSizes?.[worldId] ?? null);
+  const uiFontScale = FONT_SIZE_SCALE[worldFontSize ?? uiFontSize] ?? 1;
   // The player's own machine as a model source. Subscribed field by field
   // rather than as one object so the selectors stay reference-stable; the UI
   // channel effect below re-pushes on any of them changing, which is what puts
@@ -347,6 +364,17 @@ export function WorldRenderer({
     s.detection?.status === "ready" ? runtimeNames(s.detection) : null,
   );
   const localModels = useModelsStore((s) => s.localModels);
+  // Each local model's own thinking: what it can do (for the composer's menu)
+  // and the level the player picked for it, which replaces the account-wide
+  // level while that model is the one playing.
+  const localThinkingSettings = useLocalThinkingStore((s) => s.settings);
+  const localThinkingModels = useLocalThinkingStore((s) => s.models);
+  const mixActive = useConfigStore((s) => s.mixMode && s.modelPool.length > 1);
+  const localThinkingState = { settings: localThinkingSettings, models: localThinkingModels };
+  const composerLocalModel = !mixActive && selectedModel.startsWith("local/") ? selectedModel : null;
+  const composerEffort = composerLocalModel
+    ? localTurnEffort(localThinkingFor(composerLocalModel, localThinkingState), localThinkingSettings[composerLocalModel])
+    : reasoningEffort;
 
   // Stable refs
   const apiRef = useRef(api);
@@ -364,6 +392,19 @@ export function WorldRenderer({
     voiceHostAvailableRef.current = isActive && mode === "session";
     return () => { voiceHostAvailableRef.current = false; };
   }, [isActive, mode, sessionId]);
+  // A card's open mic (voice.listen) ends with the session or when the chat goes inactive.
+  useEffect(() => () => {
+    void import("@/lib/voice-live").then((m) => m.stopLiveVoice()).catch(() => {});
+  }, [isActive, mode, sessionId]);
+  // Readouts measure their level on one shared AudioContext; creating it stalls the
+  // page ~100 ms on Windows. Make it in idle time once a session with readouts is open.
+  useEffect(() => {
+    if (!(isActive && mode === "session")) return;
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const run = () => { void import("@/lib/tts-playback").then((m) => { if (m.getTtsPrefs().enabled) primeVoiceMeter(); }).catch(() => {}); };
+    const id = w.requestIdleCallback ? w.requestIdleCallback(run, { timeout: 5000 }) : window.setTimeout(run, 3000);
+    return () => { if (w.requestIdleCallback && w.cancelIdleCallback) w.cancelIdleCallback(id); else window.clearTimeout(id); };
+  }, [isActive, mode, sessionId]);
   const mediaShareIdRef = useRef(mediaShareId);
   mediaShareIdRef.current = mediaShareId;
   const galleryAdapterRef = useRef<{key:string;adapter:ReturnType<typeof createOncinCloudGallery>} | null>(null);
@@ -374,6 +415,15 @@ export function WorldRenderer({
   // Multiplayer: one game-rt connection per renderer, created lazily on
   // room.join. sendRoomFrameRef breaks the ordering knot — handleApiCall is
   // defined before useSandbox returns the frame pump.
+  const [importSession, setImportSession] = useState<string | null>(null);
+  const importRequest = useRef<{ sessionId: string; resolve: (profile: PersonaProfile | null) => void } | null>(null);
+  const finishPersonaImport = useCallback((profile: PersonaProfile | null) => {
+    const request = importRequest.current;
+    importRequest.current = null;
+    request?.resolve(request.sessionId === sessionIdRef.current ? profile : null);
+    setImportSession(null);
+  }, []);
+  useEffect(() => () => finishPersonaImport(null), [sessionId, isActive, finishPersonaImport]);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const imagePickerResolve = useRef<((image: ChatImageInput | null) => void) | null>(null);
   const imageReadController = useRef<AbortController | null>(null);
@@ -405,6 +455,8 @@ export function WorldRenderer({
   useEffect(() => { closeImagePicker(); return closeImagePicker; }, [sessionId, closeImagePicker]);
   useEffect(() => { if (!isActive) closeImagePicker(); }, [isActive, closeImagePicker]);
   const gameRoomRef = useRef<GameRoomConnection | null>(null);
+  const rulesPromptRef = useRef<ReturnType<typeof createRulesTablePrompt> | null>(null);
+  const gameRoomIdRef = useRef<string | null>(null);
   // Table voice (real-time voice between seated humans + utterance transcripts),
   // created lazily on the first room.voice call. Events ride the room-frame channel.
   const voiceChatRef = useRef<VoiceChat | null>(null);
@@ -414,6 +466,8 @@ export function WorldRenderer({
   // Where a card wants the realtime video drawn, in the iframe's own viewport.
   const [videoSlot, setVideoSlot] = useState<{ x: number; y: number; width: number; height: number; radius?: number } | null>(null);
   const videoAllowedRef = useRef(false);
+  const fullscreenActive = useUiStore(state => fullscreenAvailable ? state.theaterMode : undefined);
+  const supportAvailable = useChatStore(({ session }) => !!session && session.id === sessionId && !!session.world?.creatorId && !!session.currentUser?.id && session.world.creatorId !== session.currentUser.id);
   const storeReadOnly = useChatStore(state => state.readOnly);
   // Acknowledged snapshots only; optimistic card variables cannot authorize a receipt.
   const confirmedSceneRef = useRef({ sessionId, variables });
@@ -451,6 +505,11 @@ export function WorldRenderer({
   const voiceEntriesRef = useRef(entries); voiceEntriesRef.current = entries;
   // `gameState` also carries optimistic setVariable writes. Notices may only
   // cite the loaded snapshot or a state acknowledgement returned by the server.
+
+  // A card's api.camera: the player's face read here, only numbers sent in (frames filled in once useSandbox returns)
+  const sendFaceFrameRef = useRef<((frame: Record<string, number> | null, state: string) => void) | null>(null);
+  const cardCamera = useCardCamera((frame, state) => sendFaceFrameRef.current?.(frame, state), sessionId, isActive && mode === "session" && !!sessionId);
+  const cardCameraRef = useRef(cardCamera); cardCameraRef.current = cardCamera;
 
   // ── API call handler (reuse same pattern as SandboxedRenderer) ──
   const handleApiCall = useCallback(
@@ -783,6 +842,16 @@ export function WorldRenderer({
         case "tts.stop":
           haltTts();
           return;
+        case "tts.lipSync":
+          // a live character on the card: measure readouts' level and vowel for its mouth (frames below)
+          setVoiceLipSync(lipSyncOwner, args[0] === true);
+          return;
+        case "camera.start":
+          // the player's face driving a live character: from their click, after Yumina's own dialog (card-camera.tsx)
+          return cardCameraRef.current.start();
+        case "camera.stop":
+          cardCameraRef.current.stop();
+          return;
         case "tts.setPrefs": {
           // These prefs live on the account and spend the player's mushies
           // on every future reply. applyTtsPrefs never switches readout on;
@@ -842,6 +911,12 @@ export function WorldRenderer({
           return;
         case "voice.cancel":
           void import("@/lib/voice-input").then((m) => m.cancelVoiceRecording()).catch(() => {});
+          return;
+        case "voice.listenPause":
+          void import("@/lib/voice-live").then((m) => m.setLiveVoicePaused(args[0] === true)).catch(() => {});
+          return;
+        case "voice.listenStop":
+          void import("@/lib/voice-live").then((m) => m.stopLiveVoice()).catch(() => {});
           return;
         case "voice.setPrefs":
           void import("@/lib/tts-playback")
@@ -905,6 +980,23 @@ export function WorldRenderer({
         case "backToYumina":
           (window as any).__yuminaLeavePlay?.();
           return;
+        case "confirmPersonaImport": {
+          const sid = sessionIdRef.current;
+          if (!sid || args[0] !== sid || mode !== "session" || !isActive || !capabilities.canPersistSession ||
+              mediaShareIdRef.current || (currentApi as YuminaAPI & { readOnly?: boolean }).readOnly) {
+            throw new Error("Persona import requires a writable session");
+          }
+          return savePersonaPromptSetting(useChatStore, sid, false, apiBase).then(() => true);
+        }
+        case "pickPersonaProfile": {
+          const sid = sessionIdRef.current;
+          if (mode !== "session" || !sid || !isActive || !capabilities.canSendMessage ||
+              useChatStore.getState().session?.id !== sid || importRequest.current) return null;
+          return new Promise<PersonaProfile | null>(resolve => {
+            importRequest.current = { sessionId: sid, resolve };
+            setImportSession(sid);
+          });
+        }
         case "getPersonaProfile": {
           const currentSessionId = sessionIdRef.current;
           return import("@/lib/persona-profile").then(({ readPersonaProfile }) =>
@@ -918,9 +1010,26 @@ export function WorldRenderer({
           }
           return;
         }
+        case "setWorldFontSize": {
+          const [id, size] = args;
+          if (mode === "session" && isActive && !useChatStore.getState().readOnly && id && id === worldIdRef.current && (size === null || isFontSize(size))) {
+            useUiStore.getState().setWorldFontSize(worldIdRef.current, size);
+          }
+          return;
+        }
+        case "setComposerPins":
+          if (Array.isArray(args[0])) useUiStore.getState().setComposerPins(args[0]);
+          return;
         case "setPlayColorMode":
           if (args[0] === "dark" || args[0] === "light") useUiStore.getState().setPlayColorMode(args[0]);
           return;
+        case "playSettings.catalog": {
+          if (!onSettingsCatalog || args[0] !== sessionIdRef.current || !Array.isArray(args[1])) return;
+          const rows = args[1].slice(0, 100).filter((row): row is {id: string; label: string} =>
+            row && typeof row.id === "string" && row.id.length <= 128 && typeof row.label === "string" && row.label.length <= 200);
+          onSettingsCatalog(rows.map(({ id, label }) => ({ id, label })));
+          return;
+        }
         case "openPersonaManager":
           useUiStore.getState().openPersonaManager();
           return;
@@ -944,6 +1053,10 @@ export function WorldRenderer({
         // The story room's round strip (platform chat UI, not the card API).
         case "storyRoom.sendNow":
           void import("@/features/story-room/room-store").then(({ sendRoomNow }) => sendRoomNow(sessionIdRef.current ?? undefined));
+          return;
+        // Below the card's minimum: the host starts anyway (the host's own room only; the server checks).
+        case "storyRoom.startAnyway":
+          void import("@/features/story-room/room-store").then(({ startRoomAnyway }) => startRoomAnyway(sessionIdRef.current ?? undefined));
           return;
         // At the spending limit: the host's one-tap raise (the host's own room only; the server checks).
         case "storyRoom.raiseCap": {
@@ -1004,6 +1117,21 @@ export function WorldRenderer({
           });
         }
         // api.leaderboard: the card's own high-score boards (routes/leaderboards.ts).
+        case "leaderboard.remove":
+        case "leaderboard.reset": {
+          const wid = worldIdRef.current;
+          const board = typeof args[0] === "string" ? args[0] : "";
+          const playerId = typeof args[1] === "string" ? args[1] : "";
+          if (!wid || !board || (method === "leaderboard.remove" && !/^p[0-9a-f]{12}$/.test(playerId))) return Promise.resolve({ ok: false, reason: "bad-request" });
+          const base = `${apiBase}/api/leaderboards/${encodeURIComponent(wid)}/${encodeURIComponent(board)}`;
+          return fetch(method === "leaderboard.remove" ? `${base}/entries/${playerId}` : base, { method: "DELETE", credentials: "include" })
+            .then(async (r) => {
+              const body = await r.json().catch(() => null);
+              if (r.status === 401) return { ok: false, reason: "sign-in" };
+              return r.ok && body?.data ? { ok: true, ...body.data } : { ok: false, reason: body?.code || "failed" };
+            })
+            .catch(() => ({ ok: false, reason: "network" }));
+        }
         case "leaderboard.submit":
         case "leaderboard.get": {
           const wid = worldIdRef.current;
@@ -1035,6 +1163,25 @@ export function WorldRenderer({
               return r.ok && body?.data ? { ok: true, ...body.data } : { ok: false, reason: reasonOf(r.status, body?.code) };
             })
             .catch(() => ({ ok: false, reason: "network" }));
+        }
+        // api.room.listTables / setPublic: the card's public tables (server lib/rules-tables.ts).
+        case "room.listTables": {
+          const wid = worldIdRef.current;
+          if (!wid) return Promise.resolve({ ok: false, reason: "unavailable" });
+          return fetch(`${apiBase}/api/game/rules-tables/${encodeURIComponent(wid)}`, { credentials: "include" })
+            .then(async (r) => {
+              const body = await r.json().catch(() => null);
+              if (r.status === 401) return { ok: false, reason: "sign-in" };
+              return r.ok && Array.isArray(body?.data) ? { ok: true, tables: body.data } : { ok: false, reason: body?.error || "failed" };
+            })
+            .catch(() => ({ ok: false, reason: "network" }));
+        }
+        case "room.setPublic": {
+          const wid = worldIdRef.current;
+          const named = typeof args[1] === "string" ? args[1] : gameRoomIdRef.current;
+          if (!wid || !named || !named.startsWith("rules:")) return Promise.resolve({ ok: false, reason: "no-table" });
+          return import("@/features/story-room/rules-tables-api").then(({ rulesTablesApi }) =>
+            rulesTablesApi.setPublic(wid, named.slice("rules:".length), args[0] === true));
         }
         case "room.pendingTable": {
           const wid = worldIdRef.current;
@@ -1190,7 +1337,7 @@ export function WorldRenderer({
         case "editMessage": {
           const sid = sessionIdRef.current;
           if (!sid || useChatStore.getState().isStreaming || useChatStore.getState().session?.id !== sid) return Promise.resolve(false);
-          const [messageId, content, editOptions] = args as [string, string, { swipeIndex?: unknown; note?: unknown } | undefined];
+          const [messageId, content, editOptions] = args as [string, string, { swipeIndex?: unknown; note?: unknown; playerNote?: unknown; regenerate?: unknown } | undefined];
           // 给 AI 的话 the player had open: the new answer below follows it.
           const editNote = cleanNote(editOptions?.note);
           if (isPendingMessageId(messageId) || !isOpenSessionMessageId(messageId)) return Promise.resolve(false);
@@ -1202,7 +1349,12 @@ export function WorldRenderer({
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
-            body: JSON.stringify(expectedSwipeIndex === undefined ? { content } : { content, expectedSwipeIndex }),
+            body: JSON.stringify({
+              content,
+              ...(expectedSwipeIndex === undefined ? {} : { expectedSwipeIndex }),
+              // 给 AI 的话 changed in the edit box: saved on the line (null clears it).
+              ...(editOptions && "playerNote" in editOptions ? { playerNote: cleanNote(editOptions.playerNote) ?? null } : {}),
+            }),
           }).then(async (r) => {
             if (!r.ok) return false;
             const { data } = await r.json();
@@ -1219,7 +1371,8 @@ export function WorldRenderer({
             // Only a rewritten player line owes a new answer. Editing an AI
             // reply (e.g. removing its scene picture) must never re-roll the
             // reply after it.
-            const reply = editReplyAction(store.messages, messageId);
+            // `regenerate: false` (a typo fixed): saved, the reply stays.
+            const reply = editOptions?.regenerate === false ? null : editReplyAction(store.messages, messageId);
             if (reply?.kind === "regenerate") store.regenerateMessage(reply.replyId, undefined, undefined, editNote);
             else if (reply?.kind === "continue") store.continueLastMessage(undefined, undefined, editNote);
             return true;
@@ -1354,6 +1507,18 @@ export function WorldRenderer({
               return { hits: json.data, hasMore: Boolean(json.meta?.hasMore) };
             });
         }
+        case "getReasoning": {
+          const id = typeof args[0] === "string" ? args[0] : "";
+          if (!id || !sessionIdRef.current) return Promise.resolve(null);
+          const swipe = Number(args[1]);
+          const query = Number.isInteger(swipe) && swipe >= 0 ? `?swipe=${swipe}` : "";
+          return fetch(`${apiBase}/api/messages/${encodeURIComponent(id)}/reasoning${query}`, { credentials: "include" })
+            .then(async (res) => {
+              const json = await res.json().catch(() => ({} as any));
+              if (!res.ok) throw new Error(json?.error ?? `HTTP ${res.status}`);
+              return typeof json?.data?.content === "string" ? json.data.content : null;
+            });
+        }
         case "loadEarlierMessages": {
           const sid = sessionIdRef.current;
           if (!sid) return Promise.resolve(false);
@@ -1475,7 +1640,7 @@ export function WorldRenderer({
           // fill the player's settings. The rule is plain text, so it cannot be a runaway pattern.
           if (!sessionIdRef.current || mode !== "session") return Promise.resolve(false);
           const text = typeof args[0] === "string" ? args[0].trim() : "";
-          if (!text || text.length > 200) return Promise.resolve(false);
+          if (!canNeverShow(text)) return Promise.resolve(false);
           const now = Date.now();
           if (now - lastRegexAddRef.current < 1500) return Promise.resolve(false);
           lastRegexAddRef.current = now;
@@ -1483,7 +1648,7 @@ export function WorldRenderer({
           const rules = store.regexRules ?? [];
           if (rules.length >= REGEX_RULES_MAX) return Promise.resolve(false);
           if (!rules.some((r) => !r.isRegex && r.find.toLowerCase() === text.toLowerCase())) {
-            store.setConfig("regexRules", [...rules, { ...makeTextRule(text), flags: "i" }]);
+            store.setConfig("regexRules", [...rules, makeNeverShowRule(text)]);
           }
           return Promise.resolve(true);
         }
@@ -1571,6 +1736,8 @@ export function WorldRenderer({
         case "markHintSeen": {
           const name = String(args[0] ?? "");
           if (!PLATFORM_HINTS.has(name)) return method === "hintSeen" ? true : undefined;
+          // Automated UI screenshots (?shot=1) inspect the card's own interface without first-visit onboarding tips.
+          if (method === "hintSeen" && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("shot") === "1") return true;
           const key = `yumina:hint-seen:${name}`;
           try {
             if (method === "markHintSeen") { localStorage.setItem(key, "1"); return undefined; }
@@ -1912,8 +2079,16 @@ export function WorldRenderer({
         case "setGenerationPref": {
           const pref = (args[0] ?? {}) as { reasoningEffort?: unknown; streaming?: unknown };
           import("@/stores/config").then(m => {
-            const { setConfig } = m.useConfigStore.getState();
-            if (typeof pref.reasoningEffort === "string" && ["none", "minimal", "low", "medium", "high"].includes(pref.reasoningEffort)) setConfig("reasoningEffort", pref.reasoningEffort);
+            const { setConfig, selectedModel: current, mixMode, modelPool } = m.useConfigStore.getState();
+            if (typeof pref.reasoningEffort === "string" && ["none", "minimal", "low", "medium", "high"].includes(pref.reasoningEffort)) {
+              // A local model keeps its own level, so turning thinking on for
+              // it doesn't change every hosted model, and the reverse.
+              if (current.startsWith("local/") && !(mixMode && modelPool.length > 1)) {
+                useLocalThinkingStore.getState().update(current, { effort: toLocalEffort(pref.reasoningEffort) });
+              } else {
+                setConfig("reasoningEffort", pref.reasoningEffort);
+              }
+            }
             if (typeof pref.streaming === "boolean") setConfig("streaming", pref.streaming);
           }).catch(() => {});
           return;
@@ -1988,14 +2163,55 @@ export function WorldRenderer({
           const roomId = String(args[0] ?? "");
           if (!roomId) return { ok: false, reason: "no-room" };
           gameRoomRef.current?.destroy();
-          const connection = new GameRoomConnection((frame) => sendRoomFrameRef.current?.(frame));
+          rulesPromptRef.current?.close();
+          // A rules table's host gets the spending-limit and new-host prompts
+          // from the platform, whatever the card draws.
+          const prompt = roomId.startsWith("rules:")
+            ? createRulesTablePrompt(
+              (name, body) => connection.sendCommand(name, body),
+              (key, opts) => String((i18n.t as unknown as (k: string, o: Record<string, unknown>) => string)(key, { ns: "common", ...opts })),
+              (text, action, opts) => {
+                try { return feedback.persistent(text, action, opts); } catch { return undefined; /* dev-only copy guard */ }
+              },
+            )
+            : null;
+          rulesPromptRef.current = prompt;
+          gameRoomIdRef.current = roomId;
+          const connection: GameRoomConnection = new GameRoomConnection((frame) => {
+            prompt?.onFrame(frame);
+            if (prompt) {
+              // How this table pays, for the invite sheet; only the platform
+              // sends the mode and the yes (with the platform flag).
+              const billing = billingOf(roomId, frame as Record<string, unknown>);
+              if (billing !== undefined) {
+                useRulesBilling.getState().set(billing, (name, body) => connection.sendCommand(name, { ...(body as object), [PLATFORM_FLAG]: true }));
+              }
+            }
+            sendRoomFrameRef.current?.(frame);
+          });
           gameRoomRef.current = connection;
           // A rules table runs this card's rules file: the ticket names the card.
-          return connection.join(roomId, roomId.startsWith("rules:") ? { worldId: worldIdRef.current } : {});
+          return connection.join(roomId, roomId.startsWith("rules:") ? { worldId: worldIdRef.current } : {}).then((joined) => {
+            // The welcome's snapshot comes back here, not through the frame
+            // callback: the platform's prompts and billing read it too (a
+            // player sitting down at a table that already splits is asked).
+            const snap = (joined as { ok?: boolean; snap?: unknown }).snap;
+            if (prompt && (joined as { ok?: boolean }).ok && snap) {
+              const frame = { t: "snap", body: snap } as Record<string, unknown>;
+              prompt.onFrame(frame);
+              const billing = billingOf(roomId, frame);
+              if (billing !== undefined) useRulesBilling.getState().set(billing, (name, body) => connection.sendCommand(name, { ...(body as object), [PLATFORM_FLAG]: true }));
+            }
+            return joined;
+          });
         }
         case "room.leave": {
           gameRoomRef.current?.destroy();
           gameRoomRef.current = null;
+          rulesPromptRef.current?.close();
+          rulesPromptRef.current = null;
+          gameRoomIdRef.current = null;
+          useRulesBilling.getState().set(null, null);
           voiceChatRef.current?.leave();
           return;
         }
@@ -2018,7 +2234,12 @@ export function WorldRenderer({
         case "room.cmd": {
           const connection = gameRoomRef.current;
           if (!connection) return { ok: false, body: { reason: "not-connected" } };
-          return connection.sendCommand(String(args[0] ?? ""), args[1]);
+          // The host's money (accepting to pay, the spending limit) is the
+          // platform prompt's alone: a card can't send it for the host.
+          const name = String(args[0] ?? "");
+          const checked = cardRoomCommand(gameRoomIdRef.current, name, args[1]);
+          if ("refuse" in checked) return { ok: false, body: { reason: "platform-only" } };
+          return connection.sendCommand(name, checked.body);
         }
         case "showToast": {
           const [msg, type] = args as [string, string?];
@@ -2131,7 +2352,7 @@ export function WorldRenderer({
           return { error: `unknown_method:${method}` };
       }
     },
-    [i18n, navigateToStory, router, mode, capabilities.canSendMessage, capabilities.canPersistSession],
+    [onSettingsCatalog, i18n, navigateToStory, router, mode, isActive, capabilities.canSendMessage, capabilities.canPersistSession],
   );
 
   // ── Streaming API call handler (LLM completions) ──
@@ -2166,6 +2387,25 @@ export function WorldRenderer({
               hint: typeof (args[0] as { hint?: unknown } | undefined)?.hint === "string" ? String((args[0] as { hint: string }).hint).slice(0, 400) : undefined,
             }),
           )
+          .then((result) => callbacks.onDone(JSON.stringify(result)))
+          .catch(() => callbacks.onDone(JSON.stringify({ ok: false, reason: "error" })));
+        return;
+      }
+      if (method === "voice.listen") {
+        // Open mic: deltas are JSON events (level / speech / partial / final),
+        // the result says why listening ended.
+        if (mode !== "session" || !sessionIdRef.current) {
+          callbacks.onDone(JSON.stringify({ ok: false, reason: "unavailable" }));
+          return;
+        }
+        const o = (args[0] ?? {}) as { hint?: unknown; lang?: unknown; variant?: unknown; silenceMs?: unknown };
+        void import("@/lib/voice-live")
+          .then((m) => m.startLiveVoice((e) => callbacks.onDelta(JSON.stringify(e)), {
+            hint: typeof o.hint === "string" ? o.hint.slice(0, 400) : undefined,
+            lang: typeof o.lang === "string" ? o.lang.slice(0, 5) : (i18n.language || "").slice(0, 2),
+            variant: typeof o.variant === "string" ? o.variant.slice(0, 8) : undefined,
+            silenceMs: typeof o.silenceMs === "number" ? o.silenceMs : undefined,
+          }))
           .then((result) => callbacks.onDone(JSON.stringify(result)))
           .catch(() => callbacks.onDone(JSON.stringify({ ok: false, reason: "error" })));
         return;
@@ -2379,6 +2619,7 @@ export function WorldRenderer({
     setMediaSuspended,
     sendAudioEnded,
     sendVoicePlaybackFrame,
+    sendFaceFrame,
     restoreComposerDraft,
     restoreTranscriptPosition,
     sendRoomFrame,
@@ -2388,6 +2629,7 @@ export function WorldRenderer({
     openMemoryPanel,
     openChatSearch,
     jumpToMessage,
+    openPlaySettings,
     hostIn,
   } = useSandbox({
     active: isActive,
@@ -2453,6 +2695,21 @@ export function WorldRenderer({
   // Leaving the session (or switching to another) takes the card home first.
   useEffect(() => { if (!isActive) floatWinRef.current?.close(); }, [isActive]);
   useEffect(() => () => floatWinRef.current?.close(), []);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const show = (event: Event) => {
+      if ((event as CustomEvent).detail === "model") {
+        setModelPickerChatTrial(true);
+        setModelPickerFor("story");
+        setModelPickerOpen(true);
+      } else {
+        openPlaySettings((event as CustomEvent<string>).detail);
+      }
+    };
+    window.addEventListener("yumina:request-play-settings", show);
+    return () => window.removeEventListener("yumina:request-play-settings", show);
+  }, [isActive, openPlaySettings]);
 
   // Play-controls-bar fallback: the fullscreen floating bar (parent chrome)
   // dispatches this when the player asks for the memory panel — worlds whose
@@ -2532,6 +2789,9 @@ export function WorldRenderer({
       voiceChatRef.current = null;
       gameRoomRef.current?.destroy();
       gameRoomRef.current = null;
+      rulesPromptRef.current?.close();
+      rulesPromptRef.current = null;
+      useRulesBilling.getState().set(null, null);
     };
   }, [sessionId]);
 
@@ -2681,6 +2941,8 @@ export function WorldRenderer({
   // Forward SDK track-ended notifications into the sandbox so creator code
   // (api.onAudioEnded) can react — e.g. a music player auto-advancing.
   useEffect(() => onAudioTrackEnded(sendAudioEnded), [sendAudioEnded]);
+  sendFaceFrameRef.current = sendFaceFrame;
+  useEffect(() => () => setVoiceLipSync(lipSyncOwner, false), [lipSyncOwner]);
   useEffect(() => {
     if (!isActive || mode !== 'session') return;
     return onVoicePlaybackFrame(sendVoicePlaybackFrame);
@@ -2870,6 +3132,7 @@ export function WorldRenderer({
       worldId,
       worldName: api.worldName,
       worldCover: api.worldCover ?? null,
+      fullscreenActive, supportAvailable,
       sessionId: oncinGallerySessionKey(sessionId,mediaShareId),
       // Resolved here as well as in chat-view: this effect IS the sandbox
       // boundary, so any caller that hands us a raw S3 key or relative ref
@@ -2897,7 +3160,7 @@ export function WorldRenderer({
       ...(composeAssistOff ? { composeAssistOff: true } : {}),
     };
     pushIfChanged("session", data);
-  }, [worldId, sessionId, mediaShareId, api.worldName, api.worldCover, api.currentUser, user, entries, loreUiBindings, worldbooks, replyRules, speakerBubbles, composeAssistOff]);
+  }, [fullscreenActive, supportAvailable, worldId, sessionId, mediaShareId, api.worldName, api.worldCover, api.currentUser, user, entries, loreUiBindings, worldbooks, replyRules, speakerBubbles, composeAssistOff]);
 
   // Push UI channel. Intentionally left without a dependency array: it carries
   // ~15 small fields (pendingChoices, model picker, checkpoints, volumes, …),
@@ -2925,12 +3188,15 @@ export function WorldRenderer({
         ? {
             status: localStatus,
             runtimeLabel: localRuntimeLabel,
-            models: localModels.map((m) => ({ id: m.id, name: m.name })),
+            models: localModels.map((m) => {
+              const { kind, levels } = localThinkingFor(m.id, localThinkingState);
+              return { id: m.id, name: m.name, thinking: { kind, levels } };
+            }),
           }
         : null,
       mixMode: (api as any).mixMode ?? false,
       modelPool: (api as any).modelPool ?? [],
-      reasoningEffort,
+      reasoningEffort: composerEffort,
       streaming: streamingPref,
       hasEarlierMessages: (api as any).hasEarlierMessages ?? false,
       isLoadingEarlier: (api as any).isLoadingEarlier ?? false,
@@ -2940,10 +3206,13 @@ export function WorldRenderer({
       balance: mushieBalance,
       mode,
       capabilities,
+      playFontSize: worldFontSize ?? uiFontSize,
       messageButtonColor,
       playColorMode,
+      composerPins,
       composerSendKey,
       uiFontScale,
+      worldFontSize,
       sendFailureNonce: (api as any).sendFailureNonce ?? 0,
       errorCode: (api as any).error ? chatErrorCode : null,
       playerPrompts,
@@ -2989,7 +3258,9 @@ export function WorldRenderer({
       key={bootAttempt}
       ref={combinedIframeRef}
       src={bootUrl}
-      sandbox="allow-scripts allow-pointer-lock"
+      // allow-forms only lets a card's submit handler run; form-action 'none'
+      // (server SANDBOX_CSP + the sandbox document's meta) stops the submit.
+      sandbox="allow-scripts allow-forms allow-pointer-lock"
       allow="autoplay; fullscreen; pointer-lock"
       referrerPolicy="no-referrer"
       title="Yumina Sandbox"
@@ -3016,8 +3287,10 @@ export function WorldRenderer({
         overflow: "hidden",
       }}
     >
+      {isActive && importSession && importSession === sessionId && <PersonaImportDialog onFinish={finishPersonaImport} />}
       {imagePickerOpen && <ChatAssetPicker onSelect={asset => { void finishImagePicker(asset); }} onClose={closeImagePicker} />}
       {floatWin ? createPortal(sandboxFrame, floatWin.document.body) : sandboxFrame}
+      <CardCameraPill on={cardCamera.on} onStop={cardCamera.stop} />
       {floatWin && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: "var(--color-background, #121316)" }}>
           <p className="text-sm text-muted-foreground">{i18n.t("chat:view.floatingHere", "It's in its own window now.")}</p>
@@ -3056,6 +3329,8 @@ export function WorldRenderer({
         />
       ))}
       <VoiceConsent request={realtimeVoice.consent} />
+      {isActive && mode === "session" && sessionId && <CareCard key={sessionId} sessionId={sessionId} />}
+      <CareHotlinesDialog />
       <VoiceHostStatus key={`${sessionId}:${api.currentUser?.id ?? ''}`} event={realtimeVoice.detail} stop={realtimeVoice.stop} finish={realtimeVoice.finish} />
       {videoSlot && sessionId && videoSlot.width > 0 && videoSlot.height > 0 && (
         <VideoSlotOverlay controller={getVideoController(sessionId)} rect={videoSlot} allowed={videoAllowedRef.current} />

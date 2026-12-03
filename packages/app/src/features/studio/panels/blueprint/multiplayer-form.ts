@@ -76,7 +76,10 @@ export function multiplayerSetting(form: MultiplayerForm, raw?: unknown): WorldM
   const { enabled: _e, mode: _m, minSeats: _min, maxSeats: _max, roles: _r, rolesRequired: _rr, rulesFile: _f, ai: _ai, aiModel: _legacy, ...rest } = isObject(raw) ? raw : {};
   if (!form.enabled && untouched(form) && Object.keys(rest).length === 0) return undefined;
   const seats = clampSeatRange(form.minSeats, form.maxSeats, "min");
+  // ai keys the form has no field for (maxTokens) stay as they were.
+  const { names: _n, model: _md, ...aiRest } = isObject(_ai) ? _ai : {};
   const ai = {
+    ...aiRest,
     ...(form.aiNames.length ? { names: form.aiNames } : {}),
     ...(form.aiModel ? { model: form.aiModel } : {}),
   };

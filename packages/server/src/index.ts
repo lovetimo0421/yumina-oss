@@ -56,7 +56,7 @@ import {
 } from "./db/index.js";
 import { sql } from "drizzle-orm";
 import { bootstrapPgliteSchema } from "./db/bootstrap-pglite.js";
-import { corsMiddleware } from "./middleware/cors.js";
+import { bearerCorsMiddleware, corsMiddleware, isBearerApiPath } from "./middleware/cors.js";
 import { health } from "./routes/health.js";
 import { authRoutes } from "./routes/auth.js";
 import { users } from "./routes/users.js";
@@ -86,7 +86,7 @@ import { startSessionMediaCleanup } from "./lib/session-media.js";
 import { assetRefRoutes } from "./routes/asset-references.js";
 import { folderBindingRoutes } from "./routes/folder-bindings.js";
 import { personaRoutes } from "./routes/personas.js";
-import { agentRoutes } from "./routes/agent.js";
+import { agentRoutes, startStudioAutoResume, stopStudioAutoResume } from "./routes/agent.js";
 import { agentApiRoutes, mcpDiscoveryRoutes } from "./routes/agent-api.js";
 import { worldCollaboratorRoutes } from "./routes/world-collaborators.js";
 import { worldCollabTextRoutes } from "./routes/world-collab-text.js";
@@ -263,7 +263,7 @@ app.use("*", async (c, next) => {
 // Global middleware — CORS for API routes only.
 // Static assets (/assets/*, /sandbox/*, /cdn/*) set their own CORS headers
 // because the sandbox iframe has an opaque origin that doesn't match APP_URL.
-app.use("/api/*", corsMiddleware);
+app.use("/api/*", (c, next) => (isBearerApiPath(c.req.path) ? bearerCorsMiddleware(c, next) : corsMiddleware(c, next)));
 app.use("/api/*", privateStateCache);
 app.use("/health", corsMiddleware);
 
@@ -413,7 +413,9 @@ if (process.env.NODE_ENV === "production") {
     try {
       // Only a thread's page number and a search term change what a page is;
       // sort, filter and tracking parameters never reach the canonical URL.
-      const query = { page: c.req.query("page") ?? null, search: Boolean(c.req.query("search") || c.req.query("q")) };
+      // ?lang= is the language the link was shared from; it changes the link
+      // preview, never the canonical URL.
+      const query = { page: c.req.query("page") ?? null, search: Boolean(c.req.query("search") || c.req.query("q")), lang: c.req.query("lang") ?? null };
       const meta = await getMetaForPath(pagePath, query);
       html = injectMeta(indexHtml, meta);
       // Kept out of search in the header too, for crawlers that never parse the page.
@@ -444,7 +446,7 @@ if (process.env.NODE_ENV === "production") {
         try {
           const twin = new URL(markdownTwinPath(new URL(meta.url).pathname), meta.url).href;
           c.header("Link", `<${twin}>; rel="alternate"; type="text/markdown"`);
-          html = html.replace("</head>", `<link rel="alternate" type="text/markdown" href="${twin}" />\n</head>`);
+          html = html.replace("</head>", () => `<link rel="alternate" type="text/markdown" href="${twin}" />\n</head>`);
         } catch {
           // no pointer
         }
@@ -485,6 +487,12 @@ if (process.env.NODE_ENV === "production") {
     // which has no data: or blob:, and the unlock silently failed.
     "media-src https: data: blob:",
     "connect-src 'none'",
+    // The iframe carries allow-forms so a card's <form onSubmit> runs: without
+    // it Chrome/Edge drop the submission before any handler fires, and a card
+    // whose Send button is type="submit" can't send at all (Night City
+    // Archive, 2026-11-29). form-action 'none' keeps every form from actually
+    // navigating or posting anywhere.
+    "form-action 'none'",
     "frame-src https://*.pages.dev https://*.vercel.app https://*.netlify.app https://*.github.io",
     // Only the app itself may embed the sandbox document. If the sandbox
     // ever moves to a dedicated origin (VITE_SANDBOX_URL), this must
@@ -588,6 +596,12 @@ if (process.env.NODE_ENV === "production") {
   if (indexHtml) app.get("/", serveShell);
   app.use("/*", serveStatic({
     root: "./public",
+    // The image build leaves a brotli copy beside each hashed .js and .css (packages/app/scripts/
+    // precompress-assets.mjs). A browser that accepts `br` gets that file as it is, with Content-Encoding and
+    // Vary set here; compress() above then leaves the response alone. Before this every chunk went out gzipped
+    // on the fly, about a fifth larger. Only /assets/ has such copies, so nothing else changes, and a build
+    // without them (local, open-source) serves exactly as before.
+    precompressed: true,
     // Set Cache-Control DURING serving (onFound) so it sticks. A post-next() header
     // on serveStatic's finalized response does NOT apply — which is why public/ images
     // (wallpaper, logos, hero) went out with no Cache-Control and Cloudflare marked
@@ -881,6 +895,8 @@ async function start() {
     scheduleSchemaSelfHeal();
   }
   edition.afterListen();
+  // Tasks a deploy paused pick up again here (routes/agent.ts resumeRestartedJobs).
+  if (env.DATABASE_URL) startStudioAutoResume();
 
   // Graceful shutdown — drain in-flight generations before exiting.
   // Railway's web service drainingSeconds is 90 (.railway/railway.ts).
@@ -900,6 +916,7 @@ async function start() {
     stopAssetImportWorker();
     stopStoryRoomRunner();
     stopRateLimitCleanup();
+    stopStudioAutoResume();
     server.close();
     const [{ finishedNaturally, abortedCount }] = await Promise.all([
       drainStreams(50_000, 10_000), edition.drain(50_000),

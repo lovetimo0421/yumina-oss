@@ -6,6 +6,7 @@ import { makeChatT } from "./i18n";
 import { rememberInPinnedNotes } from "./core-memory";
 import { useTurnImageSettings } from "./turn-images";
 import { OwnPromptForm, turnImageCost } from "./turn-image-prompt";
+import { stripChoiceText, type UiMessageRule } from "@yumina/engine";
 
 interface MessageActionsProps {
   message: { id: string; role: string; content: string };
@@ -15,6 +16,9 @@ interface MessageActionsProps {
   /** A swipe switch for this message is still landing — editing now would
    *  seed the box with the swipe that is about to leave (edit-target.ts). */
   editDisabled?: boolean;
+  /** The 特殊写法 rules the transcript draws this message with. Text a
+   *  choices rule turned into buttons is left out of a copy. */
+  messageRules?: UiMessageRule[];
 }
 
 // Popover sits above the trigger button. We anchor with position:fixed +
@@ -50,6 +54,7 @@ export function MessageActions({
   isLastMessage,
   onEditStart,
   editDisabled = false,
+  messageRules,
 }: MessageActionsProps) {
   const api = useYumina();
   const appearance = useReadingAppearance();
@@ -198,7 +203,10 @@ export function MessageActions({
   };
 
   const handleCopy = () => {
-    api.copyToClipboard(message.content);
+    // The choice buttons under a reply are the player's turn, not the story:
+    // a copy takes the text alone.
+    const role = message.role === "user" || message.role === "system" ? message.role : "assistant";
+    api.copyToClipboard(messageRules?.length ? stripChoiceText(message.content, messageRules, role) : message.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -270,7 +278,7 @@ export function MessageActions({
   // renderer clipping/stacking contexts and stay positioned against the
   // viewport.
   return (
-    <div className="relative flex items-center gap-0.5">
+    <div className="relative flex items-center gap-0.5 [@media(hover:none)]:flex-wrap">
       {/* Floating delete confirmation */}
       {confirmDelete && createPortal(
         <div
@@ -508,17 +516,22 @@ export function MessageActions({
         )}
       </ActionBtn>
 
+      {/* On a touch screen the row always shows, so floating above it the tip covered the
+          reply it points at (a short opening vanished): there it takes its own line below. */}
       {showRememberHint && (
+        // Desktop: floats over the row. Phone: its own line under the row, in
+        // the flow, so it never sits on the reply's text; a tap anywhere on it
+        // closes it.
         <div
           role="note"
-          className="absolute bottom-full left-0 z-20 mb-1.5 flex w-max max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-lg border border-primary/30 bg-card/95 px-2.5 py-1.5 text-[12px] text-foreground/90 shadow-lg backdrop-blur-md"
+          className="absolute bottom-full left-0 z-20 mb-1.5 flex w-max [@media(hover:none)]:static [@media(hover:none)]:order-last [@media(hover:none)]:mb-0 [@media(hover:none)]:mt-1.5 [@media(hover:none)]:basis-full max-w-[min(20rem,calc(100vw-2rem))] items-center gap-2 rounded-lg border border-primary/30 bg-card/95 px-2.5 py-1.5 text-[12px] text-foreground/90 shadow-lg backdrop-blur-md"
         >
-          <span className="min-w-0">{t("rememberHint")}</span>
+          <span className="min-w-0 max-md:flex-1 max-md:py-1.5">{t("rememberHint")}</span>
           <button
             type="button"
-            onClick={dismissRememberHint}
+            onClick={(e) => { e.stopPropagation(); dismissRememberHint(); }}
             aria-label={t("dismiss")}
-            className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground"
+            className="shrink-0 rounded p-0.5 text-muted-foreground/70 hover:text-foreground max-md:flex max-md:h-[44px] max-md:w-[44px] max-md:items-center max-md:justify-center max-md:p-0"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 6 6 18" /><path d="m6 6 12 12" />

@@ -680,10 +680,14 @@ export class CustomProvider implements LLMProvider {
     const errorText = await response.text().catch(() => "");
     const errorShim = () => new Response(errorText, { status: response.status, statusText: response.statusText });
 
-    if (hinted && /reasoning/i.test(errorText)) {
-      console.warn(`[Custom] Upstream refused reasoning_effort "none". Resending once without it. Excerpt: ${errorText.slice(0, 200)}`);
+    // Zhipu's always-thinking GLMs answer in Chinese ("该模型始终思考，不支持关闭思考；请使用 low、high 或 max"),
+    // so the refusal is matched on thinking/思考 too. When the endpoint names "low", ask for that
+    // rather than its default, so a summary's budget isn't spent on thoughts.
+    if (hinted && /reasoning|thinking|思考/i.test(errorText)) {
       const { reasoning_effort: _dropped, ...withoutHint } = body;
-      return fetchUserEndpoint(url, { method: "POST", headers, signal, body: JSON.stringify(withoutHint) });
+      const resend = /\blow\b/i.test(errorText) ? { ...withoutHint, reasoning_effort: "low" } : withoutHint;
+      console.warn(`[Custom] Upstream refused reasoning_effort "none". Resending once ${"reasoning_effort" in resend ? "with low" : "without it"}. Excerpt: ${errorText.slice(0, 200)}`);
+      return fetchUserEndpoint(url, { method: "POST", headers, signal, body: JSON.stringify(resend) });
     }
     if (response.status !== 400 || !allowRetry) return errorShim();
 

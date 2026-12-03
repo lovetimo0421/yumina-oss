@@ -6,8 +6,8 @@ import { feedback } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 import { useChatStore } from "@/stores/chat";
 import { RoomApiError, storyRoomApi, ACTION_MAX_CHARS, TALK_MAX_CHARS } from "./api";
-import { storyRoomUI, typingIds, type StoryRoomUI } from "./room-logic";
-import { raiseRoomCapAndSend, routeSendToRoom, sendRoomNow, sendRoomTyping, useRoomStore } from "./room-store";
+import { clockText, storyRoomUI, typingIds, type StoryRoomUI } from "./room-logic";
+import { raiseRoomCapAndSend, routeSendToRoom, sendRoomNow, sendRoomTyping, startRoomAnyway, useRoomStore } from "./room-store";
 import { Portrait } from "./party";
 import { useNow } from "./use-now";
 
@@ -75,6 +75,9 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
   const active = writing || failed || !!ui.waiting || ui.actedIds.length > 0 || typing.length > 0;
   const latestTalk = ui.talk[ui.talk.length - 1] ?? null;
   const secondsLeft = counting ? Math.max(0, Math.ceil((ui.round.dueAt! - now) / 1000)) : 0;
+  const clock = counting ? clockText(ui.round.dueAt! - now) : "";
+  // An untimed room's dueAt is its safety net, not a countdown the host picked.
+  const fallback = counting && ui.round.fallback === true;
   const acted = ui.actedIds.length ? t("storyRoom.round.acted", { count: ui.actedIds.length }) : "";
   const typingLine = typing.length
     ? `${typing.map((id) => ui.people[id]?.name ?? "?").slice(0, 2).join(", ")} ${t("storyRoom.round.typing")}`
@@ -87,9 +90,13 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
       : failed
         ? t(failKey(ui.round.failedCode))
         : ui.turnMode === "host" && !ui.isHost
-          ? join(acted, t("storyRoom.round.hostSends"))
+          ? join(acted, counting ? t("storyRoom.round.hostSendsIn", { time: clock }) : t("storyRoom.round.hostSends"))
           : ui.round.status === "held"
             ? join(acted, t("storyRoom.round.held"))
+            : counting && ui.turnMode === "host"
+              ? join(t("storyRoom.round.hostAuto", { time: clock }), acted, typingLine)
+            : fallback
+              ? join(t("storyRoom.round.untimedFallback", { time: clock }), acted, typingLine)
             : counting
               ? join(t("storyRoom.round.countdown", { s: secondsLeft }), acted, typingLine)
               : ui.round.status === "counting" && ui.round.dueAt == null && ui.actedIds.length > 0
@@ -100,10 +107,10 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
     code: room.code,
     writing,
     failed,
-    counting,
+    counting: counting && !fallback,
     active,
     status,
-    fraction: counting && ui.round.windowMs > 0 ? Math.max(0, Math.min(1, (ui.round.dueAt! - now) / ui.round.windowMs)) : 0,
+    fraction: counting && !fallback && ui.round.windowMs > 0 ? Math.max(0, Math.min(1, (ui.round.dueAt! - now) / ui.round.windowMs)) : 0,
     showReady: ui.turnMode === "free" && !writing && !ui.waiting && ui.actedIds.length > 0 && ui.onlineCount > 1,
     freshTalk: latestTalk && now - Date.parse(latestTalk.createdAt) < TALK_FRESH_MS ? latestTalk : null,
   };
@@ -151,6 +158,16 @@ export function RoundInline({ sessionId, view }: { sessionId: string; view: Roun
         >
           <Check className="h-3.5 w-3.5" />
           <span className="tabular-nums">{ui.doneCount}/{ui.onlineCount}</span>
+        </button>
+      )}
+      {ui.canStartAnyway && !writing && (
+        <button
+          type="button"
+          data-story-room-start=""
+          onClick={() => void startRoomAnyway(sessionId)}
+          className="h-8 shrink-0 rounded-lg bg-[#C9A25E] px-2.5 text-xs font-semibold text-[#121316] transition-opacity hover:opacity-90"
+        >
+          {t("storyRoom.round.startAnyway")}
         </button>
       )}
       {ui.raiseCap && (

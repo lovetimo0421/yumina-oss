@@ -259,10 +259,32 @@ export type HubEventMap = {
     world_id: string;
     item: "state" | "behavior" | "audio" | "image" | "background" | "packs";
   };
+  /**
+   * The box that makes a picture on a canvas spot (see spot-generate.tsx):
+   * opened, a run started from it, its picture put in the spot, a run failed
+   * or was refused. `spot` is where it was opened.
+   */
+  studio_spot_generate_open: { world_id: string; spot: "cover" | "scene" | "background" | "portrait" };
+  studio_spot_generate_submit: { world_id: string; spot: "cover" | "scene" | "background" | "portrait" };
+  studio_spot_generate_placed: { world_id: string; spot: "cover" | "scene" | "background" | "portrait" };
+  /** The board's own Make (the dock, or right-click → make here): a picture left loose on the board. */
+  studio_board_make_open: { world_id: string; via: "dock" | "menu" };
+  studio_spot_generate_failed: { world_id: string; spot: "cover" | "scene" | "background" | "portrait"; code: string };
+  /**
+   * The assistant's media card (a picture, a clip, a voice line, music, a sound, a 3D model): shown,
+   * answered yes or no, put on the card, or failed. `kind` is what it makes.
+   */
+  studio_assistant_media_proposed: { world_id: string; kind: string };
+  studio_assistant_media_approved: { world_id: string; kind: string };
+  studio_assistant_media_declined: { world_id: string; kind: string };
+  studio_assistant_media_placed: { world_id: string; kind: string; where: string; by: "button" | "menu" | "drop" };
+  studio_assistant_media_failed: { world_id: string; kind: string; code: string };
+  /** A made thing was put on the card, from either door (the box on a canvas spot, the assistant's card). */
+  studio_media_placed: { world_id: string; source: "spot" | "assistant" | "assistant_drop"; kind: string; where: string };
   /** A switch in the board's View menu was used. `on` is the state it was switched to. */
   studio_view_toggle: {
     world_id: string;
-    item: "wires" | "lock" | "tidy" | "legend" | "estimate" | "rail" | "ai-table" | "ai-calls" | "ai-lineup";
+    item: "wires" | "lock" | "tidy" | "legend" | "estimate" | "rail" | "ai-table" | "ai-calls" | "ai-lineup" | "list-pin";
     on: boolean;
   };
   /**
@@ -299,6 +321,8 @@ export type HubEventMap = {
     /** job_start: the estimate the creator accepted. */
     credits?: number | null;
   };
+  studio_recovery_notice: { run_id: string | null; state: "reconnecting" | "reconnected" };
+  studio_recovery_check: { world_id: string; run_id: string | null; outcome: "running" | "paused" | "result" | "unavailable" | "no_result" };
   /** 👍 / 👎 under a finished assistant run. */
   studio_assistant_feedback: {
     world_id: string;
@@ -312,6 +336,24 @@ export type HubEventMap = {
     kind: "theme" | "layout";
     /** The official preset id, or "none" when switching back to the platform default. */
     id: string;
+  };
+
+  /**
+   * One step on the way into games (游戏模组 / 开发者). One event with a step so PostHog funnels
+   * read straight off it: studios from the landing page to live, players from a game page to a
+   * download, creators from a game page into Studio. Ids only, never names or text.
+   */
+  games_funnel: {
+    step:
+      | "landing_view" | "register_open" | "registered" | "manifest_saved" | "try_turn"
+      | "code_view" | "code_copy" | "ai_copy" | "submitted"
+      | "mods_view" | "game_view" | "download_click" | "write_click" | "starter_download"
+      | "pack_click" | "pack_view" | "pack_try" | "pack_download";
+    kind?: "game" | "mod";
+    game_id?: string;
+    lang?: string;
+    /** ai_copy: which block was copied (the connect command or the starter prompt). */
+    what?: "command" | "prompt";
   };
 
   /** Bounded, geometry-only diagnostics for mobile resume/interaction recovery. */

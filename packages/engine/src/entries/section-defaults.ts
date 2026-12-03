@@ -57,3 +57,26 @@ export function deriveSectionDefaultsForEntry(
   if (entry.role === "example") return { ...defaults, role: entry.roleBeforeExample ?? "custom", roleBeforeExample: undefined };
   return defaults;
 }
+
+/**
+ * Keywords file an entry under "sent when mentioned": that is what a
+ * keyword-triggered entry is. The patch to add when `updates` GIVES an entry
+ * keywords it did not have (none before, some after) and it sits in another
+ * section; empty otherwise. Taking the keywords away again moves nothing —
+ * where it goes after that is the author's call.
+ *
+ * Left alone: an update that places the entry itself (a section, or an
+ * explicit always-send), greetings, dialogue examples (their own structure),
+ * the platform's presets and entries sealed by their original author.
+ */
+export function keywordAutoFilePatch(
+  prev: Pick<WorldEntry, "keywords" | "section" | "role" | "variableBound" | "conditions"> & Partial<Pick<WorldEntry, "roleBeforeExample" | "presetId" | "sealed">>,
+  updates: Partial<WorldEntry>,
+): Partial<WorldEntry> {
+  if (!Object.prototype.hasOwnProperty.call(updates, "keywords")) return {};
+  if (Object.prototype.hasOwnProperty.call(updates, "section") || updates.alwaysSend === true) return {};
+  if ((prev.keywords?.length ?? 0) > 0 || (updates.keywords?.length ?? 0) === 0) return {};
+  if (prev.section === "chat-history" || prev.section === "examples") return {};
+  if (prev.role === "greeting" || prev.role === "example" || prev.presetId || prev.sealed) return {};
+  return { section: "chat-history", ...deriveSectionDefaultsForEntry(prev, "chat-history") };
+}

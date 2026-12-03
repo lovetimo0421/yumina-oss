@@ -142,3 +142,24 @@ test("prefetch synthesizes a card line without playing it, then speak of the sam
     assert.deepEqual(await h.prefetchSpeech("session", { text: "   " }), { ok: false, reason: "empty" });
   } finally { h.stopSpeaking(); globalThis.fetch = original; }
 });
+
+test("each readout clip remembers who says it, and playback says what it is: a chat readout or the card's own line", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ url: "/n.mp3", segments: [
+    { url: "/n.mp3", kind: "narration" },
+    { url: "/mia.mp3", kind: "dialogue", speaker: "Mia", emotion: "happy" },
+  ] }));
+  const h = harness();
+  try {
+    assert.deepEqual(await h.speakMessage("session", { messageId: "m1" }), { ok: true });
+    await flush();
+    assert.equal((h.played[0]!.opts as { source?: string }).source, "readout");
+    const words = require("./voice-words") as typeof import("./voice-words");
+    assert.deepEqual(words.voiceSegmentFor("/mia.mp3"), { speaker: "Mia", kind: "dialogue", emotion: "happy" });
+    assert.deepEqual(words.voiceSegmentFor("/n.mp3"), { kind: "narration" });
+    h.stopSpeaking();
+    assert.deepEqual(await h.speakMessage("session", { text: "A line." }), { ok: true });
+    await flush();
+    assert.equal((h.played.at(-1)!.opts as { source?: string }).source, "card");
+  } finally { h.stopSpeaking(); globalThis.fetch = original; }
+});

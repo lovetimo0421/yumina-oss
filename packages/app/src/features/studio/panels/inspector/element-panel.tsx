@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Check, Copy, FilePlus2, Gauge, Home, Image as Image
 import {
   addElement, addMeterRow, addPage, addStackedRow, boundVariableOf, followResized, buttonActionsOf, canReflow, duplicateGroup,
   coveredOn, findElementPage, groupOf, movePage, newElement, rebindVariable, removeGroup, removePage, renamePage, setEntryPage, updateElements,
-  METER_ROW_H,
+  METER_ROW_H, uiDocDrawsChat,
 } from "@yumina/engine";
 import { remapUiVariable, type AudioTrack, type UiAddableType, type UiDoc, type UiElement, type Variable } from "@yumina/engine";
 import { useEditorStore } from "@/stores/editor";
@@ -18,7 +18,7 @@ import { PageBackground } from "./page-background";
 import { cn } from "@/lib/utils";
 import { VariableTextField } from "./variable-text-field";
 import { PART_ADDABLE, PartEditor, isPartType, partKindKeys, useCreatePart } from "./parts";
-import { MessageDesignEditor } from "./message-design-editor";
+import { MessageDesignEditor, StockChatDesignEditor } from "./message-design-editor";
 import { MoreSection, PageVariables, VariablePick } from "./page-variables";
 import { buttonAis, buttonBehaviors, makeButtonAi, makeButtonBehavior, makeCharacter, openBehaviorOnCanvas } from "./button-behaviors";
 import { pageLeaveHint } from "./page-leave-hint";
@@ -454,11 +454,20 @@ export function ElementPanel({
   ) : null;
 
   if (!lead || !pageId) {
+    // The platform chat under a card that places none of its own is not a part
+    // the canvas can select, so its look and 特殊写法 sit here, with the page.
+    const stockChat = doc.surface === "chat" && !doc.base && !uiDocDrawsChat(doc);
     return (
       <div className="flex h-full min-h-0 flex-col overflow-y-auto">
         {pageBar}
         {addPageId && <PageVariables doc={doc} pageId={addPageId} variables={variables} onEdit={edit} />}
         {addPageId && <PageBackground doc={doc} pageId={addPageId} worldId={worldId} onEdit={edit} />}
+        {stockChat && (
+          <>
+            <div className="border-b border-border/50 px-3 pb-1 pt-2.5 text-[13px] font-semibold">{t(partKindKeys("chat") as never)}</div>
+            <StockChatDesignEditor doc={doc} edit={edit} worldId={worldId} />
+          </>
+        )}
         {addMenu}
         {layers(addPageId)}
       </div>

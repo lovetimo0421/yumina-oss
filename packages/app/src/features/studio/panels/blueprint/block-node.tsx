@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { useEditorStore } from "@/stores/editor";
 import { GenerateActions, assetOf } from "./generate-actions";
+import { putCoverFromAsset as putCover } from "../../lib/media-placement";
 import { AI_LINEUP_EVENT } from "./ai-lineup-card";
 import { createPortal } from "react-dom";
 import { Handle, Position, useStore, type Node, type NodeProps } from "@xyflow/react";
@@ -55,6 +55,7 @@ import {
   Eye,
   Bot,
   Trash2,
+  HeartPulse,
   Package,
   Unlink,
   ArrowUpCircle,
@@ -148,11 +149,11 @@ const EMPTY_PICTURE = "border border-dashed border-zinc-300/30 bg-[#f6f1e8]/[0.0
  * them apart by. Dimmed, not drained — the same rule the rows follow.
  */
 const BLOCK_FAINT: Partial<Record<Block["kind"], { band: string; chip: string }>> = {
-  state: { band: "bg-white/[0.015] shadow-[inset_2px_0_0_#0ea5e966]", chip: "bg-sky-500/[0.08] text-sky-300/50" },
-  behavior: { band: "bg-white/[0.015] shadow-[inset_2px_0_0_#f9731666]", chip: "bg-orange-500/[0.08] text-orange-300/50" },
-  audio: { band: "bg-white/[0.015] shadow-[inset_2px_0_0_#14b8a666]", chip: "bg-teal-500/[0.08] text-teal-300/50" },
-  image: { band: "bg-white/[0.015] shadow-[inset_2px_0_0_#ec489966]", chip: "bg-pink-500/[0.08] text-pink-300/50" },
-  lore: { band: "bg-white/[0.015] shadow-[inset_2px_0_0_#8b5cf666]", chip: "bg-violet-500/[0.08] text-violet-300/50" },
+  state: { band: "bg-white/[0.015]", chip: "bg-sky-500/[0.08] text-sky-300/50" },
+  behavior: { band: "bg-white/[0.015]", chip: "bg-orange-500/[0.08] text-orange-300/50" },
+  audio: { band: "bg-white/[0.015]", chip: "bg-teal-500/[0.08] text-teal-300/50" },
+  image: { band: "bg-white/[0.015]", chip: "bg-pink-500/[0.08] text-pink-300/50" },
+  lore: { band: "bg-white/[0.015]", chip: "bg-violet-500/[0.08] text-violet-300/50" },
 };
 
 /** What the guide calls each block when it points at one. */
@@ -175,18 +176,18 @@ const BLOCK_STYLE: Record<Block["kind"], { accent: string; chip: string; band: s
   // The card's own two blocks keep the neutral — they ARE the card, not a
   // department of it — but at a weight you can see. At 7% the band was
   // invisible and they read as chrome rather than as blocks.
-  card: { accent: "border-zinc-300/45", chip: "bg-zinc-300/20 text-zinc-100", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#d4d4d8]", icon: KIND_STYLE.world.icon },
+  card: { accent: "border-zinc-300/45", chip: "bg-zinc-300/20 text-zinc-100", band: "bg-white/[0.025]", icon: KIND_STYLE.world.icon },
   // The same neutral as the card: it is the card's own picture, not a fifth
   // department. A colour of its own would claim a rank it does not have —
   // and with the picture drawn at size, the picture is the colour.
-  background: { accent: "border-zinc-300/45", chip: "bg-zinc-300/20 text-zinc-100", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#d4d4d8]", icon: ImageIcon },
-  opening: { accent: "border-emerald-500/40", chip: "bg-emerald-500/15 text-emerald-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#10b981]", icon: MessageCircle },
-  lore: { accent: "border-violet-500/40", chip: "bg-violet-500/15 text-violet-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#8b5cf6]", icon: BookOpen },
-  behavior: { accent: "border-orange-500/40", chip: "bg-orange-500/15 text-orange-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#f97316]", icon: Zap },
-  state: { accent: "border-sky-500/40", chip: "bg-sky-500/15 text-sky-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#0ea5e9]", icon: VariableIcon },
-  frontend: { accent: "border-rose-500/40", chip: "bg-rose-500/15 text-rose-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#f43f5e]", icon: Smartphone },
-  audio: { accent: "border-teal-500/40", chip: "bg-teal-500/15 text-teal-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#14b8a6]", icon: Music },
-  image: { accent: "border-pink-500/40", chip: "bg-pink-500/15 text-pink-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#ec4899]", icon: Images },
+  background: { accent: "border-zinc-300/45", chip: "bg-zinc-300/20 text-zinc-100", band: "bg-white/[0.025]", icon: ImageIcon },
+  opening: { accent: "border-emerald-500/40", chip: "bg-emerald-500/15 text-emerald-300", band: "bg-white/[0.025]", icon: MessageCircle },
+  lore: { accent: "border-violet-500/40", chip: "bg-violet-500/15 text-violet-300", band: "bg-white/[0.025]", icon: BookOpen },
+  behavior: { accent: "border-orange-500/40", chip: "bg-orange-500/15 text-orange-300", band: "bg-white/[0.025]", icon: Zap },
+  state: { accent: "border-sky-500/40", chip: "bg-sky-500/15 text-sky-300", band: "bg-white/[0.025]", icon: VariableIcon },
+  frontend: { accent: "border-rose-500/40", chip: "bg-rose-500/15 text-rose-300", band: "bg-white/[0.025]", icon: Smartphone },
+  audio: { accent: "border-teal-500/40", chip: "bg-teal-500/15 text-teal-300", band: "bg-white/[0.025]", icon: Music },
+  image: { accent: "border-pink-500/40", chip: "bg-pink-500/15 text-pink-300", band: "bg-white/[0.025]", icon: Images },
   // Memory is lime, after two goes at it. Amber was wrong because amber is
   // this board's attention colour (selected, recent, added, the module gate
   // that is on), so a memory block wore the highlight permanently. Indigo was
@@ -194,13 +195,13 @@ const BLOCK_STYLE: Record<Block["kind"], { accent: string; chip: string; band: s
   // in sky — are the same blue-purple family, and a third one between them
   // reads as a shade of those rather than a kind of its own. Lime is the only
   // family this palette has not spent, and it is 76 degrees off emerald.
-  context: { accent: "border-lime-500/40", chip: "bg-lime-500/15 text-lime-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#84cc16]", icon: Brain },
+  context: { accent: "border-lime-500/40", chip: "bg-lime-500/15 text-lime-300", band: "bg-white/[0.025]", icon: Brain },
   // A module's scene is a piece of the frontend, so it wears the same rose.
-  scene: { accent: "border-rose-500/40", chip: "bg-rose-500/15 text-rose-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#f43f5e]", icon: Clapperboard },
+  scene: { accent: "border-rose-500/40", chip: "bg-rose-500/15 text-rose-300", band: "bg-white/[0.025]", icon: Clapperboard },
   // Not a department either: a line of invitations at the foot of the tile.
   tray: { accent: "border-white/10", chip: "bg-white/[0.06] text-muted-foreground", band: "bg-transparent", icon: Plus },
   // The AIs answering here wear the pink every AI on the board wears.
-  ais: { accent: "border-pink-400/45", chip: "bg-pink-400/15 text-pink-300", band: "bg-white/[0.025] shadow-[inset_2px_0_0_#f472b6]", icon: Bot },
+  ais: { accent: "border-pink-400/45", chip: "bg-pink-400/15 text-pink-300", band: "bg-white/[0.025]", icon: Bot },
 };
 
 /** Minimap dots — the map stays readable as coloured slabs. */
@@ -359,6 +360,8 @@ export type BlockNodeData = {
   /** Ids wired to the current selection — everything else greys back. */
   focusIds?: ReadonlySet<string> | null;
   readOnly: boolean;
+  /** A one-line row's height on a phone (absent: the desk's PLAIN_ROW_H). */
+  plainRowH?: number;
   /** Simple mode: list blocks are name chips; no previews, costs or counts. */
   /** The board is zoomed out to see the whole card: a row is its name and
    *  its kind, and the note, value and link counts wait for a zoom you can
@@ -487,6 +490,8 @@ export type BlockNodeData = {
     /** Folded by the author: one line that opens the preview again. */
     folded?: boolean;
     onToggleFold?: () => void;
+    /** The screen runs in the stage's side column: this block is its line. */
+    docked?: boolean;
     emptyOpening?: boolean;
     /** The opening the screen is playing: clicking it on the screen edits it
      *  there. Absent when the board is read-only. */
@@ -559,6 +564,9 @@ export type BlockNodeData = {
   onAdd?: (anchor?: DOMRect) => void;
   /** State blocks: commit a variable's starting value edited on its row. */
   onCommitVariableValue?: (variableId: string, raw: string | boolean) => void;
+  /** Lets the AI change a variable the interface reads but nothing writes —
+   *  the fix the "never changes" mark offers beside itself. */
+  onAllowAiWrite?: (variableId: string) => void;
   onRenameRow?: (objectId: string, name: string) => void;
   /** Open the big centred editor on this object's text — writing a scene into
    *  a 300px block is possible the way writing in a car park is possible. */
@@ -945,7 +953,7 @@ export const rowIsOff = (row: BlockRowView) => Boolean(row.disabled) || row.live
 
 // Selection belongs to the whole object, including its open form and slots.
 // Keep anchors and interactions on the header so wire and drag geometry stays put.
-const ROW_SELECTION_CLASS = "bg-amber-400/[0.11] shadow-[inset_3px_0_0_#f0c674,inset_0_0_0_1px_rgba(240,198,116,0.5)]";
+const ROW_SELECTION_CLASS = "bg-white/[0.08] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]";
 /** The gold wash says "this one is picked". A row open in place is being
  *  written in, which the open editor already says: the wash on top of it
  *  only lit up the whole editor. It comes back when the row is one of
@@ -1285,7 +1293,7 @@ function ContextBody({ data }: { data: BlockNodeData }) {
               row.onClick && "cursor-pointer transition-colors hover:bg-white/[0.06]",
               row.tint && "border-l-2",
             )}
-            style={{ height: PLAIN_ROW_H, ...(row.tint ? { borderLeftColor: row.tint, background: `${row.tint}14` } : {}) }}
+            style={{ height: data.plainRowH ?? PLAIN_ROW_H, ...(row.tint ? { borderLeftColor: row.tint, background: `${row.tint}14` } : {}) }}
           >
             {row.slot && <span className="w-7 shrink-0 text-[11px] leading-none text-muted-foreground">{t(`blueprint.ai.slot.${row.slot}`)}</span>}
             <span
@@ -1323,7 +1331,7 @@ function PlainRow({ row, data, selected, dimmed }: { row: BlockRowView; data: Bl
         data-row-anchor={row.g.id}
         title={row.preview}
         className={rowStateClass(row, dimmed)}
-        style={{ height: PLAIN_ROW_H }}
+        style={{ height: data.plainRowH ?? PLAIN_ROW_H }}
       >
         <RowHandles row={row} />
         <ModuleSpine tint={row.tint} title={row.moduleTitle} />
@@ -1363,12 +1371,29 @@ function PlainRow({ row, data, selected, dimmed }: { row: BlockRowView; data: Bl
         {row.recent && <NewTag />}
         {row.shared && <SharedMark />}
         {row.deadRead ? (
-          <span
-            title={t("blueprint.deadReadHint")}
-            className="flex shrink-0 items-center gap-1 rounded bg-red-500/15 px-1 py-0.5 text-[9px] font-bold text-red-300"
-          >
-            <AlertTriangle className="h-2.5 w-2.5" />
-            {t("blueprint.deadRead")}
+          <span className="flex shrink-0 items-center gap-1">
+            <span
+              title={t("blueprint.deadReadHint")}
+              className="flex shrink-0 items-center gap-1 rounded bg-red-500/15 px-1 py-0.5 text-[9px] font-bold text-red-300"
+            >
+              <AlertTriangle className="h-2.5 w-2.5" />
+              {t("blueprint.deadRead")}
+            </span>
+            {data.onAllowAiWrite && (
+              <button
+                type="button"
+                data-fix-dead-read={row.g.id}
+                title={t("blueprint.viz.letAiWriteHint")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onAllowAiWrite!(row.g.id.slice(row.g.id.indexOf(":") + 1));
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="nodrag shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[9px] font-semibold text-foreground/85 transition-colors hover:bg-white/15"
+              >
+                {t("blueprint.viz.fix")}
+              </button>
+            )}
           </span>
         ) : row.readByUi ? (
           <span title={t("blueprint.readByUiHint")} className="shrink-0 rounded bg-cyan-500/15 p-0.5 text-cyan-300">
@@ -1785,17 +1810,11 @@ function BackgroundBody({ data }: { data: BlockNodeData }) {
  * 40px thumbnail on the end.
  */
 
-/** A generated picture becomes the card's cover: the cover is the world's
- *  thumbnail, uploaded through its own endpoint, not an asset reference. */
+/** A generated picture becomes the card's cover, the same way from the box on
+ *  this spot, the assistant's card and a drop (lib/media-placement.ts). */
 async function putCoverFromAsset(ref: string) {
   const asset = assetOf(ref);
-  if (!asset) return;
-  try {
-    const blob = await (await fetch(asset.url)).blob();
-    await useEditorStore.getState().applyImportedCover(blob);
-  } catch (err) {
-    console.error("Generated cover could not be applied:", err);
-  }
+  if (asset) await putCover(asset.assetId);
 }
 
 function CardBody({ data }: { data: BlockNodeData }) {
@@ -2216,7 +2235,27 @@ function FrontendBody({ data }: { data: BlockNodeData }) {
   if (frontend.thin) {
     return (
       <>
-        {frontend.folded && frontend.onToggleFold ? (
+        {frontend.docked ? (
+          <div data-screen-docked="" className="flex items-center gap-1 pl-3 pr-2" style={{ height: DEFAULT_CHAT_HINT_H }}>
+            <Monitor className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{t("blueprint.writing.screenDocked")}</span>
+            {frontend.onSwitch && <SwitchLookButton onClick={frontend.onSwitch} compact />}
+            {frontend.onCode && <CodeButton onClick={frontend.onCode} compact />}
+            {frontend.onEdit && (
+              <button
+                type="button"
+                data-testid="edit-interface"
+                title={t("blueprint.look.editInterfaceHint")}
+                aria-label={t("blueprint.look.editInterface")}
+                onClick={(e) => { e.stopPropagation(); frontend.onEdit!(); }}
+                className="nodrag ml-0.5 flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                <Pencil className="h-3 w-3" />
+                {t("blueprint.look.edit")}
+              </button>
+            )}
+          </div>
+        ) : frontend.folded && frontend.onToggleFold ? (
           <div className="flex items-center pr-3" style={{ height: DEFAULT_CHAT_HINT_H }}>
             <button
               type="button"
@@ -2454,7 +2493,6 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
   const { t } = useTranslation("editor");
   const { block, collapsed, rows, hiddenCount, selectedId, focusIds } = data;
   if (block.kind === "tray") return <TrayBlock data={data} />;
-  const style = BLOCK_STYLE[block.kind];
   const headId = block.head?.id;
   const headSelected = Boolean(headId && selectedId === headId);
   const headDimmed = Boolean(focusIds && headId && !focusIds.has(headId));
@@ -2477,11 +2515,14 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
         // band stretched the interface and left the extra as black.
         data.flush && data.fillHeight ? "flex flex-col" : "",
         // Inside a module the blocks are one surface: no corner, no lift.
-        data.flush ? "studio-glass-flush relative rounded-none" : "studio-glass rounded-xl",
-        !data.flush && !data.quiet && style.accent,
+        // A sheet's edge is the glass's own hairline. The kind's colour is on its head only
+        // (studio-material.css); a second, coloured outline around the whole sheet boxed it in.
+        data.flush ? "studio-glass-flush relative rounded-none" : "studio-glass rounded-2xl",
         hollow && "border-dashed bg-transparent shadow-none",
         // Selected: the lamp's light, not a painted ring.
-        (selected || headSelected) && "studio-lamp-ring relative z-[1]",
+        // A block of its own wears the lamp's ring; a region inside a module is lit from within (a square
+        // gold box round a row of the sheet read as an error outline).
+        (selected || headSelected) && (data.flush ? "relative z-[1] bg-white/[0.035] shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]" : "studio-lamp-ring relative z-[1]"),
         headDimmed && "opacity-35",
         headRow?.recent && "ring-2 ring-[rgba(240,198,116,0.6)]",
         headRow?.turn === "added" && "ring-2 ring-emerald-400/70",
@@ -2563,7 +2604,7 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
               {rows.length === 0 && (
                 <div
                   className="px-2.5 py-2 text-[11px] text-muted-foreground/55"
-                  style={data.onOpenPacks ? undefined : { height: block.kind === "lore" ? LORE_ROW_H : PLAIN_ROW_H }}
+                  style={data.onOpenPacks ? undefined : { height: block.kind === "lore" ? LORE_ROW_H : data.plainRowH ?? PLAIN_ROW_H }}
                 >
                   <div>{data.emptyLabel}</div>
                   {data.onOpenPacks && (
@@ -2752,6 +2793,8 @@ export type GateNodeData = {
   /** The card's game reads this situation (its AI's prose): drawn as in use
    *  though its own switch is off for the card's chat. */
   readByGame?: boolean;
+  /** The card's frame: its character lives on between chats (world.life). */
+  life?: string;
   /** Put the opening this situation is entered from on show on the card. */
   onShowOpening?: () => void;
   /** The module's sticky note (便签). */
@@ -2787,7 +2830,7 @@ export type GateNodeData = {
 export type GateFlowNode = Node<GateNodeData>;
 
 /** A pack frame's header action: a small icon, its words on hover. */
-function PackAction({ icon: Icon, label, onClick, lit, danger, id }: { icon: typeof Package; label: string; onClick: () => void; lit?: boolean; danger?: boolean; id: string }) {
+function PackAction({ icon: Icon, label, onClick, lit, danger, warn, id }: { icon: typeof Package; label: string; onClick: () => void; lit?: boolean; danger?: boolean; warn?: boolean; id: string }) {
   return (
     <button
       type="button"
@@ -2800,13 +2843,15 @@ function PackAction({ icon: Icon, label, onClick, lit, danger, id }: { icon: typ
         "nodrag flex shrink-0 items-center gap-1 rounded-md border p-1.5 text-[11px] font-semibold transition-colors",
         lit
           ? "studio-button-lit px-2"
+          : warn
+            ? "border-amber-400/35 bg-amber-400/10 px-2 text-amber-300 hover:border-amber-300/60 hover:bg-amber-400/15"
           : danger
             ? "border-white/10 text-muted-foreground hover:border-rose-400/50 hover:bg-rose-400/10 hover:text-rose-200"
             : "border-white/10 text-muted-foreground hover:border-[rgba(240,198,116,0.4)] hover:bg-[rgba(240,198,116,0.1)] hover:text-[#f5d48a]",
       )}
     >
       <Icon className="h-3.5 w-3.5" />
-      {lit && <span>{label}</span>}
+      {(lit || warn) && <span>{label}</span>}
     </button>
   );
 }
@@ -3046,7 +3091,7 @@ function SpeakerChips({ speakers, max = 3 }: { speakers: Array<{ name: string; a
 
 export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
   const { t } = useTranslation("editor");
-  const { g, frame, title, tint, activationLabel, onShowOpening, note, live, turn, recent, dimmed, context, ai, onReceiveHover, placeGives, aiLit, readByGame, speakers } = data;
+  const { g, frame, title, tint, activationLabel, onShowOpening, note, live, turn, recent, dimmed, context, ai, onReceiveHover, placeGives, aiLit, readByGame, life, speakers } = data;
   const enabled = readByGame || !g || g.data.enabled !== false;
   // A place, as opposed to an AI: its border is drawn dashed.
   const place = !!g && !ai;
@@ -3083,7 +3128,7 @@ export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
       onDragLeave={frame.onDragLeave}
       onDrop={frame.onDrop}
       className={cn(
-        "rounded-xl transition-[box-shadow,border-color] duration-150",
+        "rounded-2xl transition-[box-shadow,border-color] duration-150",
         frame.open ? "border" : "border-2",
         place && "border-dashed",
         // Open, the frame is the sheet of glass its blocks are regions of;
@@ -3107,7 +3152,7 @@ export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
       style={{
         width: frame.width,
         height: frame.height,
-        borderColor: frame.overlapping ? "#f43f5e" : live?.active === true ? "#34d399" : ai ? "rgba(244,114,182,0.55)" : `${tint}99`,
+        borderColor: frame.overlapping ? "#f43f5e" : live?.active === true ? "#34d399" : ai ? "rgba(244,114,182,0.4)" : `${tint}3d`,
       }}
     >
       {frame.open && !frame.sole && <FrameName title={title} tint={tint} speakers={ai ? undefined : speakers} />}
@@ -3185,6 +3230,13 @@ export function GateNode({ data, selected }: NodeProps<GateFlowNode>) {
                   )
                   : <span className="shrink-0 text-[11px] font-medium text-muted-foreground/75">{activationLabel}</span>)}
               {placeGives && <span className="truncate text-[11px] text-muted-foreground/70">· {placeGives}</span>}
+              {/* The card's character lives between chats: set on the card's own form. */}
+              {life && (
+                <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-pink-300/85" data-life-mark="" title={t("blueprint.life.markHint", { name: life })}>
+                  <HeartPulse className="h-3 w-3" />
+                  {t("blueprint.life.mark", { name: life })}
+                </span>
+              )}
               {context && <ContextMarks context={context} open={frame.open} />}
               {context?.plain && frame.open && (
                 <span

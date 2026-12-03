@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS worlds (
     allow_reviews BOOLEAN NOT NULL DEFAULT true,
     allow_live_canon BOOLEAN NOT NULL DEFAULT false,
     allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false,
+    allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false,
     retained JSONB,
     sealed_content BOOLEAN NOT NULL DEFAULT false,
     age_rating TEXT NOT NULL DEFAULT 'all', visibility TEXT NOT NULL DEFAULT 'public',
@@ -113,6 +114,7 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_reviews BOOLEAN NOT NULL DEFAU
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_custom_api BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS retained JSONB;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS sealed_content BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS blur_cover BOOLEAN;
@@ -125,6 +127,7 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_community_citations BOOLEAN NO
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_session_sharing BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS target_audience TEXT NOT NULL DEFAULT 'all';
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS game_path TEXT;
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS game_id TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS review_status TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS submitted_for_review_at TIMESTAMP;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS reviewed_by TEXT;

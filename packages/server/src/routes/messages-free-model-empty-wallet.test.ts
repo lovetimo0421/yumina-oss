@@ -7,6 +7,7 @@ import { migrateWorldDefinition, type WorldDefinition } from "@yumina/engine";
 import { db } from "../db/index.js";
 import { user, worlds, playSessions, creditWallets, creditTransactions, modelPrices } from "../db/schema.js";
 import { messageRoutes } from "./messages.js";
+import { muteCare } from "../lib/care-check.js";
 import { OpenRouterProvider } from "../lib/llm/openrouter.js";
 import { invalidateModelPriceCache } from "../lib/model-price-cache.js";
 import { env } from "../lib/env.js";
@@ -40,6 +41,9 @@ test("an empty wallet refuses a priced model but Yumina Free still answers, for 
   const schema = migrateWorldDefinition({ id: worldId, version: "1.0.0", name: "Empty wallet test", description: "", author: "test", entries: [], variables: [], rules: [], reactions: [], components: [], audioTracks: [], customUI: [], settings: { maxTokens: 2000, temperature: 1, playerName: "User" } } as unknown as WorldDefinition);
   await db.insert(worlds).values({ id: worldId, creatorId: id, name: schema.name, status: "draft", schema: schema as unknown as Record<string, unknown> });
   const [session] = await db.insert(playSessions).values({ userId: id, worldId }).returning();
+  // This test counts the story's own model calls: the care check (lib/care-check.ts) reads each player message on
+  // the same provider beside the turn, so it is muted for this session the way a player mutes it.
+  await muteCare(session!.id);
   t.after(async () => { await db.delete(user).where(eq(user.id, id)); });
 
   const app = new Hono<AppEnv>();

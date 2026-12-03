@@ -212,6 +212,13 @@ test("one tutorial: three required lessons stage the canvas a block at a time, t
     writingField.remove();
     await next();
     assert.deepEqual(routed.at(-1), { panelId: "lorebook", canvasTarget: "setting" });
+    const writingBeforeCanvasSwitch = JSON.stringify(store.getState().worldDraft);
+    await act(async () => root.render(createElement(LearningWorkspaceProvider, { canvasOnPhone: true }, createElement(RightWorkspace), createElement(StudioLearningCenter))));
+    assert.deepEqual(seen.stage, ["opening", "lore"], "opt-in phone canvas stages the same lesson as desktop");
+    assert.deepEqual(routed.at(-1), { panelId: "blueprint" }, "phone canvas lessons route to the board, not phone pages");
+    assert.equal(JSON.stringify(store.getState().worldDraft), writingBeforeCanvasSwitch, "switching layouts preserves the draft");
+    await act(async () => root.render(createElement(LearningWorkspaceProvider, { canvasOnPhone: false }, createElement(RightWorkspace), createElement(StudioLearningCenter))));
+    assert.equal(seen.stage, null, "returning to phone pages releases canvas staging");
     Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
 
     // ── Cards, accounts, returning authors, read-only ──

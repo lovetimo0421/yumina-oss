@@ -143,6 +143,9 @@ export interface BlockChrome {
    *  says so and the file picker. */
   sceneBare?: boolean;
   compactCard?: boolean;
+  /** A one-line row's height where it is not the desk's PLAIN_ROW_H: a phone's
+   *  rows are a thumb tall (blueprint-panel's PHONE_PLAIN_ROW_H). */
+  plainRowH?: number;
   /** The card's interface is previewed at desktop width rather than phone. */
   frontendDesktop?: boolean;
   /** Height of the file strip under the phone (0 or absent for the stock chat). */
@@ -224,7 +227,7 @@ export function blockHeight(block: Block, chrome: BlockChrome): number {
   // Context wears the same head as the shelves above it (owner, 10/7) and
   // keeps a floor under its rows; AI has no head — a line per answerer.
   if (block.kind === "context") {
-    const body = Math.max(CONTEXT_MIN_H, BLOCK_HEAD_H + BLOCK_BODY_PAD * 2 + Math.max(1, chrome.contextRows ?? 1) * PLAIN_ROW_H);
+    const body = Math.max(CONTEXT_MIN_H, BLOCK_HEAD_H + BLOCK_BODY_PAD * 2 + Math.max(1, chrome.contextRows ?? 1) * (chrome.plainRowH ?? PLAIN_ROW_H));
     const editor = chrome.expandedIds?.has(block.id) ? Math.max(openRowEditorHeight(block.id), chrome.editorHeights?.get(block.id) ?? 0) : 0;
     return body + editor;
   }
@@ -269,7 +272,7 @@ export function desktopPreviewHeight(width: number): number {
 
 /** The body of a list block: its rows, in one or two columns. */
 function listBodyHeight(block: Block, chrome: BlockChrome): number {
-  const rowH = block.kind === "lore" ? LORE_ROW_H : PLAIN_ROW_H;
+  const rowH = block.kind === "lore" ? LORE_ROW_H : chrome.plainRowH ?? PLAIN_ROW_H;
   // Two columns: the rows are dealt first-half / second-half, in reading
   // order, so the block is as tall as the taller column.
   const columns = listColumns(block, chrome);

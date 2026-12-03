@@ -7,6 +7,15 @@ import {
 } from "./persona-prompt.js";
 
 describe("buildPersonaSystemMessage", () => {
+  it("honors the session toggle without changing the selected profile", () => {
+    const persona = { name: "Robin", backstory: "Pilot" };
+    const messages: PersonaPromptMessage[] = [];
+    appendPersonaSystemMessage(messages, persona, { yuminaPersonaPromptEnabled: false });
+    assert.equal(messages.length, 0);
+    appendPersonaSystemMessage(messages, persona, { yuminaPersonaPromptEnabled: true });
+    assert.match(messages[0]!.content, /Backstory: Pilot/);
+  });
+
   it("explicitly binds a name-only persona as the user's spoken name", () => {
     const prompt = buildPersonaSystemMessage({ name: "Alex" });
 

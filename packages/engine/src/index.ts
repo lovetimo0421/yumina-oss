@@ -29,6 +29,8 @@ export type {
   BGMTriggerType,
   LorebookEntry,
   WorldEntry,
+  EntryLink,
+  EntryLinkKind,
   LiveCanonBasePatch,
   LiveCanonCreatedEntry,
   LiveCanonOverlay,
@@ -133,6 +135,7 @@ export {
   conditionalBGMSchema,
   lorebookEntrySchema,
   worldEntrySchema,
+  entryLinkSchema,
   entryFolderSchema,
   customComponentSchema,
   customUIComponentSchema,
@@ -205,7 +208,7 @@ export type {
 } from "./components/index.js";
 
 // Entries
-export { deriveSectionDefaults, deriveSectionDefaultsForEntry } from "./entries/section-defaults.js";
+export { deriveSectionDefaults, deriveSectionDefaultsForEntry, keywordAutoFilePatch } from "./entries/section-defaults.js";
 export {
   OFFICIAL_PRESETS,
   OFFICIAL_PRESET_LANGUAGES,
@@ -258,7 +261,24 @@ export type {
 
 // Lorebook
 export { LorebookMatcher } from "./lorebook/lorebook-matcher.js";
-export type { LorebookMatchResult } from "./lorebook/lorebook-matcher.js";
+export type { LorebookMatchResult, EntryLinkTrace } from "./lorebook/lorebook-matcher.js";
+export {
+  ENTRY_LINK_KINDS,
+  ENTRY_LINKS_MAX,
+  entryLinksOf,
+  hasEntryLinks,
+  isLinkGatedEntry,
+  resolveEntryLinks,
+  orderEntriesByLinks,
+  setEntryLink,
+  removeEntryLink,
+  reverseEntryLink,
+  removeLinksTo,
+  linkedEntriesOf,
+  remapLinkTargets,
+  parseEntryLinks,
+} from "./lorebook/entry-links.js";
+export type { LinkedEntry } from "./lorebook/entry-links.js";
 export {
   classifyEntryTriggerCategory,
   getActiveLoreSlots,
@@ -346,6 +366,7 @@ export {
   workerModules,
   resolveInputs,
   ANY_MODULE,
+  CARD_AI,
   isAnyModule,
   WILDCARD_INPUT_KINDS,
   type ResolvedStation,
@@ -504,7 +525,9 @@ export type {
 export { SystemRegistry, BUILT_IN_SYSTEMS } from "./systems/registry.js";
 
 // ── Card graph (canvas projection of the world definition) ──
-export { toGraph, applyGraphEdit, seedKeyOf, WORLD_LOGIC_KEYS, packMembership } from "./graph/compiler.js";
+export { toGraph, applyGraphEdit, seedKeyOf, WORLD_LOGIC_KEYS, packMembership, entryLinkEdgeId, parseEntryLinkEdgeId } from "./graph/compiler.js";
+export { CONCEPT_KINDS, normalizeConceptData, editableConceptData, isConceptKind, describeConcept } from "./graph/concepts.js";
+export type { ConceptKind, ConceptBoard, ConceptBoardData, ConceptSpark, ConceptDirection, ConceptLoopStep, ConceptValue, ConceptPerson, ConceptLink, ConceptScreenRegion, ConceptPicture, ScreenRegionKind } from "./graph/concepts.js";
 export type { ToGraphOptions } from "./graph/compiler.js";
 export { extractVariableReadsFromFiles } from "./graph/variable-read-scan.js";
 export { uiDocVariableRefs, pageVariableRefs, pageBehaviorRefs, remapUiVariable, remapPageVariable, remapDocVariable } from "./ui-doc/variable-refs.js";
@@ -535,7 +558,10 @@ export {
   frameIdForNode,
   entryTrigger,
   isBlockId,
+  isLoreSection,
   isPackOwner,
+  LORE_SECTION_ORDER,
+  loreSectionOfBlockId,
   PACK_OWNER_PREFIX,
   packInstallIdOf,
   packOf,
@@ -546,13 +572,13 @@ export {
   wiredNodeIds,
 } from "./graph/board.js";
 export type {
-  Block, BlockHost, BlockKind, BlockSlot, BoardRow, BuildBoardOptions, EntryTrigger, Frame,
+  Block, BlockHost, BlockKind, BlockSlot, BoardRow, BuildBoardOptions, EntryTrigger, Frame, LoreGrouping, LoreSection,
 } from "./graph/board.js";
 
 export { NODE_TYPES, paletteNodeTypes } from "./graph/registry.js";
 export type { NodeTypeDef } from "./graph/registry.js";
 export type {
-  PortType, NodeKind, GraphPort, GraphNode, GraphEdge, CardGraph, GraphPatch, GraphLayout,
+  PortType, NodeKind, GraphPort, GraphNode, GraphEdge, CardGraph, GraphPatch, GraphLayout, NoteAuthor,
 } from "./graph/types.js";
 
 // System effect processing (@ variable → side effect bridge)
@@ -630,21 +656,27 @@ export type {
   UiListSource,
   UiEditorSample,
   UiMessageStyle,
+  UiChatDesign,
   UiMessageRoleStyle,
   UiMessageRule,
   UiMessageRuleOptions,
   UiMessageMatch,
   UiMessageShow,
 } from "./ui-doc/types.js";
+export { configurePlaySettings } from "./ui-doc/play-settings.js";
 export { compileUiDoc, uiDocEditCss, uiDocInk, UI_THEME_TOKENS, uiDocDrawsChat } from "./ui-doc/compile.js";
 export type { InkPlan, ElementInk } from "./ui-doc/ink.js";
 export {
   layoutMessage,
+  stripChoiceText,
   activeRules as activeMessageRules,
   boxCss as messageBoxCss,
   textCss as messageTextCss,
   speakerColor,
   hasMessageDesign,
+  isMessageDesign,
+  stockChatDesign,
+  adoptStockChatDesign,
   docMessageRules,
   defaultAiHint,
   ruleExample,
@@ -692,3 +724,62 @@ export type { GuardedParseResult, StateDiagnostic } from "./parser/guarded-respo
 export { StateReceiptFilter, stripStateReceipts } from "./parser/state-receipt.js";
 export { resolveHistoryLimit, applyHistoryLimit, resolveRequestedMaxContext, HISTORY_LIMIT_MAX } from "./lorebook/history-window";
 export * from "./social/simulator.js";
+
+// Runtime — the engine as a library for hosts that are not yumina.io
+// (desktop app, game mods): open a session, run a turn around your own LLM call.
+export { startSession, applyVariables, buildTurnPrompt, finishTurn, runTurn } from "./runtime/index.js";
+export type {
+  StartSessionInput,
+  StartedSession,
+  RuntimeMessage,
+  TurnPromptInput,
+  TurnPrompt,
+  FinishTurnInput,
+  RuntimeTurnResult,
+  RunTurnInput,
+} from "./runtime/index.js";
+
+// Characters in games: the game's manifest, the action checks, and one whole turn with no server.
+export {
+  RESERVED_VARIABLE_IDS, gameManifestSchema, reasonLanguage, REASONS, failedCondition, turnActions, availableActions,
+  overlayManifest, gameInputValues, outputDefaults, readAction, readTurnOutputs,
+} from "./game/manifest.js";
+export type {
+  GameManifest, ManifestAction, ManifestOutput, ManifestCondition, ActionResult, RejectCode, ProposedAction,
+  ReasonLanguage, AllowEntry, UnavailableAction, TurnActions, ActionUsage, TurnOutputs,
+} from "./game/manifest.js";
+export {
+  GAME_CARD_MAX_BYTES, GAME_MEMORY_TURNS_PER_CHARACTER, GAME_STATE_MAX_BYTES, GameTurnError, droppedTurns,
+  defaultManifest, parseGameManifest, gameCard, historyMessages, refusedNote, resultsNote, actionUsage, replyLanguageEntry,
+  prepareGameTurn, finishGameTurn, runGameTurn, characterMemory, applyGameRecap, recapEntry,
+} from "./game/turn.js";
+export {
+  GAME_RECAP_FILL, GAME_RECAP_FOLD_SHARE, GAME_RECAP_KEEP_NEWEST, GAME_RECAP_MAX_UNCOVERED, GAME_RECAP_MAX_TURNS_PER_CALL, GAME_RECAP_MAX_CHARS,
+  gameRecapDue, buildGameRecapPrompt, readGameRecap, recapApplies, uncoveredTurns, recapPromptText,
+} from "./game/recap.js";
+export type { GameRecap, GameRecapDue, RecapTurn, RecapPressure } from "./game/recap.js";
+// The evidence rules every memory writer follows (chat summaries on the server, a game character's recap here).
+export { NARRATIVE_EVIDENCE_RULES, stripNarrativeReasoning } from "./memory/narrative-evidence.js";
+export type {
+  GameTurnErrorCode, GameTurnRecord, GameSaveMemory, GameTurnInput, PreparedGameTurn, GameTurn,
+} from "./game/turn.js";
+
+// A room and its voices: several AIs answering one player, the live scene and the story events it offers.
+export { render, normalizeLiveScene, liveSceneMessage, takeStoryEvents } from "./room/live-scene.js";
+export type { LiveScene, LiveSceneEvent } from "./room/live-scene.js";
+export { stripStageNotes, voiceTag, nextVoice, readVoiceAnswer, buildGroupReplyPrompt, stripOwnName } from "./room/voices.js";
+
+// A whole world as the brain of a game: every AI in the room answers, and the game gets a list of events.
+export {
+  WORLD_CARD_MAX_BYTES, WORLD_VOICE_HISTORY_LINES, WORLD_SESSION_MAX_LINES, WORLD_VOICE_MAX_TOKENS,
+  openWorld, startWorldTurn, continueWorldTurn, runWorldTurn,
+} from "./game/world-turn.js";
+export type { WorldLine, WorldSession, WorldEvent, WorldCall, WorldTurnInput, WorldTurnStep } from "./game/world-turn.js";
+
+// An AI a card calls by name: find it, write its prompt, check its answer, route its fields.
+export { findCalledAi, buildAiCallPrompt, extractJson, validateFields, routeFields, randomFields } from "./room/ai-call.js";
+export type { AiCallAnswer } from "./room/ai-call.js";
+
+// Every AI in a work as one kind of thing: a function the card declares and code calls by name.
+export { STORY_AI, worldAis, startAiCall, continueAiCall, runAiCall } from "./game/ai-function.js";
+export type { AiWhen, AiReturn, AiFunction, AiCallInput, AiModelCall, AiCallStep } from "./game/ai-function.js";

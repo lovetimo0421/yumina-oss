@@ -6,6 +6,10 @@ export interface StateGuardSettings {
   officialModels?: boolean;
   /** Server-reported: on by platform default (not installed). Only `enabled` is writable. */
   byDefault?: boolean;
+  /** Server-reported: the state-check model the player chose in Settings. It
+   *  runs when this chat has no model of its own, so the panel shows it rather
+   *  than the platform default. Not a setting. */
+  playerModel?: string | null;
 }
 
 export interface StateValidationAudit {

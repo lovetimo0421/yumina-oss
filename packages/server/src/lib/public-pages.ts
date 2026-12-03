@@ -16,10 +16,10 @@
  *  - loaders run with no viewer, so a cached row never carries what an owner
  *    or admin could see.
  */
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { findTagBySlug, findTagEntry, tagSlug, tagSpellings, type TagEntry } from "@yumina/shared";
 import { readPublic } from "../db/index.js";
-import { communityEvents, forums, posts, threads, threadWorlds, user, userMutes, worlds } from "../db/schema.js";
+import { communityEvents, contentTranslations, forums, posts, threads, threadWorlds, user, userMutes, worlds } from "../db/schema.js";
 import { cleanMarkdown } from "./seo-text.js";
 import { runWithWorldViewer, worldAudienceCondition } from "./world-publication-access.js";
 import { findLanguageSiblings, type AddressedWorld, type WorldVariant } from "./world-address.js";
@@ -644,6 +644,26 @@ export function threadIndexable(t: ThreadSignals, now: Date = new Date()): boole
 export function parsePageParam(raw: string | null | undefined): number {
   if (!raw || !/^[1-9]\d{0,5}$/.test(raw)) return 1;
   return Number(raw);
+}
+
+/** A thread's cached machine translations, by language: the same rows the thread page shows a reader. */
+export function loadThreadTranslations(threadId: string, langs: readonly string[]): Promise<Map<string, { title: string | null; content: string }>> {
+  return cached(`thread-tx:${threadId}:${langs.join(",")}`, TTL_PAGE_MS, async () => {
+    if (!langs.length) return new Map();
+    const rows = await readPublic()
+      .select({
+        lang: contentTranslations.targetLang,
+        title: contentTranslations.translatedTitle,
+        content: contentTranslations.translatedContent,
+      })
+      .from(contentTranslations)
+      .where(and(
+        eq(contentTranslations.sourceId, threadId),
+        eq(contentTranslations.sourceType, "thread"),
+        inArray(contentTranslations.targetLang, [...langs]),
+      ));
+    return new Map(rows.map((r) => [r.lang, { title: r.title, content: r.content }]));
+  });
 }
 
 /**

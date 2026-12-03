@@ -31,13 +31,20 @@ export function markBuildOfferSeen(key: string): void {
  * The latest sign wins: card changes, a job or a picture mean build; an
  * unanswered brief means advise, because its confirmation sheet lives there.
  */
+/** Calls 构思 makes too: a concept board never touches the card, so a
+ *  brainstorm full of boards still reopens as a brainstorm. */
+const BRAINSTORM_CALLS = new Set(["sketch_concept"]);
+function changesTheCard(call: { function?: { name?: string }; name?: string }): boolean {
+  return !BRAINSTORM_CALLS.has(call.function?.name ?? call.name ?? "");
+}
+
 export function conversationMode(messages: StudioChatMessage[]): "build" | "advise" {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]!;
     if (message.role !== "assistant") continue;
     if (message.buildProposal) return "advise";
     if (message.jobProposal || message.imageProposal) return "build";
-    if (message.toolCalls?.length && message.proposalStatus !== "rejected") return "build";
+    if (message.toolCalls?.length && message.proposalStatus !== "rejected") return message.toolCalls.some(changesTheCard) ? "build" : "advise";
   }
   return "advise";
 }

@@ -46,6 +46,10 @@ Players can turn on **Voice readout** in their own settings to have the story re
 
 If nothing in the list fits, click **Design a voice with AI** under **Custom voices**. Describe the voice in a sentence, for example "a woman in her twenties, low and a little husky, speaks slowly", and click **Generate** to get 3 candidates. Play each one and click **Use** on the one you like: it becomes this character's voice and is added to your custom voices, so your other cards can use it too. The button shows how many mushies a generation costs; a failed one is refunded.
 
+**My voices.** The voices you make are kept in **AI generation → Audio → My voices**. **Describe** makes 3 takes from a sentence and you keep the one you like. **Clone** makes a voice from a 5–90 s recording of one person speaking, for free. Any voice there can be the voice of any character in any of your cards, and a [live character](#live-characters) can keep one as her own.
+
+**Voice plaza.** The **Plaza** tab has voices other creators published. A voice you use from it is kept under **Saved**. To share one of yours, click **Publish to the plaza**: it shows there once it passes review.
+
 The narrator voice and **Player voice input** live in the **Sound** section of **Card settings** (click **Cover & blurb** on the right of the canvas, or **Panels → Card settings**). Player voice input decides what happens when the player holds the mic, speaks and lets go: **Review first** before sending, or **Send right away**. Cards built on quick reactions, like werewolf games or interrogations, suit Send right away.
 
 Readout is off for new players, and the voice costs them mushies, so a card can't switch it on by itself. If your card talks out loud (a call, a companion), give it a **Turn on her voice** button: Yumina asks the player in its own dialog and switches readout on when they say yes. Ask the Studio assistant for a voice companion and it builds the sound check, the mic test, the model switch and the small window (picture-in-picture on phones) for you. How it works: [API reference](/creator/advanced/08-api-reference#recipe-a-voice-companion-card).
@@ -108,7 +112,11 @@ A live character is a character made from one picture that breathes, blinks, fol
 
 **In an interface of your own.** A card with interface code shows her with `<RigCharacter pack="@rig:…" />`. Always use `@rig:`: it follows what you adjust or redraw later. The Studio assistant can do either.
 
+**Her voice.** A live character can have her own voice. Click **Voice** on her card on the generation page and pick one from your voices or the plaza, clone one, or design one with AI: the description starts from words written from her picture, and you can change them. **Put in my card** then puts her and her voice in the character you choose. With readout on, her lines are read in that voice and her mouth moves with it. More on voices: [Voices and readout](#voices-and-readout).
+
 **Picture.** One character, facing forward, upper body. Use a plain background in a colour that stands apart from the hair: light or wispy hair on a light background leaves a pale fringe. Keep the arms in view (not behind her or in pockets) so she can wave and gesture.
+
+**Eyes closed in the picture.** She needs open eyes to blink and look at you. When you put in a picture where her eyes are shut, the page offers to draw open eyes on her: describe them if you like (a colour, a shape), pick one of the two it draws, and make her from that. Only the eyes change; the rest of the picture stays as drawn.
 
 **Names.** `cue` and `hold` take the same names: the id, the label shown on the generation page (in any language, any case), or the name you gave one of your own expressions.
 
@@ -149,5 +157,7 @@ ctl.current.blink(false);
 ```
 
 **Adjust.** On the character's card on the generation page, **Adjust** sets how far she moves, how often she blinks, **Expression strength** for every face, which moves are on (your own expressions too), and lets you draw expressions of your own.
+
+**Export to VTube Studio.** On her card on the generation page, **⋯ → Export to VTube Studio** downloads a zip. Unzip it and put the whole folder in VTube Studio's Live2DModels folder (in Steam: right-click VTube Studio → Manage → Browse local files → VTube Studio_Data → StreamingAssets → Live2DModels), then pick her in VTube Studio. Face tracking, the body and hair swaying and an idle motion are already set up, and her expressions are on Ctrl+Shift+1 and up. Turn on VTube Studio's microphone lipsync (advanced lipsync) and her mouth follows your a, i, u, e, o.
 
 **An example to copy.** The [AI Companion Template](https://yumina.io/app/hub/bundles/7a152622-8c2c-4bbc-a2d3-6a9019546119) is a whole card built around a live character: her face follows each reply, she talks with a voice and reacts when touched. Start a card from it and swap in your own character.

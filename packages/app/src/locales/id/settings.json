@@ -180,7 +180,11 @@
         "quests": "Misi",
         "cards": "Kartumu",
         "profile": "Nama"
-      }
+      },
+      "lastUsed": "Terakhir digunakan {{date}}",
+      "accountToken": "Token akun · Semua kartu",
+      "cardTokenFor": "Token kartu · {{card}}",
+      "revoke": "Cabut"
     },
     "validation": {
       "usernameMinLength": "Nama pengguna minimal 3 karakter",
@@ -305,7 +309,9 @@
       "library": "Pustaka",
       "libraryDesc": "Pembaruan dan perubahan status untuk dunia di pustakamu.",
       "community": "Komunitas",
-      "communityDesc": "Balasan, suka, dan hadiah di postingan forummu."
+      "communityDesc": "Balasan, suka, dan hadiah di postingan forummu.",
+      "games": "Permainan",
+      "gamesDesc": "Giliranmu di meja multipemain saat kamu pergi, dan saat permainan menyebutmu."
     }
   },
   "display": {
@@ -319,6 +325,7 @@
       "title": "Ilustrasi cerita",
       "description": "Menambahkan tombol “Gambar adegan ini” di balasan.",
       "auto": "Ilustrasikan setiap balasan",
+      "autoDesc": "Setiap balasan selesai, gambarnya dibuat otomatis, jadi tidak perlu menekan “Gambar adegan ini”. Biaya tiap gambar sama dengan menggambar sendiri.",
       "free": "Sisa {{count}} gratis, setelah itu {{price}} mushies per gambar",
       "price": "{{price}} mushies per gambar",
       "unlimited": "Termasuk dalam paketmu",
@@ -439,6 +446,10 @@
     "halloween": {
       "title": "Dekorasi hari raya",
       "description": "Saat Halloween, mushie dan logo berdandan, dan seekor kelelawar kecil sesekali melintas. Tampilan dunia tidak akan diubah."
+    },
+    "thanksgiving": {
+      "title": "Dekorasi hari raya",
+      "description": "Selama Thanksgiving, seekor kalkun kecil berdiri di samping logo, halaman mendapat cahaya lilin yang hangat, dan Mushies ikut berdandan. Layar kartu sendiri tidak berubah."
     }
   },
   "wallpaper": {

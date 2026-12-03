@@ -33,6 +33,18 @@ import { FREE_CREDIT_CYCLE_MS, globalCreditResetAtOrAfter, isFreeCreditCycle } f
 
 // ─── Types ──────────────────────────────────────────────────────────
 
+/**
+ * How a wallet's plan is paid for. "stripe" is a card subscription that renews itself. "wechat" and "paypal" are
+ * prepaid months: one payment for 30 days, no subscription behind it, nothing renews unless the player pays again.
+ * "comp" is a plan staff gave.
+ */
+export type SubscriptionSource = "stripe" | "wechat" | "paypal" | "comp";
+export type PrepaidSource = "wechat" | "paypal";
+/** A prepaid month: wherever the code treats a WeChat month specially because nothing renews it, a PayPal month is the same. */
+export function isPrepaidSource(source: string | null | undefined): source is PrepaidSource {
+  return source === "wechat" || source === "paypal";
+}
+
 export interface CreditWallet {
   id: string;
   userId: string;
@@ -46,7 +58,7 @@ export interface CreditWallet {
   planExpiresAt: Date | null;
   planBaseline: PlanId | null;
   planGrantQueue: PlanGrantQueueItem[];
-  subscriptionSource: "stripe" | "wechat" | "comp" | null;
+  subscriptionSource: SubscriptionSource | null;
   subscriptionCancelAt: Date | null; // Stripe sub set to cancel at this time (null = renews)
   lastDailyRecovery: Date | null;
   grokTrialRemaining: number;
@@ -109,7 +121,7 @@ function toCreditWallet(row: CreditWalletRow): CreditWallet {
     planExpiresAt: row.planExpiresAt,
     planBaseline: row.planBaseline as PlanId | null,
     planGrantQueue: normalizePlanGrantQueue(row.planGrantQueue),
-    subscriptionSource: row.subscriptionSource as "stripe" | "wechat" | "comp" | null,
+    subscriptionSource: row.subscriptionSource as SubscriptionSource | null,
     subscriptionCancelAt: row.subscriptionCancelAt,
     lastDailyRecovery: row.lastDailyRecovery,
     grokTrialRemaining: row.grokTrialRemaining ?? 0,
@@ -435,8 +447,9 @@ export async function checkBalance(userId: string): Promise<{
   // A still-running time-limited grant defers this: the planExpiresAt machinery
   // above reverts to the baseline first, and the next check applies WeChat
   // expiry to the baseline plan — downgrading mid-grant would erase the grant.
+  // A PayPal month is the same thing (isPrepaidSource): paid once, never renewed by anyone but the player.
   if (
-    wallet.subscriptionSource === "wechat" && wallet.plan !== "free" && new Date() >= wallet.periodEnd
+    isPrepaidSource(wallet.subscriptionSource) && wallet.plan !== "free" && new Date() >= wallet.periodEnd
     && !(wallet.planExpiresAt && wallet.planExpiresAt > new Date())
   ) {
     // Guard: if the user switched from WeChat to card, subscriptionSource may be stale
@@ -449,11 +462,7 @@ export async function checkBalance(userId: string): Promise<{
       wallet = await ensureWallet(userId);
     } else {
       console.log(`[Credit] WeChat subscription expired for ${userId}, downgrading to free`);
-      await db
-        .update(creditWallets)
-        .set({ subscriptionSource: null, updatedAt: new Date() })
-        .where(eq(creditWallets.userId, userId));
-      wallet = await syncPlan(userId, "free");
+      wallet = await endPrepaidMonth(userId);
       const effectiveWallet = await withEffectiveEventPlan(wallet);
       const balance = creditHoldProtectionEnabled() ? (await getAvailableCredits(userId)).availableCredits : effectiveWallet.balance;
       return { ok: balance > 0, balance, wallet: effectiveWallet };
@@ -487,7 +496,7 @@ export async function checkBalance(userId: string): Promise<{
         await refreshMonthlyCredits(userId, { periodStart: paid.periodStart, periodEnd: paid.periodEnd });
       }
     }
-  } else if (wallet.subscriptionSource !== "wechat") {
+  } else if (!isPrepaidSource(wallet.subscriptionSource)) {
     await refreshMonthlyCredits(userId);
   }
 
@@ -995,7 +1004,7 @@ export async function syncPlan(
   newPlan: PlanId,
   options?: { additive?: boolean; grantFraction?: number; periodStart?: Date; periodEnd?: Date; referenceId?: string;
     /** The billing source the caller is about to record (the WeChat path sets it after this call). */
-    source?: "wechat" | "stripe" | "comp";
+    source?: SubscriptionSource;
     /**
      * A paid upgrade that RESTARTS the billing cycle (in-app plan change, owner
      * 2026-09-17): the user paid a full month of `newPlan` today, keeps every
@@ -1018,7 +1027,7 @@ export async function syncPlan(
   // cycle starts for them here: a downgrade or expiry to free, or a WeChat purchase
   // (that path grants additively but passes source: "wechat"). Prorated Stripe
   // upgrades, admin flips and entitlement segments never migrate (owner 2026-09-16).
-  const migrate = (!additive || options?.source === "wechat")
+  const migrate = (!additive || isPrepaidSource(options?.source))
     && shouldMigrateToV2({ planVersion: wallet.planVersion, plan: newPlan, subscriptionSource: options?.source ?? wallet.subscriptionSource }, now);
   const planVersion = migrate ? 2 : wallet.planVersion;
   const config = await cyclePlanConfig(userId, newPlan, options?.periodStart ?? now, now, db, planVersion);
@@ -1150,7 +1159,7 @@ export async function syncPlan(
     planExpiresAt: null,
     planBaseline: null,
     planGrantQueue: [],
-    subscriptionSource: updated!.subscriptionSource as "stripe" | "wechat" | "comp" | null,
+    subscriptionSource: updated!.subscriptionSource as SubscriptionSource | null,
     subscriptionCancelAt: updated!.subscriptionCancelAt,
     lastDailyRecovery: updated!.lastDailyRecovery,
     grokTrialRemaining: updated!.grokTrialRemaining,
@@ -1205,17 +1214,49 @@ export function higherPlanStillActive(
  * today: the forge counted burn from a date that had not come yet, the quest
  * cycle never turned over, and drops 2/3 slipped by the stacked days.
  */
-export async function fulfillWechatPlanPurchase(
+/**
+ * A prepaid month (WeChat or PayPal) is over: the source is cleared and the wallet goes to the free plan. The one
+ * way it ends, whether its 30 days ran out (checkBalance) or its payment was returned (a full refund or a dispute:
+ * lib/yume-plan-months.ts endMonthForReturnedPayment). What syncPlan does on the way to free applies to both: the
+ * unused monthly mushies expire with a ledger row ("Unused monthly mushies expired when the plan ended"), saved and
+ * Bonus mushies stay, and a free cycle starts with the free plan's allowance.
+ */
+export async function endPrepaidMonth(userId: string): Promise<CreditWallet> {
+  await db
+    .update(creditWallets)
+    .set({ subscriptionSource: null, updatedAt: new Date() })
+    .where(eq(creditWallets.userId, userId));
+  return syncPlan(userId, "free");
+}
+
+export function fulfillWechatPlanPurchase(
   userId: string,
   plan: PlanId,
   referenceId: string,
   now: Date = new Date(),
 ): Promise<"early_renewal" | "renewal" | "plan_change"> {
+  return fulfillPrepaidPlanPurchase(userId, plan, referenceId, "wechat", now);
+}
+
+/**
+ * The same booking for either prepaid way to pay: a WeChat month, or a PayPal month (lib/yume-plan-months.ts). `source`
+ * is what the caller records on the wallet afterwards (setSubscriptionSource). "The same plan" means the plan the
+ * wallet is on through a prepaid month of either kind, so a WeChat month topped up by PayPal (or the other way
+ * round) keeps its paid days as a top-up by the same way does. A wallet on "wechat" paying by WeChat behaves
+ * exactly as before.
+ */
+export async function fulfillPrepaidPlanPurchase(
+  userId: string,
+  plan: PlanId,
+  referenceId: string,
+  source: PrepaidSource,
+  now: Date = new Date(),
+): Promise<"early_renewal" | "renewal" | "plan_change"> {
   const wallet = await ensureWallet(userId);
-  const isSamePlan = wallet.plan === plan && wallet.subscriptionSource === "wechat";
+  const isSamePlan = wallet.plan === plan && isPrepaidSource(wallet.subscriptionSource);
   if (isSamePlan && wallet.periodEnd > now) {
     await syncPlan(userId, plan, {
-      additive: true, cycleReset: true, source: "wechat", referenceId,
+      additive: true, cycleReset: true, source, referenceId,
       periodStart: now, periodEnd: new Date(wallet.periodEnd.getTime() + WECHAT_MONTH_MS),
     });
     return "early_renewal";
@@ -1230,7 +1271,7 @@ export async function fulfillWechatPlanPurchase(
   // new cycle silently dropped them (and the checkout guard keeps lower tiers
   // closed; this also covers a session opened before that guard).
   await syncPlan(userId, plan, {
-    additive: true, cycleReset: paidCycleActive(wallet, now), periodStart: now, periodEnd, referenceId, source: "wechat",
+    additive: true, cycleReset: paidCycleActive(wallet, now), periodStart: now, periodEnd, referenceId, source,
   });
   return "plan_change";
 }
@@ -1253,7 +1294,7 @@ export async function setPendingPlan(
 }
 
 /** Set how recurring billing is managed for this user. */
-export async function setSubscriptionSource(userId: string, source: "stripe" | "wechat" | "comp" | null): Promise<void> {
+export async function setSubscriptionSource(userId: string, source: SubscriptionSource | null): Promise<void> {
   await db
     .update(creditWallets)
     .set({ subscriptionSource: source, updatedAt: new Date() })
@@ -1364,7 +1405,7 @@ export async function adminSetTimeLimitedPlan(
   // ladder has always preserved it — grantStackingPlanReward never touches
   // wallet.plan at all now). Only untagged users get the 'comp' source label.
   const preservedSource =
-    wallet.subscriptionSource === "stripe" || wallet.subscriptionSource === "wechat"
+    wallet.subscriptionSource === "stripe" || isPrepaidSource(wallet.subscriptionSource)
       ? wallet.subscriptionSource
       : ("comp" as const);
   // Delta-only mint (owner policy 2026-07-19): grant the tier DIFFERENCE, and

@@ -62,6 +62,13 @@ export const isAnyModule = (from: string | undefined): boolean => from === ANY_M
 export const WILDCARD_INPUT_KINDS: ReadonlySet<string> = new Set(["memory", "worker"]);
 
 /**
+ * The card's own AI as an `after` trigger's source: the one that answers the
+ * player when no situation has a narrator of its own. It is not a module and
+ * has no id; `core` is what wires already call the card.
+ */
+export const CARD_AI = "core";
+
+/**
  * The station this module is, or null if it is a plain content module.
  *
  * Plain is the default and the back-compat guarantee: a module with no station

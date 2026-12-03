@@ -5,6 +5,7 @@ import { ensureLocalSession } from "@/edition/local-sign-in";
 import { getEditionInfo } from "@/edition/edition";
 import { HOSTED_ROUTES } from "@/edition/routes";
 import { NotFoundPage } from "@/components/not-found-page";
+import { CelebrationHost } from "@/edition/slots";
 
 export const Route = createFileRoute("/app")({
   beforeLoad: async () => {
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/app")({
   component: () => (
     <AppShell>
       <Outlet />
+      <CelebrationHost />
     </AppShell>
   ),
   notFoundComponent: () => <NotFoundPage />,

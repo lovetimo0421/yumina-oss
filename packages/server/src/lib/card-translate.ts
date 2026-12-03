@@ -26,10 +26,12 @@
  *    recognised; 609 entries' keywords in one call failed -> batches, then filtered (card-translate-keywords.ts);
  *    pin notes listed ordinary words ("off, floor, next") -> only values a rule writes as values.
  */
-import { applyDisplayStrings, checkTsxRewrite, comparedValues, extractDisplayStrings, hasVisibleProse, retargetLang, type DisplayString } from "./card-translate-tsx.js";
+import { applyDisplayStrings, checkTsxRewrite, comparedValues, extractDisplayStrings, hasVisibleProse, retargetExtrasLang, retargetLang, type DisplayString } from "./card-translate-tsx.js";
 import { lostValues, valueNote } from "./card-translate-literals.js";
 import { cleanKeywords, keywordPrompt } from "./card-translate-keywords.js";
 import { CardPatternRunner } from "./card-translate-regex/runner.js";
+import { CUSTOM_HEAD, CUSTOM_TAIL, exactPlaceholders, getAt, setAt, uiDocTexts, uiDocValues } from "./card-translate-uidoc.js";
+import { compileUiDocInto, uiDocOwnedFiles } from "./studio-tools/ui-doc-tools.js";
 
 export const CARD_TRANSLATE_LANGS = ["en", "zh", "es", "ko", "id", "ru"] as const;
 export type CardLang = (typeof CARD_TRANSLATE_LANGS)[number];
@@ -381,16 +383,25 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   const files: Array<[string, string]> = Object.entries(S.rootComponent?.files ?? {}).map(([k, v]: [string, any]) => [k, typeof v === "string" ? v : v?.content ?? ""]);
   const varIds = variables.map((v) => String(v.id));
   const varIdSet = new Set(varIds);
+  // The interface document, when the card has one. Its compiled files are regenerated from it below rather
+  // than translated as code (the next save would compile them again from the untranslated document).
+  const uiDoc: Record<string, any> | null = S.uiDoc && typeof S.uiDoc === "object" && Array.isArray(S.uiDoc.pages) ? S.uiDoc : null;
+  const docCompiles = !!uiDoc && S.rootComponent?.generatedFrom === "uiDoc" && !!S.rootComponent?.files;
+  const docOwned: Set<string> = docCompiles ? uiDocOwnedFiles(S as any) : new Set();
 
   // State values: anything the interface compares, plus string values rules/conditions test against.
   const logic = new Set<string>();
   for (const [, code] of files) for (const v of comparedValues(code)) logic.add(v);
   const walk = (o: any) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === "object") { if (typeof o.value === "string" && o.value.length < 40) logic.add(o.value); Object.values(o).forEach(walk); } };
   walk(rules); walk(entries.map((e) => e.conditions));
+  // What the interface document compares or writes into variables (a button's set value, a choice's value).
+  if (uiDoc) for (const v of uiDocValues(uiDoc)) if (v.length <= 40) logic.add(v);
   // Everything else the code matches literally: lookup-map keys, substring scans, options, JSON keys,
   // and the formats its interface parses (see card-translate-literals.ts).
   const lit = await rx.literals(S);
   for (const v of [...lit.values, ...lit.keys]) if (v.length <= 40) logic.add(v);
+  // Names the interface builds its patterns from: the code keeps reading them, so its rewrite must keep them too.
+  for (const v of lit.built ?? []) if (v.length <= 40) logic.add(v);
   // Values a variable lists that a code regex reads: kept in prose like the rest, but not interface logic.
   const codeMatched = [...lit.values, ...lit.keys, ...lit.listed];
   const state = new Set<string>([...logic, ...[...lit.listed].filter((v) => v.length <= 40)]);
@@ -460,6 +471,17 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   const greetingIsEntry = greetIdx >= 0 && entries[greetIdx].content === settings.greeting;
   if (!greetingIsEntry) put("settings.greeting", settings.greeting, true);
   put("settings.systemPrompt", settings.systemPrompt);
+  // The interface document's player-facing texts (card-translate-uidoc.ts). A text that is also a value the
+  // rules or code compare stays, except a choice's title: its value is pinned to the original when written back.
+  // Tags go once per distinct tag, so the filter chips still group the same cards.
+  const ui = uiDoc ? uiDocTexts(uiDoc) : { leaves: [], custom: [] };
+  const uiTagKeys = new Map<string, string>();
+  const uiKeyOf = (l: { path: Array<string | number>; text: string; tag?: boolean }) => {
+    if (!l.tag) return `ui.${l.path.join(".")}`;
+    if (!uiTagKeys.has(l.text)) uiTagKeys.set(l.text, `ui.tag.${uiTagKeys.size}`);
+    return uiTagKeys.get(l.text)!;
+  };
+  for (const l of ui.leaves) if (l.optionTitle || !state.has(l.text.trim())) put(uiKeyOf(l), l.text, true);
 
   const protectedUnits: Record<string, { text: string; spans: string[]; salt: string }> = {};
   for (const [k, v] of Object.entries(units)) protectedUnits[k] = protect(v, varIdSet);
@@ -536,6 +558,8 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   // means the renderer no longer finds the speaker tag / status panel / portrait id.
   const problemsIn = async (k: string, text: string) => {
     const p = unitProblems(units[k]!, text, src, tgt, keepWords, playerFacing.has(k));
+    // An interface text reads variables by id: {{好感}} must come back byte for byte, not just the same set.
+    if (k.startsWith("ui.") && !p.some((x) => x.startsWith("placeholders")) && exactPlaceholders(units[k]!) !== exactPlaceholders(text)) p.push(`placeholders differ (copy every {{…}} exactly as written)`);
     // What a player reads never carries "silver-green (серебристо-зелёный)": a gloss belongs, at most, in the
     // narrator's instructions about which value to write.
     if (playerFacing.has(k)) for (const g of glosses(units[k]!, text, src, tgt, state).slice(0, 3)) p.push(`glossed: ${JSON.stringify(g.text)} (write only the ${LANG_NAME[tgt]} words, no ${LANG_NAME[src]} and no parentheses)`);
@@ -633,7 +657,8 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
 
   // 4. Interface (TSX)
   const tsxOut: Record<string, string> = {};
-  const tsxTodo = files.filter(([, code]) => hasVisibleProse(code, src));
+  // Files compiled from the interface document are compiled again from the translated document instead.
+  const tsxTodo = files.filter(([name, code]) => !docOwned.has(name) && hasVisibleProse(code, src));
   const tsxRules = `You localize one file of a game's React (TSX) interface from ${LANG_NAME[src]} into ${LANG_NAME[tgt]}. Return the COMPLETE file in one \`\`\`tsx block, nothing else.
 Translate ONLY text a player reads on screen: JSX text, aria-label/title/placeholder text, display strings in label maps and string tables (const STR = { ... }), captions and fallback text. Translate plainly: never leave a ${LANG_NAME[src]} word next to its translation or add a translation in parentheses.
 Never change: code, className / CSS / style values, ids, object keys, import paths, data-* attributes, any string compared with === / !== / switch-case / includes, variable ids (${varIds.join(", ")}), and these state values: ${stateValues.filter((w) => logic.has(w)).join(", ") || "(none)"}. Values of name, id, key, value, type, kind, state or mode fields stay exactly as written even when they are character names (the code looks them up); translate the label shown next to them instead. Keep every line without player-visible text byte-identical. Glossary: ${JSON.stringify(glossary)}`;
@@ -714,6 +739,32 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     tDone++; onProgress?.("interface", tDone, tsxTodo.length);
   });
   report.tsxTranslated = Object.keys(tsxOut);
+  // The document's custom parts are blocks of hand-written TSX: their display strings go through the same string
+  // pass as an interface file's, and are put back only if the code around them is unchanged.
+  const customOut = new Map<string, string>();
+  for (const c of ui.custom) {
+    const wrapped = CUSTOM_HEAD + c.code + CUSTOM_TAIL;
+    if (!hasVisibleProse(wrapped, src)) continue;
+    const where = `custom part ${String(getAt(uiDoc, [...c.path.slice(0, -1), "id"]) ?? c.path.join("."))}`;
+    const items = extractDisplayStrings(wrapped, src, logic);
+    if (!items.length) continue;
+    let last = "";
+    try {
+      const map = await translateStrings(items);
+      const missing = items.filter((i) => !(i.id in map)).length;
+      if (missing > items.length * 0.2) last = `${missing} of ${items.length} texts did not come back`;
+      else {
+        const next = applyDisplayStrings(wrapped, items, map);
+        const problems = checkTsxRewrite(wrapped, next, logic);
+        if (!problems.length && next.startsWith(CUSTOM_HEAD) && next.endsWith(CUSTOM_TAIL)) {
+          customOut.set(c.path.join("."), next.slice(CUSTOM_HEAD.length, next.length - CUSTOM_TAIL.length));
+          report.tsxPartial.push(`uiDoc ${where}`);
+          if (missing) report.warnings.push(`interface ${where}: ${missing} of ${items.length} texts left in ${LANG_NAME[src]}`);
+        } else last = problems[0] ?? "code changed";
+      }
+    } catch (e) { last = (e as Error).message; }
+    if (last) { report.tsxKeptOriginal.push(`uiDoc ${where}`); report.issues.push(`interface ${where} left in ${LANG_NAME[src]} (${last})`); }
+  }
 
   // 5. Assemble
   onProgress?.("checks", 0, 1);
@@ -769,8 +820,45 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     const f = schema.rootComponent.files[file];
     if (typeof f === "string") schema.rootComponent.files[file] = code; else f.content = code;
   }
+  // The interface document: translated texts go back where they came from, then its files are compiled again.
+  if (uiDoc && schema.uiDoc) {
+    let changed = 0;
+    for (const l of ui.leaves) {
+      const k = uiKeyOf(l);
+      const next = out[k];
+      if (typeof next !== "string" || next === l.text) continue;
+      // A text whose {{…}} did not survive stays as written (reported by the final checks below).
+      if (exactPlaceholders(next) !== exactPlaceholders(l.text)) continue;
+      if (l.optionTitle) {
+        // The option wrote its title into the variable; it keeps writing the same value.
+        const option = getAt(schema.uiDoc, l.path.slice(0, -1)) as Record<string, any> | undefined;
+        if (option && (option.value == null || option.value === "")) option.value = l.text;
+      }
+      if (setAt(schema.uiDoc, l.path, next)) changed++;
+    }
+    for (const [path, code] of customOut) if (setAt(schema.uiDoc, path.split(".").map((x) => (/^\d+$/.test(x) ? Number(x) : x)), code)) changed++;
+    if (changed && docCompiles) {
+      try {
+        schema.rootComponent = compileUiDocInto(schema.uiDoc, schema.rootComponent);
+      } catch (e) {
+        report.issues.push(`interface document translated, but its interface could not be compiled again (${(e as Error).message.slice(0, 120)}); the player still sees the ${LANG_NAME[src]} interface`);
+        report.problems.push({ kind: "interface_kept", field: "interface", where: "uiDoc", detail: "" });
+      }
+    }
+  }
+  // The platform helper's own buttons follow the language the card passes it, in every file (a kept-original
+  // file still calls it with the source language).
+  let retargeted = false;
+  for (const [file, f] of Object.entries<any>(schema.rootComponent?.files ?? {})) {
+    const code = typeof f === "string" ? f : f?.content;
+    if (typeof code !== "string") continue;
+    const next = retargetExtrasLang(code, src, tgt);
+    if (next === code) continue;
+    retargeted = true;
+    if (typeof f === "string") schema.rootComponent.files[file] = next; else f.content = next;
+  }
   // The stored precompiled bundle no longer matches the files; the renderer recompiles when the hash differs.
-  if (Object.keys(tsxOut).length && schema.rootComponent?.compiled) delete schema.rootComponent.compiled;
+  if ((Object.keys(tsxOut).length || retargeted) && schema.rootComponent?.compiled) delete schema.rootComponent.compiled;
 
   // Chinese chats write fewer directives; tell the narrator in Chinese (only when the card has state).
   if (tgt === "zh" && variables.length) {
@@ -788,6 +876,8 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     if ((m = k.match(/^entry\.(\d+)\./))) { const i = Number(m[1]); return { field: entries[i]?.role === "greeting" ? "opening" : "entry", where: String(out[`entry.${i}.name`] ?? entries[i]?.name ?? "") }; }
     if ((m = k.match(/^var\.(\d+)\./))) { const i = Number(m[1]); return { field: "variable", where: String(out[`var.${i}.name`] ?? variables[i]?.name ?? variables[i]?.id ?? "") }; }
     if ((m = k.match(/^rule\.(\d+)\./))) { const i = Number(m[1]); return { field: "behavior", where: String(out[`rule.${i}.name`] ?? rules[i]?.name ?? "") }; }
+    if ((m = k.match(/^ui\.pages\.(\d+)\./))) return { field: "interface", where: String(uiDoc?.pages?.[Number(m[1])]?.name ?? "uiDoc") };
+    if (k.startsWith("ui.")) return { field: "interface", where: "uiDoc" };
     return { field: "entry", where: k };
   };
   for (const k of keys) {

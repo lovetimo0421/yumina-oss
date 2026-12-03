@@ -22,7 +22,6 @@ import { useEditorStore } from "@/stores/editor";
 import { describeUiDocOps, type PartLookup } from "./ui-doc-op-labels";
 import { audioTypeLabel, describeSchemaChanges, fieldLabel, toolLabel, type EntityNameLookup } from "./change-labels";
 import type { ToolCall } from "../lib/types";
-import { toneText, toolKind } from "../lib/kind-tone";
 import { cn } from "@/lib/utils";
 import type { Reaction } from "@yumina/engine";
 import { whenLabel } from "../lib/reaction-summary";
@@ -47,7 +46,6 @@ export function EntityPreview({ toolCall, applied = false }: { toolCall: ToolCal
   // thing by its name, not by a uuid. Read before any early return (hook order).
   const knownName = useEditorStore((s) => entityNameById(s.worldDraft, args.id));
   // An edit by id carries no role; the draft knows whether the entry is an opening.
-  const knownRole = useEditorStore((s) => s.worldDraft.entries?.find((e) => e.id === args.id)?.role);
   // Interface edits name parts by id; the card names them as the layers list does.
   const uiDoc = useEditorStore((s) => s.worldDraft.uiDoc);
   const partLookup: PartLookup = (id) => {
@@ -63,7 +61,7 @@ export function EntityPreview({ toolCall, applied = false }: { toolCall: ToolCal
     return (
       // Usually the assistant tries the same step again and it lands; a
       // red line that outlived the retry read as "the card is broken".
-      <div className="text-[10px] text-amber-300/70">
+      <div className="text-[12.5px] text-[var(--studio-ink-3)]">
         {t("studio.entity.invalidArgs", { name: toolLabel(name, t as unknown as Translate) })}
       </div>
     );
@@ -79,56 +77,56 @@ export function EntityPreview({ toolCall, applied = false }: { toolCall: ToolCal
   const isCode = name.includes("component") || name.includes("renderer") || name.includes("tsx") || name === "write_custom_ui";
 
   return (
-    // A quiet row: the kind's colour stays on its icon, not round the whole
-    // row (a stack of teal and red frames was the loudest thing in the chat).
-    <div className="rounded-lg bg-white/[0.035]">
-      <div className="flex items-start gap-2 px-2.5 py-1.5">
-        <div className="shrink-0 mt-0.5">
-          <info.icon className={cn("h-3.5 w-3.5", toneText(toolKind(name, { role: knownRole, ...args })))} />
+    // A quiet row, all ink: what it did, to what. (A stack of teal and red
+    // frames, then of coloured icons and verbs, was the loudest thing in the chat.)
+    <div className="rounded-xl bg-white/[0.045]">
+      <div className="flex items-start gap-2.5 px-3 py-2">
+        <div className="mt-[3px] shrink-0">
+          <info.icon className="h-3.5 w-3.5 text-[var(--studio-ink-3)]" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-baseline gap-1.5">
             {variant && (
-              <span className="shrink-0 rounded border border-border px-1 py-px text-[9px] font-semibold uppercase text-muted-foreground">
+              <span className="shrink-0 rounded-md bg-white/[0.07] px-1.5 py-px text-[12px] font-medium text-[var(--studio-ink-2)]">
                 {variant}
               </span>
             )}
-            <span className={`shrink-0 whitespace-nowrap text-[10px] font-semibold ${info.verbColor}`}>
+            <span className={cn("shrink-0 whitespace-nowrap text-[12.5px]", info.verbColor === "text-red-400" ? "text-[#e58a84]" : "text-[var(--studio-ink-3)]")}>
               {t(info.verb as any)}
             </span>
-            <span className="text-xs font-medium text-foreground truncate">
+            <span className="truncate text-[13.5px] font-medium text-[var(--studio-ink)]">
               {(args.name as string) || knownName || (info.category === name ? toolLabel(name, t as unknown as Translate) : t(info.category as any))}
             </span>
             {info.badge?.(args, t) && (
-              <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+              <span className="shrink-0 rounded-md bg-white/[0.07] px-1.5 py-px text-[12px] text-[var(--studio-ink-2)]">
                 {info.badge(args, t)}
               </span>
             )}
           </div>
           {/* Detail line (for creates) */}
           {info.detail && !diff && (
-            <div className="text-[10px] text-muted-foreground/70 truncate mt-0.5">
+            <div className="mt-0.5 truncate text-[12.5px] text-[var(--studio-ink-3)]">
               {info.detail(args, t, { part: partLookup, entity: entityLookup })}
             </div>
           )}
           {/* Diff lines (for updates/deletes) */}
           {diff && diff.length > 0 && (
-            <div className="mt-1 space-y-0.5">
+            <div className="mt-1 space-y-1">
               {diff.map((d, i) => (
-                <div key={i} className="text-[10px] flex items-start gap-1">
-                  <span className="text-muted-foreground/50 shrink-0 w-16 truncate">{d.label}:</span>
+                <div key={i} className="flex items-start gap-1.5 text-[12.5px]">
+                  <span className="w-[4.5rem] shrink-0 truncate text-[var(--studio-ink-4)]">{d.label}</span>
                   {d.type === "changed" && (
                     <span className="truncate">
-                      <span className="text-red-400/70 line-through">{d.before}</span>
-                      <span className="text-muted-foreground/40 mx-1">&rarr;</span>
-                      <span className="text-emerald-400/80">{d.after}</span>
+                      <span className="text-[#e58a84]/80 line-through">{d.before}</span>
+                      <span className="mx-1 text-[var(--studio-ink-4)]">&rarr;</span>
+                      <span className="text-[#8fd1a6]">{d.after}</span>
                     </span>
                   )}
                   {d.type === "added" && (
-                    <span className="text-emerald-400/80 truncate">+ {d.after}</span>
+                    <span className="truncate text-[#8fd1a6]">+ {d.after}</span>
                   )}
                   {d.type === "removed" && (
-                    <span className="text-red-400/70 line-through truncate">{d.before}</span>
+                    <span className="truncate text-[#e58a84]/80 line-through">{d.before}</span>
                   )}
                 </div>
               ))}
@@ -139,7 +137,8 @@ export function EntityPreview({ toolCall, applied = false }: { toolCall: ToolCal
         {fullContent && (
           <button
             onClick={() => setExpanded(!expanded)}
-            className="shrink-0 mt-0.5 text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+            className="-mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--studio-ink-3)] transition-colors hover:bg-white/[0.07] hover:text-[var(--studio-ink)]"
+            aria-expanded={expanded}
             title={expanded ? t("studio.entity.collapse") : t("studio.entity.viewFull")}
           >
             {expanded
@@ -152,13 +151,13 @@ export function EntityPreview({ toolCall, applied = false }: { toolCall: ToolCal
 
       {/* Expanded full content */}
       {expanded && fullContent && (
-        <div className="border-t border-white/[0.05] px-2.5 py-2">
+        <div className="border-t border-white/[0.05] px-3 py-2.5">
           {isCode ? (
-            <pre className="text-[10px] text-muted-foreground whitespace-pre-wrap break-words max-h-64 overflow-y-auto font-mono leading-relaxed">
+            <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-[var(--studio-ink-2)] [scrollbar-width:thin]">
               {fullContent}
             </pre>
           ) : (
-            <p className="text-[10px] text-muted-foreground whitespace-pre-wrap break-words max-h-64 overflow-y-auto leading-relaxed">
+            <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--studio-ink-2)] [scrollbar-width:thin]">
               {fullContent}
             </p>
           )}

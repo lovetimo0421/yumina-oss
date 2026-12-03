@@ -1,6 +1,7 @@
+import { requestAppInstall, useAppInstall } from "@/stores/app-install";
 import { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
-import { Compass, UserCircle, Plus, Library, ChevronRight, X, Clock3, Shield, LayoutList, MessageSquare, Download, RotateCw } from "lucide-react";
+import { Compass, UserCircle, Plus, Library, ChevronRight, X, Clock3, Shield, LayoutList, MessageSquare, Download, RotateCw, Maximize } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SidebarNavItem } from "./sidebar-nav-item";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
@@ -14,16 +15,14 @@ import { MushroomIcon } from "@/lib/plan-theme";
 import { floorMushies } from "@/lib/format-mushies";
 import { useLibrarySearchStore } from "@/stores/library-search";
 import { isIOS } from "@/hooks/use-touch-device";
+import { AppInstallGuide } from "./app-install-guide";
 import { feedback } from "@/lib/feedback";
 import { isDiscoverAddress } from "@/lib/discover-genre";
 import { LogoWitchHat, SidebarPumpkinPatch } from "@/components/halloween-decor";
+import { LogoTurkey, SidebarHarvest } from "@/components/thanksgiving-decor";
 import { useTranslation } from "react-i18next";
-
-interface BeforeInstallPromptEvent extends Event {
-  readonly platforms: string[];
-  readonly userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
-  prompt(): Promise<void>;
-}
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { getAvatarInitials } from "@/lib/avatar-initials";
 
 /** What has to be on for a nav item to exist (resolved per edition below); null = always. */
 type NavGate = "hub" | "community" | "profile";
@@ -65,24 +64,31 @@ export function Sidebar() {
   const visibleNavItems = navItems.filter((item) => item.gate === null || navGates[item.gate]);
   const requestLibraryDefaultView = useLibrarySearchStore((s) => s.requestDefaultView);
   const isAdmin = profile?.role === "admin";
-  const showsYuminaBrandMark =
-    !isAuthenticated ||
-    !profile?.image ||
-    profile.name.trim().toLowerCase() === "yumina" ||
-    /(?:^|\/)logo\.png(?:[?#]|$)/i.test(profile.image);
   const { t, i18n } = useTranslation();
   const compactBalance = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, {
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(floorMushies(balance));
   const [brokenRecentThumbs, setBrokenRecentThumbs] = useState<string[]>([]);
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const installReturnFocus = useRef<HTMLElement | null>(null);
+  const installed = useAppInstall((state) => state.installed);
   const mobileNavDrawerRef = useRef<HTMLElement>(null);
   const mobileNavCloseButtonRef = useRef<HTMLButtonElement>(null);
   const mobileNavReturnFocusRef = useRef<HTMLElement | null>(null);
   const mobileNavShouldRestoreFocusRef = useRef(true);
   const wasMobileNavOpenRef = useRef(false);
   const isPlayPage = location.pathname.startsWith("/app/chat/") || location.pathname.startsWith("/app/preview/");
+  // The play page offers its full-screen switch a moment after it mounts (chat-view.tsx); a read-only or embedded
+  // game offers none, and then there is no button.
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  useEffect(() => {
+    if (!isPlayPage) { setCanFullscreen(false); return; }
+    const look = () => setCanFullscreen(typeof (window as unknown as { __yuminaToggleImmersive?: unknown }).__yuminaToggleImmersive === "function");
+    look();
+    const again = window.setInterval(look, 1000);
+    return () => window.clearInterval(again);
+  }, [isPlayPage, location.pathname]);
   const isStandalone =
     typeof window !== "undefined" &&
     (window.matchMedia("(display-mode: standalone)").matches ||
@@ -193,25 +199,6 @@ export function Sidebar() {
   }, [mobileNavOpen, closeMobileNav]);
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setInstallPrompt(null);
-      feedback.notice(t("installApp.installed"));
-    };
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-    window.addEventListener("appinstalled", handleAppInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", handleAppInstalled);
-    };
-  }, [t]);
-
-  useEffect(() => {
     closeMobileNav();
   }, [location.pathname, location.searchStr, closeMobileNav]);
 
@@ -249,29 +236,17 @@ export function Sidebar() {
   }, [mobileNavOpen]);
 
   const handleInstallApp = async () => {
-    // The nav item hides itself once isStandalone is true (nothing left to
-    // guide the user toward), so this is just a safety no-op.
     if (isStandalone) return;
+    installReturnFocus.current = mobileNavReturnFocusRef.current;
+    const manual = isIOS() || !useAppInstall.getState().prompt;
+    if (manual) mobileNavShouldRestoreFocusRef.current = false;
+    closeMobileNav();
 
-    if (installPrompt) {
-      const prompt = installPrompt;
-      setInstallPrompt(null);
-      await prompt.prompt();
-      const choice = await prompt.userChoice;
-      if (choice.outcome === "accepted") {
-        feedback.notice(t("installApp.installed"));
-      }
-      // Declining the browser's own prompt is confirmation enough — the
-      // dialog closing is the visible result.
-      return;
-    }
-
-    // No native prompt available (iOS/Safari, unsupported browsers) — this
-    // is how-to instruction, not a quick confirmation, so it stays until closed.
-    feedback.persistent(
-      isIOS() ? t("installApp.iosInstructions") : t("installApp.browserInstructions"),
-      { label: t("action.close"), onClick: () => {} },
-    );
+    // iPhone installation happens in the share sheet, including when previewing
+    // an iPhone UA in a desktop browser that advertises its own install prompt.
+    const outcome = manual ? "manual" : await requestAppInstall();
+    if (outcome === "accepted") feedback.notice(t("installApp.installed"));
+    if (outcome === "manual") setInstallGuideOpen(true);
   };
 
   const handleRefreshPage = () => {
@@ -296,6 +271,7 @@ export function Sidebar() {
                 <span className="sidebar-logo-mark__glow" aria-hidden />
                 <img src="/logo.png" alt="" />
                 <LogoWitchHat />
+                <LogoTurkey />
               </div>
               <span
                 aria-hidden="true"
@@ -356,6 +332,7 @@ export function Sidebar() {
               );
             })}
 
+
             {isAdmin && features.admin && (
               <SidebarNavItem
                 to={HOSTED_ROUTES.admin}
@@ -364,8 +341,15 @@ export function Sidebar() {
                 isActive={location.pathname.startsWith("/app/admin")}
               />
             )}
+            {/* On a game, out of full screen: the way back in, always in the same place. A click, so the browser lets
+                it go truly full screen (a key press like Esc is not allowed to). */}
+            {canFullscreen && (
+              <SidebarNavItem label={t("nav.fullscreen")} icon={Maximize} isActive={false}
+                onClick={() => (window as unknown as { __yuminaToggleImmersive?: () => void }).__yuminaToggleImmersive?.()} />
+            )}
           </nav>
           <SidebarPumpkinPatch />
+          <SidebarHarvest />
         </aside>
       </div>
 
@@ -395,34 +379,45 @@ export function Sidebar() {
             role="dialog"
           >
             <div className="mobile-nav-drawer__header">
-              <div className="mobile-nav-drawer__identity">
-                {showsYuminaBrandMark ? (
-                  <img
-                    src={isAuthenticated && profile?.image ? profile.image : "/logo.png"}
-                    alt="Yumina"
-                    className="mobile-nav-drawer__brand-logo"
-                  />
-                ) : (
-                  <div className="mobile-nav-drawer__avatar">
-                    <img src={profile!.image!} alt="" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="mobile-nav-drawer__identity-name">
-                    {isAuthenticated ? profile?.name ?? t("nav.profile") : t("mobile.menu")}
-                  </p>
-                  {isAuthenticated && features.billing ? (
-                    <p className="mobile-nav-drawer__identity-meta">
-                      <span className="truncate">{plan ? t(`planName.${plan}` as never) : t("planName.free")}</span>
-                      <span aria-hidden="true">·</span>
-                      <MushroomIcon className="h-3 w-3 text-gold/70" />
-                      <span className="tabular-nums">{compactBalance}</span>
-                    </p>
-                  ) : (
+              {isAuthenticated ? (
+                // You: your own face (picture or initials, as in the bar) and your name. (Testing adds the level here.)
+                // The whole block opens your profile; the list below keeps its Profile row as well.
+                <button
+                  type="button"
+                  className="mobile-nav-drawer__identity mobile-nav-drawer__identity--you"
+                  onClick={() => {
+                    mobileNavShouldRestoreFocusRef.current = false;
+                    closeMobileNav();
+                    router.navigate({ to: showsProfile ? "/app/profile" : "/app/settings" });
+                  }}
+                >
+                  <Avatar className="mobile-nav-drawer__face">
+                    <AvatarImage src={profile?.image ?? undefined} />
+                    <AvatarFallback className="bg-primary/20 text-sm font-bold text-primary">
+                      {getAvatarInitials(profile?.name ?? "")}
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="mobile-nav-drawer__identity-copy">
+                    <span className="mobile-nav-drawer__identity-name">{profile?.name ?? t("nav.profile")}</span>
+                    {features.billing && (
+                      <span className="mobile-nav-drawer__identity-meta">
+                        <span className="truncate">{plan ? t(`planName.${plan}` as never) : t("planName.free")}</span>
+                        <span aria-hidden="true">·</span>
+                        <MushroomIcon className="h-3 w-3 text-gold/70" />
+                        <span className="tabular-nums">{compactBalance}</span>
+                      </span>
+                    )}
+                  </span>
+                </button>
+              ) : (
+                <div className="mobile-nav-drawer__identity">
+                  <img src="/logo.png" alt="Yumina" className="mobile-nav-drawer__brand-logo" />
+                  <div className="min-w-0">
+                    <p className="mobile-nav-drawer__identity-name">{t("mobile.menu")}</p>
                     <p className="mobile-nav-drawer__identity-meta">Yumina</p>
-                  )}
+                  </div>
                 </div>
-              </div>
+              )}
               <button
                 ref={mobileNavCloseButtonRef}
                 type="button"
@@ -447,22 +442,6 @@ export function Sidebar() {
                 closeMobileNav();
               }}
             >
-              <button
-                type="button"
-                onClick={() => router.navigate({ to: "/app/worlds/create" })}
-                className={cn(
-                  "mobile-nav-drawer__item mobile-nav-drawer__item--create",
-                  location.pathname.startsWith("/app/worlds/create") && "mobile-nav-drawer__item--active"
-                )}
-              >
-                <span className="mobile-nav-drawer__item-icon">
-                  <Plus className="h-4.5 w-4.5" />
-                </span>
-                <span className="mobile-nav-drawer__item-copy">
-                  <span className="mobile-nav-drawer__item-label">{t("nav.create")}</span>
-                </span>
-                <ChevronRight className="mobile-nav-drawer__item-arrow" />
-              </button>
 
               {features.hub && (
               <button
@@ -483,7 +462,7 @@ export function Sidebar() {
               </button>
               )}
 
-              {features.community && (
+                            {features.community && (
               <button
                 type="button"
                 onClick={() => router.navigate({ to: HOSTED_ROUTES.community })}
@@ -519,7 +498,7 @@ export function Sidebar() {
                 <ChevronRight className="mobile-nav-drawer__item-arrow" />
               </button>
 
-
+              {/* Profile stays a row for everyone: the head opens it too, but people look for it here (owner, 11/28). */}
               {showsProfile && (
               <button
                 type="button"
@@ -650,6 +629,20 @@ export function Sidebar() {
 
             </div>
 
+            {/* The one thing to do here, apart from the places to go. */}
+            <button
+              type="button"
+              className="mobile-nav-drawer__create"
+              onClick={() => {
+                mobileNavShouldRestoreFocusRef.current = false;
+                closeMobileNav();
+                router.navigate({ to: "/app/worlds/create" });
+              }}
+            >
+              <Plus className="h-5 w-5" />
+              <span>{t("nav.create")}</span>
+            </button>
+
             <div className="mobile-nav-drawer__utilities">
               <button
                 type="button"
@@ -662,7 +655,7 @@ export function Sidebar() {
                 <LayoutList className="h-4 w-4" />
                 <span>{t("mobile.manageSessions")}</span>
               </button>
-              {!isStandalone && (
+              {!isStandalone && !installed && (
                 <button type="button" onClick={handleInstallApp} className="mobile-nav-drawer__utility">
                   <Download className="h-4 w-4" />
                   <span>{t("nav.installApp")}</span>
@@ -675,6 +668,17 @@ export function Sidebar() {
             </div>
           </aside>
         </>
+      )}
+      {installGuideOpen && !installed && (
+        <AppInstallGuide
+          onClose={() => setInstallGuideOpen(false)}
+          restoreFocus={() => {
+            const target = installReturnFocus.current;
+            if (target?.isConnected && target.getClientRects().length) target.focus({ preventScroll: true });
+            else Array.from(document.querySelectorAll<HTMLElement>("[data-mobile-nav-trigger]"))
+              .find(button => button.getClientRects().length)?.focus({ preventScroll: true });
+          }}
+        />
       )}
     </>
   );

@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Search,
   ShieldCheck,
+  Settings,
   Users,
 } from "lucide-react";
 import {
@@ -16,6 +17,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+
+const toolbarButtonClass = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.035] text-muted-foreground transition-all hover:-translate-y-px hover:bg-gold/[0.10] hover:text-action-primary-hover";
 
 interface GalleryAction {
   label: string;
@@ -27,6 +30,8 @@ interface GalleryAction {
 interface FullscreenFloatingControlsProps {
   backLabel?: string;
   moreLabel: string;
+  settingsLabel?: string;
+  onSettings?: () => void;
   modelLabel: string;
   gallery?: GalleryAction;
   memoryLabel?: string;
@@ -57,6 +62,8 @@ export function shouldPauseFloatingBarAutoHide(pointerOverBar: boolean, menuOpen
 export function FullscreenFloatingControls({
   backLabel,
   moreLabel,
+  settingsLabel,
+  onSettings,
   modelLabel,
   gallery,
   memoryLabel,
@@ -83,7 +90,7 @@ export function FullscreenFloatingControls({
         <button
           onPointerDown={onInteractionStart}
           onClick={onBack}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.035] text-muted-foreground transition-all hover:-translate-y-px hover:bg-gold/[0.10] hover:text-action-primary-hover"
+          className={toolbarButtonClass}
           title={backLabel}
           aria-label={backLabel}
         >
@@ -92,11 +99,23 @@ export function FullscreenFloatingControls({
       )}
       {(showActions || (sceneVideoLabel && onSceneVideo)) && (
         <>
+          {settingsLabel && onSettings && (
+            <button
+              type="button"
+              onPointerDown={onInteractionStart}
+              onClick={onSettings}
+              className={toolbarButtonClass}
+              title={settingsLabel}
+              aria-label={settingsLabel}
+            >
+              <Settings className="h-[18px] w-[18px]" />
+            </button>
+          )}
           <DropdownMenu onOpenChange={onMenuOpenChange}>
             <DropdownMenuTrigger asChild>
               <button
                 onPointerDown={onInteractionStart}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.035] text-muted-foreground transition-all hover:-translate-y-px hover:bg-gold/[0.10] hover:text-action-primary-hover data-[state=open]:bg-gold/[0.12] data-[state=open]:text-action-primary-hover"
+                className={`${toolbarButtonClass} data-[state=open]:bg-gold/[0.12] data-[state=open]:text-action-primary-hover`}
                 title={moreLabel}
                 aria-label={moreLabel}
               >

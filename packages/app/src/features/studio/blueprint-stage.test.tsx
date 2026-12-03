@@ -6,9 +6,10 @@ import React, { act, useEffect, useSyncExternalStore } from "react";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
 
-test("the real stage keeps one mounted canvas and assistant across docked tools, overlays and frontend visits", async () => {
+for (const compact of [false, true]) test(`the ${compact ? "phone" : "desktop"} stage keeps its canvas and assistant across tools and full editors`, async () => {
   const dom = new JSDOM("<div id='root'></div>", { url: "http://localhost/app/studio/card" });
-  let workspaceWidth = 780;
+  let workspaceWidth = compact ? 375 : 780;
+  Object.defineProperty(dom.window, "innerWidth", { value: compact ? 375 : 1280, configurable: true });
   const observers = new Set<() => void>();
   // Dockview reads the entries it is handed; the stage only re-measures.
   class ResizeObserverStub {
@@ -40,7 +41,7 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
     { getState: () => state, subscribe: () => () => {} });
   }
   let canvasMounts = 0, aiMounts = 0, playtestMounts = 0;
-  let canvasProps!: { onDrillPanel: (id: string, how?: { focus?: boolean }) => void; active: boolean };
+  let canvasProps!: { onDrillPanel: (id: string, how?: { focus?: boolean }) => void; active: boolean; canPinList?: boolean; listDocked?: boolean };
   function Canvas(props: typeof canvasProps) {
     canvasProps = props;
     useEffect(() => { canvasMounts++; }, []);
@@ -88,6 +89,7 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
       ),
     },
     "./panels/code-view-panel": { setPendingCodeJump: () => {} }, "./stage-tree": { StageTree: () => null },
+    "./stage-preview": { StagePreview: () => <div data-stage-preview /> },
     // Where the assistant is working is drawn by its own layer and tested on its own.
     "./ai-presence": { AiPresenceLayer: () => null },
     "./lib/agent-presence": { useAgentPresence: () => {} },
@@ -95,7 +97,7 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
   const require = createRequire(import.meta.url);
   const source = readFileSync(new URL("./blueprint-stage.tsx", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-  const module = { exports: {} as { BlueprintStage: React.ComponentType<{ renderReviewPanel: () => { title: string; node: React.ReactNode } }> } };
+  const module = { exports: {} as { BlueprintStage: React.ComponentType<{ compact?: boolean; renderReviewPanel: () => { title: string; node: React.ReactNode } }> } };
   new Function("require", "module", "exports", compiled)((id: string) => mocks[id] ?? require(id), module, module.exports);
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(dom.window.document.getElementById("root")!);
@@ -106,16 +108,21 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
   // playtest's alone. What is clicked on the board opens on the board.
   const dockTabs = () => [...dom.window.document.querySelectorAll(".dv-tab")].map(tab => tab.textContent?.trim());
   const parked = (el: Element | null) => !!el?.closest("[data-dock-parking]");
-  // The toolbar button is there only while the assistant is away; open, it
-  // is closed from its own heading (the toggle the stage hands the store).
-  const aiToggle = () => dom.window.document.querySelector('button[aria-pressed][title="studio.panels.aiAssistant"]')!;
-  const closeAi = async () => {
-    assert.equal(dom.window.document.querySelector('button[aria-pressed][title="studio.panels.aiAssistant"]'), null, "no toolbar button beside an open assistant");
+  // The assistant's one switch is the shell's top bar, which calls the
+  // toggle the stage hands the store; the board's row has no button of its own.
+  const aiToggle = async () => {
+    assert.equal(dom.window.document.querySelector('button[title="studio.panels.aiAssistant"]'), null, "no second assistant button on the board");
     await act(async () => studio.stageAssistant!.toggle());
   };
+  const closeAi = aiToggle;
   try {
-    await act(async () => root.render(<module.exports.BlueprintStage renderReviewPanel={() => ({ title: "Review", node: null })} />));
+    await act(async () => root.render(<module.exports.BlueprintStage compact={compact} renderReviewPanel={() => ({ title: "Review", node: null })} />));
     const canvas = dom.window.document.querySelector("[data-canvas-sentinel]");
+    if (compact) {
+      assert.ok(!dockTabs().includes("studio.panels.aiAssistant"), "phone arrival leaves the width for the canvas");
+      await aiToggle();
+      assert.ok(dockTabs().includes("studio.panels.aiAssistant"), "AI remains available from the phone canvas");
+    }
     // The assistant starts open for editable cards, in its own docked tab.
     const ai = dom.window.document.querySelector("[data-ai-composer]");
     assert.ok(dockTabs().includes("studio.panels.aiAssistant"));
@@ -127,7 +134,7 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
     assert.equal(dom.window.document.querySelector("[data-ai-composer]"), ai, "and keeps it mounted, draft and all");
     assert.equal(parked(ai), true);
 
-    await click(aiToggle());
+    await aiToggle();
     assert.ok(dockTabs().includes("studio.panels.aiAssistant"), "its button brings it back");
     // The entry must stay in the canvas's stacking context, with AI usable.
     await act(async () => canvasProps.onDrillPanel("modules", { focus: true }));
@@ -177,18 +184,59 @@ test("the real stage keeps one mounted canvas and assistant across docked tools,
     await act(async () => { stepped = !dom.window.dispatchEvent(new dom.window.Event("yumina:studio-back", { cancelable: true })); });
     assert.equal(stepped, true, "the player view claims the back step");
     assert.equal(dom.window.document.querySelector("[data-frontend-page]"), null, "the corner control leaves the player view");
-    assert.ok(dom.window.document.querySelector('[data-onboarding="editors"]'), "and the frame comes back with it");
+    // On a wide screen the board has no row of its own (its tools float on it); a phone keeps the row.
+    assert.equal(!!dom.window.document.querySelector('[data-onboarding="editors"]'), compact);
     assert.ok(dockTabs().includes("studio.panels.aiAssistant"), "coming back to the board never puts the assistant away");
 
+    // 清单 (AERO): the finder's outline, pinned. Off until pinned; then the
+    // same tree docks beside the board and the board is told, so its 🔍
+    // steps aside. Unpinned from the sheet's own close.
+    const listDock = require("./lib/list-dock").useListDockStore as typeof import("./lib/list-dock").useListDockStore;
+    if (!compact) {
+      assert.equal(canvasProps.canPinList, true, "the finder offers the pin");
+      assert.equal(canvasProps.listDocked, false);
+      assert.equal(dockTabs().includes("studio.listDock.title"), false);
+      await act(async () => listDock.getState().setPinned(true));
+      assert.ok(dockTabs().includes("studio.listDock.title"), "pinned, the list docks");
+      assert.ok(dockTabs().includes("studio.panels.aiAssistant"), "without putting the assistant away");
+      assert.equal(canvasProps.listDocked, true, "and the board knows its finder is docked");
+      assert.ok(dom.window.document.querySelector("[data-list-dock]"));
+      assert.equal(localStorage.getItem("yumina-list-dock"), "pinned", "remembered");
+      await act(async () => listDock.getState().setPinned(false));
+      assert.equal(dockTabs().includes("studio.listDock.title"), false, "unpinned, it goes back into the finder");
+      assert.equal(canvasProps.listDocked, false);
+    } else {
+      assert.equal(canvasProps.canPinList, false, "a phone keeps the finder as it is");
+    }
+
     await act(async () => { studio.mode = "playtest"; emit(); });
-    // A playtest is the player's screen across the whole frame, over the
-    // board (which stays mounted underneath), not a docked tab beside it.
-    assert.equal(dockTabs().includes("studio.panels.playtest"), false, "a playtest is not a docked tab");
+    if (compact) {
+      // On a phone-sized canvas a playtest is the whole frame, over the
+      // board (which stays mounted underneath).
+      assert.equal(dockTabs().includes("studio.panels.playtest"), false, "a phone playtest is not a docked sheet");
+      assert.equal(companion().dataset.studioCompanion, "playtest");
+      assert.match(companion().className, /absolute inset-0/, "it covers the frame");
+    } else {
+      // In the centre, under the Player interface tab; the assistant's column is not its place.
+      assert.equal(dockTabs().includes("studio.panels.playtest"), false, "the playtest is not a sheet in the side column");
+      assert.equal(companion().dataset.studioCompanionLayout, "closed", "nothing covers the frame");
+      assert.equal(dom.window.document.querySelector("[data-stage-preview]"), null, "no preview stands over the assistant");
+      const playing = () => dom.window.document.querySelector<HTMLElement>("[data-stage-playtest]")!;
+      assert.equal(playing().dataset.stagePlaytest, "aside", "on the board's tab the test runs out of sight");
+      assert.equal(canvasProps.active, true, "and the board is live");
+      await act(async () => studio.setStagePage("frontend"));
+      assert.equal(playing().dataset.stagePlaytest, "shown", "on the Player interface tab it takes the centre");
+      assert.equal(canvasProps.active, false, "the board is covered");
+      // Finding something on the board goes back to the board and never ends the test.
+      let handled = false;
+      await act(async () => { handled = !window.dispatchEvent(new CustomEvent("yumina:studio-locate", { detail: { objId: "var:hp" }, cancelable: true })); });
+      assert.equal(handled, true, "the stage answers a locate");
+      assert.equal(studio.mode, "playtest", "and the test runs on");
+      assert.equal(canvasProps.active, true, "the board is back");
+    }
     assert.ok(dom.window.document.querySelector("[data-playtest]"));
-    assert.equal(companion().dataset.studioCompanion, "playtest");
-    assert.match(companion().className, /absolute inset-0/, "it covers the frame");
     await resize(1280);
-    assert.equal(playtestMounts, 1, "resizing must not restart a playtest");
+    assert.equal(playtestMounts, 1, "resizing, maximizing or locating must not restart a playtest");
     assert.equal(canvasMounts, 1);
     assert.equal(aiMounts, 1);
     assert.equal(dom.window.document.querySelector("[data-canvas-sentinel]"), canvas);

@@ -119,6 +119,8 @@ export interface StudioJobProposal {
   mushies: number | null;
   /** Likely spread around the estimate (older proposals have none). */
   mushiesRange?: [number, number];
+  /** The creator's first light live character: free. */
+  firstFree?: boolean;
   byKey: boolean;
   /** Set once the creator pressed Start. */
   started?: boolean;

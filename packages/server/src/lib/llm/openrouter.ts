@@ -7,7 +7,11 @@ import { parseClaudeVersion } from "./anthropic-thinking.js";
 import { normalizeProviderCostUsd } from "../provider-cost.js";
 import { MODEL_THINKING } from "@yumina/shared";
 
-const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
+// Local development only: point the official provider at a stand-in (a scripted
+// mock for end-to-end tests). Never read in production.
+const OPENROUTER_BASE = process.env.NODE_ENV !== "production" && process.env.YUMINA_DEV_OPENROUTER_BASE
+  ? process.env.YUMINA_DEV_OPENROUTER_BASE.replace(/\/+$/, "")
+  : "https://openrouter.ai/api/v1";
 
 // A daily-cap rejection applies to the credential, not one player or provider
 // instance. Briefly reuse that observation across turns instead of making every

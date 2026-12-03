@@ -154,3 +154,21 @@ test("the database lookup returns only my library and this card's files", async 
   const said = parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
   assert.ok(!said.includes("secret.png") && !said.includes("their-bg.webp"), "another creator's file names stay hidden");
 });
+
+test("only the newest pictures stay attached; older ones become text in whole batches", () => {
+  const shot = (n: number): ChatMessage => assetViewTurn([
+    { type: "text", text: `shot ${n}` }, { type: "image_url", image_url: { url: `https://x/${n}.png` } },
+  ]);
+  const creator: ChatMessage = { role: "user", content: [{ type: "text", text: "mine" }, { type: "image_url", image_url: { url: "https://x/mine.png" } }] };
+  const pictures = (list: ChatMessage[]) => list.flatMap((m) => Array.isArray(m.content) ? m.content : [])
+    .filter((p) => p.type === "image_url").map((p) => (p as { image_url: { url: string } }).image_url.url);
+
+  const ten = [creator, ...Array.from({ length: 10 }, (_, i) => shot(i))];
+  assert.equal(vision.detachOldViews(ten), ten, "two over the limit is less than a batch: nothing changes");
+
+  const thirteen = [creator, ...Array.from({ length: 13 }, (_, i) => shot(i))];
+  const kept = vision.detachOldViews(thirteen);
+  assert.deepEqual(pictures(kept), ["https://x/mine.png", ...Array.from({ length: 9 }, (_, i) => `https://x/${i + 4}.png`)]);
+  assert.ok(isHarnessTurn(kept[1]!), "a detached turn is still the loop's own picture turn");
+  assert.match(JSON.stringify(kept[1]!.content), /shot 0.*no longer attached/);
+});

@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "遊玩設定",
+    "shared": "共用面板",
+    "custom": "自訂頁面",
+    "page": "設定頁面",
+    "create": "建立設定頁面",
+    "preview": "預覽頁面",
+    "hint": "請在試玩中體驗實際控制項。"
+  },
   "twoTapConfirm": "再點一次確認",
   "shell": {
     "namePlaceholder": "給這張卡起個名字",
     "moreActions": "更多操作",
     "importBundle": "匯入資源包",
     "exportBundle": "匯出資源包",
+    "exportCard": "匯出卡片",
     "enterStudio": "畫布",
     "save": "儲存",
     "saveTooltip": "儲存 (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "儲存中…",
     "offline": "離線",
     "offlineTitle": "改動先存在本機，連網後會自動儲存",
-    "autosaveTitle": "改動會自動儲存"
+    "autosaveTitle": "改動會自動儲存",
+    "listSwitch": "列表",
+    "playOwnChat": "在自己的對話裡遊玩"
   },
   "sections": {
     "firstMessage": "開場白",
@@ -1234,6 +1246,10 @@
     "messageRendererOverwrite": "將替換你當前的訊息渲染器",
     "messageRendererNew": "將設定為你的訊息渲染器",
     "unrecognizedFileFormat": "無法識別的檔案格式",
+    "incompletePack": "這個資源包檔案缺少或寫錯了這些欄位：{{fields}}。沒有匯入任何內容。",
+    "wholeCardFile": "這是一整張卡，不是資源包。匯入會取代這張卡的全部內容。",
+    "keepThisCard": "保留這張卡",
+    "replaceThisCard": "取代這張卡",
     "failedParseFile": "無法解析檔案，請檢查 JSON 格式",
     "failedLoadBundleContent": "無法載入資源包內容",
     "unrecognizedBundleFormat": "無法識別的資源包格式",
@@ -1270,7 +1286,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "已產生 · 90 天內有效",
       "connectedTitle": "已連接的 AI",
@@ -1289,7 +1313,15 @@
           "chatgpt": "設定 → Plugins，刪掉 yumina，再按上面的步驟加一次。",
           "cursor": "Cursor 設定 → MCP，刪掉 yumina，再按上面的步驟加一次。",
           "claudeCode": "輸入 /mcp，選 yumina → Re-authenticate（或 Authenticate），在瀏覽器裡點 允許。",
-          "codex": "在終端機執行，然後在瀏覽器裡點 允許："
+          "codex": "在終端機執行，然後在瀏覽器裡點 允許：",
+          "antigravity": "在 Antigravity 的 MCP 伺服器裡，對 yumina 點 Authenticate，點允許，再把新的代碼貼回去。",
+          "vscode": "執行 MCP: List Servers，選 yumina 解除安裝，再按上面的步驟加一次。",
+          "geminiCli": "在 gemini 裡輸入 /mcp auth yumina，然後在瀏覽器裡點允許。",
+          "grok": "在 grok.com/connectors 刪掉 Yumina，再按上面的步驟加一次。",
+          "kiro": "在 Kiro 的 MCP 伺服器裡刪掉 yumina，再按上面的步驟加一次。",
+          "windsurf": "在 Customize → MCPs 裡刪掉 yumina，再按上面的步驟加一次。",
+          "perplexity": "在 Plugins 裡刪掉 yumina，再按上面的步驟加一次。",
+          "lechat": "在 Connectors 裡刪掉 yumina，再按上面的步驟加一次。"
         }
       },
       "stage": {
@@ -1315,7 +1347,12 @@
         "addUnder": "加到",
         "inBrowser": "瀏覽器裡點",
         "saveAs": "存成",
-        "inPage": "網頁裡"
+        "inPage": "網頁裡",
+        "inApp": "在 {{app}} 裡",
+        "orAddTo": "或者加到",
+        "addTo": "加到",
+        "tickThen": "勾選確認框，再點",
+        "inChat": "在對話裡點"
       },
       "ui": {
         "settings": "設定",
@@ -1335,9 +1372,24 @@
         "cursor": "沒找到 yumina？在 Cursor 設定 → MCP 看它是否亮綠燈，沒亮就點它重新登入。",
         "claudeCode": "沒找到 yumina？輸入 /mcp，選 yumina 重新登入，再發。",
         "deepseek": "沒找到 yumina？確認是在放 yumina.yml 的資料夾裡執行的指令，再重新啟動。",
-        "codex": "沒找到 yumina？退出 codex，執行 codex mcp login yumina，再發。"
+        "codex": "沒找到 yumina？退出 codex，執行 codex mcp login yumina，再發。",
+        "antigravity": "沒找到 yumina？要貼回代碼才算登入完成：點允許後複製頁面上的代碼，貼進 Antigravity 點 Submit，再發。",
+        "vscode": "沒找到 yumina？確認對話是 Agent 模式，並在 Configure Tools 裡勾上 yumina，再發。",
+        "geminiCli": "沒找到 yumina？輸入 /mcp 看它是否已連線，沒有就執行 /mcp auth yumina，再發。",
+        "grok": "沒找到 Yumina？在 grok.com/connectors 確認 Yumina 已連線，新開對話再發。",
+        "kiro": "沒找到 yumina？在 Kiro 的 MCP 伺服器裡確認 yumina 已連線，再發。",
+        "windsurf": "沒找到 yumina？在 Customize → MCPs 確認 yumina 已開啟並登入，再發。",
+        "perplexity": "沒找到 yumina？在 Plugins 裡點 yumina 卡片登入並開啟，再發。",
+        "lechat": "沒找到 yumina？點輸入框下方的 Tools，開啟 yumina，再發。"
       },
-      "working": "{{name}} 在改"
+      "working": "{{name}} 在改",
+      "more": "更多",
+      "openApp": "開啟 {{app}}",
+      "claudeDesktop": "Claude 桌面版裡也能用。",
+      "pasteCode": {
+        "title": "最後把代碼貼回 Antigravity",
+        "body": "點允許後，頁面會顯示一串代碼。複製它，貼回 Antigravity，不然登入不會完成。"
+      }
     },
     "changeLog": {
       "close": "關閉",
@@ -1430,7 +1482,9 @@
       "sheetDoing": "助手正在改：{{what}}",
       "sheetWorking": "助手正在工作…",
       "sheetReply": "助手回覆了",
-      "sheetHint": "上拉看對話"
+      "sheetHint": "上拉看對話",
+      "canvasBeta": "畫布 · Beta",
+      "phoneEditor": "手機編輯器"
     },
     "groups": {
       "story": "故事",
@@ -1554,13 +1608,13 @@
       "emptyTitle": "和 Yumina 助手一起，實現你的夢想",
       "thinking": "思考中…",
       "thinkingStep": "第 {{step}} 步",
-      "recovering": "背景繼續中",
-      "recoveringDetail": "連線中斷，結果出來後會自動顯示在這裡。",
+      "reconnecting": "正在重新連線…",
+      "reconnected": "已重新連線",
       "disconnectedTitle": "連線中斷",
-      "disconnectedBody": "助手可能已經在背景把這次改完了。先重新連線看看，不用重跑。",
+      "disconnectedBody": "助手可能已在背景完成任務。再次執行前，請先查看結果。",
       "disconnectedDeadTitle": "這次任務沒能完成",
       "disconnectedDeadBody": "伺服器上也沒有結果，卡沒有被改動。可以直接重發。",
-      "reconnect": "重新連線",
+      "checkResult": "查看結果",
       "resend": "重新傳送",
       "resendCharges": "重新傳送會再扣一次",
       "stop": "停止",
@@ -1634,7 +1688,11 @@
         "pausedStorageNote": "素材儲存空間不足，請清理素材後繼續。",
         "pausedUnavailableNote": "生圖服務暫時無法使用，已完成的圖片已儲存。",
         "pausedGenericNote": "任務暫時暫停，已完成的圖片已儲存。稍後繼續。",
-        "budgetNote": "今天的生圖額度用完了，額度恢復後自動繼續。"
+        "budgetNote": "今天的生圖額度用完了，額度恢復後自動繼續。",
+        "board": "放進構思區",
+        "withReference": "帶參考圖",
+        "go": "畫 {{count}} 張 · {{amount}}",
+        "seeBoard": "在構思區看"
       },
       "backgroundCompleted": "創作助手做完了。",
       "backgroundNeedsAction": "創作助手在等你確認。",
@@ -1679,6 +1737,7 @@
       "rateUp": "有幫助",
       "rateDown": "沒幫上",
       "turnTypical": "通常每次 {{low}}–{{high}} 蘑菇幣",
+      "turnTypicalShort": "{{low}}–{{high}} 蘑菇幣",
       "turnTypicalHint": "最近兩週用這個模型的運行：一半不超過 {{low}}，九成不超過 {{high}}。一次回覆至少約 {{floor}}。",
       "conversationSpend": "本對話已用 {{count}}",
       "turnCost": "本輪 {{count}} 蘑菇幣",
@@ -1701,7 +1760,17 @@
         "label": "聯網搜尋",
         "hint": "助手可以上網查資料（每次搜尋約 8 蘑菇幣，讀網頁免費）"
       },
-      "suggestLoreFill": "幫我把整張卡寫出來（名字、簡介、角色、開場白都要）。我的點子是："
+      "suggestLoreFill": "幫我把整張卡寫出來（名字、簡介、角色、開場白都要）。我的點子是：",
+      "mediaRetry": "再試一次",
+      "title": "創作助手",
+      "newChat": "新對話",
+      "emptyDesc": "說你想做什麼，它直接動手改這張卡。",
+      "suggestLore": "說一句點子，整張卡幫你寫好",
+      "suggestVariables": "加一個好感度，顯示在玩家的畫面上",
+      "suggestBehaviors": "讓開場白更有畫面感，最後留個口子讓玩家接話",
+      "suggestPolish": "幫我再加兩個配角，各有自己的想法",
+      "suggestTranslate": "把這張卡整張翻成中文，名字和簡介也一起",
+      "suggestReview": "幫我看一遍這張卡，挑出最該改的三處直接改好"
     },
     "sidebar": {
       "title": "側邊欄",
@@ -1740,6 +1809,7 @@
       "untitled": "未命名",
       "restart": "重新開始試玩",
       "bootError": "試玩啟動失敗",
+      "notYours": "這張卡現在打不開：它可能屬於你的另一個帳號，或者你已經不能編輯它了。",
       "retry": "重試",
       "viewModeGroup": "預覽裝置",
       "viewDesktop": "電腦預覽",
@@ -1896,7 +1966,8 @@
         "uiKnobGroups": "樣式旋鈕組",
         "uiDoc": "玩家介面",
         "other": "內容",
-        "note": "便籤"
+        "note": "便籤",
+        "concept": "概念板"
       },
       "tool": {
         "write_entry": "寫詞條",
@@ -1938,7 +2009,8 @@
         "web_search": "搜尋網頁",
         "read_web_page": "讀網頁",
         "screenshot_ui": "看畫面",
-        "list_loras": "查看 LoRA"
+        "list_loras": "查看 LoRA",
+        "sketch_concept": "畫概念板"
       },
       "field": {
         "name": "名稱",
@@ -2547,6 +2619,7 @@
         "send-message": "替玩家說一句",
         "set-variable": "改變數",
         "switch-greeting": "切換開場白",
+        "open-play-settings": "遊玩設定",
         "go-page": "跳到頁面",
         "toast": "彈出提示",
         "run-behavior": "讓一條行為生效",
@@ -2925,6 +2998,7 @@
         "inner-thought": "心裡話揭開",
         "scene-banner": "場景橫幅",
         "choice-buttons": "選項按鈕",
+        "choices-block": "選項塊（標題|行動）",
         "speaker-label": "說話人標籤",
         "special-card": "特別訊息卡片",
         "hide-meta": "隱藏備註",
@@ -3708,11 +3782,80 @@
         "left": "剛離開",
         "aiCame": "來了",
         "aiWent": "走了"
+      },
+      "tab": {
+        "values": "數值",
+        "fired": "觸發",
+        "log": "記錄",
+        "lore": "設定"
+      },
+      "turnN": "第 {{n}} 回合",
+      "firedEmpty": "發一句話，看哪些行為會觸發",
+      "firedNoChange": "沒改數值",
+      "noVars": "還沒有數值，在畫布上加一個",
+      "rulesOpen": "行為：觸發了 {{fired}} 條，共 {{n}} 條 ›",
+      "lore": {
+        "sent": "發了 · {{n}}",
+        "unsent": "沒發 · {{n}}",
+        "empty": "發一句話，看哪些設定發給了 AI",
+        "none": "還沒有設定，在畫布上加一條",
+        "open": "設定：發了 {{sent}} 條，沒發 {{unsent}} 條 ›",
+        "tag": {
+          "always": "每回合",
+          "switchedOn": "行為打開",
+          "slot": "介面",
+          "keyword": "關鍵詞",
+          "condition": "條件",
+          "link": "連結",
+          "matched": "對上了",
+          "off": "關著",
+          "playerOnly": "只給玩家",
+          "situation": "情境",
+          "standby": "待命",
+          "budget": "超預算"
+        },
+        "said": "說到了「{{k}}」",
+        "via": "「{{via}}」裡有「{{k}}」",
+        "with": "跟著「{{name}}」一起發",
+        "closed": "「{{name}}」沒開",
+        "own": "留給「{{name}}」的 AI 自己用",
+        "standby": "等行為打開它",
+        "waits": "要等「{{name}}」先發",
+        "nobody": "沒人說到：{{k}}",
+        "second": "說到了「{{k}}」，但第二組關鍵詞沒對上",
+        "budget": "對上了，但設定預算用完了",
+        "slotOn": "介面上的開關開著",
+        "slotOff": "介面上的開關關著",
+        "before": "放在「{{name}}」前面"
+      },
+      "condNow": "{{c}}（現在 {{now}}）",
+      "firedSession": "這次試玩觸發過 · {{n}}",
+      "firedNone": "還沒有行為，在畫布上加一個",
+      "logEmpty": "發一句話，這裡按回合記下變化",
+      "values": {
+        "set": "改",
+        "still": "這次試玩裡還沒變過",
+        "locate": "在畫布上找到它"
       }
     },
     "blanks": {
       "left": "還差 {{count}} 項",
       "title": "還差：{{items}}"
+    },
+    "listDock": {
+      "title": "清單",
+      "pin": "釘住"
+    },
+    "job": {
+      "askFree": "幾秒就好 · 免費",
+      "askFirstFree": "大約 {{minutes}} 分鐘 · 首個免費"
+    },
+    "dock": {
+      "maximize": "放大",
+      "restore": "還原"
+    },
+    "glance": {
+      "title": "預覽"
     }
   },
   "quickCreate": {
@@ -3965,6 +4108,7 @@
     "coverRefreshFailed": "封面已上傳，但編輯器重新整理失敗。請重新開啟作品後再調整裁剪。",
     "agentMergedConflictsNotice": "已合併，保留了你的版本",
     "mergedSavedToast": "已合併他處改動並儲存",
+    "inlineAssetsSaved": "已把 {{count}} 張內嵌圖片存進素材庫",
     "saveNow": "立即儲存"
   },
   "review": {
@@ -4481,8 +4625,10 @@
       "saveFailed": "儲存失敗，請重試",
       "expired": "這個聲音已失效，請重新生成",
       "unavailable": "AI 設計音色暫時無法使用",
-      "busy": "請求太多，稍後再試"
-    }
+      "busy": "請求太多，稍後再試",
+      "describing": "正在寫描述…"
+    },
+    "clone": "複製聲音"
   },
   "bundleCounts": {
     "entries_other": "{{count}} 個詞條",
@@ -4533,7 +4679,16 @@
     "notes": {
       "fold": "摺起來",
       "unstick": "取下來",
-      "stuckTo": "貼在 {{count}} 樣東西上"
+      "stuckTo": "貼在 {{count}} 樣東西上",
+      "asPortrait": "用作立繪",
+      "asPortraitOf": "用作{{name}}的立繪",
+      "asScene": "放進場景圖",
+      "asCover": "用作封面",
+      "drawMore": "照這張再畫",
+      "drawMoreAsk": "照這張再畫幾版，",
+      "takeOff": "取下",
+      "prompt": "提示詞",
+      "picture": "圖片"
     },
     "replyRules": {
       "hide": "藏起來",
@@ -5081,6 +5236,7 @@
       "historyLimitCard": "與整卡一致",
       "triggerQuiet": "安靜一會兒後",
       "afterWho": "「{{name}}」回覆之後",
+      "afterCard": "卡片自己的 AI 回覆之後",
       "afterPick": "選一個回覆玩家的 AI",
       "triggerAfter": "某個 AI 回覆之後",
       "quietSeconds": "沒人說話",
@@ -5218,14 +5374,16 @@
       "varInternalHint": "對 AI 隱藏，也不出現在行為的選擇器裡。給卡自己留著的值。",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "允許會話內編輯",
-      "allowLiveCanonHint": "開啟後，裝了 Lore Shift 的玩家能在自己那一局改你允許改的設定和變數。你的原卡不變。",
+      "allowLiveCanonHint": "開啟後，玩家可以在「+」裡的 Lore Shift 改你允許的設定和變數，只影響他們自己那一局。你的原卡不變。",
       "allowLiveCanonAdditions": "允許新增會話設定",
       "allowLiveCanonAdditionsHint": "開啟後，這些玩家還能在自己那一局加新設定，比如新角色。優先順序低於你寫的設定。",
+      "allowLiveCanonAllState": "允許玩家改所有變數",
+      "allowLiveCanonAllStateHint": "「只給引擎用」的除外。只影響玩家自己那一局。",
       "liveCanonSaveFailed": "沒能儲存 Lore Shift 設定，請重試。",
       "liveCanonEntryEditable": "允許玩家在會話中編輯這條設定",
-      "liveCanonEntryEditableHint": "裝了 Lore Shift 的玩家能在自己那一局改這條設定的正文。傳送方式、觸發條件和原卡不變。",
-      "liveCanonVariableEditable": "允許玩家在會話中修改這個值",
-      "liveCanonVariableEditableHint": "裝了 Lore Shift 的玩家能在自己那一局改這個值，比如把金幣改成 999。下一回合生效。",
+      "liveCanonEntryEditableHint": "玩家可以在 Lore Shift 裡改這條設定的內容，只影響自己那一局。發送方式和你的原卡都不變。",
+      "liveCanonVariableEditable": "允許玩家改這個變數",
+      "liveCanonVariableEditableHint": "玩家可以在 Lore Shift 裡改它，只影響自己那一局，例如把金幣改成 999。下一回合生效。",
       "noVariables": "這張卡還沒有變數可以拿來停。",
       "reachesPrompt": "它什麼時候會被 AI 讀到",
       "belonging": "它歸誰",
@@ -5324,7 +5482,9 @@
       "previewCode": "另有 {{count}} 處介面程式碼自己拼上下文",
       "summaryCostShort": "每次更新通常不到 1 蘑菇幣",
       "conditionsWiredHint": "把變數連到這條詞條上可再加一個，點連線可修改。",
-      "noSeeded": "預設值"
+      "noSeeded": "預設值",
+      "keywordAdd": "輸入詞後按 Enter",
+      "keywordRemove": "去掉「{{word}}」"
     },
     "addModule": "情境",
     "addVariable": "變數",
@@ -5406,7 +5566,14 @@
       "inspectWire": "查看這條線",
       "shareAll": "所有情境共通",
       "onlyIn": "只在「{{name}}」",
-      "add": "加東西"
+      "add": "加東西",
+      "alwaysSend": "一直發給 AI",
+      "on": "開",
+      "off": "關",
+      "alwaysSendGated": "什麼時候發由它的條件決定",
+      "addPicture": "新增圖片",
+      "makeHere": "在這裡生成圖片",
+      "addArea": "新增區域"
     },
     "live": {
       "badge": "即時",
@@ -5441,8 +5608,8 @@
     "wires": {
       "lit": "連線",
       "all": "顯示全部關係線",
-      "litHint": "指到哪一行就顯示它的連線。點擊可常駐顯示全部。",
-      "allHint": "正在顯示全部連線。點擊改回懸停顯示。"
+      "litHint": "只顯示你自己連的線。點擊顯示全部關係線。",
+      "allHint": "正在顯示全部連線。點擊改回只顯示你連的線。"
     },
     "block": {
       "collapse": "收合",
@@ -5823,7 +5990,8 @@
       "deliveryFrontend": "由介面元素決定",
       "deliveryAlways": "每回合都發",
       "deliveryUnset": "還沒設發送方式",
-      "deliveryUnplaced": "沒生效"
+      "deliveryUnplaced": "沒生效",
+      "screenDocked": "在右邊「預覽」裡執行"
     },
     "editing": {
       "noExtraConditions": "沒有附加條件"
@@ -6108,7 +6276,8 @@
         "bgm": "背景音樂",
         "ambient": "環境音",
         "sfx": "音效"
-      }
+      },
+      "concept": "構思"
     },
     "numberAdd": {
       "affection": "好感度",
@@ -6182,6 +6351,7 @@
       "workerWritesForNobody": "寫的東西還沒有人讀",
       "wakeQuiet": "安靜 {{n}} 秒後 · 自己決定說不說",
       "wakeAfter": "「{{name}}」回覆之後跑",
+      "wakeAfterCard": "卡片自己的 AI 回覆之後跑",
       "doesInterject": "對玩家插一句 · 改數值",
       "seesScene": "現場 · 玩家界面會告訴它",
       "seesSceneHint": "卡的介面用 setScene 告訴 AI 螢幕上有什麼，每次呼叫都會帶上。",
@@ -6478,7 +6648,7 @@
       "openWindow": "新視窗開啟",
       "stop": "結束試玩",
       "modTag": "{{game}} · 模組裡的角色",
-      "modLead": "這張卡不在網頁上玩。玩家在{{game}}裡遇到「{{npc}}」時，由這張卡說話。",
+      "modLead": "這張卡不在網頁上玩。玩家在{{game}}裡和這個角色說話時，由這張卡回答。",
       "inputs": "{{game}}每回合告訴 AI 的",
       "role": "AI 扮演",
       "outputs": "AI 每回合交回{{game}}的",
@@ -6513,7 +6683,7 @@
     },
     "gameIface": {
       "title": "遊戲介面",
-      "hint": "卡是某個遊戲裡由 mod 執行的角色時打開。mod 每回合寫入「遊戲給」的變數，再讀走 AI 寫的「交回遊戲」變數。",
+      "hint": "這張卡是某個遊戲（或模組）裡的角色時打開。遊戲每輪寫入「遊戲給」的變量，再讀走 AI 寫的「交回遊戲」變量。",
       "builtin": "由{{game}}的 mod 執行，遊戲寫入 {{inputs}} 個變數，交回 {{outputs}} 個。由 mod 定好，這裡改不了。",
       "on": "這張卡是遊戲裡的角色",
       "name": "遊戲名稱",
@@ -6523,7 +6693,15 @@
       "sideHint": "遊戲給：{{game}}每回合寫入，AI 只讀。交回遊戲：AI 寫，{{game}}讀走後照著做。",
       "sideNone": "不是",
       "builtinShort": "由 {{game}} 模組運行 · 進 {{inputs}} · 出 {{outputs}}",
-      "countsShort": "遊戲給 {{inputs}} · 交回遊戲 {{outputs}}"
+      "countsShort": "遊戲給 {{inputs}} · 交回遊戲 {{outputs}}",
+      "pick": "遊戲",
+      "pickNone": "選一個遊戲…",
+      "pickOwn": "{{name}}（你的，開發中）",
+      "pickOther": "其他遊戲（手填 ID）",
+      "pickedHint": "遊戲每輪會填上這些值，條目裡寫 {{example}} 就能用。角色能請遊戲做的事不用你寫，Yumina 會自動告訴它。",
+      "manage": "看所有接入 Yumina 的遊戲 →",
+      "id": "遊戲 ID",
+      "idHint": "Steam 遊戲填 steam: 加商店頁裡的數字（也可以直接貼商店連結）。填了以後，卡發佈後會出現在用 Yumina 接入的這個遊戲裡，玩家能在遊戲裡直接選它聊天。"
     },
     "codeAi": {
       "voiceWhat": "玩家用麥克風和它即時對話。它由介面程式碼接上，沒有自己的設定。",
@@ -6622,7 +6800,238 @@
       "markRules": "連線 · 規則 {{seats}} 人",
       "rulesTag": "連線規則",
       "seatAi": "座位 AI"
-    }
+    },
+    "rowMenu": {
+      "revert": "撤回改動",
+      "revertNone": "打開卡片後還沒改過"
+    },
+    "link": {
+      "depends": "依賴",
+      "loads-with": "一起載入",
+      "before": "先於",
+      "reverse": "反向",
+      "remove": "刪除連線",
+      "section": "關聯",
+      "hint": {
+        "depends": "對方發給 AI 時，這條才發",
+        "loads-with": "對方發給 AI 時，這條也一起發",
+        "before": "兩條都發時，這條排在前面"
+      },
+      "says": {
+        "depends": "「{{to}}」發出時，「{{from}}」才發",
+        "loads-with": "「{{to}}」發出時，「{{from}}」也一起發",
+        "before": "兩條都發時，「{{from}}」排在「{{to}}」前面"
+      },
+      "pick": "找條目…",
+      "linkTo": "連到…",
+      "add": "關聯",
+      "count": "關聯 {{count}} 條"
+    },
+    "loreSections": {
+      "addAs": "選分區",
+      "refuse": {
+        "fixed": "這條不能挪到別的分區",
+        "examples": "示例對話和別的詞條不能互相挪分區",
+        "gated": "這條什麼時候發由變數決定，放不進「{{section}}」"
+      }
+    },
+    "comments": {
+      "add": "留言",
+      "placeholder": "寫留言",
+      "reply": "回覆",
+      "send": "送出",
+      "resolve": "解決",
+      "close": "關閉"
+    },
+    "ideaNote": {
+      "line1": "想做的遊戲：",
+      "line2": "玩家每回合做：",
+      "line3": "讓人想再玩的是：",
+      "tab": "你的想法"
+    },
+    "viz": {
+      "items_one": "{{count}} 項",
+      "items_other": "{{count}} 項",
+      "raw": "原始資料",
+      "remove": "刪除",
+      "add": "新增",
+      "startsAt": "開局 {{value}}",
+      "aiMost": "AI 每回合最多",
+      "aiByRule": "AI 按規則",
+      "dragHint": "左右拖動改數，點一下直接輸入",
+      "timesTo_one": "{{count}} 次到 {{value}}",
+      "timesTo_other": "{{count}} 次到 {{value}}",
+      "firings_one": "{{count}} 次後",
+      "firings_other": "{{count}} 次後",
+      "fix": "修好",
+      "letAiWriteHint": "讓 AI 可以改這個值（現在是唯讀）"
+    },
+    "life": {
+      "title": "角色的生活",
+      "hint": "角色在兩次對話之間也活著：記得玩家說過的事，有自己的日子，會為真事主動找玩家。",
+      "on": "讓角色活起來",
+      "character": "誰",
+      "characterHint": "故事裡怎麼稱呼她。",
+      "about": "她是誰",
+      "aboutHint": "幾行就夠。留空就用卡片簡介。",
+      "aboutPlaceholder": "例：18 歲的腦科學家，毒舌，嘴硬心軟。",
+      "routine": "她的日常",
+      "routineHint": "幾點在哪、在忙什麼。她的日記照這個寫。",
+      "routinePlaceholder": "例：工作日 10 點到 19 點在研究所，晚上看論文，凌晨一點前睡。",
+      "circle": "身邊的人",
+      "circleHint": "有時她的一天是和這些人的群聊，可能聊到玩家。",
+      "circleName": "名字",
+      "circleAbout": "什麼樣的人",
+      "circleAdd": "加一個人",
+      "circleRemove": "去掉",
+      "circleNew": "新角色 {{n}}",
+      "can": "她能做什麼",
+      "canHint": "玩家還要自己同意才會開始。關掉來電的話，玩家約的電話改成傳訊息。",
+      "canMessage": "主動傳訊息",
+      "canCall": "來電（玩家約的電話、叫起床）",
+      "canDiary": "玩家不在時寫日記",
+      "voice": "來電的聲音",
+      "voiceHint": "留空就用這個角色條目的聲音，再沒有就用旁白的。",
+      "voiceTitle": "{{name}}來電的聲音",
+      "callScreen": "來電時",
+      "callScreenHint": "選「卡自己的介面」時，卡會收到 life:call 事件，自己接電話。",
+      "callScreenPlatform": "平台的來電介面",
+      "callScreenCard": "卡自己的介面",
+      "does1": "每次聊完 10 分鐘，{{name}}會記下玩家說過的事（帶玩家原話）和要跟進的事。",
+      "does2": "玩家打開後，{{name}}在玩家不在時一天寫最多 3 頁日記，也會為真事主動找玩家：提醒、問結果、按約定來電。",
+      "does3": "都用玩家的後台模型，玩家付錢。日記和主動找人預設關。",
+      "mark": "{{name}}活著",
+      "markHint": "{{name}} 在對話之間也活著。點卡片框看設定。"
+    },
+    "webGame": {
+      "title": "網頁遊戲",
+      "hint": "上傳一個 HTML5 遊戲的 ZIP（裡面有 index.html）。玩家打開這張卡時看到的就是這個遊戲，而不是聊天。遊戲在隔離環境裡執行：不能從網上載入東西，碰不到玩家帳號；存檔保存在玩家自己的裝置上。",
+      "add": "上傳遊戲 ZIP",
+      "replace": "更換 ZIP",
+      "remove": "移除",
+      "uploaded": "遊戲 ZIP",
+      "entry": "啟動頁",
+      "entryHint": "ZIP 裡沒有 index.html 時才需要填。",
+      "tag": "網頁遊戲",
+      "lead": "玩家會全螢幕玩到這個遊戲。可以在這裡試玩；試玩時卡裡的 AI 和變數不生效。",
+      "resetSave": "清空存檔",
+      "logs": "遊戲報錯"
+    },
+    "concepts": {
+      "zone": "構思區",
+      "more": "更多",
+      "edit": "改這塊",
+      "remove": "刪除",
+      "pick": "就這個",
+      "picked": "已選",
+      "pickAsk": "就按「{{name}}」來，",
+      "editAsk": "改一下「{{title}}」：",
+      "kind": {
+        "directions": "方向",
+        "loop": "一回合",
+        "cast": "誰和誰",
+        "screen": "玩家看到的螢幕",
+        "mood": "情緒板",
+        "pictures": "圖",
+        "sparks": "想法"
+      },
+      "picture": "放一張圖",
+      "removeItem": "去掉",
+      "ph": {
+        "name": "名字",
+        "line": "一句話：玩家是誰、做什麼",
+        "factKey": "項",
+        "factValue": "內容",
+        "step": "一步",
+        "note": "補一句",
+        "value": "數值",
+        "link": "關係",
+        "person": "名字",
+        "personLine": "一句介紹",
+        "region": "這塊放什麼",
+        "items": "裡面的東西，用頓號隔開",
+        "colorName": "名字",
+        "typeSample": "寫一句這張卡的話",
+        "word": "詞",
+        "caption": "標題",
+        "seed": "你的點子",
+        "spark": "寫下你想到的",
+        "tag": "角度"
+      },
+      "add": {
+        "fact": "一項",
+        "direction": "方向",
+        "step": "一步",
+        "value": "數值",
+        "person": "人物",
+        "region": "一塊",
+        "note": "要點",
+        "color": "顏色",
+        "word": "詞",
+        "spark": "我也想到"
+      },
+      "linkTo": "再點一個人，和「{{name}}」連上",
+      "phone": "手機",
+      "desktop": "電腦",
+      "region": {
+        "bar": "頂欄",
+        "chat": "對話",
+        "panel": "面板",
+        "buttons": "按鈕",
+        "image": "圖",
+        "list": "列表",
+        "map": "地圖",
+        "input": "輸入框"
+      },
+      "area": {
+        "top": "上",
+        "main": "中",
+        "side": "側",
+        "bottom": "下"
+      },
+      "feel": {
+        "serif": "宋體",
+        "sans": "黑體",
+        "display": "標題體",
+        "hand": "手寫"
+      },
+      "feelSample": "字",
+      "count": "{{count}} 塊",
+      "newBoard": "新板",
+      "undoRemove": "撤銷刪除",
+      "build": "照這個開始搭",
+      "buildAsk": "照構思區的板，把這張卡的第一版搭出來。板和圖都已經好了，直接動手搭卡。",
+      "putAway": "收起構思區",
+      "mine": "你寫的",
+      "light": "這個有意思",
+      "follow": "順著這些想",
+      "followAsk": "順著{{list}}接著想，",
+      "quote": "「{{text}}」",
+      "listSep": ""
+    },
+    "dock": {
+      "note": "便籤",
+      "picture": "新增圖片",
+      "make": "生成",
+      "area": "區域",
+      "hand": "移動畫布",
+      "select": "選取",
+      "makePicture": "圖片",
+      "makeMusic": "音樂",
+      "makeSound": "音效",
+      "makeMore": "影片、配音、3D"
+    },
+    "areaPlaceholder": "為這個區域取個名字",
+    "areaAsk": "把「{{name}}」裡的內容做出來",
+    "dropPlace": {
+      "title": "{{place}}？",
+      "body": "會放進卡裡的這個位置。取消的話，便簽只是貼在這裡給 AI 看。",
+      "replaceBody": "會替換掉現在的這張。取消的話，便簽只是貼在這裡給 AI 看。"
+    },
+    "areaDeleteTitle": "刪除區域「{{name}}」？",
+    "areaDeleteBody": "只刪掉這圈虛線框，裡面的便簽和圖片都留在畫布上。",
+    "noteDeleteTitle": "刪除這張便簽？",
+    "noteDeleteBody": "上面寫的字和貼的圖會一起拿掉，Ctrl+Z 撤銷不回來。圖片本身還在卡片的素材裡。"
   },
   "modules": {
     "title": "情境",
@@ -6822,7 +7231,9 @@
       "otherCharacter": "別的動態立繪",
       "upload": "上傳",
       "replaceFile": "更換",
-      "noFile": "還沒有檔案"
+      "noFile": "還沒有檔案",
+      "required": "必填",
+      "tooLong": "介面最多放 {{max}} 個字，多出來的會擠出去"
     },
     "importer": {
       "parts": "要裝的部分",
@@ -6943,6 +7354,18 @@
         "first": "會是這張卡的第一塊介面",
         "clean": "和這張卡沒有衝突"
       }
+    },
+    "samples": {
+      "button_one": "範例 ×{{count}}",
+      "button_other": "範例 ×{{count}}",
+      "title": "「{{name}}」的範例還沒換",
+      "lead": "這些是包裡自帶的範例，裝進來以後一直沒改，玩家會原樣看到。",
+      "variable": "變數",
+      "entry": "條目",
+      "keep": "就這樣保留",
+      "clear": "清空範例",
+      "ask": "交給助手改",
+      "cleared": "已清空「{{name}}」的範例"
     }
   },
   "packUpdate": {
@@ -7011,7 +7434,7 @@
     "title": "「{{name}}」的插圖 LoRA",
     "mine": "我的 Anima LoRA",
     "empty": "還沒有",
-    "linkPlaceholder": "Civitai 連結",
+    "linkPlaceholder": "LoRA 連結",
     "import": "匯入",
     "upload": "上傳 .safetensors",
     "weight": "強度",
@@ -7024,9 +7447,9 @@
     "errors": {
       "notAnima": "只支援 Anima 的 LoRA",
       "license": "作者不允許在生成服務上使用這個 LoRA",
-      "signIn": "Civitai 要登入才能下載這個檔案，請下載後上傳",
+      "signIn": "這個檔案要登入才能下載，請下載後上傳",
       "url": "連結無效",
-      "fetch": "讀取 Civitai 失敗",
+      "fetch": "讀取連結失敗",
       "notSafetensors": "只能匯入 .safetensors 檔案",
       "tooLarge": "檔案太大",
       "tooMany": "LoRA 數量已達上限",
@@ -7225,7 +7648,9 @@
       "reset": "重設連結",
       "resetDone": "已換成新連結，舊連結失效了",
       "failed": "沒成功，再試一次",
-      "stillOn": "邀請連結還開著，需要的話可以在下面重設或關掉。"
+      "stillOn": "邀請連結還開著，需要的話可以在下面重設或關掉。",
+      "hintEditor": "登入後打開這個連結的人，都能一起改這張卡。",
+      "hintViewer": "登入後打開這個連結的人，都能查看這張卡。"
     },
     "join": {
       "line": "{{name}} 邀請你一起做「{{world}}」",
@@ -7262,6 +7687,46 @@
     "notYourSnapshot": "只能刪除自己的還原點",
     "othersAssistantBusy": "{{name}} 的助手還在改這張卡",
     "notYourFolder": "只有作者或資料夾的主人能解除綁定",
-    "heldForReview": "改動會隨下次送審一起生效"
+    "heldForReview": "改動會隨下次送審一起生效",
+    "empty": "還沒有其他人。可以邀請好友、按名字找人，或者打開下面的邀請連結。",
+    "noFriends": "輸入名字或 @使用者名稱 來找人。"
+  },
+  "bundleSync": {
+    "save": "儲存為資源包新版本",
+    "saveHint": "只儲存此資源包的內容。其他卡片自行選擇何時更新。",
+    "diff": "查看逐行差異",
+    "noChanges": "沒有變更",
+    "unchanged": "{{count}} 行未變更",
+    "refresh": "檢查更新",
+    "note": "更新說明（選填）",
+    "addContent": "加入此卡片的內容",
+    "link": "關聯到原資源包內容",
+    "choose": "選擇原始內容",
+    "confirmLink": "我已核對這些關聯",
+    "loading": "正在載入資源包…",
+    "saving": "正在儲存…",
+    "saved": "資源包版本已儲存",
+    "failed": "無法儲存資源包，請重試。",
+    "stale": "資源包已有新變更。請重新整理並檢查後再儲存。",
+    "cardChanged": "載入期間卡片已變更，請重新檢查更新。",
+    "noBaseline": "此安裝沒有本機基準。我同意取代其內容，本機修改可能遺失。",
+    "addFiles": "加入介面檔案",
+    "identityMissing": "儲存前請將每項內容關聯到原始內容。",
+    "types": {
+      "entries": "條目",
+      "variables": "變數",
+      "rules": "規則",
+      "reactions": "行為",
+      "audioTracks": "音訊",
+      "entryFolders": "資料夾",
+      "worldbooks": "情境"
+    }
+  },
+  "phone": {
+    "more": "更多設定",
+    "startsAt": "初始 {{value}}",
+    "always": "總是",
+    "never": "從不",
+    "advanced": "進階"
   }
 }

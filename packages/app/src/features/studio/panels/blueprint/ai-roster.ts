@@ -1,4 +1,4 @@
-import { ANY_MODULE, UNPLACED_WORLDBOOK_ID, blockId, isAlwaysSendEntry, isVariableBoundEntry, resolveStation, type ModuleStation, type WorldDefinition, type Worldbook } from "@yumina/engine";
+import { ANY_MODULE, CARD_AI, UNPLACED_WORLDBOOK_ID, blockId, isAlwaysSendEntry, isVariableBoundEntry, resolveStation, type ModuleStation, type WorldDefinition, type Worldbook } from "@yumina/engine";
 import { lensAis, type LensKind } from "./ai-lens";
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
@@ -235,7 +235,7 @@ export function aiFrameLine(world: WorldDefinition, book: Worldbook, activationL
     : trigger.on === "turns" ? String(t("blueprint.ai.wakeTurns", { n: trigger.every }))
     : trigger.on === "conditions" ? String(t("blueprint.ai.wakeConditions"))
     : trigger.on === "quiet" ? String(t("blueprint.ai.wakeQuiet", { n: trigger.seconds }))
-    : trigger.on === "after" ? String(t("blueprint.ai.wakeAfter", { name: books.find((b) => b.id === trigger.from)?.name ?? "?" }))
+    : trigger.on === "after" ? (trigger.from === CARD_AI ? String(t("blueprint.ai.wakeAfterCard")) : String(t("blueprint.ai.wakeAfter", { name: books.find((b) => b.id === trigger.from)?.name ?? "?" })))
     : closedName ? String(t("blueprint.ai.wakeClosed", { name: closedName })) : String(t("blueprint.ai.wakeAnyClosed"));
   const readers = workerReaders(books, book.id).map(stationName);
   // It runs only while its frame is in, so a frame that is not always in

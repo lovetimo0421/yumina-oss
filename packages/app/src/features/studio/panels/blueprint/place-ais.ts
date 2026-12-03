@@ -320,7 +320,7 @@ function callIo(
 export function namedByNote(world: WorldDefinition, row: PlaceAiRow): PlaceAiRow {
   if (row.bookId || !(row.code || row.codeAt)) return row;
   const target = `ai:${row.key}`;
-  const note = (world.graphLayout?.notes ?? []).find((n) => (n.targets?.length ? n.targets.length === 1 && n.targets[0] === target : n.on === target));
+  const note = (world.graphLayout?.notes ?? []).find((n) => n.kind !== "comment" && (n.targets?.length ? n.targets.length === 1 && n.targets[0] === target : n.on === target));
   const lead = /^\s*([^:：\n]{2,28}?)\s*[:：]\s*\S/.exec(note?.text ?? "")?.[1]?.trim();
   return lead ? { ...row, name: lead } : row;
 }

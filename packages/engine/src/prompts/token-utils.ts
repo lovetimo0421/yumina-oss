@@ -12,7 +12,9 @@ import { Tiktoken } from "js-tiktoken/lite";
 // estimateTokens falls back to the character heuristic below.
 let encoder: Tiktoken | null = null;
 let preTokenPattern: string | null = null;
-const utf8 = new TextEncoder();
+// Created on first use: only the exact-tokenizer path needs it, and embedded
+// hosts without a TextEncoder global (bare JS interpreters) never reach it.
+let utf8: InstanceType<typeof TextEncoder> | null = null;
 const MAX_BPE_PIECE_BYTES = 256;
 // Repeated prompt/overflow passes see the same immutable strings. Bound both
 // retained text (about 4 MB of UTF-16) and entry overhead, including in browsers.
@@ -70,7 +72,7 @@ function boundedTokenCount(text: string, enc: Tiktoken): number {
     const piece = match[0];
     // A Unicode scalar occupies at most four UTF-8 bytes.
     if (piece.length <= MAX_BPE_PIECE_BYTES / 4) continue;
-    const bytes = utf8.encode(piece).length;
+    const bytes = (utf8 ??= new TextEncoder()).encode(piece).length;
     if (bytes <= MAX_BPE_PIECE_BYTES) continue;
     if (match.index > cursor) tokens += enc.encode(text.slice(cursor, match.index)).length;
     tokens += bytes;
@@ -95,6 +97,10 @@ function boundedTokenCount(text: string, enc: Tiktoken): number {
  *   merges most Chinese chars into single tokens (often denser than 1:1, but
  *   the heuristic is conservative). Confirmed against user reports of "set
  *   42k, only ~20k fills" with the cl100k_base path.
+ * - Inkling — Thinking Machines' tokenizer billed about 0.9 tokens per Chinese
+ *   character and 3.6 English characters per token on 2026-11-26 (40 recaps),
+ *   the same shape. Inkling 2 Mini runs the memory and summary AIs, whose
+ *   model sizes the compaction window: on cl100k the fold point moved.
  *
  * Mirrors the strategy already used by `agent.ts:estimateTextTokens` in the
  * Studio AI chat path.
@@ -102,7 +108,7 @@ function boundedTokenCount(text: string, enc: Tiktoken): number {
 function isCjkAwareModel(modelId?: string): boolean {
   if (!modelId) return false;
   const id = modelId.toLowerCase();
-  return id.includes("gemini") || id.includes("claude") || id.includes("deepseek");
+  return id.includes("gemini") || id.includes("claude") || id.includes("deepseek") || id.includes("inkling");
 }
 
 /**

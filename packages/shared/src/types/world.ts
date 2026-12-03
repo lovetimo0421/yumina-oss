@@ -35,14 +35,7 @@ export function normalizeAudiencePreference(raw: unknown): AudiencePreference {
 export const AUDIENCE_TAG_MALE = "男性向";
 export const AUDIENCE_TAG_FEMALE = "女性向";
 
-// The curated official tags: 7 content categories plus the two audience tags
-// (男性向/女性向, kept in sync from targetAudience by syncAudienceTags).
-// Stored value is the Chinese label (all world tags are stored in canonical
-// Chinese; see normalizeTagsForStorage on the server). Everything outside
-// this list is a free-form author tag: creators can attach anything at
-// publish time, and the Discover filter only surfaces a non-official tag to
-// a player once enough of their played cards carry it (see
-// PLAYED_TAG_FILTER_THRESHOLD).
+// Curated tags shown as fixed filters in Discover.
 export const OFFICIAL_WORLD_TAGS = [
   "角色卡",
   "世界卡",
@@ -52,6 +45,7 @@ export const OFFICIAL_WORLD_TAGS = [
   "原创",
   "历史",
   "名著",
+  "联机",
   AUDIENCE_TAG_MALE,
   AUDIENCE_TAG_FEMALE,
 ] as const;

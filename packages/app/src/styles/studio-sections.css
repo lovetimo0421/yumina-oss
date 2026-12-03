@@ -1,0 +1,351 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Studio sections — the editor's inner pages (Lorebook, First Message,
+   Variables, Behaviors, Player interface, Chat background, Audio, Scene
+   Images, Assets, Card settings, Scenarios) dressed in the Studio's
+   material (studio-material.css): painting → glass → content.
+
+   Both hosts (the List editor's main panel and the canvas's full-page
+   drawer) put `studio-section-surface` on the element that wraps a
+   section and make their own wrapper the glass sheet. Everything here is
+   scoped to that class, so the same components keep their old look
+   anywhere else they are used.
+
+   How it works: the sections are written with the site's theme colours
+   (bg-card, border-border, text-primary …). Inside the surface those
+   colours are re-pointed at the Studio's inks and translucent surfaces,
+   so every section changes at once and no section paints an opaque slab.
+   Gold is spent once per screen: `studio-sec-primary` on the one action
+   that adds the thing the page is about. Everything else that used to be
+   gold (a selected row, an active segment, a checked box) is lit glass.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.studio-section-surface {
+  --sec-ink: var(--studio-ink);
+  --sec-ink-2: var(--studio-ink-2);
+  --sec-ink-3: var(--studio-ink-3);
+  --sec-ink-4: var(--studio-ink-4);
+  --sec-line: rgba(255, 255, 255, 0.06);
+  --sec-fill-1: rgba(255, 255, 255, 0.04);
+  --sec-fill-2: rgba(255, 255, 255, 0.07);
+  --sec-fill-3: rgba(255, 255, 255, 0.1);
+  --sec-lit: rgba(255, 255, 255, 0.12);
+  --sec-float: rgba(26, 28, 39, 0.97);
+  --sec-gold: #d9ad5c;
+  --sec-gold-hover: #e3ba6d;
+  --sec-gold-ink: #1a160e;
+  --sec-danger: #e58a84;
+
+  /* The site's theme, re-pointed. Surfaces are light laid on the sheet. */
+  --color-background: var(--sec-fill-1);
+  --color-card: var(--sec-fill-1);
+  --color-muted: rgba(255, 255, 255, 0.03);
+  --color-secondary: var(--sec-fill-2);
+  --color-accent: var(--sec-fill-2);
+  --color-input: var(--sec-fill-1);
+  --color-sidebar: transparent;
+  --color-border: var(--sec-line);
+  --color-popover: var(--sec-float);
+  /* Ink. */
+  --color-foreground: var(--sec-ink);
+  --color-card-foreground: var(--sec-ink);
+  --color-secondary-foreground: var(--sec-ink);
+  --color-accent-foreground: var(--sec-ink);
+  --color-popover-foreground: var(--sec-ink);
+  --color-muted-foreground: var(--sec-ink-2);
+  /* What was gold is ink: a selected thing reads by light, not by colour. */
+  --color-primary: var(--sec-ink);
+  --color-primary-foreground: var(--sec-ink);
+  --color-primary-hover: var(--sec-ink);
+  --color-ring: rgba(240, 198, 116, 0.45);
+  --color-destructive: var(--sec-danger);
+
+  color: var(--sec-ink);
+}
+
+/* ── Type ──────────────────────────────────────────────────────────────
+   Nothing below 12px, and the everyday small size is 13px. Group names are
+   sentence case: no tracked capitals. */
+.studio-section-surface .text-xs { font-size: 13px; line-height: 1.45; }
+.studio-section-surface .text-\[12px\] { font-size: 13px; }
+.studio-section-surface .text-\[11px\],
+.studio-section-surface .text-\[11\.5px\] { font-size: 12.5px; line-height: 1.45; }
+.studio-section-surface .text-\[10px\],
+.studio-section-surface .text-\[10\.5px\],
+.studio-section-surface .text-\[9px\] { font-size: 12px; line-height: 1.4; }
+.studio-section-surface .uppercase {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.studio-section-surface [class*="tracking-wide"],
+.studio-section-surface [class*="tracking-["] { letter-spacing: 0; }
+
+/* ── Fields ────────────────────────────────────────────────────────────
+   studio-control: 4% fill, hairline, a soft light along the top. Focus is
+   the lamp's halo, the one place gold shows without being spent. */
+.studio-section-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+.studio-section-surface textarea,
+.studio-section-surface select {
+  background-color: var(--sec-fill-1);
+  border-color: rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--sec-ink);
+  transition: background-color 140ms, border-color 140ms, box-shadow 140ms;
+}
+.studio-section-surface input::placeholder,
+.studio-section-surface textarea::placeholder { color: var(--sec-ink-4); }
+.studio-section-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):hover,
+.studio-section-surface textarea:hover,
+.studio-section-surface select:hover { background-color: rgba(255, 255, 255, 0.055); }
+.studio-section-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):focus,
+.studio-section-surface textarea:focus,
+.studio-section-surface select:focus {
+  outline: none;
+  border-color: rgba(240, 198, 116, 0.42);
+  background-color: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 3px rgba(240, 198, 116, 0.1);
+}
+.studio-section-surface select option { background: #1a1c27; color: #ebe7de; }
+/* A field that is bare on purpose (a title typed straight onto the sheet). */
+.studio-section-surface input.bg-transparent:not(:focus),
+.studio-section-surface textarea.bg-transparent:not(:focus) {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* ── Labels and weights ────────────────────────────────────────────────
+   A field's label is 13px medium in the second ink; bold steps down to
+   semibold so a form reads as calm, not shouted. */
+.studio-section-surface label {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--sec-ink-2);
+}
+.studio-section-surface .font-bold,
+.studio-section-surface .font-extrabold { font-weight: 600; }
+
+/* ── Buttons, tracks and panels lose their outlines ────────────────────
+   Only a field keeps a hairline. A button is words on a faint fill; a
+   segmented control is a track; a panel is a faint pane. Dashed outlines
+   (a place to drop or add something) stay. */
+.studio-section-surface button[class~="border"]:not(.border-dashed):not(.studio-sec-keep-line) { border-color: transparent; }
+.studio-section-surface :is(div, span)[class~="border"]:is(.p-0\.5, .p-1):not(:has(> :not(button))) { border-color: transparent; }
+.studio-section-surface :is(div, section, li, article)[class~="border"]:is(.rounded-lg, .rounded-xl, .rounded-2xl):is(.bg-card, .bg-background, [class*="bg-card/"], [class*="bg-muted/"], [class*="bg-background/"], [class*="bg-white/"]):not(.border-dashed) {
+  border-color: transparent;
+}
+
+/* ── Corners ───────────────────────────────────────────────────────────*/
+.studio-section-surface .rounded,
+.studio-section-surface .rounded-sm { border-radius: 8px; }
+.studio-section-surface .rounded-md { border-radius: 10px; }
+.studio-section-surface .rounded-lg { border-radius: 12px; }
+
+/* ── Lit glass instead of gold ─────────────────────────────────────────
+   A filled gold thing (an active segment, a checked box, a small confirm
+   button) becomes lit glass with full ink. */
+.studio-section-surface .bg-primary {
+  background-color: var(--sec-lit);
+  color: var(--sec-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.studio-section-surface button.bg-primary:hover:not(:disabled),
+.studio-section-surface a.bg-primary:hover { background-color: rgba(255, 255, 255, 0.17); }
+/* A gold outline (a selected row, an active choice) becomes no outline at
+   all: the fill says it. */
+.studio-section-surface [class~="border-primary"],
+.studio-section-surface [class~="border-primary/20"],
+.studio-section-surface [class~="border-primary/25"],
+.studio-section-surface [class~="border-primary/30"],
+.studio-section-surface [class~="border-primary/40"],
+.studio-section-surface [class~="border-primary/50"],
+.studio-section-surface [class~="border-primary/60"] { border-color: rgba(255, 255, 255, 0.1); }
+.studio-section-surface [class*="ring-primary"] { --tw-ring-color: rgba(255, 255, 255, 0.14); }
+/* Amber used as "this one is on": the same lit glass. */
+.studio-section-surface [class~="border-amber-400/30"],
+.studio-section-surface [class~="border-amber-400/40"],
+.studio-section-surface [class~="border-amber-400/50"] { border-color: rgba(255, 255, 255, 0.1); }
+.studio-section-surface [class~="bg-amber-400/10"],
+.studio-section-surface [class~="bg-amber-400/20"],
+.studio-section-surface [class~="bg-amber-500/10"] { background-color: var(--sec-fill-3); }
+/* Only where the amber means "chosen" (a pressed or selected control): amber words elsewhere are a
+   warning (a temperature that garbles replies, a missing piece) and keep their colour. */
+.studio-section-surface :is([aria-pressed="true"], [aria-selected="true"], [data-active="true"], [data-state="on"]):is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"]),
+.studio-section-surface :is([aria-pressed="true"], [aria-selected="true"], [data-active="true"], [data-state="on"]) :is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"]) { color: var(--sec-ink); }
+
+/* ── The one gold thing ────────────────────────────────────────────────*/
+.studio-section-surface .studio-sec-primary,
+.studio-section-surface button.studio-sec-primary:hover:not(:disabled) {
+  background-color: var(--sec-gold);
+  color: var(--sec-gold-ink);
+  border-color: transparent;
+  border-radius: 12px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -12px rgba(217, 173, 92, 0.7);
+}
+.studio-section-surface button.studio-sec-primary:hover:not(:disabled) { background-color: var(--sec-gold-hover); }
+.studio-section-surface .studio-sec-primary:disabled { opacity: 0.45; }
+.studio-section-surface .studio-sec-primary svg { color: currentColor; }
+
+/* ── Things that float over the page ───────────────────────────────────
+   A menu, a sticky header, a badge on a corner: these must hide what is
+   under them, so they get the solid twin of the glass. */
+.studio-section-surface :is(.absolute, .fixed, .sticky):is(.bg-card, .bg-background, .bg-popover, .bg-secondary) {
+  background-color: var(--sec-float);
+  backdrop-filter: blur(18px);
+}
+.studio-section-surface .bg-popover {
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px -22px rgba(0, 0, 0, 0.95);
+}
+
+/* ── Shared pieces the sections name themselves ────────────────────────*/
+/* A group name: 13px medium, third ink, sentence case. */
+.studio-section-surface .studio-sec-label {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--sec-ink-3);
+}
+/* A field's label: 13px medium, second ink. */
+.studio-section-surface .studio-sec-field-label {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--sec-ink-2);
+}
+/* A row in a list: no outline, a faint fill on hover, a lit fill when selected. */
+.studio-section-surface .studio-sec-row {
+  border-radius: 10px;
+  background-color: transparent;
+  color: var(--sec-ink-2);
+  transition: background-color 120ms, color 120ms;
+}
+.studio-section-surface .studio-sec-row:hover { background-color: rgba(255, 255, 255, 0.05); color: var(--sec-ink); }
+.studio-section-surface .studio-sec-row[data-selected="true"],
+.studio-section-surface .studio-sec-row[aria-selected="true"],
+.studio-section-surface .studio-sec-row[aria-current="true"] {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--sec-ink);
+}
+/* A panel inside the page: a faint pane of the same sheet, no outline. */
+.studio-section-surface .studio-sec-panel {
+  background-color: rgba(255, 255, 255, 0.03);
+  border-color: transparent;
+  border-radius: 16px;
+}
+/* A segmented control: a 4% track; the active segment is lit glass. */
+.studio-section-surface .studio-sec-seg {
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background-color: var(--sec-fill-1);
+}
+.studio-section-surface .studio-sec-seg-item {
+  border: 0;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--sec-ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+  transition: background-color 120ms, color 120ms;
+}
+.studio-section-surface .studio-sec-seg-item:hover { color: var(--sec-ink); }
+.studio-section-surface .studio-sec-seg-item[data-active="true"],
+.studio-section-surface .studio-sec-seg-item[aria-pressed="true"],
+.studio-section-surface .studio-sec-seg-item[aria-checked="true"] {
+  background-color: var(--sec-lit);
+  color: var(--sec-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+/* A chip or tag. */
+.studio-section-surface .studio-sec-chip {
+  border: 0;
+  border-radius: 9999px;
+  background-color: var(--sec-fill-1);
+  color: var(--sec-ink-2);
+  font-size: 13px;
+  transition: background-color 120ms, color 120ms;
+}
+.studio-section-surface button.studio-sec-chip:hover { background-color: var(--sec-fill-2); color: var(--sec-ink); }
+.studio-section-surface .studio-sec-chip[data-active="true"],
+.studio-section-surface .studio-sec-chip[aria-pressed="true"] {
+  background-color: var(--sec-lit);
+  color: var(--sec-ink);
+}
+/* A quiet button: words (and an icon) on the sheet, a faint fill on hover. */
+.studio-section-surface .studio-sec-quiet {
+  border-color: transparent;
+  border-radius: 10px;
+  background-color: transparent;
+  color: var(--sec-ink-2);
+  transition: background-color 120ms, color 120ms;
+}
+.studio-section-surface .studio-sec-quiet:hover:not(:disabled) { background-color: var(--sec-fill-2); color: var(--sec-ink); }
+.studio-section-surface .studio-sec-quiet[data-active="true"],
+.studio-section-surface .studio-sec-quiet[aria-pressed="true"] { background-color: var(--sec-fill-3); color: var(--sec-ink); }
+/* A destructive action: quiet red words, never a red slab. */
+.studio-section-surface .studio-sec-danger { color: var(--sec-danger); background-color: transparent; border-color: transparent; }
+.studio-section-surface .studio-sec-danger:hover:not(:disabled) { background-color: rgba(229, 138, 132, 0.1); color: #f0a09a; }
+/* Where a line used to divide two parts of a form: space does it. */
+.studio-section-surface .studio-sec-gap { border: 0; }
+
+/* Scrollbars inside a section: a thin thumb of light, no track. */
+.studio-section-surface * { scrollbar-color: rgba(255, 255, 255, 0.12) transparent; scrollbar-width: thin; }
+
+/* ── Switches ──────────────────────────────────────────────────────────
+   Off: a dim track and a dim thumb. On: a bright track and a white thumb.
+   Brightness says it, so a switch never spends the page's gold. */
+.studio-section-surface [role="switch"] {
+  border-color: transparent;
+  background-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.studio-section-surface [role="switch"] > span { background-color: rgba(235, 231, 222, 0.55); }
+.studio-section-surface [role="switch"][aria-checked="true"] { background-color: rgba(235, 231, 222, 0.46); }
+.studio-section-surface [role="switch"][aria-checked="true"] > span { background-color: #fff; }
+
+/* ── Checkboxes (components/styled-checkbox.tsx) ───────────────────────*/
+.studio-section-surface .studio-sec-check {
+  border-radius: 6px;
+  border-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--sec-fill-1);
+  box-shadow: none;
+}
+.studio-section-surface .studio-sec-check[data-checked="true"] {
+  border-color: transparent;
+  background-color: rgba(235, 231, 222, 0.22);
+}
+
+/* ── Sentence case for words the copy shouts ───────────────────────────
+   "WHEN", "ONLY IF", "ALL": the same words, set as "When", "Only if",
+   "All". (Scripts without case are untouched.) */
+.studio-section-surface .studio-sec-sentence {
+  display: inline-block;
+  text-transform: lowercase;
+}
+.studio-section-surface .studio-sec-sentence::first-letter { text-transform: uppercase; }
+/* A button that had only an outline keeps a shape: the faintest fill. */
+.studio-section-surface button[class~="border"]:not(.border-dashed):not([class^="bg-"]):not([class*=" bg-"]):not(.studio-sec-row):not(.studio-sec-seg-item) {
+  background-color: var(--sec-fill-1);
+}
+.studio-section-surface button[class~="border"]:not(.border-dashed):not([class^="bg-"]):not([class*=" bg-"]):not(.studio-sec-row):not(.studio-sec-seg-item):hover:not(:disabled) {
+  background-color: var(--sec-fill-2);
+}
+
+/* A section's title row or tab row is part of the sheet, not a band on it. */
+.studio-section-surface .shrink-0.border-b.bg-card { background-color: transparent; }
+
+/* One sheet, not a box in a box: the section's own page fill is the host's glass. The host (the canvas's
+   full page, the List editor's panel, the board's row editor) is the surface; a second, inset fill under
+   a title strip read as a darker box sitting inside it (owner, 11/24). */
+.studio-section-surface > :is(.bg-background, .bg-card),
+.studio-section-surface > * > :is(.bg-background, .bg-card):is(.h-full, .flex-1) {
+  background: transparent;
+}

@@ -1,3 +1,4 @@
+import { monitorStudioConnection } from "./studio-connection";
 import { create } from "zustand";
 import { useEditorStore } from "./editor";
 import { useConfigStore } from "./config";
@@ -10,7 +11,12 @@ import {
   parkedMediaTool, withMediaToolAnswer, withMediaToolProgress, withMediaToolProposal, withMediaToolResult,
   type MediaToolProgressEvent, type MediaToolProposalEvent, type MediaToolResultEvent,
 } from "./studio-media-tool";
-import { SMART_IMAGE_MODEL, SMART_IMAGE_MODEL_IDS, canonicalSmartImageModelId, getPlatformStyle, mediaTool, platformStylePrice, isStudioBuildProposal, type StudioBuildProposal } from "@yumina/shared";
+import {
+  parkedPlacement, parkedVideo, withMediaCardAnswer, withMediaCardPlaced, withMediaCardReopened, withMediaCardSettled, withVideoProgress, withVideoProposal, withVideoResult,
+  type MediaProgressEvent, type MediaResultEvent, type VideoProposalEvent,
+} from "./studio-media-card";
+import type { MediaPlacement } from "@yumina/shared";
+import { SMART_IMAGE_MODEL, SMART_IMAGE_MODEL_IDS, smartImageServedModelId, getPlatformStyle, mediaTool, platformStylePrice, isStudioBuildProposal, type StudioBuildProposal } from "@yumina/shared";
 import type {
   StudioChatMessage,
   ToolCall,
@@ -33,6 +39,7 @@ import {
   type StreamBaseHealth,
 } from "@/lib/stream-base-health";
 import posthog from "posthog-js";
+import { captureHubEvent } from "@/lib/analytics";
 import { isAnalyticsEnabled } from "@/lib/analytics-enabled";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
@@ -338,10 +345,7 @@ interface StudioState {
   setAssistantWeb: (on: boolean) => void;
   /** The run that last saved the creative brief: its reply offers "build from the brief". */
   briefSavedRunId: string | null;
-  /** SSE stream was interrupted and tryRecoverAgentRun is polling for server-side
-   *  liveness. UI shows a "reconnecting" banner instead of a terminal error until
-   *  recovery succeeds (cleared by onDone/onProposal) or definitively fails
-   *  (cleared by onError, which then shows the real error). */
+  /** True while waiting for the next confirmed status after a connection loss. */
   isRecovering: boolean;
   _agentAbortController: AbortController | null;
   _currentRunId: string | null;
@@ -374,15 +378,12 @@ interface StudioState {
   activePanel: string;
 
   // Actions
-  sendChatMessage: (worldId: string, content: string, model: string, conversationId?: string | null, focus?: StudioFocusRef[], options?: { jobApproved?: boolean; mode?: "build" | "advise"; buildProposal?: StudioBuildProposal }) => Promise<void>;
+  sendChatMessage: (worldId: string, content: string, model: string, conversationId?: string | null, focus?: StudioFocusRef[], options?: { jobApproved?: boolean; approvedRunId?: string; mode?: "build" | "advise"; buildProposal?: StudioBuildProposal }) => Promise<void>;
   resumeCreditPause: () => Promise<void>;
   refreshCreditPause: (worldId: string, conversationId?: string | null, runId?: string) => Promise<void>;
   /** Re-attach to a run whose stream died, from the "connection dropped" card.
    *  Read-only: it never starts a model, so it costs nothing to press. */
   reconnectAgent: (worldId: string, conversationId?: string | null, runId?: string) => Promise<void>;
-  /** Same button, but while the recovery banner is still up and a poller is
-   *  already attached: poll now and reset the give-up budget. */
-  nudgeRecovery: () => void;
   /** Add a message to the running request; false when there is no run to take it. */
   steerAgent: (text: string) => Promise<boolean>;
   /** The text a run handed back for this conversation's input, once. */
@@ -390,11 +391,13 @@ interface StudioState {
   stopAgent: () => void;
   approveProposal: () => void;
   rejectProposal: () => void;
-  confirmImageProposal: (edits: { prompt: string; aspectRatio: string; batchSize: number }) => void;
-  declineImageProposal: () => void;
-  /** Answer the run_media_tool card (it waits in the same slot as a picture card, _pendingImage). */
-  runMediaToolProposal: (inputs: Record<string, unknown>) => void;
-  declineMediaToolProposal: () => void;
+  /** Answer the media card the run waits on (a picture, a clip, a tool run: they share one slot, _pendingImage,
+   *  and one route). Yes makes what the card shows: the creator's words, sent over the parked ones. */
+  answerMediaProposal: (answer: { approved: true; prompt?: string; inputs?: Record<string, unknown> } | { approved: false }) => void;
+  /** A job a card followed by itself has ended (the run had let go of it). */
+  settleMediaCard: (toolCallId: string, result: { status: "done"; assetIds: string[]; costMushies?: number } | { status: "failed"; error: string; refundMushies?: number }) => void;
+  /** The creator put a card's result somewhere on the card. */
+  markMediaCardPlaced: (toolCallId: string, placed: MediaPlacement) => void;
   updateImageBatchProposal: (worldId: string, conversationId: string | null, proposal: StudioImageBatchProposal) => void;
   setSelectedElement: (id: string | null, type?: string | null) => void;
   setMode: (mode: "edit" | "playtest") => void;
@@ -442,11 +445,17 @@ interface AgentStreamCallbacks {
   onRigProgress?: (data: { runId: string; stage: "start" | "draw" | "finish" | "turn" | "fit"; done: number; total: number; finished?: boolean; error?: string }) => void;
   onBriefSaved?: (data: { runId: string; chars: number }) => void;
   onImageProgress?: (data: { runId: string; toolCallId: string; jobId: string; status: string; elapsed: number }) => void;
-  onImageResult?: (data: { runId: string; toolCallId: string; jobId: string; status: "done" | "failed" | "pending"; assetIds?: string[]; costMushies?: number; errorCode?: string }) => void;
+  onImageResult?: (data: { runId: string; toolCallId: string; jobId: string; status: "done" | "failed" | "pending"; assetIds?: string[]; costMushies?: number; errorCode?: string; refundMushies?: number; refunded?: boolean }) => void;
   /** The assistant proposed a workbench tool run (run_media_tool). Terminal like an image proposal. */
   onMediaToolProposal?: (data: MediaToolProposalEvent) => void;
   onMediaToolProgress?: (data: MediaToolProgressEvent) => void;
   onMediaToolResult?: (data: MediaToolResultEvent) => void;
+  /** A small tool the creator already ran in this task started without a card to press. */
+  onMediaToolStarted?: (data: MediaToolProposalEvent) => void;
+  /** A clip (generate_video): the same three moments. */
+  onVideoProposal?: (data: VideoProposalEvent) => void;
+  onVideoProgress?: (data: MediaProgressEvent) => void;
+  onVideoResult?: (data: MediaResultEvent) => void;
   /** Server has committed one assistant text turn as a persistent chat bubble.
    *  The ONLY code path that appends an assistant message to chatMessages during a run —
    *  replaces the old split where onReadToolsExecuted and onDone both tried to commit. */
@@ -457,10 +466,8 @@ interface AgentStreamCallbacks {
   onReadToolsExecuted: (data: { iteration: number }) => void;
   /** V2: Changes were auto-executed (safe creates/updates) */
   onApplied?: (data: { changes: number; autoExecuted: boolean; reason: string }) => void;
-  /** SSE stream dropped — recovery polling is starting. UI should switch to a
-   *  transient "reconnecting" state instead of immediately showing a terminal
-   *  error. Follow-up callback (onDone / onProposal / onError) clears it. */
-  onStreamInterrupted?: () => void;
+  /** Connection feedback for the current run, independent of whether SSE or polling delivers its updates. */
+  onConnectionChange?: (recovering: boolean) => void;
   /** One recovery poll came back and the run is still alive server-side. Carries
    *  the server's own progress so the disconnected UI can show what the agent is
    *  actually doing instead of an indefinite spinner. Fires on every successful
@@ -500,6 +507,7 @@ interface AgentStreamCallbacks {
 async function tryRecoverAgentRun(
   runId: string | undefined,
   callbacks: AgentStreamCallbacks,
+  liveConnection?: ReturnType<typeof monitorStudioConnection>,
 ): Promise<boolean> {
   const worldId = callbacks.scope?.worldId ?? useEditorStore.getState().serverWorldId;
   if (!worldId) return false;
@@ -569,29 +577,19 @@ async function tryRecoverAgentRun(
   const onVisibility = () => {
     if (document.visibilityState === "visible") poke();
   };
-  const onNudge = () => {
-    // An explicit press is a statement that the creator is still waiting, so
-    // reset every clock that could cut the run short and poll immediately.
-    lastProgressAt = Date.now();
-    consecutiveNetErrs = 0;
-    poke();
-  };
   window.addEventListener("online", onOnline);
-  window.addEventListener(AGENT_RECOVERY_NUDGE, onNudge);
   document.addEventListener("visibilitychange", onVisibility);
 
+  const connection = liveConnection ?? monitorStudioConnection(recovering => callbacks.onConnectionChange?.(recovering));
+  let delayMs = 0;
   try {
     while (Date.now() - start < HARD_CAP_MS) {
       if (callbacks.isActive && !callbacks.isActive()) return true;
       await new Promise<void>((resolve) => {
-        wakeResolve = resolve;
-        setTimeout(() => {
-          if (wakeResolve) {
-            wakeResolve = null;
-            resolve();
-          }
-        }, POLL_INTERVAL_MS);
+        const timer = setTimeout(poke, delayMs);
+        wakeResolve = () => { clearTimeout(timer); resolve(); };
       });
+      delayMs = POLL_INTERVAL_MS;
 
       if (callbacks.isActive && !callbacks.isActive()) return true;
 
@@ -599,7 +597,8 @@ async function tryRecoverAgentRun(
         const statusUrl = effectiveRunId
           ? `${apiBase}/api/studio/${worldId}/agent/status?runId=${effectiveRunId}`
           : `${apiBase}/api/studio/${worldId}/agent/status${callbacks.scope ? `?conversationId=${encodeURIComponent(callbacks.scope.conversationId ?? "")}` : ""}`;
-        const res = await fetch(statusUrl, { credentials: "include" });
+        connection.waiting();
+        const res = await fetch(statusUrl, { credentials: "include", signal: AbortSignal.timeout(15_000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const { data } = await res.json();
         if (callbacks.isActive && !callbacks.isActive()) return true;
@@ -671,7 +670,7 @@ async function tryRecoverAgentRun(
           try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* unusable args: still show the card */ }
           // The parked call names the model Generate will use (the server stores
           // the normalized proposal): show and price that one, not the default.
-          const named = typeof args.model === "string" ? canonicalSmartImageModelId(args.model) : undefined;
+          const named = typeof args.model === "string" ? smartImageServedModelId(args.model) : undefined;
           const smartModel = named && (SMART_IMAGE_MODEL_IDS as readonly string[]).includes(named) ? named : SMART_IMAGE_MODEL;
           let unitMushies = 0;
           try {
@@ -689,7 +688,7 @@ async function tryRecoverAgentRun(
               runId: recoveredRunId, toolCallId: call.id, textContent: data.textContent ?? "",
               prompt: typeof args.prompt === "string" ? args.prompt : "", purpose: typeof args.purpose === "string" ? args.purpose : undefined,
               ...(typeof args.modelReason === "string" ? { modelReason: args.modelReason } : {}),
-              mode: "custom", style: customStyle, model: "image-anime", aspectRatio: aspectId, batchSize,
+              mode: "custom", style: customStyle, model: "image-anime", aspectRatio: aspectId, batchSize, placement: parkedPlacement(args),
               unitMushies: platformStylePrice(customStyle, aspectId, 1), estimatedMushies: platformStylePrice(customStyle, aspectId, batchSize),
             });
             return true;
@@ -699,8 +698,13 @@ async function tryRecoverAgentRun(
             prompt: typeof args.prompt === "string" ? args.prompt : "", purpose: typeof args.purpose === "string" ? args.purpose : undefined,
             aspectRatio: typeof args.aspectRatio === "string" ? args.aspectRatio : "1:1", batchSize,
             ...(typeof args.modelReason === "string" ? { modelReason: args.modelReason } : {}),
-            model: smartModel, unitMushies, estimatedMushies: Math.ceil(unitMushies * batchSize * 10) / 10,
+            model: smartModel, unitMushies, estimatedMushies: Math.ceil(unitMushies * batchSize * 10) / 10, placement: parkedPlacement(args),
           });
+          return true;
+        }
+        const parkedClip = data.status === "awaiting_approval" && data.pendingToolCalls?.length === 1 ? parkedVideo(data.pendingToolCalls[0], recoveredRunId) : null;
+        if (parkedClip) {
+          callbacks.onVideoProposal?.({ ...parkedClip, textContent: data.textContent ?? "" });
           return true;
         }
         const parkedTool = data.status === "awaiting_approval" && data.pendingToolCalls?.length === 1 ? parkedMediaTool(data.pendingToolCalls[0]) : null;
@@ -718,6 +722,7 @@ async function tryRecoverAgentRun(
           callbacks.onMediaToolProposal?.({
             runId: recoveredRunId, toolCallId: data.pendingToolCalls[0].id, textContent: data.textContent ?? "",
             tool: parkedSpec.id, inputs: parkedTool.inputs, output: parkedSpec.output, seconds: parkedSpec.seconds, estimatedMushies,
+            placement: parkedTool.placement,
           });
           return true;
         }
@@ -753,6 +758,7 @@ async function tryRecoverAgentRun(
         //      the agent is doing rather than spin indefinitely. Users were
         //      killing healthy runs at step 7/50 because nothing on screen moved.
         emitTurns(data.committedTurns, recoveredRunId);
+        connection.received();
         callbacks.onRecoveryProgress?.({
           runId: recoveredRunId,
           iteration: typeof data.iteration === "number" ? data.iteration : 0,
@@ -776,23 +782,18 @@ async function tryRecoverAgentRun(
         // experiences near-zero recovery latency when their connection actually
         // returns, so this budget only governs how long we keep hoping during
         // an outage — ~2.5 min of back-to-back poll failures before we give up.
+        connection.failed();
         consecutiveNetErrs++;
         if (consecutiveNetErrs >= 30) return false;
       }
     }
     return false;
   } finally {
+    if (!liveConnection) connection.close();
     window.removeEventListener("online", onOnline);
-    window.removeEventListener(AGENT_RECOVERY_NUDGE, onNudge);
     document.removeEventListener("visibilitychange", onVisibility);
   }
 }
-
-/** Fired when the creator presses Reconnect while the recovery poller is already
- *  running. The poller listens for it exactly like "online" and "visibilitychange":
- *  wake up now instead of sleeping out the interval. It also clears the give-up
- *  budget, so a press always buys the run a fresh 2 minutes. */
-const AGENT_RECOVERY_NUDGE = "yumina:agent-recovery-nudge";
 
 // ── Abandoned-run ledger ────────────────────────────────────────────────────
 // "The conversation ends on an unanswered question" is NOT enough to justify
@@ -1015,6 +1016,8 @@ function connectAgentSSE(
     }
   };
 
+  const connection = monitorStudioConnection(recovering => callbacks.onConnectionChange?.(recovering));
+  controller.signal.addEventListener("abort", connection.close, { once: true });
   connectFetch()
     .then(async (response) => {
       if (!response.ok) {
@@ -1065,7 +1068,54 @@ function connectAgentSSE(
       let graceUntil = 0;
       let lastTickAt = Date.now();
       let returnCheck: ReturnType<typeof setTimeout> | undefined;
+      let probeTimer: ReturnType<typeof setTimeout>;
+      let pendingProbe: AbortController | undefined;
+      const STATUS_PROBE_SILENCE_MS = 10_000;
+      function scheduleProbe() {
+        clearTimeout(probeTimer);
+        probeTimer = setTimeout(checkSilentRun, STATUS_PROBE_SILENCE_MS);
+      }
+      async function checkSilentRun() {
+        if (!runId || !callbacks.scope || pendingProbe || page.visibilityState !== "visible"
+          || controller.signal.aborted || callbacks.isActive?.() === false || navigator.onLine === false) return;
+        const probe = new AbortController();
+        pendingProbe = probe;
+        const checkedRun = runId;
+        connection.waiting();
+        try {
+          const url = `${apiBase}/api/studio/${encodeURIComponent(callbacks.scope.worldId)}/agent/status?runId=${encodeURIComponent(checkedRun)}`;
+          const res = await fetch(url, { credentials: "include", cache: "no-store",
+            signal: AbortSignal.any([probe.signal, AbortSignal.timeout(15_000)]) });
+          if (!res.ok) throw new Error("Status unavailable");
+          const { data } = await res.json();
+          if (probe.signal.aborted || callbacks.isActive?.() === false) return;
+          if (data?.id !== checkedRun || (data.conversationId !== undefined && data.conversationId !== callbacks.scope.conversationId)) {
+            connection.failed();
+          } else if (data.status === "running" && !data.creditPause?.resumable) {
+            connection.received();
+          } else {
+            // Let the normal recovery path deliver a finished result or an approval.
+            void reader?.cancel().catch(() => {});
+          }
+        } catch {
+          if (!probe.signal.aborted && callbacks.isActive?.() !== false) connection.failed();
+        } finally {
+          if (pendingProbe === probe) {
+            pendingProbe = undefined;
+            scheduleProbe();
+          }
+        }
+      }
+      function cancelProbe() {
+        clearTimeout(probeTimer);
+        pendingProbe?.abort();
+        pendingProbe = undefined;
+      }
+      if (runId) scheduleProbe();
+      window.addEventListener("online", checkSilentRun);
       const stopSilenceCheck = () => {
+        cancelProbe();
+        window.removeEventListener("online", checkSilentRun);
         clearInterval(silenceTimer);
         clearTimeout(returnCheck);
         page.removeEventListener("visibilitychange", onReturn);
@@ -1086,6 +1136,7 @@ function connectAgentSSE(
       const onReturn = () => {
         if (page.visibilityState !== "visible") return;
         graceUntil = Date.now() + RETURN_GRACE_MS;
+        if (lastByteAt !== null && Date.now() - lastByteAt >= STATUS_PROBE_SILENCE_MS) void checkSilentRun();
         clearTimeout(returnCheck);
         returnCheck = setTimeout(dropIfSilent, RETURN_GRACE_MS);
       };
@@ -1100,11 +1151,11 @@ function connectAgentSSE(
         try {
           ({ done, value } = await reader.read());
         } catch (readErr) {
-          if (readErr instanceof DOMException && readErr.name === "AbortError") return;
+          if (controller.signal.aborted || callbacks.isActive?.() === false) return;
           // Stream read failed — try recovery before giving up
           console.warn("[AgentSSE] Stream read failed — attempting recovery", readErr);
-          callbacks.onStreamInterrupted?.();
-          const recovered = await tryRecoverAgentRun(runId, callbacks);
+          connection.waiting();
+          const recovered = await tryRecoverAgentRun(runId, callbacks, connection);
           if (recovered) return;
           // Give-up is on the record: the agent may still land a result we can
           // rescue the next time this conversation loads.
@@ -1117,6 +1168,9 @@ function connectAgentSSE(
         }
         if (done) break;
         lastByteAt = Date.now();
+        cancelProbe();
+        connection.received();
+        scheduleProbe();
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
@@ -1187,11 +1241,24 @@ function connectAgentSSE(
                   receivedTerminalEvent = true; // the run waits for the creator's answer
                   callbacks.onMediaToolProposal?.(parsed);
                   break;
+                case "media_tool_started":
+                  callbacks.onMediaToolStarted?.(parsed);
+                  break;
                 case "media_tool_progress":
                   callbacks.onMediaToolProgress?.(parsed);
                   break;
                 case "media_tool_result":
                   callbacks.onMediaToolResult?.(parsed);
+                  break;
+                case "media_proposal":
+                  receivedTerminalEvent = true; // the run waits for the creator's answer
+                  callbacks.onVideoProposal?.(parsed);
+                  break;
+                case "media_progress":
+                  callbacks.onVideoProgress?.(parsed);
+                  break;
+                case "media_result":
+                  callbacks.onVideoResult?.(parsed);
                   break;
                 case "done":
                   receivedTerminalEvent = true;
@@ -1254,8 +1321,8 @@ function connectAgentSSE(
       // Safety net: stream closed without done/error event — try to recover from server
       if (!receivedTerminalEvent) {
         console.warn("[AgentSSE] Stream closed without done/error event — attempting recovery");
-        callbacks.onStreamInterrupted?.();
-        const recovered = await tryRecoverAgentRun(runId, callbacks);
+        connection.waiting();
+        const recovered = await tryRecoverAgentRun(runId, callbacks, connection);
         if (!recovered) {
           rememberAbandonedRun(runId);
           captureFailure("closed_no_terminal", "Stream closed without done/error event");
@@ -1268,8 +1335,8 @@ function connectAgentSSE(
 
       // SSE disconnect recovery: check if the agent finished server-side
       console.warn("[AgentSSE] fetch pipeline failed — attempting recovery", err);
-      callbacks.onStreamInterrupted?.();
-      const recovered = await tryRecoverAgentRun(runId, callbacks);
+      connection.waiting();
+      const recovered = await tryRecoverAgentRun(runId, callbacks, connection);
       if (!recovered) {
         rememberAbandonedRun(runId);
         const raw = err instanceof Error ? err.message : "Connection failed";
@@ -1278,6 +1345,9 @@ function connectAgentSSE(
         captureFailure(isNetworkError ? "network" : "fetch_other", raw);
         callbacks.onError(friendlyNetworkError(raw), "DISCONNECTED");
       }
+    }).finally(() => {
+      connection.close();
+      controller.signal.removeEventListener("abort", connection.close);
     });
 
   return controller;
@@ -1526,16 +1596,14 @@ function studioAgentCallbacks(scope: StudioAgentScope, initialRunId: string | nu
     onApplied: data => {
       if (activeRun()) set(s => ({ appliedCount: s.appliedCount + (Number.isFinite(data.changes) ? data.changes : 1) }));
     },
-    onStreamInterrupted: () => {
-      if (activeStream()) set({ isRecovering: true });
+    onConnectionChange: recovering => {
+      if (activeStream()) set({ isRecovering: recovering });
     },
     onRecoveryProgress: data => {
       // The run is alive but silent. Feed the server's step counter into the same
       // fields the live banner reads, so a disconnected user sees the agent move.
       if (!activeStream()) return;
       set(s => ({
-        // A poll came back, so a pending Reconnect press has been answered.
-        isReconnecting: false,
         agentIteration: data.iteration > 0 ? data.iteration : s.agentIteration,
         agentMaxIterations: data.maxIterations > 0 ? data.maxIterations : s.agentMaxIterations,
       }));
@@ -1649,7 +1717,9 @@ function studioAgentCallbacks(scope: StudioAgentScope, initialRunId: string | nu
       set(s => ({ chatMessages: s.chatMessages.map(m => m.imageProposal?.toolCallId === data.toolCallId
         ? { ...m, imageProposal: { ...m.imageProposal!, jobId: data.jobId,
           status: data.status === "done" ? "done" as const : data.status === "failed" ? "failed" as const : "stillGenerating" as const,
-          assetIds: data.assetIds, costMushies: data.costMushies, error: data.errorCode } } : m) }));
+          assetIds: data.assetIds, costMushies: data.costMushies, error: data.errorCode,
+          ...(typeof data.refundMushies === "number" ? { refundMushies: data.refundMushies } : {}),
+          ...(data.refunded ? { refunded: true } : {}) } } : m) }));
       if (data.status === "done") void useCreditStore.getState().forceFetchCredits().catch(() => {});
     },
     onMediaToolProposal: data => {
@@ -1665,9 +1735,33 @@ function studioAgentCallbacks(scope: StudioAgentScope, initialRunId: string | nu
       if (!activeRun()) return;
       set(s => ({ chatMessages: withMediaToolProgress(s.chatMessages, data) }));
     },
+    onMediaToolStarted: data => {
+      if (!activeRun()) return;
+      flushStreamNow();
+      set(s => ({ chatMessages: withMediaToolAnswer(withMediaToolProposal(s.chatMessages, data, nextMsgId), data.toolCallId,
+        { approved: true, inputs: data.inputs }) }));
+    },
     onMediaToolResult: data => {
       if (!activeRun()) return;
       set(s => ({ chatMessages: withMediaToolResult(s.chatMessages, data) }));
+      void useCreditStore.getState().forceFetchCredits().catch(() => {});
+    },
+    onVideoProposal: data => {
+      if (!activeRun()) return;
+      flushStreamNow();
+      set(s => ({ ...ended, chatMessages: withVideoProposal(s.chatMessages, data, nextMsgId), creditPause: null, creditPauseError: null,
+        _pendingImage: { runId: data.runId, toolCallId: data.toolCallId }, _currentRunId: data.runId }));
+      flushRefresh(scope.worldId);
+      persistStudioResult(scope);
+      notifyStudioResultWhenAway(scope, "needsAction");
+    },
+    onVideoProgress: data => {
+      if (!activeRun()) return;
+      set(s => ({ chatMessages: withVideoProgress(s.chatMessages, data) }));
+    },
+    onVideoResult: data => {
+      if (!activeRun()) return;
+      set(s => ({ chatMessages: withVideoResult(s.chatMessages, data) }));
       void useCreditStore.getState().forceFetchCredits().catch(() => {});
     },
     onDone: () => {
@@ -1730,8 +1824,7 @@ function studioAgentCallbacks(scope: StudioAgentScope, initialRunId: string | nu
                 content: tr("editor:studio.aiChat.disconnectedBody",
                   "Connection dropped. The assistant may have finished in the background."),
                 // Tagged with the run so Resend (undo + re-send) rolls back whatever
-                // that run already applied to the card. Reconnect strips this card
-                // before polling, so the tag never blocks the rescue path.
+                // that run already applied to the card.
                 ...(streamRunId ? { agentRunId: streamRunId } : {}),
                 disconnected: { ...(streamRunId ? { runId: streamRunId } : {}) } }
             : { id: nextMsgId(), role: "assistant" as const, content: studioAgentErrorText(error, code, displayable),
@@ -1963,6 +2056,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           selectedElementType,
           ...(focus && focus.length > 0 && { focusIds: focus.map((item) => item.id) }),
           ...(options?.jobApproved && { jobApproved: true }),
+          ...(options?.jobApproved && options.approvedRunId && { approvedRunId: options.approvedRunId }),
           mode: options?.jobApproved ? "build" : options?.mode ?? get().assistantMode,
           ...(options?.buildProposal && { buildProposal: options.buildProposal }),
           ...(!get().assistantWeb && { web: false }),
@@ -1983,43 +2077,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  nudgeRecovery: () => {
-    // The banner case: a poller is already attached to this run, so the honest
-    // action is "ask right now" rather than starting anything. The spinner stays
-    // until onRecoveryProgress (or a terminal callback) reports the answer.
-    if (!get().isRecovering || get().isReconnecting) return;
-    set({ isReconnecting: true });
-    window.dispatchEvent(new Event(AGENT_RECOVERY_NUDGE));
-  },
-
   reconnectAgent: async (worldId, conversationId = null, runId) => {
     if (get().isReconnecting || get().isAgentWorking) return;
-    // Drop the card first. It is the thing being answered, and the rescue path
-    // in refreshCreditPause deliberately refuses to hydrate a run that already
-    // has a bubble in this transcript.
-    const before = get().chatMessages.filter(message => !message.disconnected);
-    set({ chatMessages: before, isReconnecting: true });
+    const epoch = studioAgentEpoch;
+    const original = get().chatMessages;
+    const report = (outcome: "running" | "result" | "paused" | "unavailable" | "no_result") =>
+      captureHubEvent("studio_recovery_check", { world_id: worldId, run_id: runId ?? null, outcome });
+    set({ isReconnecting: true });
     try {
       await get().refreshCreditPause(worldId, conversationId, runId);
+      if (epoch !== studioAgentEpoch || !isActiveStudioChatScope({ worldId, conversationId })) return;
       const after = useStudioStore.getState();
       const reattached = after.isAgentWorking || !!after.creditPause;
-      const recovered = after.chatMessages.length > before.length;
+      const recovered = after.chatMessages.some(message => !message.disconnected && !original.includes(message))
+        || original.some(m => m.disconnected && !after.chatMessages.includes(m));
       if (reattached || recovered) {
+        set(state => ({ chatMessages: state.chatMessages.filter(m => !m.disconnected || m.disconnected.runId !== runId) }));
+        report(after.isAgentWorking ? "running" : after.creditPause ? "paused" : "result");
         // Whatever the run spent is now reflected in the transcript, and the
         // context meter is derived from it. Pull the wallet so the mushroom
         // balance in the header agrees with what actually ran.
         void useCreditStore.getState().fetchCredits(0); // 0 = ignore the cache TTL
         return;
       }
+      if (after.creditPauseError) {
+        report("unavailable");
+        return;
+      }
+      report("no_result");
       // Nothing on the server: say so plainly and leave only the honest option.
-      set(state => ({ chatMessages: [...state.chatMessages, {
+      set(state => ({ chatMessages: [...state.chatMessages.filter(m => !m.disconnected || m.disconnected.runId !== runId), {
         id: nextMsgId(), role: "assistant" as const,
         content: tr("editor:studio.aiChat.disconnectedDeadBody",
           "That task did not finish, and the card was not changed."),
         disconnected: { dead: true },
       }] }));
     } finally {
-      set({ isReconnecting: false });
+      if (epoch === studioAgentEpoch) set({ isReconnecting: false });
     }
   },
 
@@ -2086,12 +2180,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         && wasAbandonedHere(data.id)
         && Array.isArray(data.committedTurns) && data.committedTurns.length > 0
         && !/stopped by user|superseded/i.test(String(data.error ?? ""))
-        && !get().chatMessages.some(message => message.agentRunId === data.id);
+        && (get().chatMessages.some(m => m.disconnected?.runId === data.id)
+          || !get().chatMessages.some(m => m.agentRunId === data.id));
       if (abandonedResult) forgetAbandonedRun(data.id);
       const turns = ((pause && !terminal) || abandonedResult) && Array.isArray(data.committedTurns)
         ? data.committedTurns : [];
       set(state => {
-        const messages = [...state.chatMessages];
+        const messages = abandonedResult ? state.chatMessages.filter(m => m.disconnected?.runId !== data.id) : [...state.chatMessages];
         for (const turn of turns) {
           if (typeof turn?.commitId !== "string" || typeof turn.textContent !== "string" || messages.some(message => message.commitId === turn.commitId)) continue;
           messages.push({ id: nextMsgId(), role: "assistant", content: turn.textContent, commitId: turn.commitId, agentRunId: data.id,
@@ -2108,7 +2203,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         // Reattach with GETs only. A healthy task may finish, or a dead worker's
         // lease becomes resumable after five minutes. Neither starts a model.
         set({ creditPause: null, creditPauseError: null, _currentRunId: data.id,
-          isAgentWorking: true, isChatStreaming: true, isRecovering: true });
+          isAgentWorking: true, isChatStreaming: true, isRecovering: false });
         const callbacks = studioAgentCallbacks(scope, data.id);
         void tryRecoverAgentRun(data.id, callbacks).then(recovered => {
           if (!recovered && callbacks.isActive?.()) {
@@ -2130,8 +2225,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           && Date.now() - new Date(data.updatedAt ?? 0).getTime() < 2 * 60_000
           && !/stopped by user|superseded/i.test(String(data.error ?? ""));
         if (liveRun && !get().isAgentWorking) {
-          set({ _currentRunId: data.id, isAgentWorking: true, isChatStreaming: true,
-            isRecovering: true });
+          set(state => ({ _currentRunId: data.id, isAgentWorking: true, isChatStreaming: true,
+            chatMessages: state.chatMessages.filter(m => m.disconnected?.runId !== data.id), isRecovering: false }));
           const callbacks = studioAgentCallbacks(scope, data.id);
           void tryRecoverAgentRun(data.id, callbacks).then(recovered => {
             if (!recovered && callbacks.isActive?.()) {
@@ -2369,7 +2464,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
   },
 
-  confirmImageProposal: (edits) => {
+  answerMediaProposal: (answer) => {
     const { _pendingImage } = get();
     if (!_pendingImage) return;
     const worldId = useEditorStore.getState().serverWorldId;
@@ -2379,90 +2474,43 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!isActiveStudioRunScope(requestedScope, streamRunId)) return;
     studioAgentEpoch++;
     creditRefreshEpoch++;
-    // The card shows exactly what will be drawn: the creator's edits win over the model's draft.
+    // The card makes what it shows: the creator's words are sent and laid over the parked ones.
     set(s => ({
-      chatMessages: s.chatMessages.map(m => m.imageProposal?.toolCallId === _pendingImage.toolCallId
-        ? { ...m, imageProposal: { ...m.imageProposal!, ...edits, status: "generating" as const, elapsed: 0 } } : m),
+      chatMessages: withMediaCardAnswer(s.chatMessages, _pendingImage.toolCallId, answer),
       isChatStreaming: true, isAgentWorking: true, chatStreamContent: "", _pendingImage: null,
     }));
+    // Refused before the stream began (the server gives the run back to "awaiting approval" on a
+    // 4xx): the card goes back to waiting, not "Making it" forever, and the error still shows.
+    const base = studioAgentCallbacks(requestedScope, streamRunId, !answer.approved);
+    let streamed = false;
+    const callbacks = Object.fromEntries(Object.entries(base).map(([name, fn]) => [name,
+      typeof fn !== "function" || name === "onError" ? fn : (...args: unknown[]) => { streamed = true; return (fn as (...a: unknown[]) => unknown)(...args); }])) as unknown as typeof base;
+    callbacks.onError = (error, code, displayable) => {
+      const reopen = !streamed && answer.approved && isActiveStudioRunScope(requestedScope, streamRunId);
+      base.onError(error, code, displayable);
+      // After the error is shown (which ends the run here): the run is still waiting on this card.
+      if (reopen && isActiveStudioChatScope(requestedScope)) {
+        set(s => ({ chatMessages: withMediaCardReopened(s.chatMessages, _pendingImage.toolCallId), _pendingImage, _currentRunId: streamRunId }));
+      }
+    };
     const controller = connectAgentSSE(
-      `/api/studio/${worldId}/agent/generate-image`,
-      { runId: streamRunId, approved: true, ...edits },
-      studioAgentCallbacks(requestedScope, streamRunId),
+      `/api/studio/${worldId}/agent/media-proposal`,
+      answer.approved
+        ? { runId: streamRunId, approved: true, ...(answer.prompt ? { prompt: answer.prompt } : {}), ...(answer.inputs ? { inputs: answer.inputs } : {}) }
+        : { runId: streamRunId, approved: false },
+      callbacks,
     );
     if (isActiveStudioRunScope(requestedScope, streamRunId)) set({ _agentAbortController: controller });
     else controller.abort();
   },
 
-  declineImageProposal: () => {
-    const { _pendingImage } = get();
-    if (!_pendingImage) return;
-    const worldId = useEditorStore.getState().serverWorldId;
-    if (!worldId) return;
-    const requestedScope = { worldId, conversationId: get().chatConversationId };
-    const streamRunId = _pendingImage.runId;
-    if (!isActiveStudioRunScope(requestedScope, streamRunId)) return;
-    studioAgentEpoch++;
-    creditRefreshEpoch++;
-    set(s => ({
-      chatMessages: s.chatMessages.map(m => m.imageProposal?.toolCallId === _pendingImage.toolCallId
-        ? { ...m, imageProposal: { ...m.imageProposal!, status: "declined" as const } } : m),
-      isChatStreaming: true, isAgentWorking: true, chatStreamContent: "", _pendingImage: null,
-    }));
-    const controller = connectAgentSSE(
-      `/api/studio/${worldId}/agent/generate-image`,
-      { runId: streamRunId, approved: false },
-      studioAgentCallbacks(requestedScope, streamRunId, true),
-    );
-    if (isActiveStudioRunScope(requestedScope, streamRunId)) set({ _agentAbortController: controller });
-    else controller.abort();
+  settleMediaCard: (toolCallId, result) => {
+    set(s => ({ chatMessages: withMediaCardSettled(s.chatMessages, toolCallId, result) }));
+    void useCreditStore.getState().forceFetchCredits().catch(() => {});
   },
 
-  runMediaToolProposal: (inputs) => {
-    const { _pendingImage } = get();
-    if (!_pendingImage) return;
-    const worldId = useEditorStore.getState().serverWorldId;
-    if (!worldId) return;
-    const requestedScope = { worldId, conversationId: get().chatConversationId };
-    const streamRunId = _pendingImage.runId;
-    if (!isActiveStudioRunScope(requestedScope, streamRunId)) return;
-    studioAgentEpoch++;
-    creditRefreshEpoch++;
-    // The card runs what it shows: the creator's edits are sent and merged over the parked inputs.
-    set(s => ({
-      chatMessages: withMediaToolAnswer(s.chatMessages, _pendingImage.toolCallId, { approved: true, inputs }),
-      isChatStreaming: true, isAgentWorking: true, chatStreamContent: "", _pendingImage: null,
-    }));
-    const controller = connectAgentSSE(
-      `/api/studio/${worldId}/agent/run-media-tool`,
-      { runId: streamRunId, approved: true, inputs },
-      studioAgentCallbacks(requestedScope, streamRunId),
-    );
-    if (isActiveStudioRunScope(requestedScope, streamRunId)) set({ _agentAbortController: controller });
-    else controller.abort();
-  },
-
-  declineMediaToolProposal: () => {
-    const { _pendingImage } = get();
-    if (!_pendingImage) return;
-    const worldId = useEditorStore.getState().serverWorldId;
-    if (!worldId) return;
-    const requestedScope = { worldId, conversationId: get().chatConversationId };
-    const streamRunId = _pendingImage.runId;
-    if (!isActiveStudioRunScope(requestedScope, streamRunId)) return;
-    studioAgentEpoch++;
-    creditRefreshEpoch++;
-    set(s => ({
-      chatMessages: withMediaToolAnswer(s.chatMessages, _pendingImage.toolCallId, { approved: false }),
-      isChatStreaming: true, isAgentWorking: true, chatStreamContent: "", _pendingImage: null,
-    }));
-    const controller = connectAgentSSE(
-      `/api/studio/${worldId}/agent/run-media-tool`,
-      { runId: streamRunId, approved: false },
-      studioAgentCallbacks(requestedScope, streamRunId, true),
-    );
-    if (isActiveStudioRunScope(requestedScope, streamRunId)) set({ _agentAbortController: controller });
-    else controller.abort();
+  markMediaCardPlaced: (toolCallId, placed) => {
+    set(s => ({ chatMessages: withMediaCardPlaced(s.chatMessages, toolCallId, placed) }));
   },
 
   updateImageBatchProposal: (worldId, conversationId, proposal) => {
@@ -2634,7 +2682,7 @@ useStudioStore.subscribe((state, previous) => {
   previous._agentAbortController?.abort();
   if (_streamFlushTimer) { clearTimeout(_streamFlushTimer); _streamFlushTimer = undefined; }
   _textBuf = ""; _reasoningBuf = ""; _reasoningCharsBuf = 0;
-  useStudioStore.setState({ creditPause: null, creditPauseError: null, isResumingCredits: false,
+  useStudioStore.setState({ isReconnecting: false, creditPause: null, creditPauseError: null, isResumingCredits: false,
     isRefreshingCreditPause: false, _agentAbortController: null, _currentRunId: null, _pendingImageBatch: null });
 });
 
@@ -2678,5 +2726,5 @@ useEditorStore.subscribe((state, previous) => {
   creditRefreshEpoch++;
   if (_streamFlushTimer) { clearTimeout(_streamFlushTimer); _streamFlushTimer = undefined; }
   _textBuf = ""; _reasoningBuf = ""; _reasoningCharsBuf = 0;
-  useStudioStore.setState({ creditPause: null, creditPauseError: null, isResumingCredits: false, isRefreshingCreditPause: false, _pendingImageBatch: null });
+  useStudioStore.setState({ isReconnecting: false, creditPause: null, creditPauseError: null, isResumingCredits: false, isRefreshingCreditPause: false, _pendingImageBatch: null });
 });

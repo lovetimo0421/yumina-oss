@@ -67,7 +67,7 @@ export function ExtensionsSection() {
             <div className="flex justify-end border-t border-white/5 px-5 py-3">
               <button
                 onClick={goToManage}
-                className="text-xs font-semibold text-gold/70 transition-colors hover:text-gold"
+                className="relative after:absolute after:inset-x-0 after:content-[''] after:-inset-y-4 text-xs font-semibold text-gold/70 transition-colors hover:text-gold"
               >
                 {t("viewMore")}
               </button>

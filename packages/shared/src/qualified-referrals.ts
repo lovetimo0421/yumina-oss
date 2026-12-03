@@ -29,3 +29,12 @@ export function qualifiesReferral(input: {turns:number;seconds:number;firstPlayA
   const returned=!!first&&!!last&&+last-+first>=86_400_000&&first.toISOString().slice(0,10)!==last.toISOString().slice(0,10);
   return {returned,qualified:returned&&(input.turns>=3||input.seconds>=600)};
 }
+
+/** How long after signing up an account may still enter a friend's code. */
+export const REFERRAL_REDEEM_WINDOW_MS = 48 * 60 * 60 * 1000;
+/** The last moment this account can enter a friend's code, or null without a signup time. */
+export function referralRedeemDeadline(createdAt: Date | string | null | undefined): Date | null {
+  if (!createdAt) return null;
+  const t = new Date(createdAt).getTime();
+  return Number.isFinite(t) ? new Date(t + REFERRAL_REDEEM_WINDOW_MS) : null;
+}

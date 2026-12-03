@@ -144,7 +144,7 @@ export async function buildSessionCompletionMessages(options: {
   const promptWorld = allowedBooks === undefined ? world : { ...world, entries: [...matched.alwaysSend, ...matched.triggered] };
   const result: ChatMessage[] = builder.buildSystemMessages(promptWorld, promptState, undefined, undefined,
     state.ruleState?.activeDirectives ?? [], undefined, collected);
-  appendPersonaSystemMessage(result, persona);
+  appendPersonaSystemMessage(result, persona, state.variables);
   // Example parsing must recognize the same names that {{user}}/{{char}}
   // expand to, including active personas and cards without a character entry.
   const exampleWorld = { ...promptWorld, name: expandMacros("{{char}}", promptWorld, promptState),

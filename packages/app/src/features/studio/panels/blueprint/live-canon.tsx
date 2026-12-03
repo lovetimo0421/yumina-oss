@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useEditorStore } from "@/stores/editor";
 import { Check, Group } from "./controls";
@@ -8,6 +8,20 @@ const apiBase = import.meta.env.VITE_API_URL || "";
 /** Whether this card lets players edit their run (Lore Shift), shared so a
  *  setting only offers its own switch once the card does. */
 const liveCanonAllowed = new Map<string, boolean>();
+/** The card opened every story-state value, so a variable's own switch has nothing left to do. */
+const liveCanonAllState = new Map<string, boolean>();
+export function useLiveCanonAllState(worldId: string | null): boolean {
+  useLiveCanonAllowed(worldId);
+  const [all, setAll] = useState(() => (worldId ? liveCanonAllState.get(worldId) ?? false : false));
+  useEffect(() => {
+    if (!worldId) return;
+    const sync = () => setAll(liveCanonAllState.get(worldId) ?? false);
+    sync();
+    window.addEventListener(LIVE_CANON_EVENT, sync);
+    return () => window.removeEventListener(LIVE_CANON_EVENT, sync);
+  }, [worldId]);
+  return all;
+}
 const LIVE_CANON_EVENT = "yumina:live-canon-flags";
 export function useLiveCanonAllowed(worldId: string | null): boolean {
   const [allowed, setAllowed] = useState(() => (worldId ? liveCanonAllowed.get(worldId) ?? false : false));
@@ -18,9 +32,10 @@ export function useLiveCanonAllowed(worldId: string | null): boolean {
     if (!liveCanonAllowed.has(worldId)) {
       fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1`, { credentials: "include" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((body: { data?: { allowLiveCanon?: boolean } } | null) => {
+        .then((body: { data?: { allowLiveCanon?: boolean; allowLiveCanonAllState?: boolean } } | null) => {
           if (!body) return;
           liveCanonAllowed.set(worldId, Boolean(body.data?.allowLiveCanon));
+          liveCanonAllState.set(worldId, Boolean(body.data?.allowLiveCanon && body.data?.allowLiveCanonAllState));
           window.dispatchEvent(new Event(LIVE_CANON_EVENT));
         })
         .catch(() => {});
@@ -42,26 +57,39 @@ export function useLiveCanonAllowed(worldId: string | null): boolean {
  *  inspector's card form and the Studio menu's "Card settings" overview —
  *  and the overview is itself embedded by the inspector, so it cannot import
  *  from inspector.tsx without a cycle. */
+type Flags = { allow: boolean; additions: boolean; allState: boolean };
+
 export function LiveCanonGroup({ card = false }: { card?: boolean } = {}) {
   const { t } = useTranslation("editor");
   const worldId = useEditorStore((s) => s.serverWorldId);
   const readOnly = useEditorStore((s) => s.readOnlyInspect || s.guestMode);
-  const [flags, setFlags] = useState<{ allow: boolean; additions: boolean } | null>(null);
+  const [flags, setFlags] = useState<Flags | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Saves go out one at a time. Two switches flipped in quick succession used
+  // to race: the server read the row for the second save before the first
+  // committed, then refused it as a stale write (409).
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  // What the server last confirmed, so a failure rolls back to that and not
+  // to whatever was on screen when this save was queued.
+  const confirmed = useRef<Flags | null>(null);
   useEffect(() => {
     if (!worldId) return;
     let cancelled = false;
     setFailed(false);
     fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((body: { data?: { allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean } }) => {
+      .then((body: { data?: { allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean; allowLiveCanonAllState?: boolean } }) => {
         if (cancelled) return;
-        setFlags({
+        const loaded = {
           allow: Boolean(body.data?.allowLiveCanon),
           additions: Boolean(body.data?.allowLiveCanonAdditions),
-        });
+          allState: Boolean(body.data?.allowLiveCanonAllState),
+        };
+        confirmed.current = loaded;
+        setFlags(loaded);
         liveCanonAllowed.set(worldId, Boolean(body.data?.allowLiveCanon));
+        liveCanonAllState.set(worldId, Boolean(body.data?.allowLiveCanon && body.data?.allowLiveCanonAllState));
         window.dispatchEvent(new Event(LIVE_CANON_EVENT));
       })
       .catch(() => {
@@ -95,26 +123,44 @@ export function LiveCanonGroup({ card = false }: { card?: boolean } = {}) {
     );
   }
 
-  const save = async (next: { allow: boolean; additions: boolean }) => {
-    const previous = flags;
+  const publish = (value: Flags) => {
+    if (!worldId) return;
+    liveCanonAllowed.set(worldId, value.allow);
+    liveCanonAllState.set(worldId, value.allow && value.allState);
+    window.dispatchEvent(new Event(LIVE_CANON_EVENT));
+  };
+  const send = (value: Flags) => fetch(`${apiBase}/api/worlds/${worldId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      allowLiveCanon: value.allow,
+      allowLiveCanonAdditions: value.additions,
+      allowLiveCanonAllState: value.allState,
+    }),
+  });
+  const save = (next: Flags) => {
     // Turning the master switch off takes additions with it — the server
     // enforces the same rule, so the panel never shows a state it cannot hold.
-    const settled = next.allow ? next : { allow: false, additions: false };
+    const settled = next.allow ? next : { allow: false, additions: false, allState: false };
     setFlags(settled);
-    if (worldId) { liveCanonAllowed.set(worldId, settled.allow); window.dispatchEvent(new Event(LIVE_CANON_EVENT)); }
+    publish(settled);
     setFailed(false);
-    try {
-      const res = await fetch(`${apiBase}/api/worlds/${worldId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ allowLiveCanon: settled.allow, allowLiveCanonAdditions: settled.additions }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-    } catch {
-      setFlags(previous);
-      setFailed(true);
-    }
+    queue.current = queue.current.then(async () => {
+      try {
+        let res = await send(settled);
+        // These are three columns, not the draft, so a save that met another
+        // writer's commit (the editor's own autosave) can simply go again.
+        if (res.status === 409) res = await send(settled);
+        if (!res.ok) throw new Error(String(res.status));
+        confirmed.current = settled;
+      } catch {
+        const back = confirmed.current ?? { allow: false, additions: false, allState: false };
+        setFlags(back);
+        publish(back);
+        setFailed(true);
+      }
+    });
   };
 
   return frame(
@@ -123,14 +169,22 @@ export function LiveCanonGroup({ card = false }: { card?: boolean } = {}) {
         label={t("blueprint.insp.allowLiveCanon")}
         hint={t("blueprint.insp.allowLiveCanonHint")}
         checked={flags.allow}
-        onChange={(allow) => void save({ allow, additions: flags.additions })}
+        onChange={(allow) => void save({ ...flags, allow })}
       />
+      {flags.allow && (
+        <Check
+          label={t("blueprint.insp.allowLiveCanonAllState")}
+          hint={t("blueprint.insp.allowLiveCanonAllStateHint")}
+          checked={flags.allState}
+          onChange={(allState) => void save({ ...flags, allow: true, allState })}
+        />
+      )}
       {flags.allow && (
         <Check
           label={t("blueprint.insp.allowLiveCanonAdditions")}
           hint={t("blueprint.insp.allowLiveCanonAdditionsHint")}
           checked={flags.additions}
-          onChange={(additions) => void save({ allow: true, additions })}
+          onChange={(additions) => void save({ ...flags, allow: true, additions })}
         />
       )}
       {failed && (

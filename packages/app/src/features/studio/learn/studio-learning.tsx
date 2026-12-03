@@ -11,6 +11,7 @@ import { TourSpotlight, visibleTourElement } from "./tour-spotlight";
 import { isStarterOpening } from "@/lib/world-templates";
 import i18n from "@/lib/i18n";
 import { STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
+import { ideaWaiting } from "../lib/idea-handoff";
 import { templateBlanks } from "../lib/template-blanks";
 import { LEARNING_CANCEL_EVENT, LEARNING_LESSONS, LEARNING_OPEN_EVENT, LEARNING_PANEL_EVENT, LEARNING_PHONE_OPEN_EVENT, LEARNING_RELEASE, LEARNING_REVEAL_EVENT, LEARNING_SHOW_EVENT, LEARNING_STEP_EVENT,
   lessonById, lessonFocus, lessonStage, lessonTaken, lessonUnlocked, lessonsOf, nextLesson, readLearningProgress, requiredDone, writeLearningProgress,
@@ -106,7 +107,7 @@ const BEATS: Partial<Record<LearningStepId, ReadonlyArray<Beat>>> = {
   ],
   looks: [
     { id: "new", target: ['[data-testid="edit-interface"]'] },
-    { id: "code", target: ['[data-onboarding="editors"]'] },
+    { id: "code", target: ['[data-testid="interface-code"]'] },
   ],
   modules: [
     { id: "add", asks: true, target: ['[data-onboarding="add-content"]'], after: [{ id: "module", target: ['[data-learn="add-module"]'] }] },
@@ -162,10 +163,9 @@ function bringIntoRow(element: HTMLElement) {
 
 function BlueprintTour({ account }: { account: string }) {
   const { t } = useTranslation("learning");
-  // The blueprint is content panels on a phone: no canvas, no staged reveal.
-  // Every lesson carries a phone body that points at the panel instead.
-  const phone = window.innerWidth < 768;
-  const { setStep: setWorkspaceStep, setStage, setTeaching } = useLearningWorkspace();
+  // Phone pages use panel instructions; the opt-in canvas uses canvas navigation.
+  const { setStep: setWorkspaceStep, setStage, setTeaching, canvasOnPhone } = useLearningWorkspace();
+  const phone = window.innerWidth < 768 && !canvasOnPhone;
   const draft = useEditorStore(s => s.worldDraft);
   const readOnly = useEditorStore(s => s.readOnlyInspect || s.guestMode);
   const [progress, setProgress] = useState(() => readLearningProgress(account));
@@ -186,7 +186,12 @@ function BlueprintTour({ account }: { account: string }) {
   // A first visit goes straight into the first lesson: no list of what is
   // still ahead. The catalog is for after the required three.
   // The screen-first prototype opens on the player's screen; this tour teaches the board.
-  const [autoStart] = useState(() => greet && !quietTourRequested() && !isScreenFirst());
+  // A card made from an idea on the create page arrives with the assistant
+  // already drawing it in the 构思区 (lib/idea-handoff.ts): a lesson
+  // spotlighting the empty opening would pull the other way. The lessons stay
+  // in the guide.
+  const [ideaFirst] = useState(() => ideaWaiting());
+  const [autoStart] = useState(() => greet && !quietTourRequested() && !isScreenFirst() && !ideaFirst);
   // A first card started from a template gets no lessons (their first one
   // writes an opening over the template's), and for most newcomers that was
   // no guidance at all: 11/05, 545 of 801 first canvas cards left exactly as
@@ -199,6 +204,8 @@ function BlueprintTour({ account }: { account: string }) {
     if (!handToAssistant) return;
     const state = useEditorStore.getState();
     if (templateBlanks(state.worldDraft.entries ?? []).length === 0) return;
+    // The idea came with the card; asking for it again in the composer is one too many.
+    if (ideaFirst) return;
     const timer = window.setTimeout(() => {
       const editor = useEditorStore.getState();
       window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
@@ -206,7 +213,7 @@ function BlueprintTour({ account }: { account: string }) {
       }));
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [handToAssistant]);
+  }, [handToAssistant, ideaFirst]);
   const [screen, setScreen] = useState<Screen>(null);
   /** The lesson just finished, when the catalog is where it landed. */
   const [finished, setFinished] = useState<LearningStepId | null>(null);
@@ -382,6 +389,19 @@ function BlueprintTour({ account }: { account: string }) {
       ...(phone && "canvasTarget" in lesson ? { canvasTarget: lesson.canvasTarget } : {}) } }));
   }, [phone]);
 
+  const previousPhoneLayout = useRef(phone);
+  useEffect(() => {
+    if (previousPhoneLayout.current === phone) return;
+    previousPhoneLayout.current = phone;
+    if (screen !== "step") return;
+    // A layout switch keeps the lesson, but its old panel/beat may not exist
+    // in the newly mounted workspace. Re-locate without creating sample data.
+    setBeat(0);
+    setAfter(0);
+    setCompact(false);
+    locate(step);
+  }, [phone, screen, step, locate]);
+
   const beatsOf = (id: LearningStepId) => phone ? [] : BEATS[id] ?? [];
   const beatDef = beat > 0 ? beatsOf(stepId)[beat - 1] : undefined;
   const afterSteps = beatDef?.after ?? DONE;
@@ -425,7 +445,7 @@ function BlueprintTour({ account }: { account: string }) {
   // the same lesson without the claim.
   const ownOpening = stepId === "opening" && !!draft.entries.find(entry => entry.role === "greeting")?.content?.trim()
     && draft.entries.find(entry => entry.role === "greeting")?.content !== t("hello");
-  const lessonBody = `${ownOpening ? "bodyOwn" : "body"}${phone ? "Mobile" : ""}`;
+  const lessonBody = `${ownOpening ? "bodyOwn" : "body"}${phone || (canvasOnPhone && stepId === "canvas") ? "Mobile" : ""}`;
   const next = () => {
     if (afterDef && after < afterSteps.length) { setAfter(after + 1); setCompact(false); return; }
     if (beat < beatsOf(stepId).length) { if (afterDef) locate(step); setBeat(beat + 1); setCompact(false); return; }
@@ -590,7 +610,7 @@ function BlueprintTour({ account }: { account: string }) {
   const endView = <>
     {endCopy.body && <p className="text-[15px] leading-relaxed text-foreground/90">{endCopy.body}</p>}
     <div className="mt-3 flex flex-col gap-1.5">
-      {suggested && <button type="button" data-learning="start" onClick={() => { if (performance.now() - endShownAt.current > 600) begin(suggested.id); }} className="studio-button-lit inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold">
+      {suggested && <button type="button" data-learning="start" onClick={() => { if (performance.now() - endShownAt.current > 600) begin(suggested.id); }} className="studio-button-lit studio-dlg-primary inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-semibold">
         {t("nextLesson", { title: title(suggested) })}<ArrowRight className="h-4 w-4" />
       </button>}
       <div className="flex items-center justify-center gap-3">
@@ -636,7 +656,7 @@ function BlueprintTour({ account }: { account: string }) {
           setCompact(false); window.setTimeout(() => revealTarget(true), 300);
         }} title={t("locate")} aria-label={t("locate")} className="studio-control inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border text-foreground/70 hover:text-foreground"><LocateFixed className="h-4 w-4" /></button>
         <button type="button" data-learning="next" onClick={next}
-          className="studio-button-lit inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold">
+          className="studio-button-lit studio-dlg-primary inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-semibold">
           {t(finishing ? "finishTour" : "next")}{!finishing && <ArrowRight className="h-4 w-4" />}
         </button>
       </div>

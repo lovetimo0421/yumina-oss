@@ -36,4 +36,7 @@ test("a conversation reopens in the mode it was last working in", async () => {
   assert.equal(conversationMode([ask, wrote, ask, brief, talk]), "advise");
   assert.equal(conversationMode([ask, brief, ask, wrote]), "build");
   assert.equal(conversationMode([ask, talk, ask, refused]), "advise");
+  const sketched = { ...wrote, id: "s", toolCalls: [{ id: "c", type: "function", function: { name: "sketch_concept", arguments: "{}" } }] } as unknown as StudioChatMessage;
+  assert.equal(conversationMode([ask, sketched, ask, { ...sketched, id: "s2" }]), "advise");
+  assert.equal(conversationMode([ask, wrote, ask, sketched]), "advise");
 });

@@ -6,6 +6,7 @@ import { RefusalBar, useRegisterTranscript, useRetryTrailingTurn } from "./playe
 import { MessageActions } from "./message-actions";
 import { SwipeControls } from "./swipe-controls";
 import { makeChatT } from "./i18n";
+import { API_KEY_SETTINGS_PATH } from "./error-codes";
 import {
   EARLIER_HISTORY_TOP_PX,
   executeEarlierHistoryAction,
@@ -22,6 +23,7 @@ import { isShortTranscript, lastSentLineId, revealSentLineStep } from "./sent-li
 import { isScrollIntent } from "./scroll-intent";
 import { DESIGNED_MESSAGE_CSS, useDesignRenderer, type MessageDesign } from "./designed-message";
 import { canStartEdit, editTargetFor, reconcileEditTarget, type EditTarget } from "./edit-target";
+import { editReplyAction } from "./player-note-draft";
 
 const warmedPortraits = new Map<string, HTMLImageElement>();
 
@@ -175,6 +177,9 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
   const earlierAnchorRef = useRef<{ element: HTMLElement; firstId: string; offsetTop: number } | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
+  /** 给 AI 的话 in the open edit of a player line; null = no field. */
+  const [editNote, setEditNote] = useState<string | null>(null);
+  const editNoteFromRef = useRef<string | null>(null);
   /** The variant the open edit was seeded from (edit-target.ts). */
   const editTargetRef = useRef<EditTarget | null>(null);
   /** Messages whose swipe switch has not landed on screen yet: null while the
@@ -748,12 +753,16 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
     editTargetRef.current = editTargetFor(current);
     setEditingMessageId(current.id);
     setEditContent(current.content);
+    const note = current.role === "user" ? current.playerNote?.trim() || null : null;
+    editNoteFromRef.current = note;
+    setEditNote(note);
   }, []);
 
   const handleCancelEdit = useCallback(() => {
     editTargetRef.current = null;
     setEditingMessageId(null);
     setEditContent("");
+    setEditNote(null);
   }, []);
 
   // The row under an open edit changed (a swipe landed late, another tab
@@ -772,17 +781,27 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
     editTargetRef.current = null;
     setEditingMessageId(null);
     setEditContent("");
+    setEditNote(null);
     api.showToast(t("editClosedVersionChanged"), "info");
   }, [messages, editingMessageId, editContent, api, t]);
 
-  const handleSaveEdit = useCallback(async (messageId: string) => {
+  // `regenerate: false`: the player's last line saved as written (a typo
+  // fixed) without answering it again.
+  const handleSaveEdit = useCallback(async (messageId: string, regenerate = true) => {
     if (savingEditRef.current || api.isStreaming) return;
     const target = editTargetRef.current;
     if (!target || target.messageId !== messageId) return;
     savingEditRef.current = messageId;
     setSavingEditId(messageId);
     try {
-      const success = await api.editMessage(messageId, editContent, { swipeIndex: target.swipeIndex });
+      // Sent only when the edit changed it, so an edit that left it alone
+      // keeps the stored note exactly.
+      const note = editNote?.trim() || null;
+      const success = await api.editMessage(messageId, editContent, {
+        swipeIndex: target.swipeIndex,
+        ...(note !== editNoteFromRef.current ? { playerNote: note } : {}),
+        ...(regenerate ? {} : { regenerate: false }),
+      });
       if (!success) {
         api.showToast(t("failedEdit"), "error");
         return;
@@ -790,13 +809,14 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
       editTargetRef.current = null;
       setEditingMessageId(null);
       setEditContent("");
+      setEditNote(null);
     } catch {
       api.showToast(t("failedEdit"), "error");
     } finally {
       savingEditRef.current = null;
       setSavingEditId(null);
     }
-  }, [api, editContent, t]);
+  }, [api, editContent, editNote, t]);
 
   // ── Messages ──
   // Render the FULL transcript inline, compacted rows included. Compaction is a
@@ -951,7 +971,11 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
                 isSavingEdit={savingEditId === message.id}
                 editContent={isEditingThis ? editContent : undefined}
                 onEditContentChange={setEditContent}
+                editNote={isEditingThis ? editNote : undefined}
+                onEditNoteChange={message.role === "user" && !message.contributions?.length ? setEditNote : undefined}
                 onSaveEdit={() => handleSaveEdit(message.id)}
+                // Only where saving answers the line again: the player's last line.
+                onSaveEditOnly={isEditingThis && message.role === "user" && editReplyAction(allActiveMessages, message.id) !== null ? () => handleSaveEdit(message.id, false) : undefined}
                 onCancelEdit={handleCancelEdit}
                 swipeControls={
                   message.role === "assistant" && !roomMemberView ? (
@@ -971,6 +995,9 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
                     onEditStart={() => handleStartEdit(message)}
                     // Generation is read by the action row itself; passing it here froze it at its mid-reply value.
                     editDisabled={swipeSwitching}
+                    // Only while the design draws the transcript: a card's own
+                    // renderer decides for itself what its message shows.
+                    messageRules={designRenderer ? design?.rules : undefined}
                   />
                 )}
               </MessageBubble>
@@ -1019,7 +1046,22 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
             <div className="min-w-0 flex-1">
               {/* A regenerate/continue the provider blocked: same next steps as a blocked turn. */}
               {api.errorCode !== "CONTENT_FILTER" || isStreaming ? (
-                <p className="play-message-error__text min-w-0 flex-1 text-xs text-destructive">{error}</p>
+                <>
+                  <p className="play-message-error__text min-w-0 flex-1 text-xs text-destructive">{error}</p>
+                  {/* The line says "Add one in Settings": the button goes there. */}
+                  {api.errorCode === "NO_API_KEY" && (
+                    <div className="play-turn-error__actions mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-error-action="settings"
+                        onClick={() => api.navigate(API_KEY_SETTINGS_PATH)}
+                        className="play-turn-error__action rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+                      >
+                        {t("openSettings")}
+                      </button>
+                    </div>
+                  )}
+                </>
               ) : (
                 <RefusalBar kind="blocked" onRetry={retryTrailingTurn} className="mt-0 border-0 bg-transparent px-0 py-0" />
               )}

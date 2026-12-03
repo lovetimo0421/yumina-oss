@@ -126,6 +126,7 @@ export function startingUiDoc(height = 812): UiDoc {
   const gap = 12;
   return {
     version: 1,
+    playSettings: { mode: "shared" },
     entryPageId: "page-1",
     pages: [
       {

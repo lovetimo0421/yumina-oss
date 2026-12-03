@@ -34,7 +34,7 @@ export interface TemplateBlank {
 
 /** Guidance a template wrote is the only thing in it: empty, or one bracketed
  *  block (older drafts stored the guidance as content). */
-function isBlank(text: string | undefined | null): boolean {
+export function isBlank(text: string | undefined | null): boolean {
   const trimmed = (text ?? "").trim();
   if (!trimmed) return true;
   return /^[[【]/.test(trimmed) && /[\]】]$/.test(trimmed);

@@ -1,0 +1,130 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Motion: one set of timings for everything that moves.
+
+   Before this file the app used eight durations (100 to 1000 ms) and five
+   press scales, and the phone menu closed with no motion at all. The values
+   below are Material 3's motion tokens (material-components-android,
+   docs/theming/Motion.md), chosen by what the thing is, not per component:
+
+     press     100 ms  (Short2)   a control answering a finger. Under 100 ms
+                                  reads as instant (Nielsen's response limit).
+     fade      150 ms  (Short3)   small things appearing: a dim, a tooltip.
+     enter     300 ms  (Medium2)  a part of the screen arriving: menu, sheet.
+     exit      200 ms  (Short4)   the same thing leaving. Leaving is quicker
+                                  than arriving: the person has already
+                                  decided, so it gets out of the way.
+
+   Things arriving slow down into place (emphasized decelerate); things
+   leaving speed up out (emphasized accelerate); things that stay on screen
+   and change use the standard curve. Only transform and opacity move, so
+   nothing is laid out again mid-motion.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  --motion-press: 100ms;
+  --motion-fade: 150ms;
+  --motion-enter: 300ms;
+  --motion-exit: 200ms;
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* A sheet or card arriving over the page, and the dim behind it. */
+@keyframes motion-sheet-enter {
+  from { opacity: 0; transform: translateY(1.25rem) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes motion-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.motion-sheet-enter { animation: motion-sheet-enter var(--motion-enter) var(--ease-enter) both; }
+.motion-fade-in { animation: motion-fade-in var(--motion-fade) linear both; }
+
+/* Every rule from here on starts at :root. This file is imported at the top of globals.css, so without the extra
+   weight the older rules of the same weight further down would win. */
+@media (max-width: 767px) {
+  /* The phone menu. It used to slide in over 180 ms and then vanish on close:
+     `visibility: hidden` took effect at once, so the slide out never showed.
+     Now it arrives in 300 ms, leaves in 200 ms, and stays visible until it has left. */
+  :root .mobile-nav-drawer {
+    transition:
+      transform var(--motion-exit) var(--ease-exit),
+      visibility 0s linear var(--motion-exit);
+  }
+  :root .mobile-nav-drawer--open {
+    transition:
+      transform var(--motion-enter) var(--ease-enter),
+      visibility 0s;
+  }
+  /* A slide only: fading the sheet as it moved made it look washed out half way. */
+  :root .mobile-nav-drawer--closed {
+    opacity: 1;
+  }
+  :root .mobile-nav-backdrop {
+    transition:
+      opacity var(--motion-exit) linear,
+      visibility 0s linear var(--motion-exit);
+  }
+  :root .mobile-nav-backdrop--open {
+    transition:
+      opacity var(--motion-fade) linear,
+      visibility 0s;
+  }
+}
+
+/* A finger on the glass. A touch screen has no hover, so the pressed look is the only sign a tap landed,
+   and it has to show at once: down in 100 ms, back in 200 ms. Bigger things shrink less, so each moves
+   about the same few pixels (a 44px icon at 0.92 and a 180px card at 0.98 both give way by about 3.5px). */
+@media (pointer: coarse) {
+  /* The browser's own tap flash is a hard-edged box over the control; the pressed looks below replace it. */
+  :root,
+  :root * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Anything tappable that has no pressed look of its own dims a little. Not in the Studio, where a
+     finger holds a block down to drag it. */
+  :where(body:not(.in-studio)) :where(button, a[href], [role="button"], [role="tab"], [role="menuitem"], summary):where(:not(:disabled)):active {
+    opacity: 0.72;
+  }
+
+  :root :is(.mobile-nav-drawer__item, .mobile-nav-drawer__create, .mobile-nav-drawer__recent-open, .library-tab-button),
+  :root :is(.topbar-hit-target, .topbar-mobile-trigger, .topbar-profile-button, .mobile-nav-drawer__close),
+  :root :is(.hub-card, .hub-card-glow, .library-game-card-cover) {
+    transition:
+      transform var(--motion-exit) var(--ease-move),
+      background-color var(--motion-fade) linear,
+      color var(--motion-fade) linear,
+      opacity var(--motion-fade) linear;
+  }
+  :root :is(.mobile-nav-drawer__item, .mobile-nav-drawer__create, .mobile-nav-drawer__recent-open, .library-tab-button):active {
+    opacity: 1;
+    transform: scale(0.97);
+    transition-duration: var(--motion-press);
+  }
+  :root :is(.topbar-hit-target, .topbar-mobile-trigger, .topbar-profile-button, .mobile-nav-drawer__close):active {
+    opacity: 1;
+    transform: scale(0.92);
+    transition-duration: var(--motion-press);
+  }
+  :root :is(.hub-card, .hub-card-glow, .library-game-card-cover):active {
+    opacity: 1;
+    transform: scale(0.98);
+    transition-duration: var(--motion-press);
+  }
+}
+
+/* Someone who asked their phone for less motion still sees what changed, without the travel. */
+@media (prefers-reduced-motion: reduce) {
+  .motion-sheet-enter { animation: motion-fade-in var(--motion-press) linear both; }
+  :root .mobile-nav-drawer,
+  :root .mobile-nav-drawer--open,
+  :root .mobile-nav-backdrop,
+  :root .mobile-nav-backdrop--open {
+    transition: none;
+  }
+  :root :is(.mobile-nav-drawer__item, .mobile-nav-drawer__create, .mobile-nav-drawer__recent-open, .library-tab-button, .topbar-hit-target, .topbar-mobile-trigger, .topbar-profile-button, .mobile-nav-drawer__close, .hub-card, .hub-card-glow, .library-game-card-cover):active {
+    transform: none;
+  }
+}

@@ -379,7 +379,7 @@
     "deleteTypeConfirm": "確認のため <strong>{{name}}</strong> と入力してください:",
     "deleteAction": "削除",
     "deletePermanently": "完全に削除",
-    "deleteIrreversible": "この操作は取り消せません。",
+    "deleteIrreversible": "AI アシスタントが作った内容や会話も含めて、すべて一緒に削除されます。この操作は取り消せません。",
     "authorDoesNotAllowEditing": "作者は編集を許可していません",
     "deleteProjectConsequenceFiles": "編集可能なプロジェクトとローカルデータは完全に削除されます。",
     "deletePublishedConsequence": "この公開ワールドを保存したプレイヤーはアクセスできなくなります。",
@@ -392,6 +392,7 @@
     "editAsMyProject": "マイプロジェクトとして編集",
     "favorite": "お気に入り",
     "unfavorite": "お気に入りから外す",
+    "more": "その他",
     "update": "更新",
     "lastPlayed": "最終プレイ {{date}}",
     "neverPlayed": "未プレイ"
@@ -464,7 +465,8 @@
     "aiCard": {
       "title": "アトリエ",
       "desc": "キャラクターの画像・動画・オーディオをつくる"
-    }
+    },
+    "forGame": "「{{game}}」のキャラクターを作成中：始め方を選んでください。ゲームは設定済みです。"
   },
   "time": {
     "justNow": "たった今",
@@ -486,7 +488,9 @@
     "multiplayerCampaign": "マルチプレイヤーキャンペーン",
     "multiplayerCampaignDesc": "2〜4 人で楽しむ協力型マルチプレイヤー冒険。独自のゲームシステムとワールドを定義できます。",
     "imageGeneration": "アトリエ",
-    "imageGenerationDesc": "一言で画像と音楽を。キャラクターイラスト、背景、カバー、そしてカードのBGM。"
+    "imageGenerationDesc": "一言で画像と音楽を。キャラクターイラスト、背景、カバー、そしてカードのBGM。",
+    "gameCharacter": "ゲームキャラ",
+    "gameCharacterDesc": "Yumina 対応ゲームのキャラクターを作ろう。プレイヤーはゲームの中で会話できます。"
   },
   "newSubFolder": "新しいサブフォルダ",
   "allAssetsLabel": "すべてのアセット",
@@ -605,21 +609,21 @@
     },
     "models": {
       "title": "マイモデル",
-      "hint": "CivitaiのリンクからでもアセットライブラリのSafeTensorsファイルからでもインポートできます。使用前に各リージョンへ同期されます（通常数分）。",
+      "hint": "モデルのリンク、またはアセットライブラリの .safetensors ファイルから LoRA やチェックポイントを取り込めます。使う前に各リージョンへ同期されます。通常数分です。",
       "importCivitai": "インポート",
       "importLibrary": "アセットライブラリからインポート",
       "libraryEmpty": "ライブラリに.safetensorsファイルがありません。先にアップロードしてください。",
       "syncing": "同期中",
       "failed": "失敗",
       "importedToast": "インポート完了。生成サーバーへ同期中です",
-      "importingToast": "Civitaiからダウンロード中。数分かかる場合があります",
+      "importingToast": "モデルをダウンロード中です。数分かかることがあります",
       "errorNotSafetensors": ".safetensorsファイルのみインポートできます",
       "errorTooLarge": "モデルファイルが大きすぎます",
-      "errorUrl": "Civitaiのモデルリンクではないようです",
+      "errorUrl": "モデルのリンクではないようです",
       "errorLicense": "このモデルのライセンスでは生成サービスでの利用が許可されていません",
       "errorBase": "現在はSDXL系モデルのみ対応しています",
       "errorType": "LoRAとチェックポイントのみインポートできます",
-      "errorFetch": "Civitaiからモデルを取得できませんでした",
+      "errorFetch": "そのモデルを取得できませんでした",
       "errorQuota": "プランのストレージ容量が足りません",
       "errorImport": "インポートに失敗しました",
       "tabMine": "マイ",
@@ -845,7 +849,7 @@
       "LORA_NEEDS_SDXL": "SDXL の LoRA です。SDXL のベースモデルを選ぶか、外してください",
       "LORA_FAMILY_UNSUPPORTED": "Anima と SDXL（Illustrious・NoobAI・Pony）の LoRA のみ対応しています",
       "LORA_NOT_ANIMA": "Anima の LoRA のみ対応しています",
-      "CIVITAI_SIGN_IN": "Civitai へのログインが必要なファイルです。ダウンロードしてアップロードしてください",
+      "CIVITAI_SIGN_IN": "このファイルはダウンロードにログインが必要です。ダウンロードしてここにアップロードしてください",
       "CIVITAI_LICENSE": "作者が生成サービスでの利用を許可していません",
       "NOT_SAFETENSORS": ".safetensors ファイルのみ取り込めます"
     },
@@ -887,8 +891,8 @@
         "nanoBanana21": "最新 · 編集に強い",
         "nanoBanana2": "512 対応",
         "nanoBananaPro": "高品質",
-        "gptImage25Flare": "精緻 · 速い",
-        "gptImage25Sunburst": "最高 · 遅い",
+        "gptImage26Flare": "精緻 · 速い",
+        "gptImage26Sunburst": "最高 · 遅い",
         "gptImage2": "前世代 · 遅い",
         "flux2Pro": "コスパ",
         "flux2Max": "高精細",
@@ -1124,7 +1128,7 @@
       "loras": "LoRA",
       "loraPrice": "1 個 +2",
       "addLora": "Wan LoRA を追加",
-      "civitaiPlaceholder": "Civitai の Wan LoRA のリンクを貼る",
+      "civitaiPlaceholder": "Wan LoRA のリンクを貼り付け",
       "civitaiImport": "取り込む",
       "loraHint": "使えるのは Wan 2.2 / Wan Video の LoRA だけです。画像用の SDXL LoRA は動画に使えません。",
       "howText": "文章だけで生成",
@@ -1444,7 +1448,16 @@
         "model": "モデル",
         "heightM": "実際の高さ",
         "detail": "精細さ",
-        "motions": "モーション"
+        "motions": "モーション",
+        "turn": "角度",
+        "height": "高さ",
+        "distance": "距離",
+        "effect": "エフェクト",
+        "quality": "画質",
+        "length": "長さ",
+        "size": "サイズ",
+        "count": "枚数",
+        "tier": "モード"
       },
       "light": {
         "sunset": "夕暮れ",
@@ -1452,7 +1465,16 @@
         "studio": "スタジオ",
         "neon": "ネオン",
         "candle": "ろうそく",
-        "overcast": "曇り"
+        "overcast": "曇り",
+        "golden_hour": "ゴールデンアワー",
+        "blue_hour": "ブルーアワー",
+        "moonlight": "月明かり",
+        "natural": "自然光",
+        "candlelight": "キャンドル",
+        "dramatic": "ドラマチック",
+        "soft": "ソフト",
+        "backlight": "逆光",
+        "rim_light": "リムライト"
       },
       "mask": {
         "brush": "ブラシ",
@@ -1562,6 +1584,15 @@
           "name": "ライティング変更",
           "desc": "光を変える。"
         },
+        "image-set": {
+          "name": "差分セット",
+          "desc": "同じキャラを、一度にセットで。",
+          "placeholder": "各枚の内容。例：笑顔、怒り、照れ、泣き、驚き、ドヤ顔の6表情"
+        },
+        "angles": {
+          "name": "アングル変更",
+          "desc": "同じ絵を別の角度から。"
+        },
         "lipsync": {
           "name": "リップシンク",
           "desc": "キャラにセリフを言わせる。"
@@ -1636,6 +1667,10 @@
           "name": "モーション転写",
           "desc": "キャラクターを参考動画の動きで動かします。",
           "placeholder": "補足（任意）"
+        },
+        "effect": {
+          "name": "エフェクト",
+          "desc": "1枚の絵からエフェクト動画を。"
         }
       },
       "running": "処理中 · 約 {{seconds}} 秒",
@@ -1691,6 +1726,46 @@
         "vi": "ベトナム語",
         "hi": "ヒンディー語",
         "tr": "トルコ語"
+      },
+      "angles": {
+        "turn": {
+          "front": "正面",
+          "left-45": "左45°",
+          "right-45": "右45°",
+          "left-90": "左側面",
+          "right-90": "右側面",
+          "back": "背面"
+        },
+        "height": {
+          "low": "ローアングル",
+          "eye": "目線",
+          "high": "ハイアングル",
+          "top": "真上"
+        },
+        "distance": {
+          "wide": "引き",
+          "medium": "ミディアム",
+          "close": "寄り"
+        },
+        "size": {
+          "standard": "標準",
+          "high": "高画質"
+        }
+      },
+      "setCount": "{{count}} 枚",
+      "setTier": {
+        "plain": {
+          "name": "標準",
+          "hint": "元の絵をそのまま直す、構図はそのまま、約1分"
+        },
+        "clear": {
+          "name": "より鮮明",
+          "hint": "細部がより鮮明、構図はそのまま、約1分"
+        },
+        "reframe": {
+          "name": "構図ごと変える",
+          "hint": "セット全体の構図をまとめて変える（全部全身など）、約6分"
+        }
       }
     },
     "quick": {
@@ -1724,6 +1799,28 @@
       "retryAnime": "自社アニメモデルで再試行 · {{count}} マッシー",
       "refsOn": "参考画像あり",
       "refsOff": "このモデルは参考画像なし"
+    },
+    "spot": {
+      "describe": "どんな絵にしますか",
+      "more": "その他の設定",
+      "again": "もう一度",
+      "use": {
+        "cover": "カバーにする",
+        "scene": "シーン画像に追加",
+        "sceneReplace": "この画像にする",
+        "background": "背景にする",
+        "portrait": "立ち絵にする",
+        "board": "ボードに置く"
+      },
+      "chip": {
+        "place": "場所そのもの",
+        "closeUp": "クローズアップ",
+        "night": "夜",
+        "indoors": "室内",
+        "dim": "やわらかく暗め",
+        "fullBody": "全身",
+        "smiling": "笑顔"
+      }
     },
     "wb": {
       "style": "画風",
@@ -1760,7 +1857,7 @@
         },
         "expressions": {
           "name": "表情セット",
-          "prompt": "同じキャラクターの表情 3×3：笑顔、怒り、悲しみ、驚き、照れ、平静、ドヤ顔、泣き、眠い。服装はそのまま、無地の背景"
+          "prompt": "同じキャラクターの表情シート：同じ大きさの 3×3 の9コマ、コマの間は細い白線。左から右、上から下へ：笑顔、怒り、悲しみ、驚き、照れ、平静、ドヤ顔、泣き、眠い。服装はそのまま、どのコマも同じ胸から上の構図、無地の背景、文字やラベルは入れない"
         },
         "canvas": {
           "name": "白紙のキャンバス"
@@ -1898,9 +1995,21 @@
             "name": "拡張",
             "desc": "画面を外へ広げる"
           },
+          "angles": {
+            "name": "アングル変更",
+            "desc": "同じ絵を別の角度から。"
+          },
+          "image-set": {
+            "name": "差分セット",
+            "desc": "同じキャラを、一度にセットで。"
+          },
           "sfx": {
             "name": "効果音",
             "desc": "ひとことで効果音を"
+          },
+          "effects": {
+            "name": "エフェクト",
+            "desc": "1枚の絵からエフェクト動画を。"
           }
         },
         "whose": "どのキャラクターで？",
@@ -1932,7 +2041,10 @@
             "clone": "10秒の録音で、彼女の声を",
             "lipsync": "動画の彼女にセリフを",
             "remove-bg": "ワンタップでキャラを切り抜く",
-            "expand": "絵を外側に広げる"
+            "expand": "絵を外側に広げる",
+            "angles": "同じ絵を別の角度から",
+            "effects": "1枚の絵がエフェクト動画に",
+            "image-set": "同じキャラを一度にセットで"
           }
         },
         "live": {
@@ -1947,7 +2059,8 @@
         "voice": "キャラの声にする",
         "say": "しゃべらせる",
         "extend": "延長",
-        "join": "1本につなぐ"
+        "join": "1本につなぐ",
+        "effect": "別のエフェクト"
       },
       "card": {
         "search": "自分のカードを検索",
@@ -1957,7 +2070,12 @@
         "open": "開く",
         "landed": "「{{name}}」に追加 · {{slot}}",
         "landedHere": "追加しました · {{slot}}",
-        "look": "見に行く"
+        "look": "見に行く",
+        "hasVoice": "「{{name}}」にはもう声があります",
+        "keepVoice": "今の声のまま",
+        "useHerVoice": "彼女の声にする",
+        "newName": "彼女の名前",
+        "create": "作成"
       },
       "char": {
         "unnamed": "名前のないキャラ",
@@ -2022,10 +2140,6 @@
         "try": "試しに読む",
         "tryPh": "セリフを入力して Enter",
         "say": "読む",
-        "toCharacter": "キャラに設定",
-        "noCharacters": "キャラがいません",
-        "given": "@{{name}} に設定しました",
-        "copyName": "@名前をコピー",
         "copied": "コピーしました",
         "rename": "名前を変更",
         "delete": "削除",
@@ -2075,7 +2189,10 @@
         "lastFrame": "最後のフレーム",
         "characterRefs": "キャラクター参照",
         "referenceVideo": "参考動画",
-        "camera": "カメラ"
+        "camera": "カメラ",
+        "look": "ルック",
+        "effect": "エフェクト",
+        "quality": "画質"
       },
       "newKind": {
         "character": "新しいキャラ",
@@ -2121,9 +2238,9 @@
         "useStyle": "画風で生成"
       },
       "slot": {
-        "portrait": "{{name}} の立ち絵",
-        "clip": "{{name}} 動画の立ち絵 · {{clip}}",
-        "live": "{{name}} の動く立ち絵",
+        "portrait": "{{name}}の立ち絵",
+        "clip": "{{name}}の動画立ち絵 · {{clip}}",
+        "live": "{{name}}の動く立ち絵",
         "scene": "シーン画像",
         "background": "チャット背景",
         "cover": "カバー",
@@ -2133,7 +2250,9 @@
           "bgm": "BGM",
           "ambient": "環境音",
           "sfx": "効果音"
-        }
+        },
+        "liveNew": "新しいキャラ「{{name}}」",
+        "liveNewAsk": "新しいキャラ"
       },
       "download": "ダウンロード",
       "hide": "削除",
@@ -2234,9 +2353,9 @@
           "community": "コミュニティ",
           "link": "取り込む"
         },
-        "noMine": "LoRAがまだありません。コミュニティから選ぶかCivitaiリンクを貼ってください",
+        "noMine": "LoRA はまだありません。コミュニティから選ぶか、LoRA のリンクを貼り付けてください",
         "noCommunity": "コミュニティにLoRAはまだありません",
-        "linkHint": "Civitaiのモデルリンクを貼ってください。ダウンロードと同期に数分かかります",
+        "linkHint": "LoRA のリンクを貼り付けてください。ダウンロードと同期に数分かかります",
         "size": "サイズ",
         "advanced": "詳細設定",
         "weight": "強さ",
@@ -2263,7 +2382,25 @@
         "orbit": "回り込み",
         "follow": "追従",
         "pan": "パン",
-        "static": "固定"
+        "static": "固定",
+        "zoom-in": "ズームイン",
+        "zoom-out": "ズームアウト",
+        "crash-zoom": "クラッシュズーム",
+        "dolly-zoom": "ドリーズーム",
+        "whip-pan": "ウィップパン",
+        "tilt-up": "ティルトアップ",
+        "tilt-down": "ティルトダウン",
+        "truck-left": "左トラック",
+        "truck-right": "右トラック",
+        "crane-up": "クレーンアップ",
+        "crane-down": "クレーンダウン",
+        "aerial-pullback": "空撮で引き",
+        "drone-orbit": "ドローン旋回",
+        "handheld": "手持ち",
+        "pov": "主観",
+        "snorricam": "スノリカム",
+        "rack-focus": "ピント送り",
+        "bullet-time": "バレットタイム"
       },
       "topUp": "チャージする",
       "join": {
@@ -2713,7 +2850,7 @@
         "confirmDelete": "「{{name}}」を削除しますか？使っているカードは LoRA なしで描きます。",
         "confirmRemove": "「{{name}}」をマイ LoRA から外しますか？",
         "attach": "キャラに使う",
-        "draw": "これで描く",
+        "draw": "これで一枚描く",
         "remove": "外す",
         "pickShots": "学習用の絵ができました",
         "openTraining": "開く",
@@ -2731,6 +2868,181 @@
         "before": "LoRA なし",
         "after": "LoRA あり",
         "emptyLine": "LoRA がないと同じキャラでも毎回違う顔に。LoRA があれば同じ人になります"
+      },
+      "ask": {
+        "placeholder": "作りたいものを言葉で",
+        "attach": "画像か音声を追加",
+        "go": "次へ",
+        "fileKind": "ここに追加できるのは画像と音声だけです",
+        "uploadFailed": "ファイルを追加できませんでした。もう一度お試しください。",
+        "need3dPicture": "3Dモデルは画像から作ります。まず1枚追加してください。",
+        "auto": "自動",
+        "kindLabel": "作るもの：{{kind}}",
+        "other": "その他",
+        "q": {
+          "image_video": "画像ですか、動画ですか？",
+          "image_model3d": "画像ですか、3Dモデルですか？",
+          "video_audio": "動画ですか、オーディオですか？",
+          "image_audio": "画像ですか、オーディオですか？",
+          "other": "どれにしますか？"
+        },
+        "pick": {
+          "image": "画像",
+          "video": "動画",
+          "audio": "オーディオ",
+          "model3d": "3Dモデル"
+        }
+      },
+      "look": {
+        "clear": "クリア",
+        "panel": {
+          "film": "映画",
+          "camera": "カメラ",
+          "light": "ライティング",
+          "color": "カラー"
+        },
+        "key": {
+          "genre": "ジャンル",
+          "era": "年代",
+          "body": "ボディ",
+          "lens": "レンズ",
+          "focal": "焦点距離",
+          "aperture": "絞り",
+          "lighting": "ライティング",
+          "palette": "トーン"
+        },
+        "option": {
+          "genre": {
+            "drama": "ドラマ",
+            "noir": "ノワール",
+            "comedy": "コメディ",
+            "horror": "ホラー",
+            "action": "アクション",
+            "epic": "叙事詩",
+            "scifi": "SF",
+            "western": "西部劇",
+            "romance": "恋愛",
+            "anime": "アニメ映画"
+          },
+          "era": {
+            "1920s": "1920年代",
+            "1950s": "1950年代",
+            "1970s": "1970年代",
+            "1980s": "1980年代",
+            "1990s": "1990年代",
+            "present": "現代",
+            "future": "近未来"
+          },
+          "body": {
+            "digital8k": "8Kデジタル",
+            "fullframe": "フルサイズデジタル",
+            "film70": "70mmフィルム",
+            "film16": "16mmフィルム",
+            "vhs": "VHSビデオ",
+            "phone": "スマホ"
+          },
+          "lens": {
+            "anamorphic": "アナモルフィック",
+            "vintage": "ヴィンテージ",
+            "halation": "ハレーション",
+            "sharp": "シャープ",
+            "swirl": "グルグルボケ",
+            "tiltshift": "ティルトシフト",
+            "macro": "マクロ"
+          },
+          "focal": {
+            "14mm": "14 mm",
+            "24mm": "24 mm",
+            "35mm": "35 mm",
+            "50mm": "50 mm",
+            "85mm": "85 mm"
+          },
+          "aperture": {
+            "f1.4": "f/1.4 浅い被写界深度",
+            "f4": "f/4 標準",
+            "f11": "f/11 パンフォーカス"
+          },
+          "lighting": {
+            "window": "窓からの光",
+            "golden": "ゴールデンアワー",
+            "backlight": "逆光",
+            "silhouette": "シルエット",
+            "lowkey": "ローキー",
+            "overhead": "トップライト",
+            "practical": "実景ライト",
+            "neon": "ネオン",
+            "moonlight": "月明かり"
+          },
+          "palette": {
+            "tealorange": "ティール＆オレンジ",
+            "bleach": "銀残し",
+            "amber": "琥珀色",
+            "cold": "クールブルー",
+            "emerald": "エメラルド＆ゴールド",
+            "pastel": "パステル",
+            "neon": "ネオンナイト",
+            "faded": "退色フィルム",
+            "mono": "モノクロ",
+            "sepia": "セピア",
+            "crimson": "クリムゾン"
+          }
+        }
+      },
+      "effect": {
+        "none": "なし",
+        "all": "すべて {{count}}",
+        "category": {
+          "transform": "変身",
+          "toy": "トイ・フィギュア",
+          "action": "アクション",
+          "fun": "おもしろ",
+          "camera": "カメラ"
+        },
+        "item": {
+          "holy-wings": "聖なる翼",
+          "thunder-god": "雷神",
+          "dragon": "ドラゴン召喚",
+          "liquid-metal": "液体金属",
+          "robot": "ロボット化",
+          "mermaid": "人魚になる",
+          "werewolf": "人狼化",
+          "skeleton": "骸骨の相棒",
+          "succubus": "サキュバス召喚",
+          "long-hair": "ロングヘア魔法",
+          "muscle": "筋肉ムキムキ",
+          "hero": "ゲームの英雄カード",
+          "beast": "神獣召喚",
+          "dust": "塵になる",
+          "street-art": "似顔絵スケッチ",
+          "figurine": "フィギュア化",
+          "squeeze-toy": "にぎにぎトイ",
+          "perler": "アイロンビーズ",
+          "pixel-world": "ピクセルブロック",
+          "mini-makeover": "ミニシャンプー",
+          "wonderpop": "サプライズエッグ",
+          "sticker-chef": "ステッカーシェフ",
+          "kiss-me": "投げキス",
+          "fly": "空を飛ぶ",
+          "beam-up": "光に吸い込まれる",
+          "leggy-run": "脚長ダッシュ",
+          "subject-3": "科目三ダンス",
+          "suit-swagger": "スーツで登場",
+          "bicep": "力こぶ",
+          "abs": "腹筋タッチ",
+          "tearful-gunman": "涙の銃口",
+          "hug": "ハグ",
+          "punch-face": "顔面パンチ",
+          "arrested": "逮捕される",
+          "boom": "背後で爆発",
+          "huge-cutie": "巨大化",
+          "shark": "サメ襲来",
+          "i-quit": "辞めてやる",
+          "cheat-day": "つまみ食いがバレた",
+          "earth-zoom": "宇宙からズーム",
+          "dolly-zoom": "ドリーズーム",
+          "eye-zoom": "瞳へズーム",
+          "smell-lens": "レンズに接近"
+        }
       }
     },
     "liveChar": {
@@ -2769,7 +3081,16 @@
         "PICTURE_EYES": "この画像では目が隠れています（帽子のつば、マスク、サングラスなど）。目が見える画像を使ってください。マッシーは消費されていません。",
         "PICTURE_SKETCH": "色の塗られていない線画のようです。服が紙と同じ白なので背景と区別できません。色の付いた画像を使ってください。マッシーは消費されていません。",
         "PICTURE_PHOTO": "実在の人物の写真のようです。動く立ち絵はイラストのキャラクターから作ります。イラストを使ってください。マッシーは消費されていません。",
-        "PICTURE_3D": "3D レンダリングの画像のようです。動く立ち絵は 2D のイラストから作ります。2D のイラストを使ってください。マッシーは消費されていません。"
+        "PICTURE_3D": "3D レンダリングの画像のようです。動く立ち絵は 2D のイラストから作ります。2D のイラストを使ってください。マッシーは消費されていません。",
+        "BAD_EDIT": "この変更はできません。言い方を変えてみてください",
+        "EDIT_CANNOT": "これは変更できません",
+        "PLAN_FAILED": "変更内容を考えられませんでした。言い方を変えてみてください",
+        "TOO_MANY_EDITS": "このキャラクターの変更回数が上限に達しました",
+        "RATE_LIMITED": "少し待ってからもう一度お試しください",
+        "NOT_READY": "キャラクターはまだ完成していません",
+        "FREE_TRIAL_USED": "無料の1回はもう使いました",
+        "PICTURE_EYES_CLOSED": "この絵では目を閉じていますが、動くキャラには開いた目が必要です。動く立ち絵でこの絵を入れると、先に開いた目を描けます。料金はかかっていません。",
+        "EYES_NOT_FOUND": "絵の中に目が見つかりませんでした。顔がはっきり写った絵で試してください。料金はかかっていません。"
       },
       "layers": {
         "apart": "分解して見る",
@@ -2794,7 +3115,6 @@
       },
       "redraw": "一部を描き直す",
       "redrawHint": "一部だけ描き直して新しいバージョンを作ります（今のものは残ります）",
-      "redrawIntro": "一部だけ描き直しています。ほかはそのままです（約{{count}}分）",
       "redrawStarted": "描き直しています。新しいバージョンがここに出ます",
       "redrawn": {
         "angry": "怒りを描き直し",
@@ -2854,7 +3174,7 @@
         "own": "自分の表情",
         "ownBusy": "いま1つ描いています。",
         "ownExpired": "新しい表情は、キャラクターを作ってから1日以内に描けます。",
-        "ownFull": "自分の表情は4つまでです。",
+        "ownFull": "自分の表情は12個までです。",
         "ownHint": "名前と見た目を書くと、AIがこのキャラクターで描きます。カードではその名前で呼び出せます。",
         "ownName": "名前",
         "ownNamePh": "例：ニヤリ",
@@ -2871,16 +3191,58 @@
         "face": "表情",
         "body": "頭と腕",
         "drawOn": "描き足す",
-        "redrawLabel": "もう一度描く："
+        "redrawLabel": "もう一度描く：",
+        "change": "ひとことで動きを変える",
+        "changePh": "例：耳を動かして、しっぽをもっと大きく振って、胸のリボンを揺らして",
+        "plan": "プランを見る",
+        "apply": "この内容で変更",
+        "free": "無料",
+        "applied": "変更しました。カードは新しいバージョンになっています",
+        "op": {
+          "swing": "揺れ",
+          "flap": "はばたき",
+          "spring": "弾み",
+          "split": "切り出し",
+          "add": "追加",
+          "remove": "削除"
+        },
+        "part": {
+          "frontHair": "前髪",
+          "backHair": "後ろ髪",
+          "topwear": "トップス",
+          "bottomwear": "スカート/ズボン",
+          "headwear": "髪飾り",
+          "handwear": "袖",
+          "ears": "耳",
+          "tail": "しっぽ",
+          "wings": "翼",
+          "neck": "首",
+          "neckwear": "首元の飾り",
+          "earwear": "イヤリング",
+          "legwear": "靴下",
+          "footwear": "靴",
+          "objects": "持ち物",
+          "ornament": "飾り",
+          "lock": "垂れた房",
+          "piece": "パーツ"
+        },
+        "side": {
+          "left": "左",
+          "right": "右"
+        },
+        "inUse": "使う",
+        "notDrawn": "まだ描かれていない",
+        "play": "再生"
       },
       "versions": {
         "inUse": "使用中",
         "original": "元の版",
         "switched": "カードはこの版を表示します",
-        "use": "この版を使う"
+        "use": "この版を使う",
+        "edited": "動きを変更",
+        "n": "バージョン {{n}}"
       },
       "picture": "キャラクターの絵",
-      "pictureHint": "キャラクター 1 人、正面向き・中央・上半身。横長の画像は避けてください。背景は無地で、髪と見分けやすい色に（明るい髪や細い髪には暗い背景。そうしないと輪郭に白い縁が残ります）。手を振ったり身振りをしたりできるよう、腕は後ろやポケットに隠さず見せてください。",
       "minutes": "約 {{count}} 分",
       "unavailable": "現在利用できません",
       "emptyTitle": "まだキャラクターがいません",
@@ -2891,20 +3253,30 @@
       "copied": "コピーしました",
       "make": {
         "moves": "表情",
-        "addOwn": "自分の表情を追加"
+        "put": "画像を入れる",
+        "rule": {
+          "one": "キャラクターは一人",
+          "front": "正面向き、両手が見える",
+          "plain": "上半身か全身、無地の背景"
+        },
+        "example": "例を見る",
+        "own": "自分で追加",
+        "more": "あと {{count}} 個",
+        "ownAdd": "追加",
+        "freeLite": "最初のライトは無料",
+        "metered": "通常 {{lo}}–{{hi}}、使った分だけ",
+        "go": "生成"
       },
-      "go": "生成（使った分だけ）",
-      "metered": "通常 {{lo}}–{{hi}} マッシー。実際の使用量で精算し、多い分は返ります",
+      "firstFree": "初回は無料",
       "charged": "{{count}} マッシー",
       "chargedHint": "使用量で精算した金額",
       "tier": {
         "label": "バージョン",
         "lite": "ライト",
         "full": "フル",
-        "liteNote": "首振りは平面的。画面で切れた手は描き足しません",
-        "fullNote": "AI が首振りを描いてから各レイヤーを合わせるので、立体的に振り向きます"
+        "liteWhat": "頭は平面で回る",
+        "fullWhat": "立体的に振り向き、切れた手も描き足す"
       },
-      "liteIntro": "動く立ち絵を作成中（ライト、約 {{count}} 分）",
       "feedback": {
         "open": "問題を報告",
         "title": "ライブキャラクターの問題を報告",
@@ -2927,7 +3299,109 @@
         "sent": "受け取りました。ありがとうございます！すぐに確認します。",
         "failed": "送信できませんでした。もう一度お試しください。"
       },
-      "howTo": "カードでの使い方"
+      "psd": {
+        "open": "PSDを書き出す",
+        "working": "レイヤーを書き出し中…",
+        "failed": "レイヤーを書き出せませんでした"
+      },
+      "camera": {
+        "open": "カメラで試す",
+        "title": "あなたの顔で動かす",
+        "start": "カメラをオン",
+        "stop": "カメラをオフ",
+        "calibrate": "正面を見る",
+        "background": "背景",
+        "popout": "別ウィンドウで開く",
+        "bg": {
+          "clear": "透明",
+          "green": "グリーン",
+          "blue": "ブルー",
+          "magenta": "マゼンタ"
+        },
+        "state": {
+          "loading": "カメラを起動中…",
+          "tracking": "顔を追従中",
+          "lost": "顔が見えません"
+        },
+        "error": {
+          "unsupported": "このブラウザではここでカメラを使えません",
+          "denied": "カメラの許可がありません",
+          "nocamera": "カメラが見つかりません",
+          "load": "顔トラッカーを読み込めませんでした"
+        }
+      },
+      "video": {
+        "open": "動画を書き出す",
+        "title": "動画を書き出す",
+        "act": "動き",
+        "idle": "待機",
+        "length": "長さ",
+        "seconds": "{{count}} 秒",
+        "size": "サイズ",
+        "sizes": {
+          "square": "正方形",
+          "portrait": "スマホ縦",
+          "landscape": "横長"
+        },
+        "background": "背景",
+        "bg": {
+          "clear": "透明",
+          "light": "ライト",
+          "dark": "ダーク",
+          "blush": "ピンク",
+          "sky": "スカイ",
+          "mint": "ミント"
+        },
+        "markText": "Made with Yumina",
+        "export": "書き出す",
+        "working": "レンダリング中 {{percent}}%",
+        "done": "動画を保存しました",
+        "failed": "動画を作れませんでした"
+      },
+      "live2d": {
+        "open": "VTube Studio 用に書き出す",
+        "working": "Live2D モデルを作成中…",
+        "failed": "Live2D モデルを作成できませんでした",
+        "done": "ダウンロード済み · Live2DModels に解凍",
+        "where": "やり方"
+      },
+      "voice": {
+        "title": "彼女の声",
+        "open": "ボイス",
+        "tab": {
+          "design": "AIでデザイン",
+          "mine": "マイボイス",
+          "clone": "クローン"
+        },
+        "withPlaza": "ボイス広場も",
+        "later": "あとで",
+        "swap": "変える",
+        "remove": "この声を外す",
+        "listen": "聞く",
+        "unnamed": "彼女の声",
+        "use": "これにする",
+        "hers": "使用中"
+      },
+      "step": {
+        "start": "レイヤー分け",
+        "draw": "表情を描く",
+        "finish": "組み立て",
+        "turn": "振り向きを描く",
+        "fit": "調整"
+      },
+      "making": "生成中 · 約 {{count}} 分",
+      "eyes": {
+        "title": "目を閉じています",
+        "body": "動くキャラはまばたきしたり、こちらを見たりするので、まず開いた目が必要です。変えるのは目だけで、ほかは元の絵のままです。",
+        "wordsPh": "目の感じ（任意、例：青、たれ目）",
+        "draw": "開いた目を描く",
+        "drawing": "描いています。30秒ほど…",
+        "pick": "目を選ぶ",
+        "again": "もう2枚描く",
+        "asDrawn": "実は目が開いている？このまま作る",
+        "own": "自分の目を開いた絵を使う"
+      },
+      "yours": "あなたのキャラクター"
     },
     "loraTrain": {
       "open": "LoRA を学習",
@@ -2993,6 +3467,38 @@
       "fromMine": "自分の画像から選ぶ",
       "uploadOne": "アップロード",
       "change": "変更"
+    },
+    "assistant": {
+      "make": "作る",
+      "makePrice": "作る、{{count}} マッシー",
+      "notNow": "今はいい",
+      "editWords": "文を編集",
+      "making": "作成中",
+      "stillMaking": "まだ作成中です。できたらここに出ます。",
+      "elsewhere": "ほかの場所で使う",
+      "copyRef": "参照をコピー",
+      "notMade": "作りませんでした",
+      "refunded": "マッシーを返金しました。",
+      "refundedAmount": "{{amount}} マッシーを返金しました。",
+      "notCharged": "課金はありません。",
+      "play": "再生",
+      "pause": "一時停止",
+      "seek": "再生位置",
+      "recent": "最近の画像",
+      "use": {
+        "portraitOf": "{{name}}の立ち絵にする",
+        "movingPortrait": "動く立ち絵にする",
+        "movingPortraitOf": "{{name}}の動く立ち絵にする",
+        "bgm": "音楽として追加",
+        "ambient": "環境音として追加",
+        "sfx": "効果音として追加"
+      },
+      "placed": "配置しました"
+    },
+    "moreLimit": {
+      "title": "生成を続けますか？",
+      "body": "この1時間でたくさん生成しました。続けますか？これまで通りマッシーを使います。",
+      "confirm": "続ける"
     }
   },
   "media": {

@@ -7,6 +7,7 @@ import { useChatStore } from "@/stores/chat";
 import { FieldError } from "@/components/ui/field-error";
 import { usePersonasStore, type Persona } from "@/stores/personas";
 import { createChatPersonaController, PersonaSaveUnconfirmedError } from "@/lib/refresh-chat-persona";
+import { savePersonaPromptSetting } from "@/lib/save-persona-prompt-setting";
 import { Lock, Unlock } from "lucide-react";
 
 interface PersonaManagerDialogProps {
@@ -25,8 +26,12 @@ export function PersonaManagerDialog({ open, onClose, sessionId }: PersonaManage
   // R3/R4: the dialog stays open, so the failure belongs inside it — under the
   // carousel the user just clicked, never in a pill.
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [promptError, setPromptError] = useState(false);
   const streaming = useChatStore((s) => s.isStreaming);
   const session = useChatStore((s) => s.session);
+  const includePersona = useChatStore((s) => s.gameState?.yuminaPersonaPromptEnabled !== false);
+  const readOnly = useChatStore((s) => s.readOnly);
   const saved = session && session.id === sessionId ? session.sessionPersona?.persona : undefined;
   const locked = session?.id === sessionId && session?.personaLocked === true;
   const source = usePersonasStore((s) => s.personas.find((p) => locked ? p.id === saved?.id : p.isActive));
@@ -39,6 +44,8 @@ export function PersonaManagerDialog({ open, onClose, sessionId }: PersonaManage
   useEffect(() => {
     setSaving(false);
     setSaveError(null);
+    setSavingPrompt(false);
+    setPromptError(false);
     if (!sessionId) return;
     const current = createChatPersonaController({
       sessionId, apiBase: import.meta.env.VITE_API_URL || "",
@@ -93,10 +100,23 @@ export function PersonaManagerDialog({ open, onClose, sessionId }: PersonaManage
     setPendingName(locked ? t("persona.session.following") : saved?.name ?? t("persona.none"));
     await controller.current?.setLock(!locked, saved?.id ?? null);
   };
+  const setPromptEnabled = async (enabled: boolean) => {
+    if (!sessionId || savingPrompt) return;
+    const owner = controller.current;
+    setSavingPrompt(true);
+    setPromptError(false);
+    try {
+      await savePersonaPromptSetting(useChatStore, sessionId, enabled, import.meta.env.VITE_API_URL || "");
+    } catch {
+      if (controller.current === owner) setPromptError(true);
+    } finally {
+      if (controller.current === owner) setSavingPrompt(false);
+    }
+  };
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog open={open} onOpenChange={(o) => !o && !savingPrompt && onClose()}>
         <DialogContent className="border-white/10 bg-[#1F1D21] p-6 text-main shadow-2xl shadow-gold/5 sm:max-w-[500px] sm:rounded-3xl">
           <DialogTitle className="sr-only">{t("persona.title")}</DialogTitle>
           <p className="text-sm text-muted-foreground">{t("persona.session.current", { name: saved?.name ?? t("persona.none") })}</p>
@@ -128,6 +148,13 @@ export function PersonaManagerDialog({ open, onClose, sessionId }: PersonaManage
               <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${locked ? "translate-x-4" : "translate-x-0"}`} />
             </span>
           </button>
+          <label className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 px-4 py-3 text-sm">
+            {t("persona.session.includeInReplies")}
+            <input type="checkbox" checked={includePersona} className="accent-gold"
+              disabled={saving || savingPrompt || streaming || readOnly || !sessionId || session?.id !== sessionId}
+              onChange={(event) => void setPromptEnabled(event.target.checked)} />
+          </label>
+          <FieldError message={promptError ? t("persona.session.saveError") : null} />
           <fieldset disabled={saving || streaming || !sessionId} className="min-w-0 disabled:opacity-60">
             <PersonaCarousel onEdit={(persona) => setEditingPersona(persona)}
               disabled={saving || streaming || !sessionId}

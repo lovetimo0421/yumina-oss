@@ -5,6 +5,7 @@ import { Loader2, Users } from "lucide-react";
 import { feedback } from "@/lib/feedback";
 import { resolveImageUrl } from "@/lib/asset-url";
 import type { WorldItem } from "@/stores/worlds";
+import { useNotificationEventAt } from "@/edition/slots.state";
 import { LibraryGameCard } from "@/features/library/library-game-card";
 import type { SharedWorld } from "./collab-api";
 import { answerCollabInvite, useCollabInvites, type PendingInvite } from "./collab-invites";
@@ -14,7 +15,8 @@ import { openSharedCard } from "./open-shared-card";
  *  on arrival, on coming back to the tab, and on any live notification
  *  (an invite, a removal) — they can be answered or changed elsewhere. */
 function useLiveCollabInvites() {
-  useEffect(() => { void useCollabInvites.getState().refresh(); }, []);
+  const lastEventAt = useNotificationEventAt();
+  useEffect(() => { void useCollabInvites.getState().refresh(); }, [lastEventAt]);
   useEffect(() => {
     const onVisible = () => { if (document.visibilityState === "visible") void useCollabInvites.getState().refresh(); };
     window.addEventListener("focus", onVisible);

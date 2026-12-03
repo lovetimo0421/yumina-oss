@@ -1,4 +1,4 @@
-import { resolveStation, type Worldbook } from "@yumina/engine";
+import { CARD_AI, resolveStation, type Worldbook } from "@yumina/engine";
 import type { ContextBadge } from "@/features/editor/lib/module-context";
 import type { ContextRowView } from "./block-node";
 
@@ -62,6 +62,12 @@ export function situationAiRows(args: {
             ? t("blueprint.ai.wakeTurns", { n: trigger.every })
             : trigger.on === "conditions"
               ? t("blueprint.ai.wakeConditions")
+              // It read "when any situation closes" before: the after
+              // trigger had no line of its own here.
+              : trigger.on === "after"
+                ? (trigger.from === CARD_AI
+                  ? t("blueprint.ai.wakeAfterCard")
+                  : t("blueprint.ai.wakeAfter", { name: books.find((b) => b.id === trigger.from)?.name ?? "?" }))
               : closedName
                 ? t("blueprint.ai.wakeClosed", { name: closedName })
                 : t("blueprint.ai.wakeAnyClosed"),

@@ -136,7 +136,9 @@ export function useActivityStats({
   }, [worldId]);
 
   useEffect(() => {
-    if (!enabled || (initialStats.messageCount != null && initialStats.favoriteCount != null)) return;
+    const ratingKnown = initialStats.reviewCount != null
+      && (initialStats.reviewCount === 0 || initialStats.averageRating != null);
+    if (!enabled || (initialStats.messageCount != null && initialStats.favoriteCount != null && ratingKnown)) return;
 
     const controller = new AbortController();
     const favoriteRevision = favoriteRevisionRef.current;

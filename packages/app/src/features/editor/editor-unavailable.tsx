@@ -14,6 +14,17 @@ import { useCollabStore } from "@/features/collab/collab-store";
  *  not saved can still be copied. */
 export function EditorUnavailable({ reason }: { reason: "notFound" | "failed" | "removed" }) {
   const { t } = useTranslation("common");
+  const { t: te } = useTranslation("editor");
+  const { t: tl } = useTranslation("library");
+  const leftover = useCollabStore((s) => (reason === "removed" ? s.removedUnsaved : null));
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    if (!leftover) return;
+    try {
+      await navigator.clipboard.writeText(leftover);
+      setCopied(true);
+    } catch { /* the clipboard was refused: the button stays */ }
+  };
   const { data: session, isPending } = useSession();
   // A draft reads as "not found" to anyone but its owner, signed-out readers
   // included. Creators whose session lapsed took that for a deleted card, and
@@ -33,27 +44,15 @@ export function EditorUnavailable({ reason }: { reason: "notFound" | "failed" | 
   }, [reason, isPending, userId]);
   const signedOut = reason === "notFound" && !isPending && (!userId || server === "out");
   const account = server === "in" ? session?.user?.name || session?.user?.email || "" : "";
-  const message = reason !== "notFound" ? t("studioLoadFailed")
+  const message = reason === "removed" ? t("studioNoLongerShared")
+    : reason !== "notFound" ? t("studioLoadFailed")
     : signedOut ? t("studioSignedOut")
     : account ? t("studioNotYoursAccount", { name: account }) : t("studioNotYours");
   const returnTo = typeof window !== "undefined" ? window.location.pathname : "/app";
-  const { t: te } = useTranslation("editor");
-  const { t: tl } = useTranslation("library");
-  const leftover = useCollabStore((s) => (reason === "removed" ? s.removedUnsaved : null));
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    if (!leftover) return;
-    try {
-      await navigator.clipboard.writeText(leftover);
-      setCopied(true);
-    } catch { /* the clipboard was refused: the button stays */ }
-  };
   return (
     <div className="flex h-full w-full items-center justify-center bg-background px-6">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {reason === "removed" ? t("studioNoLongerShared") : message}
-        </p>
+        <p className="text-sm leading-relaxed text-muted-foreground">{message}</p>
         {leftover && <p className="-mt-2 text-xs text-muted-foreground">{te("collab.removedUnsaved")}</p>}
         <div className="flex flex-wrap items-center justify-center gap-2">
           {reason === "removed" ? (

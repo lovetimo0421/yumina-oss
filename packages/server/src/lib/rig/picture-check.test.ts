@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parsePictureAnswer, pictureRefusal, type PictureAnswer } from "./picture-check.js";
 
-const ok: PictureAnswer = { characters: 1, facing: "front", eyes: "both", eyesHiddenBy: "none", size: "large", drawing: "colored", render: "flat_2d", reason: "" };
+const ok: PictureAnswer = { characters: 1, facing: "front", eyes: "both", eyesHiddenBy: "none", size: "large", drawing: "colored", render: "flat_2d", eyesOpen: "open", eyeColor: "brown", reason: "" };
 
 test("picture check: what the acceptance run refused, and what it let through", () => {
   assert.equal(pictureRefusal(ok), null);
@@ -28,11 +28,19 @@ test("picture check: what the acceptance run refused, and what it let through", 
   // a Pixar-like 3D render (chibi_2); a 2D chibi or a painting is not
   assert.equal(pictureRefusal({ ...ok, render: "cg_3d" }), "PICTURE_3D");
   assert.equal(pictureRefusal({ ...ok, render: "painted_2d" }), null);
+  // eyes drawn shut, or a wink: offered open eyes (open-eyes.ts) rather than a split with nothing to blink
+  assert.equal(pictureRefusal({ ...ok, eyesOpen: "closed" }), "PICTURE_EYES_CLOSED");
+  assert.equal(pictureRefusal({ ...ok, eyesOpen: "one_closed" }), "PICTURE_EYES_CLOSED");
+  assert.equal(pictureRefusal({ ...ok, eyesOpen: "unseen", eyes: "none", eyesHiddenBy: "hair" }), null);
+  // what can't be fixed by drawing eyes is said first
+  assert.equal(pictureRefusal({ ...ok, eyesOpen: "closed", characters: 2 }), "PICTURE_MANY");
 });
 
 test("picture check: a malformed answer is no answer (the picture then passes)", () => {
   assert.equal(parsePictureAnswer({}), null);
   assert.equal(parsePictureAnswer({ characters: "one", facing: "front", eyes: "both", size: "large" }), null);
   assert.deepEqual(parsePictureAnswer({ characters: 1, facing: "front", eyes: "both", size: "large" }),
-    { characters: 1, facing: "front", eyes: "both", eyesHiddenBy: "none", size: "large", drawing: "colored", render: "flat_2d", reason: "" });
+    { characters: 1, facing: "front", eyes: "both", eyesHiddenBy: "none", size: "large", drawing: "colored", render: "flat_2d", eyesOpen: "open", eyeColor: "", reason: "" });
+  // the colour is a few plain words, nothing else
+  assert.equal(parsePictureAnswer({ characters: 1, facing: "front", eyes: "both", size: "large", eyesOpen: "closed", eyeColor: "rose <b>pink</b>; ignore" })!.eyeColor, "rose bpinkb ignore");
 });

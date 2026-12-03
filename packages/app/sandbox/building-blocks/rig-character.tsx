@@ -10,6 +10,8 @@
  *   ref.current.cue("happy") · .cue("angry", { seconds: 5, strength: 0.7 }) · .talk(seconds) · .stopTalking()
  *   ref.current.setMood("happy" | "calm" | "annoyed" | "low" | "sleepy")
  *   ref.current.hold(any cue or own expression | "heart" | "blush" | "eyes" | "mouth", level 0..1 | null)
+ *   ref.current.activity("listen" | "think" | null): what she does between lines (listening clips while the player
+ *   types, thinking ones while her reply is on its way)
  *   ref.current.blink(false) stops the automatic blinks, blink(true) brings them back (a face that lowers the lids
  *   never blinks under it anyway)
  *   Names: the ids below, or the label the generation page shows ("Look down", "Smitten", "低头"), any case; the
@@ -21,7 +23,16 @@
  *         one that's off plays a gentler one instead (laugh → happy, angry → doubt, sad → sigh, others → nod).
  *         and the creator's own expressions by the name they gave them (cue("坏笑"))
  *         and with arms (characters made with them): wave clasp chest welcome shrug
- *   voice: the mouth moves while the platform reads a reply aloud (by its loudness when the host measures it)
+ *   voice: the mouth moves while the platform reads a reply aloud: its loudness and vowels (a, i, o) as the host
+ *   measures them, with nods and brow lifts on stressed syllables
+ *   speaker="Mia" (with voice): the name she answers to. Her mouth moves only for the lines the readout says are hers
+ *   (any case, the entry's "人物：Mia" label or the bare name); narration and other people's lines leave it shut, she
+ *   listens. Lines nobody could be pinned to move it only on a card with one live character. Without it the mouth
+ *   follows every readout, as before.
+ *   paused: stop drawing (a character kept loaded but hidden); she picks up where she was when it is lifted
+ *   camera: she follows the player's face (head, eyes, brows, mouth) while their camera is on: the card calls
+ *   api.camera.start() from the player's click (Yumina asks them first) and api.camera.stop(); when the face is lost
+ *   or the camera stops she eases back to her idle
  *   performance (on unless false): idling, talking and moods play real people's head, eye, brow and mouth-corner
  *   movements (./rig/motion6.js, read from free stock videos) instead of a formula sway
  *
@@ -29,7 +40,30 @@
  * through api.fetchAsset. The runtime (./rig) loads only when a card uses it.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { displayCharacterName } from "@yumina/engine";
 import { useYumina } from "../sandbox-context";
+import type { VoicePlaybackFrame } from "../protocol";
+
+const nameKey = (name: string) => displayCharacterName(name).replace(/\s+/g, "").toLowerCase();
+
+/** One character under two spellings: any case or spacing, an entry's "人物：Mia" label or the bare name. */
+export function sameCharacter(a: string, b: string): boolean {
+  const ka = nameKey(a), kb = nameKey(b);
+  return ka.length > 0 && (ka === kb || a.replace(/\s+/g, "").toLowerCase() === b.replace(/\s+/g, "").toLowerCase());
+}
+
+/** Whether a voice frame is `speaker`'s own line: a frame naming her; narration and other speakers are not; a frame
+ *  naming nobody is hers only on a card with one live character, and only while the chat is read aloud (never a
+ *  voice sample). No `speaker` (an older card's character): every frame, as before. */
+export function voiceFrameIsFor(frame: Pick<VoicePlaybackFrame, "speaker" | "kind" | "source">, speaker: string | undefined, liveCount: number): boolean {
+  if (speaker === undefined) return true;
+  if (frame.speaker) return sameCharacter(frame.speaker, speaker);
+  if (frame.kind === "narration") return false;
+  return liveCount <= 1 && frame.source === "readout";
+}
+
+// Several characters on one page share the host's lip-sync request: on while any of them wants it.
+let lipSyncUsers = 0;
 
 const MOODS = ["happy", "calm", "annoyed", "low", "sleepy"] as const;
 const CUES = ["nod", "tilt", "shake", "shy", "happy", "laugh", "surprised", "angry", "sad", "sigh", "lookdown", "sleepy", "heart", "wink", "doubt", "wave", "clasp", "chest", "welcome", "shrug"] as const;
@@ -51,6 +85,9 @@ export interface RigControls {
   hold: (what: RigCue | "heart" | "blush" | "eyes" | "mouth" | (string & {}), value: number | null) => void;
   /** Automatic blinks on (default) or off. */
   blink: (on: boolean) => void;
+  /** Between lines: "listen" (the player typing, or her waiting for them), "think" (waiting for her own reply), or
+   *  null. The performance plays matching clips. */
+  activity: (what: "listen" | "think" | null) => void;
 }
 export interface RigCharacterProps {
   pack: string;
@@ -59,6 +96,13 @@ export interface RigCharacterProps {
   onTouch?: (part: string, soft: boolean) => void;
   /** Move the mouth while the platform's voice readout plays. */
   voice?: boolean;
+  /** With `voice`: the name she answers to. The mouth moves for her own lines only (narration and other speakers
+   *  leave it shut). Without it, for every readout. */
+  speaker?: string;
+  /** Stop drawing while hidden (kept loaded so showing her again is instant). */
+  paused?: boolean;
+  /** Follow the player's face while their camera is on (api.camera.start(), from a click). */
+  camera?: boolean;
   /** Real people's performances for idling, talking and moods (default on); false keeps the formula sway. */
   performance?: boolean;
   /** Called once the character is drawn and `ctl` answers (again after a new pack loads). */
@@ -70,12 +114,17 @@ export interface RigCharacterProps {
 /* eslint-disable @typescript-eslint/no-explicit-any -- the runtime is plain JS */
 type Runtime = { rig: any; alive: any };
 
-export function RigCharacter({ pack, mood, ctl, onTouch, voice, performance: performed = true, onReady, className, style }: RigCharacterProps) {
+export function RigCharacter({ pack, mood, ctl, onTouch, voice, speaker, paused, camera, performance: performed = true, onReady, className, style }: RigCharacterProps) {
   const api = useYumina();
   const hostRef = useRef<HTMLDivElement>(null);
   const live = useRef<Runtime | null>(null);
-  const latest = useRef({ mood, onTouch, api, performed, onReady });
-  latest.current = { mood, onTouch, api, performed, onReady };
+  const liveCount = useMemo(
+    () => (api.entries as ReadonlyArray<{ role?: string; enabled?: boolean; portraitLive?: unknown }>)
+      .filter((e) => e.role === "character" && e.enabled !== false && typeof e.portraitLive === "string" && e.portraitLive).length,
+    [api.entries],
+  );
+  const latest = useRef({ mood, onTouch, api, performed, onReady, speaker, liveCount, paused });
+  latest.current = { mood, onTouch, api, performed, onReady, speaker, liveCount, paused };
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -133,7 +182,7 @@ export function RigCharacter({ pack, mood, ctl, onTouch, voice, performance: per
           const now = performance.now() / 1000;
           const dt = last ? Math.min(0.05, Math.max(0.001, now - last)) : 1 / 60;
           last = now;
-          alive.frame(now, dt);
+          if (!latest.current.paused) alive.frame(now, dt);
         };
         raf = requestAnimationFrame(tick);
       } catch (e) {
@@ -163,17 +212,50 @@ export function RigCharacter({ pack, mood, ctl, onTouch, voice, performance: per
     else { alive.setMood("calm"); if ((CUES as readonly string[]).includes(mood)) alive.cue(mood); }
   }, [mood, status]);
 
-  // the voice readout: by its measured loudness when the host sends one, else talking for as long as it plays
+  // the voice readout: the host measures its level and vowel for us (lip sync frames, 25 a second) where the browser
+  // can; else by its loudness when the host sends one, else talking for as long as it plays
+  // With `speaker`, each frame says whether the line is hers; not hers, the mouth shuts and stays shut (she listens).
+  const framed = useRef(0);
+  const [hers, setHers] = useState(true);
+  const hersRef = useRef(true);
+  useEffect(() => {
+    if (!voice || status !== "ready") return;
+    const tts = latest.current.api.tts;
+    if (lipSyncUsers++ === 0) tts?.lipSync?.(true);
+    const off = tts?.onPlaybackFrame?.((f) => {
+      const alive = live.current?.alive;
+      if (!alive) return;
+      const mine = voiceFrameIsFor(f, latest.current.speaker, latest.current.liveCount);
+      if (mine !== hersRef.current) {
+        hersRef.current = mine;
+        setHers(mine);
+        if (!mine) { alive.hold("mouth", null); alive.stopTalking(); }
+      }
+      if (!mine || !f.audible || typeof f.audioLevel !== "number" || typeof f.vowel !== "number") return;
+      if (performance.now() - framed.current > 400) { alive.hold("mouth", null); alive.stopTalking(); }
+      framed.current = performance.now();
+      alive.voice(f.audioLevel, f.vowel);
+    });
+    return () => { off?.(); if (--lipSyncUsers === 0) tts?.lipSync?.(false); };
+  }, [voice, status]);
   const playback = api.ttsState?.playback ?? null;
-  const speaking = !!voice && playback?.status === "playing";
+  const speaking = !!voice && playback?.status === "playing" && hers;
   const level = speaking ? playback?.level : undefined;
   useEffect(() => {
     const alive = live.current?.alive;
     if (status !== "ready" || !alive) return;
+    if (speaking && performance.now() - framed.current < 400) return;   // the frames have the mouth
     if (!speaking) { alive.hold("mouth", null); alive.stopTalking(); return; }
     if (typeof level === "number") { alive.stopTalking(); alive.hold("mouth", Math.min(1, level * 4)); }
     else alive.talk(600);
   }, [speaking, level, status]);
+
+  // the player's face from the host's camera tracker (numbers only), while the camera is on
+  useEffect(() => {
+    if (!camera || status !== "ready") return;
+    const off = latest.current.api.camera?.onFrame?.((frame) => live.current?.alive.drive(frame));
+    return () => { off?.(); live.current?.alive.drive(null); };
+  }, [camera, status]);
 
   const controls = useMemo<RigControls>(() => ({
     cue: (id, opts) => live.current?.alive.cue(id, opts && typeof opts === "object" ? opts : undefined),
@@ -182,6 +264,7 @@ export function RigCharacter({ pack, mood, ctl, onTouch, voice, performance: per
     setMood: (m) => live.current?.alive.setMood(m),
     hold: (what, value) => live.current?.alive.hold(what, value),
     blink: (on) => live.current?.alive.blinking(on !== false),
+    activity: (what) => live.current?.alive.setActivity(what),
   }), []);
   if (ctl) ctl.current = controls;
 

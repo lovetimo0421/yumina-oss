@@ -1,0 +1,49 @@
+/* Studio's top bar on a wide screen: the card on the left, the page tabs in the
+   middle, people and shipping on the right. A grid, so the tabs stay centred while
+   both sides fit and step aside, never on top, when one does not (they sat
+   absolutely in the middle and ran under "Collaborate" from 1440px down). Narrower,
+   the words go first (the marks keep their titles), then the tabs take their own
+   row so a tablet still reaches Play and the menu. */
+[data-studio-topbar][data-bar-grid] {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas: "left center right";
+  column-gap: 12px;
+}
+[data-studio-topbar][data-bar-grid] > [data-bar-left] { grid-area: left; }
+/* The language chip keeps its size; the card's name is what gives way. */
+[data-studio-topbar][data-bar-grid] [data-bar-left] > :last-child { flex-shrink: 0; }
+[data-studio-topbar][data-bar-grid] > [data-bar-center] { grid-area: center; justify-self: center; }
+[data-studio-topbar][data-bar-grid] > [data-bar-right] { grid-area: right; justify-self: end; }
+/* Anything else the bar holds (a dialog's mount) takes no cell. */
+[data-studio-topbar][data-bar-grid] > :not([data-bar-left], [data-bar-center], [data-bar-right]) { position: absolute; }
+
+@media (max-width: 1599px) {
+  [data-studio-topbar][data-bar-grid] [data-bar-label=""] { display: none; }
+}
+@media (max-width: 1365px) {
+  [data-studio-topbar][data-bar-grid] [data-bar-label="play"] { display: none; }
+  [data-studio-topbar][data-bar-grid] [data-bar-center] [role="tab"] { padding-inline: 0.7rem; }
+}
+/* A tablet: the tabs get a row of their own under the card and the shipping. */
+@media (max-width: 1199px) {
+  [data-studio-topbar][data-bar-grid] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "left right" "center center";
+    row-gap: 6px;
+  }
+}
+/* A tablet held upright: the balance and the outside-AI link (set up at a desk) step out, the
+   search keeps just its marks, and the card's name gives way first. */
+@media (max-width: 899px) {
+  [data-studio-topbar][data-bar-grid] [data-studio-mushies],
+  [data-studio-topbar][data-bar-grid] [data-studio-connect-ai] { display: none; }
+  [data-studio-topbar][data-bar-grid] [data-studio-toolbar-host] { width: 3.25rem; }
+  [data-studio-topbar][data-bar-grid] [data-bar-left] .min-w-\[96px\] { min-width: 48px; }
+}
+
+/* Things that live in the ⋯ menu only while the bar is too narrow to show them. */
+[data-bar-narrow-only] { display: none; }
+@media (max-width: 899px) {
+  [data-bar-narrow-only] { display: flex; }
+}

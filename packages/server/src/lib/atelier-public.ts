@@ -26,6 +26,7 @@ import {
   SMART_IMAGE_FAMILIES,
   SMART_IMAGE_FAMILY_INFO,
   SMART_IMAGE_MODELS,
+  smartImageRetired,
   VIDEO_FAMILIES,
   VIDEO_FAMILY_INFO,
   VIDEO_MODELS,
@@ -157,7 +158,7 @@ export function atelierImageFamilies(): ImageFamilyPage[] {
     slug: kebab(family),
     name: SMART_IMAGE_FAMILY_INFO[family].name,
     maker: SMART_IMAGE_FAMILY_INFO[family].maker,
-    models: SMART_IMAGE_MODELS.filter((m) => m.family === family).map((m) => ({
+    models: SMART_IMAGE_MODELS.filter((m) => m.family === family && !smartImageRetired(m.id)).map((m) => ({
       name: m.name,
       sizes: [...m.resolutions].map((r) => (r === "512" ? "0.5K" : r)),
       shapes: m.aspectRatios.length,
@@ -181,7 +182,7 @@ export function atelierVideoFamilies(): VideoFamilyPage[] {
     slug: kebab(family),
     name: VIDEO_FAMILY_INFO[family].name,
     maker: VIDEO_FAMILY_INFO[family].maker,
-    models: VIDEO_MODELS.filter((m) => m.family === family).map((m) => {
+    models: VIDEO_MODELS.filter((m) => m.family === family && !m.retired).map((m) => {
       const seconds = videoDurationOptions(m);
       return {
         name: m.name,

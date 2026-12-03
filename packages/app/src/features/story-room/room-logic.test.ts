@@ -14,6 +14,7 @@ import {
   tableInvitePath,
   type MirrorState,
   applyStreamEvent,
+  clockText,
   countdownFraction,
   EMPTY_ROOM_VIEW,
   IDLE_REPLY,
@@ -363,4 +364,20 @@ test("an untimed round keeps window 0 instead of falling back to the room's", as
     { status: "counting", dueAt: null, windowMs: 0, failedCode: null, need: null },
   );
   assert.equal(normaliseRound({ status: "counting", dueAt: 5 }, 60_000).windowMs, 60_000, "missing window falls back");
+});
+
+test("below the minimum only the host is offered 人不够也开始; an untimed round's safety net reads as a clock", () => {
+  const short = snapshot({ room: { ...room, minSeats: 4 }, members: [member("host"), member("a")], pending: [action("1", "a", 0)], round: { status: "waiting", dueAt: null, windowMs: 8000, need: { have: 2, need: 4 } } });
+  const host = storyRoomUI(short, "host", true);
+  assert.deepEqual([host.waiting, host.canStartAnyway, host.canSendNow], [{ have: 2, need: 4 }, true, false]);
+  assert.equal(storyRoomUI(short, "a", false).canStartAnyway, false, "players wait for the host");
+  const started = storyRoomUI(snapshot({ room: { ...room, minSeats: 1 }, members: [member("host"), member("a")], pending: [action("1", "a", 0)] }), "host", true);
+  assert.deepEqual([started.waiting, started.canStartAnyway], [null, false]);
+
+  assert.deepEqual(normaliseRound({ status: "counting", dueAt: T0 + 300_000, windowMs: 0, fallback: true }),
+    { status: "counting", dueAt: T0 + 300_000, windowMs: 0, failedCode: null, need: null, fallback: true });
+  assert.equal(normaliseRound({ status: "held", fallback: true }).fallback, undefined, "only a counting round has one");
+  const untimed = storyRoomUI(snapshot({ room: { ...room, mergeWindowMs: 0 }, pending: [action("1", "a", 0)], round: normaliseRound({ status: "counting", dueAt: T0 + 300_000, windowMs: 0, fallback: true }) }), "a", false);
+  assert.deepEqual([untimed.round.fallback, untimed.round.dueAt, untimed.round.windowMs], [true, T0 + 300_000, 0]);
+  assert.deepEqual([clockText(300_000), clockText(61_200), clockText(9_000), clockText(-5)], ["5:00", "1:02", "0:09", "0:00"]);
 });

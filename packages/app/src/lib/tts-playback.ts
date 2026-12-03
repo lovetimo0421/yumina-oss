@@ -23,12 +23,16 @@ import {
   type DialogueScanState,
   type TtsReadingMode,
   isTtsOptedIn,
+  hasSpeakableText,
+  TTS_LIVE_ASKED_PREF,
   readTtsVoicePool,
   sanitizeTtsVoicePool,
   ttsPoolForLang,
 } from "@yumina/shared";
 import { consumeTtsUserStop, registerTtsHalt } from "@/lib/tts-stop-signal";
 import { useAudioStore } from "@/stores/audio";
+import { rememberVoiceSegment, rememberVoiceWords } from "./voice-words";
+import type { VoicePlaybackSource, VoiceWord } from "./voice-playback-performance";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { resolveCardVoice, type CardVoiceWorld } from "@/lib/tts-card-voice";
 import { castFor, rememberCast, voicePicksFor } from "@/lib/tts-cast-store";
@@ -90,7 +94,16 @@ export function getTtsPrefs(): TtsPrefs {
 
 /** A cast readout comes back as several clips (one per voice). A slice keeps
  *  them in its single result slot, newline-joined (URLs never contain one). */
-function readoutUrls(body: { url?: string; segments?: Array<{ url?: string }> }): string[] {
+type ReadoutSegment = { url?: string; words?: VoiceWord[]; speaker?: string; kind?: string; emotion?: string };
+function readoutUrls(body: { url?: string; words?: VoiceWord[]; segments?: ReadoutSegment[] }): string[] {
+  // Word timings (a clip Fish read directly) and who says the clip go with their clip's address, whichever path
+  // plays it later (a stitched replay included).
+  for (const seg of Array.isArray(body.segments) ? body.segments : []) {
+    if (!seg.url) continue;
+    rememberVoiceWords(`${apiBase}${seg.url}`, seg.words);
+    rememberVoiceSegment(`${apiBase}${seg.url}`, seg);
+  }
+  if (body.url) rememberVoiceWords(`${apiBase}${body.url}`, body.words);
   const urls = Array.isArray(body.segments) ? body.segments.map((seg) => seg.url ?? "").filter(Boolean) : [];
   return urls.length > 0 ? urls : body.url ? [body.url] : [];
 }
@@ -186,10 +199,10 @@ export async function speakMessage(
   });
 }
 
-async function playToCompletion(urls: string[], key: string, serial: number): Promise<{ ok: boolean; reason?: string }> {
+async function playToCompletion(urls: string[], key: string, serial: number, source: VoicePlaybackSource): Promise<{ ok: boolean; reason?: string }> {
   for (const url of urls) {
     if (serial !== _speakSerial) return { ok: false, reason: "cancelled" };
-    const result = await useAudioStore.getState().playVoice(key, `${apiBase}${url}`, { failIfBlocked: true, measureLevel: true });
+    const result = await useAudioStore.getState().playVoice(key, `${apiBase}${url}`, { failIfBlocked: true, measureLevel: true, source });
     if (!result.ok) return result;
   }
   return { ok: true };
@@ -240,7 +253,11 @@ async function speakMessageOwned(
   // calling api.tts.speak doesn't get to override it.
   if (!prefs.enabled) return { ok: false, reason: "disabled" };
   const key = opts.key ?? opts.messageId ?? "custom";
+  // Reading a chat reply (its speaker button, a card asking for a message), or the card's own line.
+  const source: VoicePlaybackSource = opts.messageId && opts.text === undefined ? "readout" : "card";
   await chatStore();
+  // Readout was just switched on (Yumina's own ask): the server reads the saved preference.
+  await readoutSwitchedOn();
   if (serial !== _speakSerial) return { ok: false, reason: "superseded" };
   // A card's explicit per-call voice, then the voice the card gave the
   // speaker (or its narrator), then the player's own choice.
@@ -262,8 +279,8 @@ async function speakMessageOwned(
       entry.text === messageTextFor(opts.messageId) &&
       entry.urls.length > 0
     ) {
-      if (opts.waitForEnd) return playToCompletion(entry.urls, key, serial);
-      playSequence(sessionId, entry.urls, key, entry.voice, entry.mode, opts.messageId, entry.text);
+      if (opts.waitForEnd) return playToCompletion(entry.urls, key, serial, "readout");
+      playSequence(sessionId, entry.urls, key, entry.voice, entry.mode, opts.messageId, entry.text, "readout");
       return { ok: true };
     }
   }
@@ -358,12 +375,12 @@ async function speakMessageOwned(
   }
 
   if (serial !== _speakSerial) return { ok: false, reason: opts.waitForEnd ? "cancelled" : "superseded" };
-  if (opts.waitForEnd) return playToCompletion(urls, key, serial);
+  if (opts.waitForEnd) return playToCompletion(urls, key, serial, source);
   if (urls.length > 1) {
     // Several speakers → several clips, played back to back.
-    playSequence(sessionId, urls, key, voice, prefs.mode, opts.messageId ?? null, "");
+    playSequence(sessionId, urls, key, voice, prefs.mode, opts.messageId ?? null, "", source);
   } else {
-    useAudioStore.getState().playVoice(key, `${apiBase}${urls[0]}`);
+    useAudioStore.getState().playVoice(key, `${apiBase}${urls[0]}`, { source });
   }
   return { ok: true };
 }
@@ -378,6 +395,7 @@ function playSequence(
   mode: TtsReadingMode,
   messageId: string | null,
   sourceText: string,
+  source: VoicePlaybackSource,
 ): void {
   cancelStreamRead();
   useAudioStore.getState().stopVoice();
@@ -408,6 +426,7 @@ function playSequence(
     playKey: key,
     failureNotified: false,
     pending: [],
+    source,
   };
   pumpPlay(_stream);
 }
@@ -485,7 +504,7 @@ export async function requestTtsEnableFromCard(ask: () => Promise<boolean>): Pro
       _enableDeclinedAt = Date.now();
       return false;
     }
-    queuePreferencePatch({ ttsEnabled: true });
+    switchReadoutOn();
     return true;
   } finally {
     _enableAsking = false;
@@ -517,24 +536,63 @@ function queuePreferencePatch(patch: Record<string, unknown>): void {
 
   _prefsPatch = { ..._prefsPatch, ...patch };
   if (_prefsFlushTimer) clearTimeout(_prefsFlushTimer);
-  _prefsFlushTimer = setTimeout(() => {
-    const body = _prefsPatch;
-    _prefsPatch = {};
-    _prefsFlushTimer = null;
-    void fetch(`${apiBase}/api/users/me`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ preferences: body }),
+  _prefsFlushTimer = setTimeout(() => void flushPreferencePatch(), 400);
+}
+
+/** Save what is queued now. */
+function flushPreferencePatch(): Promise<void> {
+  if (_prefsFlushTimer) clearTimeout(_prefsFlushTimer);
+  _prefsFlushTimer = null;
+  const body = _prefsPatch;
+  _prefsPatch = {};
+  if (Object.keys(body).length === 0) return Promise.resolve();
+  return fetch(`${apiBase}/api/users/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ preferences: body }),
+  })
+    .then((res) => {
+      if (!res.ok) {
+        console.warn("[TTS] pref save failed:", res.status);
+        void useUserProfileStore.getState().forceFetchProfile();
+      }
     })
-      .then((res) => {
-        if (!res.ok) {
-          console.warn("[TTS] pref save failed:", res.status);
-          void useUserProfileStore.getState().forceFetchProfile();
-        }
-      })
-      .catch(() => {});
-  }, 400);
+    .catch(() => {});
+}
+
+// Readout switched on from Yumina's own ask is saved at once, not after the debounce: the server reads the saved
+// preference, and the first line the player asked to hear follows right away.
+let _switchingOn: Promise<void> | null = null;
+function switchReadoutOn(extra: Record<string, unknown> = {}): void {
+  queuePreferencePatch({ ttsEnabled: true, ...extra });
+  const saving = flushPreferencePatch();
+  _switchingOn = saving;
+  void saving.finally(() => { if (_switchingOn === saving) _switchingOn = null; });
+}
+function readoutSwitchedOn(): Promise<void> {
+  return _switchingOn ?? Promise.resolve();
+}
+
+/** The player's answer to the one-time ask. Yes: readout and auto-read on (saved at once). Either way it is not
+ *  asked again. */
+export function answerLiveVoiceAsk(listen: boolean): void {
+  if (listen) switchReadoutOn({ ttsAutoPlay: true, [TTS_LIVE_ASKED_PREF]: true });
+  else queuePreferencePatch({ [TTS_LIVE_ASKED_PREF]: true });
+}
+
+/** Read the newest saved reply of this chat aloud (after the player switched readout on to hear her). */
+export function readLatestReply(sessionId: string): void {
+  void chatStore().then((store) => {
+    const { messages, isStreaming } = store.getState();
+    if (isStreaming) return; // the auto-read of the reply on its way covers it
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "assistant") continue;
+      if (m.id && !m.id.startsWith("__pending_")) void speakMessage(sessionId, { messageId: m.id });
+      return;
+    }
+  });
 }
 
 /** Voice-picker preview (no session required). Players only hear one after
@@ -576,8 +634,9 @@ export async function previewVoice(
       toastSynthFailure(res.status, code);
       return { ok: false, reason: "error" };
     }
-    const body = (await res.json()) as { url?: string; credits?: number };
+    const body = (await res.json()) as { url?: string; credits?: number; words?: VoiceWord[] };
     if (serial !== _speakSerial) return { ok: false, reason: "superseded" };
+    if (body.url) rememberVoiceWords(`${apiBase}${body.url}`, body.words);
     if (!body.url) {
       toastSynthFailure(res.status, "");
       return { ok: false, reason: "error" };
@@ -587,7 +646,7 @@ export async function previewVoice(
         .then((m) => m.useCreditStore.getState().fetchCredits())
         .catch(() => {});
     }
-    useAudioStore.getState().playVoice(key, `${apiBase}${body.url}`);
+    useAudioStore.getState().playVoice(key, `${apiBase}${body.url}`, { source: "preview" });
     return { ok: true };
   } catch {
     if (serial !== _speakSerial || controller.signal.aborted) return { ok: false, reason: "superseded" };
@@ -679,6 +738,8 @@ interface StreamReadSession {
   failureNotified: boolean;
   /** The rest of the current slice's clips (a slice read in several voices). */
   pending: string[];
+  /** What the clips are, for the frames a live character reads. */
+  source: VoicePlaybackSource;
 }
 
 let _stream: StreamReadSession | null = null;
@@ -731,6 +792,7 @@ function openStreamSession(sessionId: string, prefs: TtsPrefs): void {
     playKey: null,
     failureNotified: false,
     pending: [],
+    source: "readout",
   };
 }
 
@@ -793,8 +855,9 @@ function pumpSynth(s: StreamReadSession, text: string, initialState: DialogueSca
       .spans.map((sp) => sp.text)
       .join("\n");
   }
-  if (!body.trim()) {
-    s.results.set(index, null); // narration-only slice in dialogue mode
+  // Nothing a voice would say (a narration-only slice in dialogue mode, or only tags and markup so far): no request.
+  if (!hasSpeakableText(body)) {
+    s.results.set(index, null);
     s.sliceUrls[index] = "";
     return;
   }
@@ -908,7 +971,7 @@ function pumpPlay(s: StreamReadSession): void {
   if (audio.voicePlayback) return;
   if (s.pending.length > 0) {
     const next = s.pending.shift()!;
-    audio.playVoice(`${streamSliceKey(s, s.nextPlayIndex - 1)}:${s.pending.length}`, `${apiBase}${next}`);
+    audio.playVoice(`${streamSliceKey(s, s.nextPlayIndex - 1)}:${s.pending.length}`, `${apiBase}${next}`, { source: s.source });
     return;
   }
   while (s.results.has(s.nextPlayIndex)) {
@@ -918,7 +981,7 @@ function pumpPlay(s: StreamReadSession): void {
     if (joined) {
       const [first, ...rest] = joined.split("\n");
       s.pending = rest;
-      audio.playVoice(streamSliceKey(s, index), `${apiBase}${first}`);
+      audio.playVoice(streamSliceKey(s, index), `${apiBase}${first}`, { source: s.source });
       return;
     }
     // skipped slice — fall through to the next one

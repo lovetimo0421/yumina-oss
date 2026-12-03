@@ -25,6 +25,8 @@ export interface CardImageResult {
   balance?: number;
   freeLeft?: number;
   price?: number;
+  /** With reason "limit": pictures this save has drawn today. */
+  drawnToday?: number;
 }
 
 export const CONFIRM_ARM_MS = 800;
@@ -59,6 +61,7 @@ export async function generateCardImage(sessionId: string, raw: unknown, fromCli
   };
   if (!request.subject && !request.scene) return { ok: false, reason: "invalid" };
   let result = await post(sessionId, request);
+  let consent: Record<string, unknown> = {};
   if (result.reason === "consent") {
     if (!fromClick) return result;
     if (asking.has(sessionId)) return { ok: false, reason: "busy" };
@@ -89,7 +92,35 @@ export async function generateCardImage(sessionId: string, raw: unknown, fromCli
       asking.delete(sessionId);
     }
     if (!choice.confirmed) return { ok: false, reason: "declined" };
-    result = await post(sessionId, request, { confirmed: true, remember: choice.option });
+    consent = { confirmed: true, remember: choice.option };
+    result = await post(sessionId, request, consent);
+  }
+  // The save's daily allowance is used up. Only the player's own click, and
+  // their "keep drawing" here, opens the next block; a card drawing on its own
+  // stays stopped.
+  if (result.reason === "limit" && fromClick) {
+    if (asking.has(sessionId)) return { ok: false, reason: "busy" };
+    asking.add(sessionId);
+    let keepDrawing = false;
+    try {
+      const { confirmChoice } = await import("@/components/ui/global-confirm-dialog");
+      keepDrawing = (await confirmChoice(
+        String(i18n.t("chat:cardImages.more.body", {
+          count: result.drawnToday ?? 0,
+          defaultValue: "This story has drawn {{count}} pictures in this save today. Keep drawing? Each picture costs mushies as before.",
+        })),
+        {
+          title: String(i18n.t("chat:cardImages.more.title", { defaultValue: "Keep drawing?" })),
+          confirmLabel: String(i18n.t("chat:cardImages.more.confirm", { defaultValue: "Keep drawing" })),
+          tone: "warning",
+          armDelayMs: CONFIRM_ARM_MS,
+        },
+      )).confirmed;
+    } finally {
+      asking.delete(sessionId);
+    }
+    if (!keepDrawing) return { ok: false, reason: "declined" };
+    result = await post(sessionId, request, { ...consent, continueAfterLimit: true });
   }
   if (typeof result.balance === "number" && typeof result.charged === "number") {
     const { syncCreditsFromMessageResponse } = await import("@/edition/slots.state");

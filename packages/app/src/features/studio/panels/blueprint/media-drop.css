@@ -1,0 +1,14 @@
+/* A made thing carried over from the assistant: the places on the board that
+   take its kind show a quiet gold edge, and the one under the pointer a full
+   one. Everything else stays as it is. */
+.react-flow__node[data-media-drop], [data-row-anchor][data-media-drop] {
+  outline: 2px solid rgba(201, 162, 94, .7); outline-offset: 3px; border-radius: 14px;
+  transition: outline-color .12s, box-shadow .12s;
+}
+[data-row-anchor][data-media-drop] { outline-offset: -2px; border-radius: 8px; }
+.react-flow__node[data-media-drop="over"], [data-row-anchor][data-media-drop="over"] {
+  outline-color: #c9a25e; box-shadow: 0 0 0 8px rgba(201, 162, 94, .16);
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__node[data-media-drop], [data-row-anchor][data-media-drop] { transition: none; }
+}

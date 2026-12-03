@@ -1,5 +1,5 @@
 import type { Worldbook } from "../types/index.js";
-import { activeNarrator, isAnyModule, resolveStation, WILDCARD_INPUT_KINDS } from "./station.js";
+import { activeNarrator, CARD_AI, isAnyModule, resolveStation, WILDCARD_INPUT_KINDS } from "./station.js";
 
 /**
  * What is wrong with a station, said before the creator plays for an hour to
@@ -59,8 +59,11 @@ export function diagnoseStation(
     if (station.inputs.length === 0 && !ownInput) out.push({ level: "warn", code: "worker.noInputs" });
     if (station.trigger?.on === "after") {
       // It waits for an AI that answers the player; anything else never does.
+      // The card's own AI always answers, and is not a module to look up.
       const source = byId.get(station.trigger.from);
-      if (!source || resolveStation(source)?.kind !== "narrator") out.push({ level: "error", code: "trigger.afterNotAnAi" });
+      if (station.trigger.from !== CARD_AI && (!source || resolveStation(source)?.kind !== "narrator")) {
+        out.push({ level: "error", code: "trigger.afterNotAnAi" });
+      }
     }
     if (station.trigger?.on === "module-closed") {
       if (isAnyModule(station.trigger.from)) {

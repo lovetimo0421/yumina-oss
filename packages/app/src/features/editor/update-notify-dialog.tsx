@@ -55,8 +55,8 @@ export function UpdateNotifyDialog({ worldId, worldName, onClose, held = false }
             <Megaphone className="h-5 w-5 text-zinc-400" />
             <h3 className="text-lg font-semibold text-zinc-100">{t("updateNotify.title")}</h3>
           </div>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 transition-colors">
-            <X className="h-5 w-5" />
+          <button onClick={onClose} className="studio-dlg-close text-zinc-500 hover:text-zinc-300 transition-colors">
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -103,14 +103,14 @@ export function UpdateNotifyDialog({ worldId, worldName, onClose, held = false }
         <div className="mt-5 flex justify-end gap-2">
           <button
             onClick={onClose}
-            className="rounded-lg px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
+            className="studio-dlg-ghost rounded-lg px-4 py-2 text-sm text-zinc-400 hover:text-zinc-200 transition-colors"
           >
             {t("updateNotify.skip")}
           </button>
           <button
             onClick={handleNotify}
             disabled={!title.trim() || sending}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="studio-dlg-primary rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {sending
               ? t("updateNotify.sending")

@@ -17,11 +17,13 @@ import { db, readOwn } from "../db/index.js";
 import { oauthClient, worlds } from "../db/schema.js";
 import { verifyAccessToken, type TokenAuth } from "../lib/access-tokens.js";
 import { ACCOUNT_OPS, runAccountOp } from "../lib/account-ops.js";
+import { GAME_DEV_OPS, runGameDevOp } from "../lib/game-link/dev-ops.js";
 import { hasConsent, noteAiCall } from "../lib/connected-ais.js";
 import { auth } from "../lib/auth.js";
 import { LEGACY_MCP_PATH, MCP_PATH, MCP_PATHS, MCP_SCOPE, mcpResourceMetadataUrl, mcpResourceUrl, type McpPath } from "../lib/mcp-oauth.js";
 import { CARD_FREE_OPS, WORLD_OPS, runCardFreeOp, runWorldOp, worldOpKind } from "../lib/world-ops.js";
-import { STUDIO_OPS, runStudioOp, type StudioOpResult } from "../lib/mcp/studio-ops.js";
+import { canEditWorldSql } from "../lib/world-collaborators.js";
+import { STUDIO_OPS, runStudioOp, studioOpOffered, type StudioOpResult } from "../lib/mcp/studio-ops.js";
 import { VIEW_META, VIEW_MIME, VIEW_TOOLS, VIEW_URI, viewHtml, viewResourceMeta } from "../lib/mcp/view.js";
 
 /**
@@ -59,9 +61,9 @@ const INSTRUCTIONS =
   "You are working on one Yumina card (an interactive-fiction game). Call get_world first, and load_skill('core') once before your first write: Yumina's rules for planning, writing and checking a card. " +
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
-  "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's CUSTOM SLOTS says how. " +
-  "Before writing interface code or behaviors, load_skill('tsx') / load_skill('rules'). " +
-  "After a batch of writes, validate_world, then playtest with a few player moves and read what changed. " +
+  "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
+  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules'); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
+  "After a batch of writes, validate_world, then simulate_behaviors or playtest with a few player moves and read what changed. " +
   "The creator sees every write appear in their open editor. Never publish; that stays with the creator. " +
   STUDIO_NOTE;
 
@@ -119,7 +121,7 @@ const ANNOTATIONS: Record<ReturnType<typeof worldOpKind>, ToolAnnotations> = {
 const RESULT_CAP = 200_000;
 
 /** Studio tools that only read (or only hand back a link): free, change nothing. */
-const STUDIO_READS = new Set(["wait_jobs", "browse_library", "search_market", "install_bundle"]);
+const STUDIO_READS = new Set(["wait_jobs", "browse_library", "search_market", "install_bundle", "get_live_character", "list_live_characters", "live_character_parts"]);
 
 /** A human title for every tool, on the tool and in its annotations (what MCP hosts and directories show). */
 function titled(name: string, annotations: ToolAnnotations): { title: string; annotations: ToolAnnotations } {
@@ -129,15 +131,16 @@ function titled(name: string, annotations: ToolAnnotations): { title: string; an
 }
 
 const ACCOUNT_INSTRUCTIONS =
-  "You are signed in as a Yumina creator; you can work on any of their cards (interactive-fiction games). " +
-  "For work on a card: call list_my_cards first and ask which card if it is not clear, or create_card for a new one; then pass that id as card_id to every card tool, starting with get_world. " +
-  "Making pictures, video or sound needs no card (card_id is optional there: give it to file the results with that card). " +
+  "You are signed in as a Yumina creator; you can work on any of their cards (interactive-fiction games) and use Yumina's workbench. " +
+  "If they are putting Yumina characters into a game or mod they develop (the developer console), use the game tools instead: get_game_guide first, then list_my_games, get_game_manifest / save_game_manifest, try_game_turn and get_game_turns; the game's own code lives in their repo. " +
+  "For work on a card: call list_my_cards first and ask which card if it is not clear, or create_card (setting language) for a new one; then pass that id as card_id to every card tool, starting with get_world. " +
+  "Making pictures, video, voices, live characters or sound needs no card (card_id is optional there: give it to file the results with that card; reusable workbench recipes live under list_recipes / use_recipe). " +
   "Before your first write in a conversation, load_skill('core') once: Yumina's rules for planning, writing and checking a card. " +
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
-  "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's CUSTOM SLOTS says how. " +
-  "Before writing interface code or behaviors, load_skill('tsx') / load_skill('rules'). " +
-  "After a batch of writes, validate_world, then playtest with a few player moves and read what changed. " +
+  "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
+  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules'); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
+  "After a batch of writes, validate_world, then simulate_behaviors or playtest with a few player moves and read what changed. " +
   "The creator sees every write appear in their open editor. Never publish; that stays with the creator. " +
   STUDIO_NOTE;
 
@@ -158,22 +161,25 @@ const CARD_ID_OPTIONAL = { type: "string", description: "Optional: a card of the
 
 async function ownsCard(userId: string, worldId: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(worldId)) return false;
-  const [row] = await (await readOwn(userId)).select({ id: worlds.id }).from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId))).limit(1);
+  const [row] = await (await readOwn(userId)).select({ id: worlds.id }).from(worlds).where(and(eq(worlds.id, worldId), canEditWorldSql(userId))).limit(1);
   return !!row;
 }
 
-function toolResult(r: { ok: boolean; result?: unknown; error?: string; image?: { data: string; mimeType: string }; view?: Record<string, unknown> }) {
+function toolResult(r: { ok: boolean; result?: unknown; error?: string; image?: { data: string; mimeType: string }; images?: Array<{ data: string; mimeType: string }>; view?: Record<string, unknown> }) {
   const text = r.ok ? (typeof r.result === "string" ? r.result : JSON.stringify(r.result, null, 1)) : (r.error ?? "Failed");
   const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> =
     [{ type: "text", text: text.length > RESULT_CAP ? text.slice(0, RESULT_CAP) + "\n…(truncated)" : text }];
   if (r.ok && r.image) content.push({ type: "image", data: r.image.data, mimeType: r.image.mimeType });
+  if (r.ok && r.images?.length) {
+    for (const img of r.images) content.push({ type: "image", data: img.data, mimeType: img.mimeType });
+  }
   // structuredContent is what the in-chat view (lib/mcp/view.ts) draws. Some clients (Claude Code) give the AI
   // only structuredContent when there is one, so it carries the whole result too, with the view's fields on top.
   const whole = r.result && typeof r.result === "object" && !Array.isArray(r.result) ? r.result as Record<string, unknown> : { result: r.result };
   return { content, isError: !r.ok, ...(r.ok && r.view ? { structuredContent: { ...whole, ...r.view } } : {}) };
 }
 
-type OpOut = { ok: boolean; result?: unknown; error?: string; image?: { data: string; mimeType: string } };
+type OpOut = { ok: boolean; result?: unknown; error?: string; image?: { data: string; mimeType: string }; images?: Array<{ data: string; mimeType: string }> };
 
 /** What the in-chat view draws for a card op's result (generate_image's pictures, a playtest's turns). */
 function withView(name: string, r: OpOut): OpOut & { view?: Record<string, unknown> } {
@@ -207,6 +213,7 @@ function buildServer(caller: Caller): McpServer {
   const ownerId = caller.kind === "card" ? caller.card.userId : caller.userId;
   for (const tool of STUDIO_OPS) {
     const name = tool.function.name;
+    if (!studioOpOffered(name)) continue;
     const takesCard = "card_id" in (((tool.function.parameters as { properties?: Record<string, unknown> }).properties) ?? {});
     server.registerTool(name, {
       ...titled(name, STUDIO_READS.has(name) || /^(get_|list_)/.test(name) ? ANNOTATIONS.read : ANNOTATIONS.run),
@@ -230,13 +237,32 @@ function buildServer(caller: Caller): McpServer {
   if (account) {
     for (const tool of ACCOUNT_OPS) {
       const name = tool.function.name;
+      const ann = name === "list_my_cards"
+        ? ANNOTATIONS.read
+        : name === "delete_draft_card"
+          ? ANNOTATIONS.delete
+          : { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
       server.registerTool(name, {
-        ...titled(name, name === "list_my_cards" ? ANNOTATIONS.read : { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }),
+        ...titled(name, ann),
         description: tool.function.description,
         inputSchema: schemaOf(tool.function.parameters),
       }, async (args) => {
         noteAiCall(caller.userId, caller.clientId, name);
         return toolResult(await runAccountOp({ userId: caller.userId, name, input: (args ?? {}) as Record<string, unknown> }));
+      });
+    }
+  }
+  if (account) {
+    for (const tool of GAME_DEV_OPS) {
+      const name = tool.function.name;
+      const reads = name === "get_game_guide" || name === "list_my_games" || name === "get_game_manifest" || name === "get_game_turns";
+      server.registerTool(name, {
+        description: tool.function.description,
+        inputSchema: schemaOf(tool.function.parameters),
+        annotations: reads ? ANNOTATIONS.read : name === "try_game_turn" ? ANNOTATIONS.run : ANNOTATIONS.write,
+      }, async (args) => {
+        noteAiCall(caller.userId, caller.clientId, name);
+        return toolResult(await runGameDevOp({ userId: caller.userId, name, input: (args ?? {}) as Record<string, unknown> }));
       });
     }
   }
@@ -337,7 +363,7 @@ const bearerGate = (path: McpPath) => requireBearerAuth({
 export const mcpDiscoveryRoutes = new Hono();
 for (const path of MCP_PATHS) {
   mcpDiscoveryRoutes.get(`/.well-known/oauth-protected-resource${path}`, async (c) =>
-    c.json(await resourceClient.getProtectedResourceMetadata({ resource: mcpResourceUrl(path), scopes_supported: [MCP_SCOPE] }, { silenceWarnings: { oidcScopes: true } })),
+    c.json(await resourceClient.getProtectedResourceMetadata({ resource: mcpResourceUrl(path), scopes_supported: [MCP_SCOPE, "offline_access"] }, { silenceWarnings: { oidcScopes: true } })),
   );
 }
 const authServerMetadata = oauthProviderAuthServerMetadata(auth);

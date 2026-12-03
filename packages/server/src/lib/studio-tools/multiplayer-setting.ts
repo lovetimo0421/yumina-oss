@@ -9,7 +9,7 @@
  * multiplayer off and on again keeps the roles and the rules file.
  */
 import type { WorldDefinition } from "@yumina/engine";
-import { MULTIPLAYER_DEFAULT_SEATS, MULTIPLAYER_MAX_SEATS, MULTIPLAYER_MIN_SEATS, normaliseMultiplayer } from "@yumina/shared";
+import { MULTIPLAYER_AI_MAX_TOKENS, MULTIPLAYER_DEFAULT_SEATS, MULTIPLAYER_MAX_SEATS, MULTIPLAYER_MIN_SEATS, normaliseMultiplayer } from "@yumina/shared";
 import { catalogModelError, lookupCatalogModel } from "./model-catalog.js";
 
 const MAX_ROLES = MULTIPLAYER_MAX_SEATS * 2;
@@ -153,7 +153,7 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
   const aiRaw = raw.ai !== undefined ? raw.ai : raw.aiModel !== undefined ? { model: raw.aiModel } : undefined;
   if (aiRaw !== undefined) {
     if (aiRaw === null) delete next.ai;
-    else if (!isObject(aiRaw)) errors.push("multiplayer.ai must be { names?: string[], model?: string }");
+    else if (!isObject(aiRaw)) errors.push("multiplayer.ai must be { names?: string[], model?: string, maxTokens?: number }");
     else {
       const ai: Record<string, unknown> = isObject(stored.ai) ? { ...stored.ai } : {};
       if (aiRaw.names !== undefined) {
@@ -174,6 +174,16 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
           const lookup = lookupCatalogModel(model);
           if (lookup.kind === "found") ai.model = lookup.model.id;
           else errors.push(catalogModelError("multiplayer.ai.model", model, lookup));
+        }
+      }
+      if (aiRaw.maxTokens !== undefined) {
+        // How long an AI seat's reply may be (a move and some table talk).
+        if (aiRaw.maxTokens === null) delete ai.maxTokens;
+        else if (typeof aiRaw.maxTokens !== "number" || !Number.isFinite(aiRaw.maxTokens)) errors.push("multiplayer.ai.maxTokens must be a number of tokens");
+        else {
+          const n = Math.min(MULTIPLAYER_AI_MAX_TOKENS, Math.max(50, Math.round(aiRaw.maxTokens)));
+          if (n !== aiRaw.maxTokens) adjusted.push(`ai.maxTokens → ${n}`);
+          ai.maxTokens = n;
         }
       }
       if (Object.keys(ai).length) next.ai = ai;

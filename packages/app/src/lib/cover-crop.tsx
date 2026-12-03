@@ -45,8 +45,26 @@ interface CroppedImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, "s
    *  full resolution — turns multi-MB originals into ~30-80KB. Omit for
    *  must-be-full-res images (e.g. a lightbox). */
   width?: number;
+  /** A fixed `sizes` for an image whose drawn width the caller caps on purpose (the phone hero). Without it
+   *  `sizes` is measured from the box. */
+  sizes?: string;
   motion?: boolean;
 }
+
+/** What a cover's /cover-preview said, by URL, for the life of the page. A card
+ *  scrolled away and back used to ask again: on Discover that was every cover
+ *  at once, a burst of fetches and re-renders right while scrolling up. */
+const previewKinds = new Map<string, string>();
+/** Tests mount the same cover with different answers. */
+export function resetCoverPreviewKinds() { previewKinds.clear(); }
+
+/** Firefox on a phone decodes animated WebP/GIF covers on the main thread and
+ *  stutters while they scroll in (Discord, 11/28). It keeps the first frame
+ *  there; covers with an mp4 preview still play. */
+const skipAnimatedOriginals = typeof navigator !== "undefined"
+  && /Firefox\//.test(navigator.userAgent)
+  && typeof window !== "undefined" && typeof window.matchMedia === "function"
+  && window.matchMedia("(pointer: coarse)").matches;
 
 export function CroppedImage({
   src,
@@ -61,6 +79,7 @@ export function CroppedImage({
   placeholder = false,
   ambientBackdrop = false,
   motion = true,
+  sizes: fixedSizes,
   style,
   ...imgProps
 }: CroppedImageProps) {
@@ -113,15 +132,25 @@ export function CroppedImage({
     ? `${sized} ${width}w, ${posterUrl(width * 2) ?? sized} ${width * 2}w`
     : undefined;
   const [inView, setInView] = useState(false);
+  // Once a cover has been near the screen its animation stays mounted: taking
+  // it down off screen meant downloading and decoding it again on the way back.
+  // Off screen the browser does not paint it, and a video only pauses.
+  const [seen, setSeen] = useState(false);
   const [motionLoaded, setMotionLoaded] = useState(false);
   const [motionFailed, setMotionFailed] = useState(false);
-  const [preview, setPreview] = useState<{ url: string; kind: string } | null>(null);
+  const cachedKind = previewUrl ? previewKinds.get(previewUrl) : undefined;
+  const [preview, setPreview] = useState<{ url: string; kind: string } | null>(
+    previewUrl && cachedKind ? { url: previewUrl, kind: cachedKind } : null,
+  );
   useEffect(() => {
     setMotionLoaded(false);
     setMotionFailed(false);
-    setPreview(null);
+    const kind = previewUrl ? previewKinds.get(previewUrl) : undefined;
+    setPreview(previewUrl && kind ? { url: previewUrl, kind } : null);
     setInView(false);
-  }, [src]);
+    setSeen(false);
+  }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (inView) setSeen(true); }, [inView]);
   useEffect(() => {
     const element = containerRef.current;
     if (!motion) { setInView(false); return; }
@@ -133,12 +162,15 @@ export function CroppedImage({
     }
     const observer = new IntersectionObserver((entries) => {
       setInView(entries.some((e) => e.isIntersecting));
-    }, { rootMargin: "0px" });
+    // Start a little before the card scrolls in, so it is ready when it arrives.
+    }, { rootMargin: "300px 0px" });
     observer.observe(element);
     return () => observer.disconnect();
   }, [animated, src, motion]);
   useEffect(() => {
-    if (!previewUrl || !inView) return;
+    if (!previewUrl || !seen) return;
+    const known = previewKinds.get(previewUrl);
+    if (known) { setPreview({ url: previewUrl, kind: known }); return; }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
@@ -148,18 +180,20 @@ export function CroppedImage({
         if (!response.ok) return;
         const result = await response.json() as { kind?: string };
         if (controller.signal.aborted) return;
-        setPreview({ url: previewUrl, kind: result.kind ?? "still" });
-        if (result.kind === "pending" && ++attempts < 18) timer = setTimeout(inspect, 5000);
+        const kind = result.kind ?? "still";
+        if (kind !== "pending") previewKinds.set(previewUrl, kind);
+        setPreview({ url: previewUrl, kind });
+        if (kind === "pending" && ++attempts < 18) timer = setTimeout(inspect, 5000);
       } catch { /* The first frame stays visible; never load an unchecked master. */ }
     };
     void inspect();
     return () => { controller.abort(); if (timer) clearTimeout(timer); };
-  }, [previewUrl, inView]);
+  }, [previewUrl, seen]);
   const managedKind = preview?.url === previewUrl ? preview?.kind : undefined;
   useEffect(() => {
     if (posterFailed && managedKind === "static") setFallbackSrc(resolveImageUrl(src) ?? src);
   }, [posterFailed, managedKind, src]);
-  const motionSrc = animated && inView && !motionFailed && (!previewUrl || managedKind === "original") ? cardImageUrl(src, width) : undefined;
+  const motionSrc = animated && seen && !motionFailed && !skipAnimatedOriginals && (!previewUrl || managedKind === "original") ? cardImageUrl(src, width) : undefined;
   const videoSrc = previewUrl && managedKind === "video" && !motionFailed ? `${previewUrl}.mp4` : undefined;
   useEffect(() => {
     const video = videoRef.current;
@@ -173,9 +207,17 @@ export function CroppedImage({
   );
   // The image's drawn width: the box, times how far a crop enlarges it.
   const drawnScale = Number.parseFloat(String(imageLayoutStyle.width));
-  const sizes = srcSet
-    ? `${Math.ceil((boxWidth ?? width!) * (Number.isFinite(drawnScale) && drawnScale > 100 && boxWidth ? drawnScale / 100 : 1))}px`
-    : undefined;
+  // The crop's enlargement is only known once the image has loaded, so a `sizes` that grows with it makes the
+  // browser fetch the cover a second time, one size up. Above 2 device pixels per CSS pixel (most phones are
+  // 2.6 to 3) the first file already gives the enlarged picture 2 pixels per CSS pixel whenever the crop
+  // enlarges it by up to dpr/2, so the bigger file is only asked for beyond that. Screens at 2x and below are
+  // unchanged. 2x as the ceiling follows Twitter's 2019 measurement that phones show no difference above it.
+  const density = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const cropScale = Number.isFinite(drawnScale) && drawnScale > 100 ? Math.max(1, (drawnScale / 100) * Math.min(1, 2 / density)) : 1;
+  // Before the box is measured an eagerly loaded image would ask for its full `width` (1920px for the hero on a
+  // 390px phone): no picture is drawn wider than the screen until a crop says so.
+  const sizes = !srcSet ? undefined
+    : fixedSizes ?? (boxWidth ? `${Math.ceil(boxWidth * cropScale)}px` : `min(${width}px, 100vw)`);
 
   useEffect(() => {
     // A cached image can finish loading before React attaches `onLoad`, so the
@@ -296,7 +338,7 @@ export function CroppedImage({
           onError={() => setMotionFailed(true)}
         />
       )}
-      {videoSrc && inView && (
+      {videoSrc && seen && (
         <video key={videoSrc} ref={videoRef} src={videoSrc} muted loop autoPlay playsInline
           preload="metadata" aria-hidden="true"
           className={cn("pointer-events-none absolute max-w-none select-none transition-opacity duration-500", motionLoaded ? "opacity-100" : "opacity-0", imgClassName)}

@@ -35,22 +35,24 @@
   .sensitive-cover-show svg { display: none; }
   .sensitive-cover-settings { font-size: 10px; min-height: 28px; }
 }
-/* Caption layers stay usable; only the image controls intercept their own area. */
-.discover-card-cover:has(.sensitive-cover) { overflow: visible; }
+/* Caption layers stay usable; only the image controls intercept their own area.
+   The cover marks the cards around it with data-sensitive-cover ("hidden" or "shown"), see sensitive-cover-image.tsx:
+   asking every card what it contains cost half the style work of a Discover scroll on a phone. */
+.discover-card-cover[data-sensitive-cover] { overflow: visible; }
 .discover-card-cover .sensitive-cover-controls { bottom: 104px; }
-.hub-card:has(.sensitive-cover) > .discover-save { z-index: 30; }
+.hub-card[data-sensitive-cover] > .discover-save { z-index: 30; }
 /* Hidden descriptions must take no space, even on hover or keyboard focus. */
-.discover-poster-card:has([data-cover-hidden="true"]) .discover-card-summary,
-.featured-art:has([data-cover-hidden="true"]) .discover-card-summary,
-.featured-art:has([data-cover-hidden="true"]) .featured-art-premise { display: none; }
-.hub-card:has([data-cover-hidden="true"]) .discover-card-tags,
-.hub-card:has([data-cover-hidden="true"]) .discover-card-status { visibility: hidden; }
+.discover-poster-card[data-sensitive-cover="hidden"] .discover-card-summary,
+.featured-art[data-sensitive-cover="hidden"] .discover-card-summary,
+.featured-art[data-sensitive-cover="hidden"] .featured-art-premise { display: none; }
+.hub-card[data-sensitive-cover="hidden"] .discover-card-tags,
+.hub-card[data-sensitive-cover="hidden"] .discover-card-status { visibility: hidden; }
 .featured-art .sensitive-cover-controls { bottom: 76px; }
 @container (min-height: 261px) {
   .featured-art .sensitive-cover-controls { bottom: 104px; }
   .featured-art-lead .sensitive-cover-controls { bottom: 120px; }
 }
-.featured-art:has(.sensitive-cover) .featured-art-content { pointer-events: none; }
+.featured-art[data-sensitive-cover] .featured-art-content { pointer-events: none; }
 .sensitive-cover[data-presentation="poster"] .sensitive-cover-controls { bottom: 78px; }
 .sensitive-cover[data-presentation="hero"] .sensitive-cover-prompt { left: 50%; }
 .sensitive-cover[data-presentation="hero"] .sensitive-cover-description { display: none; }
@@ -58,9 +60,9 @@
 .sensitive-cover[data-presentation="hero"] .sensitive-cover-hide { left: auto; right: 16px; top: 65px; }
 .cover-card-action { position: absolute; inset: 0; z-index: 1; border-radius: inherit; cursor: pointer; }
 .cover-card-action:focus-visible { outline: 2px solid #e9ddbb; outline-offset: -2px; }
-.hub-card:has(.sensitive-cover) button { pointer-events: auto; }
+.hub-card[data-sensitive-cover] button { pointer-events: auto; }
 
-.discover-featured-world:has(.sensitive-cover) > .discover-featured-save { z-index: 30; }
+.discover-featured-world[data-sensitive-cover] > .discover-featured-save { z-index: 30; }
 
 @media (max-width: 767px) {
   .sensitive-cover[data-presentation="hero"] .sensitive-cover-controls { bottom: 55%; }
@@ -101,4 +103,4 @@
 @media (prefers-reduced-motion: reduce) { .sensitive-cover-prompt > * { transition: none; transform: none; } }
 /* The older card lays its summary and tags over the cover on hover: over a hidden cover that would sit on top of
    the way to show it. */
-.hub-card:has(.hub-card__body) .sensitive-cover[data-cover-hidden="true"] ~ div { display: none; }
+.hub-card.hub-card--classic .sensitive-cover[data-cover-hidden="true"] ~ div { display: none; }

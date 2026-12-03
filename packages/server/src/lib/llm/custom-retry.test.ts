@@ -313,3 +313,25 @@ test("DeepSeek tool steps always carry reasoning_content; other endpoints never 
     }
   }
 });
+
+test("an always-thinking endpoint that refuses reasoning_effort none in Chinese is resent once with low", async () => {
+  const refusal = () => new Response(
+    JSON.stringify({ error: { code: "1210", message: "该模型始终思考，不支持关闭思考；请使用 low、high 或 max。" } }),
+    { status: 400 },
+  );
+  const goodAttempt = () => sseResponse([
+    { choices: [{ delta: { content: "summary" }, finish_reason: "stop" }] },
+    { choices: [{ delta: {} }], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } },
+  ]);
+  const mock = withMockedFetch([refusal, goodAttempt]);
+  try {
+    const provider = new CustomProvider("test-key", "https://open.bigmodel.cn/api/paas/v4");
+    const chunks = await collect(provider.generateStream({ ...PARAMS, disableReasoning: true, singleAttempt: true }));
+    assert.equal(mock.calls(), 2);
+    assert.equal(mock.bodies()[0]?.reasoning_effort, "none");
+    assert.equal(mock.bodies()[1]?.reasoning_effort, "low");
+    assert.equal(chunks.at(-1)?.type, "done");
+  } finally {
+    mock.restore();
+  }
+});

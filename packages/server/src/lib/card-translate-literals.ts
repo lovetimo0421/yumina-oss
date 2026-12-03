@@ -151,6 +151,11 @@ export interface CardLiterals {
    * them as they are, but no code literal spells them, so an interface label with the same words stays free.
    */
   listed: Set<string>;
+  /**
+   * Names the code builds a pattern from (`field("EMOCION")` -> /EMOCIONs*:/): interface logic, so a rewrite of the
+   * interface code keeps them as they are and stays in step with the labels kept in the prompt.
+   */
+  built?: Set<string>;
 }
 
 const MATCH_METHODS = new Set(["includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "has", "get", "split", "replace", "replaceAll"]);
@@ -227,6 +232,7 @@ function scanCode(code: string, lit: CardLiterals, skip: PatternSkip): void {
     if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && tested.has(n.id.name)) { const x = regexOf(n.init); if (x) addScan(x[0], x[1]); }
     if (n.type === "ObjectProperty" && !n.computed && tested.has(keyName(n))) { const x = regexOf(n.value); if (x) addScan(x[0], x[1]); }
   });
+  builtPatterns(ast, lit, skip);
   walk(ast.program, (n, parent) => {
     if (n.type === "StringLiteral" && parent) {
       if (parent.type === "BinaryExpression" && ["===", "!==", "==", "!="].includes(parent.operator)) lit.values.add(n.value);
@@ -250,6 +256,94 @@ function scanCode(code: string, lit: CardLiterals, skip: PatternSkip): void {
   });
 }
 
+/**
+ * Patterns the code builds from a name: `function field(name) { return body.match(new RegExp(name + "\\s*:\\s*(.*)", "i")) }`
+ * then `field("EMOCION")`, or `["MOOD", "PLACE"].map((k) => new RegExp(k + ":(.*)"))`. No literal spells the
+ * pattern, so the label the prompt tells the narrator to write ("EMOCION: …") went to the translator as prose and
+ * came back as "EMOTION:", and the panel read nothing (12/1, brad's Vesper Noir es→en). Each call with string
+ * arguments is evaluated into the pattern it builds.
+ */
+function builtPatterns(ast: any, lit: CardLiterals, skip: PatternSkip): void {
+  // With every card pattern switched off (the worker is gone, this runs on the server's own thread), there is
+  // nothing to build: the patterns would be dropped anyway.
+  if (skip.all) return;
+  // Card code is the author's: bound the work. A label pattern is short, a file holds few such calls, and a
+  // deep chain of + is not a label.
+  const MAX_DEPTH = 40;
+  let budget = 400;
+  // The pattern string an expression builds, with some identifiers bound to strings; null when anything is unknown
+  // or the result outgrows any pattern we would keep.
+  const evalStr = (x: any, env: Map<string, string>, depth = 0): string | null => {
+    if (!x || depth > MAX_DEPTH) return null;
+    if (x.type === "StringLiteral") return x.value.length > MAX_PATTERN_LENGTH ? null : x.value;
+    if (x.type === "Identifier") return env.get(x.name) ?? null;
+    let s: string | null = null;
+    if (x.type === "TemplateLiteral") {
+      s = "";
+      for (let i = 0; i < x.quasis.length; i++) {
+        s += x.quasis[i].value.cooked ?? "";
+        if (i < x.expressions.length) { const e = evalStr(x.expressions[i], env, depth + 1); if (e == null) return null; s += e; }
+        if (s.length > MAX_PATTERN_LENGTH) return null;
+      }
+    } else if (x.type === "BinaryExpression" && x.operator === "+") {
+      const a = evalStr(x.left, env, depth + 1); if (a == null) return null;
+      const b = evalStr(x.right, env, depth + 1); if (b == null) return null;
+      s = a + b;
+    }
+    return s != null && s.length <= MAX_PATTERN_LENGTH ? s : null;
+  };
+  const uses = (x: any, names: Set<string>): boolean => {
+    let hit = false;
+    walk(x, (n) => { if (n.type === "Identifier" && names.has(n.name)) hit = true; });
+    return hit;
+  };
+  // RegExp constructions inside a function body that use one of its parameters.
+  const builders = (fn: any): Array<{ params: string[]; args: any[] }> => {
+    const params = (fn.params ?? []).map((p: any) => p.type === "Identifier" ? p.name : null);
+    const names = new Set<string>(params.filter(Boolean));
+    if (!names.size) return [];
+    const out: Array<{ params: string[]; args: any[] }> = [];
+    walk(fn.body, (n) => {
+      if ((n.type === "NewExpression" || n.type === "CallExpression") && n.callee?.type === "Identifier" && n.callee.name === "RegExp" && n.arguments?.[0] && n.arguments[0].type !== "StringLiteral" && uses(n.arguments[0], names)) {
+        out.push({ params, args: n.arguments });
+      }
+    });
+    return out;
+  };
+  const add = (b: { params: string[]; args: any[] }, values: any[]) => {
+    if (--budget < 0) return;
+    const env = new Map<string, string>();
+    b.params.forEach((p, i) => { if (p && values[i]?.type === "StringLiteral") env.set(p, values[i].value); });
+    if (!env.size) return;
+    const pattern = evalStr(b.args[0], env);
+    if (pattern == null || pattern.length < 3) return;
+    const flags = b.args[1] ? evalStr(b.args[1], env) : "";
+    if (flags == null || !/^[dgimsuvy]*$/.test(flags)) return;
+    const before = lit.patterns.length;
+    addPattern(lit, pattern, flags, skip);
+    if (lit.patterns.length > before) for (const v of env.values()) (lit.built ??= new Set()).add(v);
+  };
+  // Named functions: declarations, and functions held in a const.
+  const named = new Map<string, Array<{ params: string[]; args: any[] }>>();
+  walk(ast.program, (n) => {
+    if (n.type === "FunctionDeclaration" && n.id?.name) { const b = builders(n); if (b.length) named.set(n.id.name, b); }
+    if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && (n.init?.type === "ArrowFunctionExpression" || n.init?.type === "FunctionExpression")) { const b = builders(n.init); if (b.length) named.set(n.id.name, b); }
+  });
+  walk(ast.program, (n) => {
+    if (n.type !== "CallExpression") return;
+    if (n.callee?.type === "Identifier" && named.has(n.callee.name)) for (const b of named.get(n.callee.name)!) add(b, n.arguments ?? []);
+    // ["MOOD", "PLACE"].map((k) => new RegExp(k + ":(.*)")), forEach / flatMap alike.
+    const fn = n.arguments?.[0];
+    if (n.callee?.type === "MemberExpression" && ["map", "forEach", "flatMap", "filter", "some", "every", "find"].includes(n.callee.property?.name) && n.callee.object?.type === "ArrayExpression" && (fn?.type === "ArrowFunctionExpression" || fn?.type === "FunctionExpression")) {
+      const blds = builders(fn);
+      for (const el of n.callee.object.elements ?? []) {
+        if (el?.type === "StringLiteral") for (const b of blds) add(b, [el]);
+        // [["EMOCION", "emocion"], …].map(([key, prop]) => …) is left alone: only a plain string list is read.
+      }
+    }
+  });
+}
+
 /** Card patterns to leave out: all of them, or those (by RegExp source) that already ran too long in this job. */
 export interface PatternSkip { all?: boolean; sources?: ReadonlySet<string> }
 
@@ -262,6 +356,28 @@ function addPattern(lit: CardLiterals, pattern: string, flags: string, skip: Pat
   // (```[\s\S]*?\[Status Panel\]...```). /^【Bella】\s*([\s\S]*)$/ is still a one-line format.
   const multiline = /\\n/.test(pattern) || flags.includes("s") || (/\[\\s\\S\]|\[\^[^\]]*\]\*/.test(pattern) && !pattern.startsWith("^"));
   lit.patterns.push({ re, words: literalWords(pattern), src: `/${pattern}/${flags}`, multiline });
+  // A field that runs until the next label (/姓名\s*[：:]([\s\S]*?)(?=\n\S[^\n]*[：:]|$)/) spans lines, so the
+  // line-by-line restore skipped it and a translated "이름:" stayed (귀몽 시뮬레이터 ko, 13 of 17 fields).
+  // Its head, the label and colon at a line start, is a one-line format: guarded and restored like "Emotion:".
+  const head = multiline ? labelHead(pattern) : null;
+  if (head) {
+    const src = `^\\W{0,6}${head}\\s*[:：]`;
+    if (lit.patterns.some((p) => p.src === `/${src}/`)) return;
+    let hre: RegExp;
+    try { hre = new RegExp(src, flags.replace(/[gyms]/g, "")); } catch { return; }
+    if (!timed(hre, () => GENERIC_LINES.some((g) => hre.test(g)))) lit.patterns.push({ re: hre, words: literalWords(head), src: `/${src}/`, multiline: false });
+  }
+}
+
+/**
+ * The literal label a pattern starts with when a colon follows it: "姓名" of /姓名\s*[：:]([\s\S]*?)…/, "Mood" of
+ * /^Mood:\s*([\s\S]*)/. Kept in regex form (escapes as written). Null when the pattern opens with anything else.
+ */
+export function labelHead(pattern: string): string | null {
+  const m = pattern.match(/^\^?((?:\\[^sSdDwWbBnrtfvpPuxck0-9]|[^\\()[\]{}.*+?|^$\s:：])(?:\\[^sSdDwWbBnrtfvpPuxck0-9]|[^\\()[\]{}.*+?|^$:：]){0,38}?)(?:\\s[*+?]?|\s)*(?:\[(?:[:：]{1,2})\]|[:：])/);
+  if (!m) return null;
+  const label = m[1]!.replace(/\s+$/, "");
+  return literalWords(label).length ? label : null;
 }
 
 /**
@@ -290,7 +406,7 @@ const hitsValue = (re: RegExp, value: string) => timed(re, () => {
 });
 
 export function cardLiterals(schema: Record<string, any>, skip: PatternSkip = {}): CardLiterals {
-  const lit: CardLiterals = { values: new Set(), keys: new Set(), patterns: [], scans: [], listed: new Set() };
+  const lit: CardLiterals = { values: new Set(), keys: new Set(), patterns: [], scans: [], listed: new Set(), built: new Set() };
   for (const code of codeFiles(schema)) scanCode(code, lit, skip);
   // A variable whose value the code tests with a keyword regex: the values its rules list, which that regex
   // reads, are matched by the code as surely as a `=== "x"` (the narrator must write them as they are).
@@ -523,6 +639,14 @@ function delimRestore(s: string, t: string): string | null {
 const WSTOP = /^(and|the|of|or|to|in|on|at|is|be|as|by|for|with|from|not|no|but|if|so|then|when|while|this|that|it|you|he|she|they|we|a|an|s|i)$/i;
 const runs = (x: string) => x.match(/[A-Za-z_][A-Za-z0-9_]*|[぀-ヿ一-鿿]+|[Ѐ-ӿ]+/g) ?? [];
 
+/**
+ * A pattern spells `w` as a label: the word, then (after an optional group such as (?:\*\*)? for bold) a colon,
+ * a space or a bracket. "SLEEP(?:\*\*)?\s*[:—\-]" counts as much as "Mood:".
+ */
+function labelInPattern(src: string, w: string): boolean {
+  return new RegExp(esc(w) + String.raw`(?:\(\?:[^()]{0,12}\)[?*]?)?(?::|：|\[|\\s)`).test(src);
+}
+
 /** Repair one translated line so every pattern the source line matched matches again. */
 export function restoreLine(s: string, t: string, patterns: MarkerPattern[], opening: boolean): string | null {
   const ok = (x: string) => patterns.every((p) => timed(p.re, () => p.re.test(x)));
@@ -543,7 +667,7 @@ export function restoreLine(s: string, t: string, patterns: MarkerPattern[], ope
     if (back.filter((w) => !isMarkerWord(w)).length > 3) continue;
     const marker = back.some(isMarkerWord);
     const relabels = used.includes(2);
-    if (relabels ? marker && patterns.some((p) => back.some((w) => p.src.includes(w + ":") || p.src.includes(w + "：") || p.src.includes(w + "[") || p.src.includes(w + "\\s"))) : marker || opening) return y;
+    if (relabels ? marker && patterns.some((p) => back.some((w) => labelInPattern(p.src, w))) : marker || opening) return y;
   }
   return null;
 }

@@ -654,6 +654,20 @@ export interface WorldEntry {
    *  themselves: only `by` (a user id) is ever sent the text. Everyone else
    *  gets the entry with its name and text blanked, and cannot edit it. */
   sealed?: SealedMark;
+  /** Links the creator drew from this entry to others on the canvas. Absent
+   *  on every card that has none. See lorebook/entry-links.ts. */
+  links?: EntryLink[];
+}
+
+/** What a drawn link between two entries means, read from the entry it is
+ *  drawn from: "depends" — sent only when `to` is sent; "loads-with" — sent
+ *  whenever `to` is sent; "before" — placed ahead of `to` in the prompt. */
+export type EntryLinkKind = "depends" | "loads-with" | "before";
+
+export interface EntryLink {
+  /** The other entry's id. */
+  to: string;
+  kind: EntryLinkKind;
 }
 
 /** Whose text this is, on a copy of someone else's card. See WorldEntry.sealed. */
@@ -1153,6 +1167,11 @@ export interface WorldGame {
   path?: string;
   /** The game's name, as the creator calls it (「杀戮尖塔 2」). */
   name?: string;
+  /** Which game this card is a character for, as games on Yumina know it:
+   *  `steam:<appid>` or the slug in the game's manifest. A published card
+   *  with an id is listed for that game and playable inside it
+   *  (server lib/game-link). */
+  id?: string;
   inputs?: string[];
   outputs?: string[];
   /** The AIs the game itself runs on Yumina's server (PvZ's Crazy Dave),

@@ -110,8 +110,8 @@
     },
     "live-canon": {
       "name": "Lore Shift (Beta)",
-      "shortDescription": "Perbarui status cerita dan lore yang disetujui kreator saat kamu bermain. Perubahan hanya berlaku di sesi ini.",
-      "longDescription": "Lore Shift memberi cerita yang sedang berjalan sebuah lapisan editing kecil yang dikendalikan kreator. Pakai Status Cerita untuk fakta seperti usia, lokasi, penghitung, atau flag agar aturan yang sudah ada di kartu bisa bereaksi. Pakai Lore Sesi untuk fakta berbentuk teks dan koreksi lore yang disetujui kreator.\n\nSetiap perubahan hanya berlaku di sesi bermain saat ini. Kartu asli milik kreator dan cerita pemain lain tidak pernah berubah. Kalau kreator menutup akses edit, Lore Shift menampilkan penjelasan, bukan editor atau datanya.",
+      "shortDescription": "Ubah variabel dan lore yang diizinkan author saat bermain. Perubahan hanya ada di sesi ini.",
+      "longDescription": "Lore Shift memungkinkan pemain mengubah cerita yang sedang berjalan dalam batas yang ditentukan author. Variabel berisi fakta seperti umur, lokasi, penghitung, atau penanda, dan aturan kartu bereaksi terhadap perubahannya. «Lore Sesi» berisi fakta naratif dan koreksi lore.\n\nPerubahan hanya berlaku di sesi saat ini. Kartu asli author dan cerita pemain lain tidak berubah. Jika author menutup pengeditan, Lore Shift hanya menampilkan pemberitahuan.",
       "tags": {
         "lore": "lore",
         "state": "status",
@@ -120,8 +120,8 @@
       },
       "explanations": [
         {
-          "title": "Status Cerita",
-          "body": "Ubah fakta bertipe yang disetujui, seperti usia atau lokasi, supaya aturan yang ada bisa bereaksi."
+          "title": "Variabel",
+          "body": "Ubah variabel yang diizinkan author, seperti umur atau lokasi. Aturan kartu tetap bereaksi."
         },
         {
           "title": "Lore Sesi",

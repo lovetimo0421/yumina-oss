@@ -9,6 +9,8 @@ import { storyRoomApi, type FriendRoom, type PublicRoom } from "./api";
 import { Portrait } from "./party";
 import { seatRange } from "./room-logic";
 import { requestRoomOnNextPlay } from "./room-store";
+import { rememberPendingTable } from "./pending-table";
+import { rulesTablesApi, type PublicTable } from "./rules-tables-api";
 
 /**
  * The card page's 联机 tab: what kind of table this card sets and how many
@@ -36,6 +38,24 @@ function usePublicRooms(worldId: string | null | undefined, enabled: boolean): P
   }, [worldId, enabled]);
   return rooms;
 }
+
+/** Rules tables their hosts listed on this card: free seats first, then games to watch. */
+function usePublicTables(worldId: string | null | undefined, enabled: boolean): PublicTable[] {
+  const [tables, setTables] = useState<PublicTable[]>([]);
+  useEffect(() => {
+    setTables([]);
+    if (!worldId || !enabled) return;
+    let alive = true;
+    void rulesTablesApi.list(worldId).then((r) => {
+      if (alive && r.ok && Array.isArray(r.data)) setTables(r.data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [worldId, enabled]);
+  return tables;
+}
+
 export function MultiplayerTab({
   mp,
   cover,
@@ -58,12 +78,19 @@ export function MultiplayerTab({
   const roles = story ? mp.roles : [];
   const aiNames = !story ? mp.ai.names : [];
   const publicRooms = usePublicRooms(worldId, story);
+  const publicTables = usePublicTables(worldId, !story);
   const friendCodes = new Set(friendRooms.map((r) => r.code));
   const strangers = publicRooms.filter((r) => !friendCodes.has(r.code));
   const start = (opts?: { public?: boolean }) => {
     if (story) requestRoomOnNextPlay(opts);
     void onPlay();
   };
+  // A listed table: the card's own UI finds the code with api.room.pendingTable(), like an invite link.
+  const sitAt = (code: string) => {
+    if (worldId) rememberPendingTable(worldId, code);
+    void onPlay();
+  };
+  const firstOpen = publicTables.find((tb) => tb.joinable && !tb.you);
 
   return (
     <div className="flex flex-col gap-6" data-multiplayer-tab="">
@@ -189,6 +216,62 @@ export function MultiplayerTab({
                   {t("storyRoom.join")}
                 </span>
               </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Public tables (rules): a host listed theirs; sitting down goes through the card's own lobby */}
+      {publicTables.length > 0 && (
+        <section className="flex flex-col gap-2.5" data-public-tables="">
+          <div className="flex items-baseline justify-between gap-3">
+            <h4 className="text-sm font-semibold text-foreground">{t("storyRoom.tab.publicTables")}</h4>
+            {firstOpen && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => sitAt(firstOpen.code)}
+                data-public-table-quick-join=""
+                className="text-xs font-semibold text-[#D8B26B] transition-colors hover:text-[#F0C674] disabled:opacity-50"
+              >
+                {t("storyRoom.tab.quickJoin")}
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {publicTables.slice(0, 6).map((tb) => (
+              <button
+                key={tb.code}
+                type="button"
+                disabled={loading}
+                onClick={() => sitAt(tb.code)}
+                data-public-table={tb.code}
+                className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-[#C9A25E]/50 hover:bg-[#C9A25E]/[0.06] disabled:opacity-50"
+              >
+                <Portrait src={tb.hostImage} name={tb.hostName} className="h-11 w-11 shrink-0 rounded-xl" monogramClassName="text-sm" />
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="truncate text-sm font-semibold text-foreground">
+                    {tb.you ? t("storyRoom.tab.yours") : t("storyRoom.tab.tableHost", { name: tb.hostName })}
+                  </span>
+                  <span className="flex items-center gap-1" aria-label={`${tb.seated}/${tb.maxSeats}`}>
+                    {Array.from({ length: Math.min(tb.maxSeats, 12) }, (_, i) => (
+                      <span key={i} className={cn("h-1.5 w-2.5 rounded-full", i < tb.seated ? "bg-[#C9A25E]" : "bg-white/15")} />
+                    ))}
+                    <span className="pl-1 text-xs tabular-nums text-muted-foreground">
+                      {tb.seated}/{tb.maxSeats}
+                      {tb.phase === "play" && <> · {t("storyRoom.tab.inPlay")}</>}
+                    </span>
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors",
+                    tb.joinable || tb.you ? "bg-white/[0.08] text-foreground group-hover:bg-[#C9A25E] group-hover:text-[#1A1A22]" : "text-muted-foreground group-hover:text-foreground",
+                  )}
+                >
+                  {tb.you || (tb.joinable && tb.phase === "lobby") ? t("storyRoom.join") : tb.joinable ? t("storyRoom.tab.takeSeat") : t("storyRoom.tab.watch")}
+                </span>
+              </button>
             ))}
           </div>
         </section>

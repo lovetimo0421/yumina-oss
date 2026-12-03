@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "プレイ設定",
+    "shared": "共通パネル",
+    "custom": "カスタムページ",
+    "page": "設定ページ",
+    "create": "設定ページを作成",
+    "preview": "ページをプレビュー",
+    "hint": "実際の操作はプレイテストで確認できます。"
+  },
   "twoTapConfirm": "もう一度タップして確認",
   "shell": {
     "namePlaceholder": "このカードに名前を付ける",
     "moreActions": "その他の操作",
     "importBundle": "バンドルをインポート",
     "exportBundle": "バンドルをエクスポート",
+    "exportCard": "カードをエクスポート",
     "enterStudio": "キャンバス",
     "save": "保存",
     "saveTooltip": "保存 (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "保存中…",
     "offline": "オフライン",
     "offlineTitle": "この端末に残しています。オンラインに戻ると保存されます",
-    "autosaveTitle": "変更は自動で保存されます"
+    "autosaveTitle": "変更は自動で保存されます",
+    "listSwitch": "リスト",
+    "playOwnChat": "自分のチャットで遊ぶ"
   },
   "sections": {
     "firstMessage": "最初のメッセージ",
@@ -1160,6 +1172,10 @@
     "messageRendererOverwrite": "現在のメッセージレンダラーを置き換えます",
     "messageRendererNew": "メッセージレンダラーとして設定されます",
     "unrecognizedFileFormat": "認識できないファイル形式です",
+    "incompletePack": "このパックファイルには次の項目がないか、形式が違います：{{fields}}。何もインポートしていません。",
+    "wholeCardFile": "これはパックではなくカード全体のファイルです。インポートするとこのカードの内容がすべて置き換わります。",
+    "keepThisCard": "このカードを残す",
+    "replaceThisCard": "このカードを置き換える",
     "failedParseFile": "ファイルを解析できません。JSONを確認してください",
     "failedLoadBundleContent": "バンドルの内容を読み込めません",
     "unrecognizedBundleFormat": "認識できないバンドル形式です",
@@ -1196,7 +1212,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "作成済み · 90 日間有効",
       "connectedTitle": "接続中の AI",
@@ -1215,7 +1239,15 @@
           "chatgpt": "設定 → Plugins で yumina を削除し、上の手順でもう一度追加します。",
           "cursor": "Cursor の設定 → MCP で yumina を削除し、上の手順でもう一度追加します。",
           "claudeCode": "/mcp で yumina → Re-authenticate（または Authenticate）を選び、ブラウザで「許可する」を押します。",
-          "codex": "ターミナルで実行し、ブラウザで「許可する」を押します："
+          "codex": "ターミナルで実行し、ブラウザで「許可する」を押します：",
+          "antigravity": "Antigravity の MCP サーバーで yumina の Authenticate を押し、「許可」を押して、新しいコードを貼り付けます。",
+          "vscode": "MCP: List Servers を実行し、yumina をアンインストールして、上の手順でもう一度追加します。",
+          "geminiCli": "gemini で /mcp auth yumina と入力し、ブラウザで「許可」を押します。",
+          "grok": "grok.com/connectors で Yumina を削除し、上の手順でもう一度追加します。",
+          "kiro": "Kiro の MCP サーバーで yumina を削除し、上の手順でもう一度追加します。",
+          "windsurf": "Customize → MCPs で yumina を削除し、上の手順でもう一度追加します。",
+          "perplexity": "Plugins で yumina を削除し、上の手順でもう一度追加します。",
+          "lechat": "Connectors で yumina を削除し、上の手順でもう一度追加します。"
         }
       },
       "stage": {
@@ -1241,7 +1273,12 @@
         "addUnder": "追加先",
         "inBrowser": "ブラウザで",
         "saveAs": "保存名",
-        "inPage": "開いたページで"
+        "inPage": "開いたページで",
+        "inApp": "{{app}} で",
+        "orAddTo": "または追加先",
+        "addTo": "追加先",
+        "tickThen": "チェックを入れて",
+        "inChat": "チャットで"
       },
       "ui": {
         "settings": "設定",
@@ -1261,9 +1298,24 @@
         "cursor": "yumina がない場合：Cursor の設定 → MCP で緑になっているか確認し、なっていなければクリックしてログインし直します。",
         "claudeCode": "yumina がない場合：/mcp で yumina を選んでログインし直し、もう一度送ります。",
         "deepseek": "yumina がない場合：yumina.yml のあるフォルダでコマンドを実行したか確認し、起動し直します。",
-        "codex": "yumina がない場合：codex を終了して codex mcp login yumina を実行し、もう一度送ります。"
+        "codex": "yumina がない場合：codex を終了して codex mcp login yumina を実行し、もう一度送ります。",
+        "antigravity": "yumina がない場合：コードを貼り付けるまでログインは終わりません。「許可」の後、ページのコードをコピーして Antigravity に貼り付け、Submit を押して、もう一度送ります。",
+        "vscode": "yumina がない場合：チャットが Agent モードで、Configure Tools で yumina がオンか確認し、もう一度送ります。",
+        "geminiCli": "yumina がない場合：/mcp で接続を確認し、つながっていなければ /mcp auth yumina を実行して、もう一度送ります。",
+        "grok": "Yumina がない場合：grok.com/connectors で Yumina が接続済みか確認し、新しいチャットでもう一度送ります。",
+        "kiro": "yumina がない場合：Kiro の MCP サーバーで yumina が接続済みか確認し、もう一度送ります。",
+        "windsurf": "yumina がない場合：Customize → MCPs で yumina がオンでログイン済みか確認し、もう一度送ります。",
+        "perplexity": "yumina がない場合：Plugins で yumina のカードを押してログインしてオンにし、もう一度送ります。",
+        "lechat": "yumina がない場合：入力欄の下の Tools で yumina をオンにして、もう一度送ります。"
       },
-      "working": "{{name}} が編集中"
+      "working": "{{name}} が編集中",
+      "more": "その他",
+      "openApp": "{{app}} を開く",
+      "claudeDesktop": "Claude のデスクトップアプリでも使えます。",
+      "pasteCode": {
+        "title": "最後にコードを Antigravity に貼り付け",
+        "body": "「許可」を押すとページにコードが出ます。コピーして Antigravity に貼り付けないと、ログインが終わりません。"
+      }
     },
     "changeLog": {
       "close": "閉じる",
@@ -1356,7 +1408,9 @@
       "sheetDoing": "アシスタントが編集中：{{what}}",
       "sheetWorking": "アシスタントが作業中…",
       "sheetReply": "アシスタントが返信しました",
-      "sheetHint": "上に引いて会話を表示"
+      "sheetHint": "上に引いて会話を表示",
+      "canvasBeta": "キャンバス · Beta",
+      "phoneEditor": "モバイル編集"
     },
     "groups": {
       "story": "ストーリー",
@@ -1480,13 +1534,13 @@
       "emptyTitle": "Yumina アシスタントと、夢をかたちに",
       "thinking": "考え中…",
       "thinkingStep": "ステップ {{step}}",
-      "recovering": "バックグラウンドで継続中",
-      "recoveringDetail": "接続が切れました。結果はここに表示されます。",
+      "reconnecting": "再接続中…",
+      "reconnected": "再接続しました",
       "disconnectedTitle": "接続が切断されました",
-      "disconnectedBody": "アシスタントはバックグラウンドで完了している可能性があります。やり直す前に再接続してみてください。",
+      "disconnectedBody": "アシスタントがバックグラウンドで完了している可能性があります。やり直す前に結果を確認してください。",
       "disconnectedDeadTitle": "このタスクは完了しませんでした",
       "disconnectedDeadBody": "サーバーにも結果はなく、カードは変更されていません。そのまま再送信できます。",
-      "reconnect": "再接続",
+      "checkResult": "結果を確認",
       "resend": "再送信",
       "resendCharges": "再送信すると再度課金されます",
       "stop": "停止",
@@ -1560,7 +1614,11 @@
         "pausedStorageNote": "保存容量が不足しています。素材を整理してから続行してください。",
         "pausedUnavailableNote": "画像生成を一時的に利用できません。完成した画像は保存済みです。",
         "pausedGenericNote": "一時停止中です。完成した画像は保存済みです。しばらくしてから続行してください。",
-        "budgetNote": "本日の画像生成枠を使い切りました。枠が戻ると自動で再開します。"
+        "budgetNote": "本日の画像生成枠を使い切りました。枠が戻ると自動で再開します。",
+        "board": "構想に置く",
+        "withReference": "参照画像あり",
+        "go": "{{count}} 枚描く · {{amount}}",
+        "seeBoard": "構想で見る"
       },
       "backgroundCompleted": "アシスタントの作業が終わりました。",
       "backgroundNeedsAction": "アシスタントが確認を待っています。",
@@ -1605,6 +1663,7 @@
       "rateUp": "役に立った",
       "rateDown": "役に立たなかった",
       "turnTypical": "1回あたり通常 {{low}}–{{high}} マッシー",
+      "turnTypicalShort": "{{low}}–{{high}} マッシー",
       "turnTypicalHint": "このモデルの直近2週間の実行：半分は {{low}} 以下、9割は {{high}} 以下。1回の返信は最低でも約 {{floor}}。",
       "conversationSpend": "この会話で {{count}}",
       "turnCost": "このターン：{{count}} mushies",
@@ -1627,7 +1686,17 @@
         "label": "ウェブ検索",
         "hint": "アシスタントがネットで調べられます（検索1回あたり約 8 マッシー、ページ閲覧は無料）"
       },
-      "suggestLoreFill": "このカードを丸ごと書いて（名前・紹介文・キャラクター・最初のメッセージ）。アイデアは："
+      "suggestLoreFill": "このカードを丸ごと書いて（名前・紹介文・キャラクター・最初のメッセージ）。アイデアは：",
+      "mediaRetry": "もう一度お願いします",
+      "title": "アシスタント",
+      "newChat": "新しいチャット",
+      "emptyDesc": "やりたいことを言えば、このカードを直接編集します。",
+      "suggestLore": "アイデアを一言、カードを丸ごと書きます",
+      "suggestVariables": "好感度を追加して、プレイヤーの画面に表示して",
+      "suggestBehaviors": "オープニングをもっと情景豊かに、最後はプレイヤーが返事できる形に",
+      "suggestPolish": "脇役を二人追加して、それぞれ思惑を持たせて",
+      "suggestTranslate": "このカードを丸ごと日本語に訳して。名前と紹介文も",
+      "suggestReview": "このカードを一通り見て、一番直すべき3か所を直して"
     },
     "sidebar": {
       "title": "サイドバー",
@@ -1666,6 +1735,7 @@
       "untitled": "無題",
       "restart": "プレイテストを再開",
       "bootError": "プレイテストセッションを開始できませんでした",
+      "notYours": "このカードは今は開けません。別のアカウントのカードか、編集できなくなっている可能性があります。",
       "retry": "再試行",
       "viewModeGroup": "プレビュー端末",
       "viewDesktop": "デスクトッププレビュー",
@@ -1822,7 +1892,8 @@
         "uiKnobGroups": "スタイルノブのグループ",
         "uiDoc": "画面",
         "other": "項目",
-        "note": "メモ"
+        "note": "メモ",
+        "concept": "構想ボード"
       },
       "tool": {
         "write_entry": "エントリを書く",
@@ -1864,7 +1935,8 @@
         "web_search": "ウェブ検索",
         "read_web_page": "ウェブページを読む",
         "screenshot_ui": "画面を見る",
-        "list_loras": "LoRA を見る"
+        "list_loras": "LoRA を見る",
+        "sketch_concept": "構想ボードを描く"
       },
       "field": {
         "name": "名前",
@@ -2473,6 +2545,7 @@
         "send-message": "プレイヤーの代わりに発言",
         "set-variable": "変数を変える",
         "switch-greeting": "オープニングを切り替え",
+        "open-play-settings": "プレイ設定",
         "go-page": "ページへ移動",
         "toast": "通知を表示",
         "run-behavior": "ビヘイビアを動かす",
@@ -2851,6 +2924,7 @@
         "inner-thought": "心の声を開く",
         "scene-banner": "場面バナー",
         "choice-buttons": "選択肢ボタン",
+        "choices-block": "選択肢ブロック（見出し|行動）",
         "speaker-label": "話者ラベル",
         "special-card": "特別メッセージカード",
         "hide-meta": "メモを隠す",
@@ -3634,11 +3708,80 @@
         "left": "出た",
         "aiCame": "来た",
         "aiWent": "去った"
+      },
+      "tab": {
+        "values": "数値",
+        "fired": "発動",
+        "log": "記録",
+        "lore": "設定"
+      },
+      "turnN": "{{n}} ターン目",
+      "firedEmpty": "メッセージを送ると、発動するルールがわかります",
+      "firedNoChange": "数値は変えていません",
+      "noVars": "まだ数値がありません。キャンバスで追加しましょう",
+      "rulesOpen": "ルール：{{n}} 件中 {{fired}} 件が発動 ›",
+      "lore": {
+        "sent": "送信 · {{n}}",
+        "unsent": "未送信 · {{n}}",
+        "empty": "メッセージを送ると、AI に届いた設定がわかります",
+        "none": "まだ設定がありません。キャンバスで追加しましょう",
+        "open": "設定：{{sent}} 件送信、{{unsent}} 件未送信 ›",
+        "tag": {
+          "always": "毎ターン",
+          "switchedOn": "ルールでオン",
+          "slot": "画面",
+          "keyword": "キーワード",
+          "condition": "条件",
+          "link": "リンク",
+          "matched": "一致",
+          "off": "オフ",
+          "playerOnly": "プレイヤー用",
+          "situation": "場面",
+          "standby": "待機",
+          "budget": "予算超過"
+        },
+        "said": "「{{k}}」が出た",
+        "via": "「{{via}}」に「{{k}}」がある",
+        "with": "「{{name}}」と一緒に送信",
+        "closed": "「{{name}}」が開いていない",
+        "own": "「{{name}}」の AI 専用",
+        "standby": "ルールでオンになるのを待っている",
+        "waits": "「{{name}}」が先に送られるのを待っている",
+        "nobody": "誰も言っていない：{{k}}",
+        "second": "「{{k}}」は出たが、第二キーワードが合わなかった",
+        "budget": "一致したが、設定の予算が尽きた",
+        "slotOn": "画面のスイッチがオン",
+        "slotOff": "画面のスイッチがオフ",
+        "before": "「{{name}}」の前に配置"
+      },
+      "condNow": "{{c}}（現在 {{now}}）",
+      "firedSession": "このテストで発動 · {{n}}",
+      "firedNone": "まだルールがありません。キャンバスで追加しましょう",
+      "logEmpty": "メッセージを送ると、ターンごとの変化がここに記録されます",
+      "values": {
+        "set": "変更",
+        "still": "このテストではまだ変わっていません",
+        "locate": "キャンバスで探す"
       }
     },
     "blanks": {
       "left": "あと {{count}} 項目",
       "title": "未記入：{{items}}"
+    },
+    "listDock": {
+      "title": "リスト",
+      "pin": "固定"
+    },
+    "job": {
+      "askFree": "数秒 · 無料",
+      "askFirstFree": "約 {{minutes}} 分 · 初回は無料"
+    },
+    "dock": {
+      "maximize": "最大化",
+      "restore": "元に戻す"
+    },
+    "glance": {
+      "title": "プレビュー"
     }
   },
   "quickCreate": {
@@ -4252,6 +4395,7 @@
     "coverRefreshFailed": "カバーはアップロードされましたが、エディターを更新できませんでした。作品を開き直してから切り抜きを調整してください。",
     "agentMergedConflictsNotice": "統合しました。あなたの版を保持",
     "mergedSavedToast": "他所の変更を統合して保存しました",
+    "inlineAssetsSaved": "埋め込み画像 {{count}} 枚を素材に保存しました",
     "saveNow": "今すぐ保存"
   },
   "saveErrors": {
@@ -4407,8 +4551,10 @@
       "saveFailed": "保存できませんでした。もう一度お試しください。",
       "expired": "この声は期限切れです。もう一度生成してください。",
       "unavailable": "AIボイスデザインは現在利用できません",
-      "busy": "リクエストが多すぎます。少し待ってからお試しください。"
-    }
+      "busy": "リクエストが多すぎます。少し待ってからお試しください。",
+      "describing": "説明を書いています…"
+    },
+    "clone": "声をクローン"
   },
   "bundleCounts": {
     "entries_other": "エントリー {{count}}",
@@ -4459,7 +4605,16 @@
     "notes": {
       "fold": "たたむ",
       "unstick": "はがす",
-      "stuckTo": "{{count}} 件に貼り付け"
+      "stuckTo": "{{count}} 件に貼り付け",
+      "asPortrait": "立ち絵にする",
+      "asPortraitOf": "{{name}}の立ち絵にする",
+      "asScene": "シーン画像に追加",
+      "asCover": "表紙にする",
+      "drawMore": "これを元に描く",
+      "drawMoreAsk": "これを元にもう何枚か描いて。",
+      "takeOff": "外す",
+      "prompt": "プロンプト",
+      "picture": "画像"
     },
     "replyRules": {
       "hide": "隠す",
@@ -5007,6 +5162,7 @@
       "historyLimitCard": "カードと同じ",
       "triggerQuiet": "しばらく静かになったら",
       "afterWho": "「{{name}}」が返事をした後",
+      "afterCard": "カード本体の AI が返信した後",
       "afterPick": "プレイヤーに返事をする AI を選ぶ",
       "triggerAfter": "別の AI が返事をした直後",
       "quietSeconds": "誰も話さずに",
@@ -5144,14 +5300,16 @@
       "varInternalHint": "AI からもビヘイビアのピッカーからも隠します。カードが自分用に持つ値に。",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "セッション内編集を許可",
-      "allowLiveCanonHint": "オンにすると、Lore Shift を入れたプレイヤーが許可した設定と変数を自分のプレイだけで変えられます。元のカードは変わりません。",
+      "allowLiveCanonHint": "オンにすると、プレイヤーは「+」の Lore Shift から、許可した設定と変数を自分のプレイ内だけで変更できます。元のカードは変わりません。",
       "allowLiveCanonAdditions": "新しいセッション設定を許可",
       "allowLiveCanonAdditionsHint": "オンにすると、そのプレイヤーは自分のプレイに新しい設定（新キャラクターなど）も追加できます。あなたの設定のほうが優先されます。",
+      "allowLiveCanonAllState": "すべての変数を編集可能にする",
+      "allowLiveCanonAllStateHint": "「エンジン専用」は除きます。プレイヤー自身のプレイだけに反映されます。",
       "liveCanonSaveFailed": "Lore Shift の設定を保存できませんでした。もう一度お試しください。",
       "liveCanonEntryEditable": "プレイヤーがセッション内でこの設定を編集できる",
-      "liveCanonEntryEditableHint": "Lore Shift を入れたプレイヤーが、自分のプレイでこの設定の本文を書き換えられます。送り方と元のカードは変わりません。",
-      "liveCanonVariableEditable": "プレイヤーがセッション内でこの値を編集できる",
-      "liveCanonVariableEditableHint": "Lore Shift を入れたプレイヤーが、自分のプレイでこの値を変えられます（例：お金を 999 に）。次のターンから反映されます。",
+      "liveCanonEntryEditableHint": "プレイヤーは Lore Shift から、自分のプレイ内でこの設定の本文を書き換えられます。送り方と元のカードは変わりません。",
+      "liveCanonVariableEditable": "プレイヤーがこの変数を編集できる",
+      "liveCanonVariableEditableHint": "プレイヤーは Lore Shift から、自分のプレイ内でこれを変更できます（例：ゴールドを 999 に）。次のターンから反映されます。",
       "noVariables": "停止条件に使える変数がまだありません。",
       "reachesPrompt": "AIに読まれるタイミング",
       "belonging": "所属",
@@ -5250,7 +5408,9 @@
       "previewCode": "ほかに {{count}} 件、インターフェースのコードが自分でコンテキストを組み立てています",
       "summaryCostShort": "更新 1 回あたり通常 1 マッシー未満",
       "conditionsWiredHint": "変数をこのエントリにつなぐと追加でき、線をクリックすると編集できます。",
-      "noSeeded": "既定値"
+      "noSeeded": "既定値",
+      "keywordAdd": "単語を入れて Enter",
+      "keywordRemove": "「{{word}}」を外す"
     },
     "addModule": "シチュエーション",
     "addVariable": "変数",
@@ -5332,7 +5492,14 @@
       "inspectWire": "配線を確認",
       "shareAll": "全シチュエーション共通にする",
       "onlyIn": "「{{name}}」だけに",
-      "add": "追加"
+      "add": "追加",
+      "alwaysSend": "毎ターン AI に送る",
+      "on": "オン",
+      "off": "オフ",
+      "alwaysSendGated": "送るタイミングは条件で決まります",
+      "addPicture": "画像を追加",
+      "makeHere": "ここに画像を作る",
+      "addArea": "新しいエリア"
     },
     "live": {
       "badge": "ライブ",
@@ -5367,8 +5534,8 @@
     "wires": {
       "lit": "配線",
       "all": "すべての線を表示",
-      "litHint": "行にポインタを合わせると配線が出ます。クリックで常時表示。",
-      "allHint": "全配線を表示中。クリックでホバー表示に戻ります。"
+      "litHint": "自分で引いたリンクだけを表示。クリックで全配線を表示。",
+      "allHint": "全配線を表示中。クリックで自分のリンクだけに戻ります。"
     },
     "block": {
       "collapse": "折りたたむ",
@@ -5709,7 +5876,8 @@
       "deliveryFrontend": "画面の要素で切り替わる",
       "deliveryAlways": "毎ターン送る",
       "deliveryUnset": "送る条件が未設定",
-      "deliveryUnplaced": "無効"
+      "deliveryUnplaced": "無効",
+      "screenDocked": "プレビューで表示中"
     },
     "relationships": {
       "show": "つながりを見る",
@@ -6034,7 +6202,8 @@
         "bgm": "BGM",
         "ambient": "環境音",
         "sfx": "効果音"
-      }
+      },
+      "concept": "構想"
     },
     "numberAdd": {
       "affection": "好感度",
@@ -6108,6 +6277,7 @@
       "workerWritesForNobody": "まだ誰も読んでいない",
       "wakeQuiet": "{{n}} 秒静かになったら · 話すかは自分で判断",
       "wakeAfter": "「{{name}}」が返事をした後に動く",
+      "wakeAfterCard": "カード本体の AI が返信した直後に動く",
       "doesInterject": "プレイヤーに一言はさむ · 数値を変える",
       "seesScene": "現場 · プレイヤー画面が伝える",
       "seesSceneHint": "カードの画面は setScene で画面の内容を AI に伝えます。呼び出しのたびに送られます。",
@@ -6404,7 +6574,7 @@
       "openWindow": "新しいウィンドウで開く",
       "stop": "遊ぶのをやめる",
       "modTag": "{{game}} · Mod のキャラクター",
-      "modLead": "このカードはウェブでは遊びません。{{game}} でプレイヤーが {{npc}} に会うと、このカードが話します。",
+      "modLead": "このカードは Web では遊びません。{{game}} の中でプレイヤーがこのキャラクターに話しかけると、このカードが答えます。",
       "inputs": "{{game}} が毎ターン AI に伝えること",
       "role": "AI が演じる",
       "outputs": "AI が毎ターン {{game}} に返すこと",
@@ -6439,7 +6609,7 @@
     },
     "gameIface": {
       "title": "ゲーム連携",
-      "hint": "ゲームの mod がこのカードをキャラクターとして動かすならオン。毎ターン mod が「ゲームから」の変数を埋め、「ゲームへ」を読みます。",
+      "hint": "このカードがゲーム（または MOD）の中のキャラクターなら有効にします。ゲームは毎ターン「ゲームから」の変数を書き込み、AI が書いた「ゲームへ」の変数を読み取ります。",
       "builtin": "{{game}}の mod が動かします。ゲームが変数を {{inputs}} 個書き、{{outputs}} 個読み取ります。mod が決めるので、ここでは変更できません。",
       "on": "このカードはゲームの中のキャラクター",
       "name": "ゲーム名",
@@ -6449,7 +6619,15 @@
       "sideHint": "ゲームから：{{game}}が毎ターン書き込み、AI は読むだけ。ゲームへ：AI が書き、{{game}}がそれに従います。",
       "sideNone": "なし",
       "builtinShort": "{{game}} の MOD が実行 · 入力 {{inputs}} · 出力 {{outputs}}",
-      "countsShort": "ゲームから {{inputs}} · ゲームへ {{outputs}}"
+      "countsShort": "ゲームから {{inputs}} · ゲームへ {{outputs}}",
+      "pick": "ゲーム",
+      "pickNone": "ゲームを選ぶ…",
+      "pickOwn": "{{name}}（あなたのゲーム・開発中）",
+      "pickOther": "その他のゲーム（IDを入力）",
+      "pickedHint": "ゲームが毎ターンこれらの値を入れます。エントリーでは {{example}} のように使えます。アクションの説明は不要です。キャラクターには Yumina が伝えます。",
+      "manage": "Yumina 対応ゲーム一覧 →",
+      "id": "ゲーム ID",
+      "idHint": "Steam のゲームは steam: とストアページの番号（ストアのURLを貼ってもOK）。公開すると、Yumina に対応したそのゲームの中に表示され、プレイヤーがゲーム内で選んで会話できます。"
     },
     "codeAi": {
       "voiceWhat": "プレイヤーがマイクでリアルタイムに話す相手。画面のコードが動かし、自分の設定はありません。",
@@ -6548,7 +6726,238 @@
       "markRules": "マルチ · ルール {{seats}} 人",
       "rulesTag": "マルチのルール",
       "seatAi": "席の AI"
-    }
+    },
+    "rowMenu": {
+      "revert": "変更を戻す",
+      "revertNone": "カードを開いてから変更なし"
+    },
+    "link": {
+      "depends": "依存",
+      "loads-with": "一緒に読み込む",
+      "before": "前に置く",
+      "reverse": "向きを反転",
+      "remove": "リンクを削除",
+      "section": "リンク",
+      "hint": {
+        "depends": "相手が送られるときだけ送る",
+        "loads-with": "相手が送られるときは一緒に送る",
+        "before": "両方送るとき、こちらを先に置く"
+      },
+      "says": {
+        "depends": "「{{to}}」が送られるときだけ「{{from}}」を送る",
+        "loads-with": "「{{to}}」が送られるとき「{{from}}」も一緒に送る",
+        "before": "両方送るとき「{{from}}」を「{{to}}」の前に置く"
+      },
+      "pick": "項目を探す…",
+      "linkTo": "リンク先…",
+      "add": "リンク",
+      "count": "リンク {{count}}"
+    },
+    "loreSections": {
+      "addAs": "区分を選ぶ",
+      "refuse": {
+        "fixed": "この項目は他の区分へ移せません",
+        "examples": "会話の例と他の項目は区分を入れ替えられません",
+        "gated": "送るタイミングは変数の条件で決まるため、「{{section}}」には入れられません"
+      }
+    },
+    "comments": {
+      "add": "コメント",
+      "placeholder": "コメントを追加",
+      "reply": "返信",
+      "send": "送信",
+      "resolve": "解決",
+      "close": "閉じる"
+    },
+    "ideaNote": {
+      "line1": "作りたいゲーム：",
+      "line2": "プレイヤーが毎ターンすること：",
+      "line3": "また遊びたくなる理由：",
+      "tab": "あなたのアイデア"
+    },
+    "viz": {
+      "items_one": "{{count}} 件",
+      "items_other": "{{count}} 件",
+      "raw": "元データ",
+      "remove": "削除",
+      "add": "追加",
+      "startsAt": "開始時 {{value}}",
+      "aiMost": "AI・1ターン最大",
+      "aiByRule": "AI（ルールの記述どおり）",
+      "dragHint": "左右にドラッグで変更、クリックで入力",
+      "timesTo_one": "{{count}} 回で {{value}}",
+      "timesTo_other": "{{count}} 回で {{value}}",
+      "firings_one": "{{count}} 回後",
+      "firings_other": "{{count}} 回後",
+      "fix": "直す",
+      "letAiWriteHint": "AI がこの値を変えられるようにする（今は読み取り専用）"
+    },
+    "life": {
+      "title": "キャラクターの生活",
+      "hint": "会話と会話のあいだもキャラクターは生きている。プレイヤーの言ったことを覚え、自分の一日があり、本当の理由があるときに自分から連絡する。",
+      "on": "キャラクターを生かす",
+      "character": "誰",
+      "characterHint": "物語での呼び名。",
+      "about": "どんな人か",
+      "aboutHint": "数行で十分。空ならカードの紹介文を使う。",
+      "aboutPlaceholder": "例：18歳の脳科学者。毒舌だけど根は優しい。",
+      "routine": "彼女の日常",
+      "routineHint": "何時にどこで何をしているか。日記はこれに沿って書かれる。",
+      "routinePlaceholder": "例：平日10時〜19時は研究所、夜は論文、1時前に寝る。",
+      "circle": "身近な人",
+      "circleHint": "ときどき彼女の一日はこの人たちとのグループチャットになり、プレイヤーの話も出る。",
+      "circleName": "名前",
+      "circleAbout": "どんな人",
+      "circleAdd": "人を追加",
+      "circleRemove": "削除",
+      "circleNew": "新しいキャラ {{n}}",
+      "can": "できること",
+      "canHint": "プレイヤーがオンにして初めて動きます。電話をオフにすると、頼まれた電話はメッセージになります。",
+      "canMessage": "自分からメッセージを送る",
+      "canCall": "電話（頼まれた電話、モーニングコール）",
+      "canDiary": "プレイヤーがいない間に日記を書く",
+      "voice": "電話の声",
+      "voiceHint": "空欄ならキャラクター項目の声、なければナレーターの声。",
+      "voiceTitle": "{{name}}の電話の声",
+      "callScreen": "電話のとき",
+      "callScreenHint": "「カード自身の画面」ではカードが life:call イベントを受けて自分で応答します。",
+      "callScreenPlatform": "プラットフォームの着信画面",
+      "callScreenCard": "カード自身の画面",
+      "does1": "会話が終わって10分後、{{name}}はプレイヤーの言ったこと（本人の言葉のまま）と、あとで聞きたいことを記録する。",
+      "does2": "プレイヤーがオンにすると、{{name}}は不在のあいだ1日最大3ページの日記を書き、本当の理由があるときに自分から連絡する：リマインド、結果を聞く、約束した電話。",
+      "does3": "すべてプレイヤーのバックグラウンドモデルで、費用はプレイヤー持ち。日記と連絡はプレイヤーがオンにするまでオフ。",
+      "mark": "{{name}}は生きている",
+      "markHint": "{{name}}は会話のあいだも生きている。設定はカード枠をクリック。"
+    },
+    "webGame": {
+      "title": "Webゲーム",
+      "hint": "HTML5 ゲームを ZIP（index.html 入り）でアップロードします。プレイヤーにはチャットの代わりにこのゲームが全画面で表示されます。隔離環境で動作し、インターネットからの読み込みやプレイヤーのアカウントへのアクセスはできません。セーブはプレイヤーの端末に保存されます。",
+      "add": "ゲーム ZIP をアップロード",
+      "replace": "ZIP を差し替え",
+      "remove": "削除",
+      "uploaded": "ゲーム ZIP",
+      "entry": "開始ページ",
+      "entryHint": "ZIP に index.html がない場合のみ指定します。",
+      "tag": "Webゲーム",
+      "lead": "プレイヤーはこのゲームを全画面で遊びます。ここでテストできます（テストプレイではカードの AI と変数は無効です）。",
+      "resetSave": "セーブを消去",
+      "logs": "ゲームのエラー"
+    },
+    "concepts": {
+      "zone": "構想",
+      "more": "その他",
+      "edit": "これを直す",
+      "remove": "削除",
+      "pick": "これにする",
+      "picked": "選択中",
+      "pickAsk": "「{{name}}」でいこう。",
+      "editAsk": "「{{title}}」を直して：",
+      "kind": {
+        "directions": "方向",
+        "loop": "1ターン",
+        "cast": "人物関係",
+        "screen": "プレイヤーの画面",
+        "mood": "ムード",
+        "pictures": "画像",
+        "sparks": "アイデア"
+      },
+      "picture": "画像を置く",
+      "removeItem": "外す",
+      "ph": {
+        "name": "名前",
+        "line": "一文で：プレイヤーは誰で何をするか",
+        "factKey": "項目",
+        "factValue": "内容",
+        "step": "ステップ",
+        "note": "ひとこと",
+        "value": "数値",
+        "link": "関係",
+        "person": "名前",
+        "personLine": "ひとこと紹介",
+        "region": "ここに置くもの",
+        "items": "中身を、で区切って",
+        "colorName": "名前",
+        "typeSample": "このカードらしい一文",
+        "word": "言葉",
+        "caption": "キャプション",
+        "seed": "あなたのアイデア",
+        "spark": "思いついたことを",
+        "tag": "切り口"
+      },
+      "add": {
+        "fact": "項目",
+        "direction": "方向",
+        "step": "ステップ",
+        "value": "数値",
+        "person": "人物",
+        "region": "エリア",
+        "note": "メモ",
+        "color": "色",
+        "word": "言葉",
+        "spark": "自分も書く"
+      },
+      "linkTo": "もう一人を押すと「{{name}}」とつながる",
+      "phone": "スマホ",
+      "desktop": "PC",
+      "region": {
+        "bar": "バー",
+        "chat": "会話",
+        "panel": "パネル",
+        "buttons": "ボタン",
+        "image": "画像",
+        "list": "リスト",
+        "map": "マップ",
+        "input": "入力欄"
+      },
+      "area": {
+        "top": "上",
+        "main": "中央",
+        "side": "横",
+        "bottom": "下"
+      },
+      "feel": {
+        "serif": "明朝",
+        "sans": "ゴシック",
+        "display": "ディスプレイ",
+        "hand": "手書き"
+      },
+      "feelSample": "字",
+      "count": "{{count}} 枚",
+      "newBoard": "新しいボード",
+      "undoRemove": "削除を取り消す",
+      "build": "これで作る",
+      "buildAsk": "構想のボードどおりに、このカードの最初の版を作ってください。ボードと画像はもうできているので、カード本体を作ってください。",
+      "putAway": "構想をしまう",
+      "mine": "あなた",
+      "light": "これいい",
+      "follow": "ここから広げる",
+      "followAsk": "{{list}}から広げて。",
+      "quote": "「{{text}}」",
+      "listSep": ""
+    },
+    "dock": {
+      "note": "付箋",
+      "picture": "画像を追加",
+      "make": "作る",
+      "area": "エリア",
+      "hand": "ボードを動かす",
+      "select": "選択",
+      "makePicture": "画像",
+      "makeMusic": "音楽",
+      "makeSound": "効果音",
+      "makeMore": "動画・声・3D"
+    },
+    "areaPlaceholder": "このエリアに名前を付ける",
+    "areaAsk": "「{{name}}」の内容を形にして",
+    "dropPlace": {
+      "title": "{{place}}？",
+      "body": "カードのこの場所に入ります。キャンセルすると、付箋をここに貼って AI に読ませるだけになります。",
+      "replaceBody": "今あるものと入れ替わります。キャンセルすると、付箋をここに貼って AI に読ませるだけになります。"
+    },
+    "areaDeleteTitle": "エリア「{{name}}」を削除しますか？",
+    "areaDeleteBody": "消えるのは枠だけです。中の付箋や画像はボードに残ります。",
+    "noteDeleteTitle": "この付箋を削除しますか？",
+    "noteDeleteBody": "書いた内容と貼った画像も一緒に消え、Ctrl+Z では戻せません。画像そのものはカードの素材に残ります。"
   },
   "modules": {
     "title": "シチュエーション",
@@ -6779,7 +7188,9 @@
       "otherCharacter": "別の動く立ち絵",
       "upload": "アップロード",
       "replaceFile": "差し替え",
-      "noFile": "まだファイルがありません"
+      "noFile": "まだファイルがありません",
+      "required": "必須",
+      "tooLong": "画面に入るのは {{max}} 文字まで。超えるとはみ出します"
     },
     "importer": {
       "parts": "追加する内容",
@@ -6900,6 +7311,18 @@
         "first": "このカードの最初の画面になります",
         "clean": "このカードとぶつかるものはありません"
       }
+    },
+    "samples": {
+      "button_one": "サンプル ×{{count}}",
+      "button_other": "サンプル ×{{count}}",
+      "title": "「{{name}}」のサンプルがそのままです",
+      "lead": "パックに付属していたサンプルで、導入後まだ変更されていません。プレイヤーにはこのまま表示されます。",
+      "variable": "変数",
+      "entry": "エントリ",
+      "keep": "このまま残す",
+      "clear": "サンプルを消す",
+      "ask": "アシスタントに任せる",
+      "cleared": "「{{name}}」のサンプルを消しました"
     }
   },
   "packUpdate": {
@@ -6968,7 +7391,7 @@
     "title": "「{{name}}」の挿絵 LoRA",
     "mine": "自分の Anima LoRA",
     "empty": "まだありません",
-    "linkPlaceholder": "Civitai のリンク",
+    "linkPlaceholder": "LoRA のリンク",
     "import": "取り込む",
     "upload": ".safetensors をアップロード",
     "weight": "強さ",
@@ -6981,9 +7404,9 @@
     "errors": {
       "notAnima": "Anima の LoRA のみ対応しています",
       "license": "作者が生成サービスでの利用を許可していません",
-      "signIn": "Civitai へのログインが必要なファイルです。ダウンロードしてアップロードしてください",
+      "signIn": "このファイルはダウンロードにログインが必要です。ダウンロードしてここにアップロードしてください",
       "url": "リンクが無効です",
-      "fetch": "Civitai を読み込めませんでした",
+      "fetch": "リンクを読み込めませんでした",
       "notSafetensors": ".safetensors ファイルのみ取り込めます",
       "tooLarge": "ファイルが大きすぎます",
       "tooMany": "LoRA の上限に達しました",
@@ -7182,7 +7605,9 @@
       "reset": "リンクを再発行",
       "resetDone": "新しいリンクを発行しました。古いリンクは使えません",
       "failed": "うまくいきませんでした。もう一度お試しください",
-      "stillOn": "招待リンクはまだ有効です。必要なら下でリセットするかオフにしてください。"
+      "stillOn": "招待リンクはまだ有効です。必要なら下でリセットするかオフにしてください。",
+      "hintEditor": "ログインしてこのリンクを開いた人は、このカードを編集できます。",
+      "hintViewer": "ログインしてこのリンクを開いた人は、このカードを閲覧できます。"
     },
     "join": {
       "line": "{{name}} さんが「{{world}}」の共同制作に招待しています",
@@ -7219,6 +7644,46 @@
     "notYourSnapshot": "削除できるのは自分の復元ポイントだけです",
     "othersAssistantBusy": "{{name}} のアシスタントがまだこのカードを編集中です",
     "notYourFolder": "連携を外せるのは作者かフォルダの持ち主だけです",
-    "heldForReview": "この変更は次の審査申請と一緒に反映されます"
+    "heldForReview": "この変更は次の審査申請と一緒に反映されます",
+    "empty": "まだ誰もいません。フレンドを招待するか、名前で探すか、下の招待リンクをオンにしましょう。",
+    "noFriends": "名前か @ユーザー名 で検索できます。"
+  },
+  "bundleSync": {
+    "save": "バンドルの新バージョンとして保存",
+    "saveHint": "このバンドルの内容だけを保存します。他のカードは更新する時期を選べます。",
+    "diff": "行ごとの差分を見る",
+    "noChanges": "変更なし",
+    "unchanged": "変更のない {{count}} 行",
+    "refresh": "更新を確認",
+    "note": "更新メモ（任意）",
+    "addContent": "このカードの内容を追加",
+    "link": "元のバンドルの内容に関連付ける",
+    "choose": "元の項目を選択",
+    "confirmLink": "関連付けを確認しました",
+    "loading": "バンドルを読み込み中…",
+    "saving": "保存中…",
+    "saved": "バンドルのバージョンを保存しました",
+    "failed": "保存できませんでした。再試行してください。",
+    "stale": "バンドルに新しい変更があります。再読み込みして確認してから保存してください。",
+    "cardChanged": "読み込み中にカードが変更されました。更新を再確認してください。",
+    "noBaseline": "このインストールには比較用の記録がありません。ローカルの編集が失われる可能性を了承して内容を置き換えます。",
+    "addFiles": "画面のファイルを追加",
+    "identityMissing": "保存する前に各項目を元の項目に関連付けてください。",
+    "types": {
+      "entries": "項目",
+      "variables": "変数",
+      "rules": "ルール",
+      "reactions": "動作",
+      "audioTracks": "音声",
+      "entryFolders": "フォルダ",
+      "worldbooks": "シナリオ"
+    }
+  },
+  "phone": {
+    "more": "その他の設定",
+    "startsAt": "初期値 {{value}}",
+    "always": "常に",
+    "never": "なし",
+    "advanced": "詳細設定"
   }
 }

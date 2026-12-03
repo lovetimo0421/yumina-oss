@@ -1,11 +1,14 @@
 import { getSmartImageCapabilities, SMART_IMAGE_MODEL, SMART_IMAGE_MODELS,
   SMART_IMAGE_ASPECTS, SMART_IMAGE_RESOLUTIONS, MAX_IMAGE_BATCH_ITEMS, IMAGE_ASPECTS,
-  platformStylePrice, TTS_VOICES, type PlatformStyleInfo } from "@yumina/shared";
+  platformStylePrice, TTS_VOICES, MEDIA_KIND_PLACEMENTS, VIDEO_MODELS, type PlatformStyleInfo } from "@yumina/shared";
 import type { ToolDefinition } from "../llm/types.js";
 import { UPDATE_PLAN_TOOL } from "./plan.js";
+import { editLiveCharacterTool, liveCharacterPartsTool } from "../rig/edit-tools.js";
 import { SCREENSHOT_UI, isScreenshotEnabled } from "./screenshot-tool.js";
 import { GET_MEDIA_JOB_DEFINITION, LIST_MEDIA_TOOLS_DEFINITION, runMediaToolDefinition } from "./media-tool-defs.js";
+import { ALL_MEDIA_KINDS, LIST_GENERATIONS_DEFINITION, generateVideoTool, placementProperties, withPlacementArgs } from "./media-proposal-defs.js";
 import { TRANSLATE_CARD_DEFINITION } from "./translate-card-def.js";
+import { STUDIO_VOICE_TOOLS } from "./voice-tool-defs.js";
 import { smartModelAvailable } from "../generation/smart-availability.js";
 
 /** The assistant picks its own model, so the schema advertises the union across
@@ -64,7 +67,7 @@ export function generateImageTool(customStyles: readonly PlatformStyleInfo[] | n
     function: {
       name: "generate_image",
       description:
-        "Propose a new picture from Yumina's built-in image generator. Nothing is generated and nothing is charged until the creator presses Generate on the card this shows; they can edit the prompt there first. Use ONLY when the creator needs an image that does not exist yet (a map, a portrait, a scene, a cover) and asked for one or clearly wants one — never to decorate on your own initiative. Write `prompt` as a concrete visual description in English: subject, setting, style, lighting, composition. Never ask for text, letters or UI inside the picture. MUST NOT be combined with any other tool call in the same turn. After the creator confirms you receive the delivered @asset ref(s) and can place them with edit_custom_ui or write_entry (a cover is picked by the creator in the editor; no tool sets it).",
+        "Propose a new picture from Yumina's built-in image generator. Nothing is generated and nothing is charged until the creator presses Generate on the card this shows; they can edit the prompt there first. Use ONLY when the creator needs an image that does not exist yet (a map, a portrait, a scene, a cover) and asked for one or clearly wants one — never to decorate on your own initiative. Write `prompt` as a concrete visual description in English: subject, setting, style, lighting, composition (the system prompt's Writing-a-picture's-prompt note says how to make it look crafted). Never ask for text, letters or UI inside the picture. MUST NOT be combined with any other tool call in the same turn. After the creator confirms you receive the delivered @asset ref(s) and can place them with edit_custom_ui or write_entry (a cover is picked by the creator in the editor; no tool sets it).",
       parameters: {
         type: "object",
         properties: {
@@ -107,6 +110,7 @@ export function generateImageTool(customStyles: readonly PlatformStyleInfo[] | n
             maximum: 4,
             description: "How many variations to generate (each one is charged). Default 1; offer more only when the creator wants to choose.",
           },
+          ...placementProperties(MEDIA_KIND_PLACEMENTS.image),
         },
         required: ["prompt"],
       },
@@ -180,9 +184,13 @@ export const LIST_VOICES_TOOL: ToolDefinition = {
 
 export const READ_TOOLS: ToolDefinition[] = [
   SET_COVER_TOOL,
+  // a live character's parts and a numbered picture of them, for edit_live_character (lib/rig/edit-tools.ts)
+  liveCharacterPartsTool("studio"),
   // Eyes and hands on the player's screen, for when a look is worth it (never a routine step).
   ...(isScreenshotEnabled() ? [SCREENSHOT_UI] : []),
   LIST_VOICES_TOOL,
+  // a new voice from words (paid, gated like other paid media) and keeping one (lib/studio-tools/voice-tools.ts)
+  ...STUDIO_VOICE_TOOLS,
   {
     type: "function",
     function: {
@@ -278,7 +286,7 @@ export const READ_TOOLS: ToolDefinition[] = [
         properties: {
           name: {
             type: "string",
-            description: 'Skill name: "audio" (audio tracks), "lore" (advanced worldbuilding: codeification, layered faction systems), "multiplayer" (联机: friends playing one card together, story rooms and rules files) or "ui-doc" (visual interface document: part shapes + worked examples for edit_ui_doc). Core skills (entries, variables, tsx, front-ui, world-design, rules) are already loaded — do not reload them.',
+            description: 'Skill name: "play-settings" (required Settings button and explicit custom settings choices), "audio" (audio tracks), "lore" (advanced worldbuilding: codeification, layered faction systems), "multiplayer" (联机: friends playing one card together, story rooms and rules files) or "ui-doc" (visual interface document: part shapes + worked examples for edit_ui_doc). Core skills (entries, variables, tsx, front-ui, world-design, rules) are already loaded — do not reload them.',
           },
         },
         required: ["name"],
@@ -350,7 +358,7 @@ export const READ_TOOLS: ToolDefinition[] = [
     function: {
       name: "check_rules",
       description:
-        "Play the card's multiplayer rules file (settings.multiplayer.rulesFile, or `file`) against itself — free, no model call, nothing saved. Runs it in the same sandbox the game server uses, for `games` random tables (default 200, at most 500, about 20 seconds at most): random seat counts within the card's range, some seats AI, every move from timeout() or a random legal() move, now and then a junk move apply() should refuse. Returns a summary line plus: games finished/played, the longest game, errors (function, first message, phase, how often), junk moves rejected, the rules' own moves apply() refused, possible leaks (one seat's view showing another seat's hidden data: whose, to whom, which key), and the largest view / legal / aiPrompt sizes against the AI-seat limits. Run it after every change to a rules file and before turning rules mode on; fix every error and leak, then run it again. It cannot judge whether the game is fun or what the AI seats will choose.",
+        "Play the card's multiplayer rules file (settings.multiplayer.rulesFile, or `file`) against itself — free, no model call, nothing saved. Runs it in the same sandbox the game server uses, for `games` random tables (default 200, at most 500, about 20 seconds at most): random seat counts within the card's range, some seats AI, every move from timeout() or a random legal() move, now and then a junk move apply() should refuse; between moves, when the file has them, seat changes go to onSeat(), timers set in results fire onTimer() in random order, `ai` text requests come back to onAi() with a stub text (sometimes an error such as spend-limit, as a live table can send), `notify` entries are checked against the seats, and canTake() is asked. Returns a summary line plus: games finished/played, the longest game, errors (function, first message, phase, how often), junk moves rejected, the rules' own moves apply() refused, possible leaks (one seat's view showing another seat's hidden data: whose, to whom, which key), and the largest view / legal / aiPrompt sizes against the AI-seat limits, plus seatsAndTimers and aiAndNotices counts. Run it after every change to a rules file and before turning rules mode on; fix every error and leak, then run it again. It cannot judge whether the game is fun or what the AI seats will choose.",
       parameters: {
         type: "object",
         properties: {
@@ -435,6 +443,8 @@ export const READ_TOOLS: ToolDefinition[] = [
   UPDATE_PLAN_TOOL,
   LIST_MEDIA_TOOLS_DEFINITION,
   GET_MEDIA_JOB_DEFINITION,
+  // What the creator made recently, wherever they made it (the MCP op of the same name).
+  LIST_GENERATIONS_DEFINITION,
   TRANSLATE_CARD_DEFINITION,
 ];
 
@@ -458,7 +468,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           name: { type: "string" },
           content: { type: "string", description: "Entry text sent to the LLM. Supports {{char}}, {{user}}, {{variableId}} macros." },
           portrait: { type: "string", description: "Character portrait @asset reference (role 'character' only). Empty string removes the portrait." },
-          portraitLive: { type: "string", description: "A live character (动态立绘) standing beside the chat (role 'character' only): \"@rig:<id>\" from make_live_character or the creator's live characters. No interface code needed: the card's chat shows her and the platform has the AI name her face at the start of each reply, so her expression follows the story. Empty string removes it. A card with its own interface shows her with <RigCharacter> instead (load_skill('tsx'))." },
+          portraitLive: { type: "string", description: "A live character (动态立绘) standing beside the chat (role 'character' only): \"@rig:<id>\" from make_live_character or the creator's live characters. No interface code needed: the card's chat shows her and the platform has the AI name her face at the start of each reply, so her expression follows the story. Empty string removes it. A card with its own interface shows her with <RigCharacter> instead (load_skill('tsx')). When she has her own voice and this write sets no voice, an entry with none takes hers; one with another voice keeps it (the result says so)." },
           imageLora: { type: "object", description: "Story-illustration LoRA: { modelId (from list_loras), weight? (0.1-1.5; default 0.9 for a character, 0.8 for the art style), trigger? (words that call it up; default its first trained word) }. modelId \"\" removes it.", properties: { modelId: { type: "string" }, weight: { type: "number" }, trigger: { type: "string" } }, required: ["modelId"] },
           voice: { type: "string", description: `Voice this character's dialogue is read aloud in when the player turns on voice readout (role 'character' only; the player's own voice pick yields to it). A fish.audio voice id, 32 lowercase hex. Curated: ${VOICE_CATALOG_LINES}. For the creator's own voices or the voice plaza, call list_voices. Match the character's gender/age/temperament and the card's language; set it only when the creator asks for voices or is setting up readout. Empty string removes it (the AI then casts one from the player's pool).` },
           role: { type: "string", enum: ["system", "character", "personality", "scenario", "lore", "plot", "style", "example", "greeting", "custom"], description: "'character' makes the entry a character: only then do portrait and voice apply (the editor's 「这是一个角色」 switch). Use it for every cast member's main entry." },
@@ -482,6 +492,11 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           worldbookId: { type: "string", description: "Knowledge base (worldbook) this entry belongs to (see write_worldbook). Omit or \"\" = the always-on Core book. Entries in a non-Core book are gated by that book's activation BEFORE their own alwaysSend/keyword/condition trigger — so alwaysSend means 'always while this book is active', not globally." },
           audience: { type: "string", enum: ["ai", "player", "both"], description: "Who receives this entry's content: 'ai' (prompt only — hidden director notes), 'player' (UI-facing only; the model is NOT told it), 'both' (default)." },
           initialVariables: { type: "object", description: "GREETING entries only: map of variableId → starting value seeded into session state when a player picks this opening (route/scenario preset). e.g. { \"route\": \"mayu\" }. Condition-mode worldbooks and conditional entries key off the seeded value." },
+          links: {
+            type: "array",
+            description: "Links from this entry to other entries (the creator sees them as wires on the canvas and under 关联). kind \"depends\": this entry is sent to the AI only when `to` is sent; \"loads-with\": whenever `to` is sent, this one is sent too; \"before\": when both are sent, this one comes first in the prompt. Replaces the entry's links; [] removes them. Max 32. Use them only when one entry really needs another (a secret that only makes sense with its setting), never to group entries.",
+            items: { type: "object", properties: { to: { type: "string", description: "The other entry's id." }, kind: { type: "string", enum: ["depends", "loads-with", "before"] } }, required: ["to", "kind"] },
+          },
         },
         required: ["id"],
       },
@@ -673,7 +688,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
     function: {
       name: "edit_ui_doc",
       description:
-        'Edit the card\'s visual interface document (uiDoc) — no code; the creator can keep editing the result in the visual editor. PREFER this over write_custom_ui/edit_custom_ui for anything parts can express (load_skill "ui-doc" first for part shapes and examples; read_ui_doc for current ids). Ops run in order and apply atomically; the doc is validated against the engine schema (unknown fields, bad references and missing variables are rejected with the reason) and recompiled, so play updates immediately. A card with no document gets one (plain chat stays underneath; a hand-written frontend is kept as the base layer). Variables may be given by id or exact name. Ops: add_page{name,id?,height?,background?,copyFrom?} · update_page{page,patch} · rename_page{page,name} · remove_page{page} · set_entry_page{page} · add_part{page?,part,index?} (part without id → id minted and reported) · update_part{id,patch} (JSON merge patch: objects merge, null removes a field, arrays replace; desktop:null hides on wide screens, desktop:"same" follows the phone box) · remove_part{id} · move_part{id,to_page} · reorder{id, to:"front"|"back"|"forward"|"backward" or z} · set_theme{preset?:{id,accent?,font?,radius?}, tokens?:{"--yc-…":value|null}, fonts?, css?} · apply_look{id,look} (one-click style for a choice/field/popup/card list/button; only style fields change) · detach_to_code{} (only when the creator explicitly wants to leave the visual editor; alone in its call).',
+        'Edit the card\'s visual interface document (uiDoc) — no code; the creator can keep editing the result in the visual editor. PREFER this over write_custom_ui/edit_custom_ui for anything parts can express (load_skill "ui-doc" first for part shapes and examples; read_ui_doc for current ids). Ops run in order and apply atomically; the doc is validated against the engine schema (unknown fields, bad references and missing variables are rejected with the reason) and recompiled, so play updates immediately. A card with no document gets one (plain chat stays underneath; a hand-written frontend is kept as the base layer). Variables may be given by id or exact name. Ops: add_page{name,id?,height?,background?,copyFrom?} · update_page{page,patch} · rename_page{page,name} · remove_page{page} · set_entry_page{page} · set_play_settings{mode:"shared"|"custom",page?,name?} · add_part{page?,part,index?} (part without id → id minted and reported) · update_part{id,patch} (JSON merge patch: objects merge, null removes a field, arrays replace; desktop:null hides on wide screens, desktop:"same" follows the phone box) · remove_part{id} · move_part{id,to_page} · reorder{id, to:"front"|"back"|"forward"|"backward" or z} · set_theme{preset?:{id,accent?,font?,radius?}, tokens?:{"--yc-…":value|null}, fonts?, css?} · set_chat{messageStyle?, rules?} (the platform chat underneath a card with no chat part: the same messageStyle/rules a chat part takes, null clears; e.g. rules:[{id:"choices",name:"选项",match:{kind:"wrap",open:"<choices>",close:"</choices>"},show:"choices",options:{block:true}}] turns a <choices> block of "title|text" lines into buttons) · apply_look{id,look} (one-click style for a choice/field/popup/card list/button; only style fields change) · detach_to_code{} (only when the creator explicitly wants to leave the visual editor; alone in its call).',
       parameters: {
         type: "object",
         properties: {
@@ -682,7 +697,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
             items: {
               type: "object",
               properties: {
-                op: { type: "string", enum: ["add_page", "update_page", "rename_page", "remove_page", "set_entry_page", "add_part", "update_part", "remove_part", "move_part", "reorder", "set_theme", "apply_look", "detach_to_code"] },
+                op: { type: "string", enum: ["add_page", "update_page", "rename_page", "remove_page", "set_entry_page", "set_play_settings", "add_part", "update_part", "remove_part", "move_part", "reorder", "set_theme", "set_chat", "apply_look", "detach_to_code"] },
                 page: { type: "string", description: "Page id or name (default: the entry page)." },
                 id: { type: "string", description: "Part id (update_part/remove_part/move_part/reorder) or new page id (add_page)." },
                 name: { type: "string" },
@@ -699,6 +714,9 @@ export const WRITE_TOOLS: ToolDefinition[] = [
                 tokens: { type: "object" },
                 fonts: { type: "array", items: { type: "object" } },
                 css: { type: "string" },
+                messageStyle: { type: "object", description: "set_chat: the platform chat's message style (same shape as a chat part's messageStyle)." },
+                rules: { type: "array", items: { type: "object" }, description: "set_chat: the platform chat's 特殊写法 rules (same shape as a chat part's rules)." },
+                mode: { type: "string", enum: ["shared", "custom"], description: "Shared by default. Custom requires an explicit creator choice of a custom settings page." },
                 look: { type: "string", description: "apply_look: a look id from read_ui_doc LOOKS (e.g. choice-glass, button-outline)." },
               },
               required: ["op"],
@@ -845,8 +863,8 @@ export const WRITE_TOOLS: ToolDefinition[] = [
               rulesFile: { type: "string", description: "Rules mode: the rules file's path among the interface files, e.g. \"rules.js\"." },
               ai: {
                 type: "object",
-                description: "Rules mode: seats the host fills with AI. names = what they are called; model = an exact catalog model id (default: a cheap one). The host pays for AI moves.",
-                properties: { names: { type: "array", items: { type: "string" } }, model: { type: "string" } },
+                description: "Rules mode: seats the host fills with AI. names = what they are called; model = an exact catalog model id (default: a cheap one), also used for the rules' game-master `ai` calls; maxTokens = how long an AI seat's reply may be (default 300, enough for a move; raise it, up to 8192, for AI seats that talk at the table). The host pays for AI moves, or the table splits them when the host picks splitting.",
+                properties: { names: { type: "array", items: { type: "string" } }, model: { type: "string" }, maxTokens: { type: "number" } },
               },
             },
           },
@@ -944,10 +962,10 @@ export const WRITE_TOOLS: ToolDefinition[] = [
               trigger: {
                 type: "object",
                 description:
-                  "worker only — when it runs. Omit and it never runs on its own. { on: 'module-closed', from: '<module id>' } is the usual one: a dungeon ends, this reads it and writes for the next module. Also { on: 'turns', every: N }, { on: 'conditions', conditions: [...] } (rising edge only), { on: 'after', from: '<module id>' } (right after that module's AI has answered the player — a recorder of one character's replies), and { on: 'quiet', seconds: N } (15–3600): while its module is active and nothing has happened for N seconds, it may step into the story itself with a line of narration and value directives, or answer [silent]. Use 'quiet' for anything the card says happens over time ('every moment you stay, the corrosion rises'). { on: 'ui' }: the player's screen calls it (a button whose step is run-ai, or api.callAi(id) in card code); it answers into the story like a quiet one.",
+                  "worker only — when it runs. Omit and it never runs on its own. { on: 'module-closed', from: '<module id>' } is the usual one: a dungeon ends, this reads it and writes for the next module. Also { on: 'turns', every: N }, { on: 'conditions', conditions: [...] } (rising edge only), { on: 'after', from: '<module id>' | 'core' } (right after that module's AI has answered the player — a recorder of one character's replies; 'core' = the card's own AI, the one answering when no situation has a narrator), and { on: 'quiet', seconds: N } (15–3600): while its module is active and nothing has happened for N seconds, it may step into the story itself with a line of narration and value directives, or answer [silent]. Use 'quiet' for anything the card says happens over time ('every moment you stay, the corrosion rises'). { on: 'ui' }: the player's screen calls it (a button whose step is run-ai, or api.callAi(id) in card code); it answers into the story like a quiet one.",
                 properties: {
                   on: { type: "string", enum: ["module-closed", "conditions", "turns", "after", "quiet", "ui"] },
-                  from: { type: "string", description: "For 'module-closed': the module whose close wakes this worker. For 'after': the module whose AI answering wakes it." },
+                  from: { type: "string", description: "For 'module-closed': the module whose close wakes this worker. For 'after': the module whose AI answering wakes it, or 'core' for the card's own AI." },
                   every: { type: "number", description: "For 'turns': run every N turns (1-100)." },
                   seconds: { type: "number", description: "For 'quiet': seconds of nothing happening before it may speak (15-3600)." },
                   conditions: { type: "array", description: "For 'conditions': the same condition shape used everywhere else.", items: { type: "object" } },
@@ -1033,6 +1051,26 @@ export const WRITE_TOOLS: ToolDefinition[] = [
   {
     type: "function",
     function: {
+      name: "sketch_concept",
+      description:
+        "Lay an idea out on the canvas's 构思区 as a concept board, instead of explaining it in paragraphs. Free and instant; changes nothing in the card itself (boards never reach play). Kinds: sparks = brainstorming around the creator's idea (seed = their idea in their words; 4–12 sparks, each one short line that grows it a different way, under 30 characters, with tag = its angle in a word or two like 反转/玩家/某一夜/秘密; keep sparks the creator lit or wrote, with their liked/mine flags, when you replace the board). Never a set of options to choose from; loop = what happens in one turn (3–6 short steps in order, looping back) and the values that change (name, level 0–100); cast = who is who (people with a short line, player:true for the player, entryId when it is a card character; links between names with a short label and tone warm/cold/unknown); screen = a wireframe of what the player sees (device phone/desktop; regions with area top/main/side/bottom, kind bar/chat/panel/buttons/image/list/map/input, a label and up to 6 items; up to 4 short notes); mood = colors (hex + 1-word name), up to 6 words, a type sample and feel serif/sans/display/hand, up to 4 @asset pictures. Write every label short, in the creator's language: a board is read at a glance (a step or a name about 2–6 characters, a note or a person's line under 12, a fact value under 12, a direction's line one sentence; at most 5 people on a cast board). Pass id to replace a board you made before (ids are listed in CONCEPT BOARDS in your context); remove:true deletes it. Your chat reply then stays one or two sentences pointing at the board.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["sparks", "loop", "cast", "screen", "mood"] },
+          id: { type: "string", description: "An existing board's id to replace or remove. Omit for a new board." },
+          title: { type: "string", description: "A few words, e.g. '雨夜书店' or '一回合'." },
+          about: { type: "array", maxItems: 10, items: { type: "string" }, description: "Canvas ids it is about, e.g. entry:<id> of a character." },
+          remove: { type: "boolean" },
+          data: { type: "object", description: "sparks: {seed,sparks:[{id,text,tag,liked?,mine?}]} · loop: {steps:[{label,note?}],values:[{name,level?}]} · cast: {people:[{name,line?,player?,entryId?,image?}],links:[{a,b,label?,tone?}]} · screen: {device,regions:[{area,kind,label,items?}],notes?} · mood: {colors:[{hex,name?}],words?,typeSample?,typeFeel?,images?}" },
+        },
+        required: ["kind"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "write_note",
       description:
         "A sticky note on the canvas, stuck to one thing: the creator's and your shared notes about the card. Notes never reach the play prompt. `on` is what it is stuck to, as the canvas names it: an AI row 'ai:<key>' ('ai:code:<file>:<line>' for an AI call in the interface code, 'ai:voice:<file>:<line>' for a live voice, 'ai:<worldbookId>', 'ai:narrator'), an entry 'entry:<id>', a variable 'var:<id>', a behavior 'reaction:<id>'. Replaces the text of the note stuck to exactly that, or makes one; text \"\" removes it. Use it when the creator asks you to explain or annotate something on the board, e.g. what an AI call in the code does. Write one or two plain sentences in the creator's language.",
@@ -1077,7 +1115,7 @@ const CONTROL_TOOLS: ToolDefinition[] = [
     function: {
       name: "playtest",
       description:
-        "Play the card yourself, the way a player does, to check that what you built works and reads well. Give 1-10 moves: exactly what a player would type, in the card's language. Each move goes through the real game (the card's own model replies, variables change, behaviors fire, lore is pulled in) in a fresh throwaway session that starts from the card's opening, and the creator watches it live in the playtest panel. You get back every reply with its variable changes, behaviors fired, notifications and lore used. Every move is billed to the creator like a player's turn. Inside a job the creator started, play before you finish; otherwise ask first in one line (how many moves, and that each costs a turn) unless the creator asked you to play. To check behaviors alone use simulate_behaviors, which is free. If a turn shows a problem, fix it and play again. You can only type: buttons and screens in the card's interface cannot be clicked here. Call it alone.",
+        "Play the card yourself, the way a player does, to check that what you built works and reads well. Give 1-10 moves: exactly what a player would type, in the card's language. Each move goes through the real game (the card's own model replies, variables change, behaviors fire, lore is pulled in) in a fresh throwaway session that starts from the card's opening, and the creator watches it live in the playtest panel. You get back every reply with its variable changes, behaviors fired, notifications and lore used. Every move is billed to the creator like a player's turn. Inside a job the creator started, play before you finish; otherwise ask first in one line (how many moves, and that each costs a turn) unless the creator asked you to play. To check behaviors alone use simulate_behaviors, which is free. If a turn shows a problem, fix it and play again. You can only type: buttons and screens in the card's interface cannot be clicked here. A reply marked REFUSED means the story model declined to write it: do not play again on that model. Call it alone.",
       parameters: {
         type: "object",
         properties: {
@@ -1085,6 +1123,10 @@ const CONTROL_TOOLS: ToolDefinition[] = [
             type: "array",
             items: { type: "string" },
             description: "1-10 player messages, in order, written as a real player would type them.",
+          },
+          model: {
+            type: "string",
+            description: "Optional: play with this model instead of the creator's play model, an exact id from the model list (e.g. \"z-ai/glm-4.6\"). Each move is billed like a player's turn on that model. Use it when the creator asks to test with a specific model, or when the play model refused.",
           },
           purpose: {
             type: "string",
@@ -1115,12 +1157,32 @@ const CONTROL_TOOLS: ToolDefinition[] = [
     function: {
       name: "make_live_character",
       description:
-        "Turn one picture of a character (one the creator attached in this chat, or an image in their library) into a live character: it breathes, blinks, follows the pointer, talks with mouth shapes, shows expressions (happy, shy, surprised, angry, sleepy, heart eyes) and reacts when touched, with hair that sways. Best with one character, front-facing, upper body or full figure, on a plain background. The first call does not run it: the platform shows the creator the time and cost; when they start it, call make_live_character again with the same picture and it runs (about half an hour; progress shows in the panel). Call it alone. It returns the character as an @rig ref: put it on her character entry (write_entry portraitLive) and the card's chat shows her with her face following each reply, no interface code needed; a card with its own interface uses <RigCharacter pack='@rig:…'> instead. When you tell the creator about it, say what it makes; don't write this tool's name.",
+        "Turn one picture of a character (one the creator attached in this chat, or an image in their library) into a live character: it breathes, blinks, follows the pointer, talks with mouth shapes, shows expressions and reacts when touched, with hair that sways. Best with one character, front-facing, upper body or full figure, on a plain background. Two versions: lite (the default: about 15 minutes, usually 500-900 mushies; the head turns flat, no hands drawn on) and full (about 30 minutes, usually 1500-2500; the head turns in depth with the hair in locks, and arms the picture cuts off get hands). Both are charged for what they really use; the creator's first lite one is free (the quote says so). Before calling, offer the creator the choice in one short line (lite or full; which of the drawn expressions to give her: laugh, heart eyes, angry, sad, surprised; up to 4 expressions of their own, each a name and a few words) unless they already said; with no answer, lite with the default expressions. The first call does not run it: the platform shows the creator the time and cost; when they start it, call make_live_character again with the same picture, version, moves and custom, and it runs (progress shows in the panel). Call it alone. It returns the character as an @rig ref: put it on her character entry (write_entry portraitLive) and the card's chat shows her with her face following each reply, no interface code needed; a card with its own interface uses <RigCharacter pack='@rig:…'> instead. When you tell the creator about it, say what it makes; don't write this tool's name.",
       parameters: {
         type: "object",
         properties: {
           picture: { type: "string", description: "\"attached\" for the picture the creator attached to their message in this chat (the latest one), or an @asset:<id> ref of an image in their library. Never stand in a different picture from the library for one they attached." },
           name: { type: "string", description: "The character's name, for the file." },
+          version: { type: "string", enum: ["lite", "full"], description: "lite (default): quicker and cheaper, the head turns flat. full: the head turns in depth, hands drawn on." },
+          moves: {
+            type: "array",
+            items: { type: "string", enum: ["laugh", "heart", "angry", "sad", "surprised"] },
+            description: "The drawn expressions she gets (each is drawn for her, so each adds a little time and cost). Left out: heart and surprised. The rest of her moves (happy, shy, wink, nod, sleepy…) always come.",
+          },
+          custom: {
+            type: "array",
+            maxItems: 12,
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string", description: "What cards call it, up to 24 characters (e.g. 坏笑)." },
+                words: { type: "string", description: "The face to draw, up to 200 characters (e.g. one corner of the mouth lifted, eyes narrowed in a sly squint)." },
+              },
+              required: ["name", "words"],
+            },
+            description: "Up to 12 expressions of the creator's own.",
+          },
+          eyes_as_drawn: { type: "boolean", description: "Only after a refusal for eyes drawn shut (PICTURE_EYES_CLOSED) when her eyes are in fact open: go on with the picture as it is." },
           plan: {
             type: "array",
             items: { type: "string" },
@@ -1131,6 +1193,7 @@ const CONTROL_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  editLiveCharacterTool("studio"),
   {
     type: "function",
     function: {
@@ -1212,8 +1275,10 @@ const CONTROL_TOOLS: ToolDefinition[] = [
       },
     },
   },
-  // The workbench's media tools: a card the creator presses Run on (agent.ts, /agent/run-media-tool).
-  runMediaToolDefinition("studio"),
+  // The workbench's media tools: a card the creator presses the button on (agent.ts, answerPaidProposal).
+  withPlacementArgs(runMediaToolDefinition("studio"), ALL_MEDIA_KINDS),
+  // One clip, proposed the same way. The run re-describes it for the models this server has (offeredMediaTools).
+  generateVideoTool(VIDEO_MODELS),
 ];
 
 // ── Combined & Sets ──

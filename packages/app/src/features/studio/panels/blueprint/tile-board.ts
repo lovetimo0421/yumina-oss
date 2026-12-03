@@ -78,6 +78,20 @@ export interface TileSlotOptions {
  */
 export type TileSection = { kind: "row"; blocks: Block[] };
 
+/** A lore block on a board grouped by section: one of the lorebook's own
+ *  sections, drawn full width, one under another. */
+export const isLoreSectionBlock = (block: Block): boolean => block.kind === "lore" && block.section !== undefined;
+
+/** The lore with the conversation where the lorebook puts it: after the
+ *  examples, before what goes in among its messages. Lore grouped by trigger
+ *  keeps the conversation after all of it. */
+export function loreRun(lore: readonly Block[], context: Block | undefined): Block[] {
+  if (!context) return [...lore];
+  const at = lore.findIndex((b) => b.section === "chat-history" || b.section === "post-history");
+  const bySection = lore.some(isLoreSectionBlock);
+  return !bySection || at < 0 ? [...lore, context] : [...lore.slice(0, at), context, ...lore.slice(at)];
+}
+
 /**
  * The sections of a tile, in reading order — which is the order the work
  * happens in: left to right, then the next line's left.
@@ -141,7 +155,7 @@ export function tileSections(blocks: readonly Block[], opts: TileSlotOptions = {
   // it remembers (Context), together. No line names the group: each block
   // has its own title, and a labelled rule across the tile was one more
   // thing to read (owner, 11/07: 太丑了).
-  for (const b of [...openings, ...lore, ...(context ? [context] : [])]) sections.push({ kind: "row", blocks: [b] });
+  for (const b of [...openings, ...loreRun(lore, context)]) sections.push({ kind: "row", blocks: [b] });
   // What it can do: change the numbers, set off behaviours, play music, show
   // pictures; then the offer of what it cannot do yet (the tray).
   // Variables, then behaviours, each a full row (owner, 10/7). Side by side

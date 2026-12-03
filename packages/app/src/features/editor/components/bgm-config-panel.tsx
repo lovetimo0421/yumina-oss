@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PhoneDetailHead } from "./phone-chrome";
 import { Plus, Trash2, ChevronDown, ShieldAlert, X, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/stores/editor";
@@ -44,20 +45,22 @@ export function BgmConfigPanel({ onBack }: { onBack?: () => void } = {}) {
   const bgmTracks = audioTracks.filter((track) => track.type === "bgm");
 
   return (
+    <>
+    {onBack && <PhoneDetailHead title={t("audio.bgmConfigTitle")} onBack={onBack} backLabel={t("audio.back")} />}
     <div className="p-8 lg:p-12">
       {/* Back button — narrow mode only. Below 640px opening this panel hides
           the track list, so without it there was no way back. */}
       {onBack && (
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @[640px]:hidden mb-4"
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-md:hidden @[640px]:hidden mb-4"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           {t("audio.back")}
         </button>
       )}
       <div className="mx-auto max-w-3xl space-y-6">
-        <h2 className="text-[22px] font-bold text-foreground tracking-tight">
+        <h2 className={cn("text-[22px] font-bold text-foreground tracking-tight", onBack && "max-md:hidden")}>
           {t("audio.bgmConfigTitle")}
         </h2>
 
@@ -448,6 +451,7 @@ export function BgmConfigPanel({ onBack }: { onBack?: () => void } = {}) {
         <div className="pb-20" />
       </div>
     </div>
+    </>
   );
 }
 

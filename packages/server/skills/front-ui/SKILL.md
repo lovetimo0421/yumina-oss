@@ -7,6 +7,8 @@ description: Design the world's rootComponent — its visual layer. One React ro
 
 Every world's visual layer is a single **rootComponent** — a virtual filesystem of `.tsx` files rooted at an entry file (typically `index.tsx`). There's no message-vs-app distinction; you compose what you want inside the entry file using the platform's building blocks.
 
+Load **play-settings** when creating a frontend or rebuilding navigation. Add or reuse one Settings button directly on the gameplay screen. Its first press opens the shared panel. A separate shortcut, themed opener or custom settings page requires an explicit request.
+
 ## Composition Patterns by Intent
 
 | User wants... | Entry file pattern |
@@ -69,7 +71,7 @@ To take over the viewport entirely — no platform chat at all — simply don't 
 |---|---|
 | MessageList | Read `api.messages` and render messages yourself |
 | MessageInput | Provide your own `<input>` / `<textarea>`, call `api.sendMessage(text)`. Players expect the built-in input's two tools there too: Write for me (`await api.composeAssist({ text })` fills your box, never sends; hide it when `!api.composeAssistAllowed`) and Note to the AI (`api.sendMessage(text, undefined, { note })`) |
-| Composer "Context" button (Session Memory & Story Summary) | Dropping the built-in composer removes it. If `api.memorySummaryEnabled`, re-add a button that opens `<SessionMemoryModal open onClose />` — see the tsx skill's **Pattern: Session Memory Button**. Do NOT rebuild it from `api.injectContext`. |
+| Session memory | The Settings button reaches Memory even with a custom composer. An enabled Session Memory extension appears under Extensions. Add a separate shortcut only on explicit request. |
 | Greeting display | The greeting is `api.messages[0]` (first assistant message) — render it. Multiple greetings are built-in: create multiple `role: "greeting"` entries and use `api.switchGreeting(index)` to navigate |
 | Streaming text | Check `api.isStreaming`, render `api.streamingContent` |
 | Session header | Optionally add your own title/controls |
@@ -143,9 +145,13 @@ Do **not** gate player input on `useState` (resets on remount) or on `api.storag
 
 **Cosmetic intros/animations are NOT this bug — replaying them is the author's choice.** A title splash or opening cinematic with no input should just live in `useState` and play per mount; replaying on reload is fine, and some authors want it. Only suppress it across re-entries if the author explicitly asks — and prefer deriving that from an answer you already store (e.g. "if `player_name` is set, skip the intro") over minting a dedicated flag. A single one-time boolean is acceptable if truly needed (it's per-session: a fresh session replays, re-entry doesn't); just don't let the pattern spread to every animation.
 
-### Companion sub-chats: `api.ai.complete` uses the player's model
+### A second AI: declare it, then `api.callAi`
 
-`api.ai.complete({ messages, includeLorebook, temperature, maxTokens })` runs a side LLM call (e.g. an in-world messenger/DM). With `context: "session"`, `worldbookIds: ["<module id>"]` limits its lore to those situations plus Core — this is how a call becomes a declared custom AI's implementation, and the canvas lists it under that AI. It uses the **player's currently selected chat model** and, by default, the player's own generation settings — that is the right default for almost every call. Pass `temperature` / `maxTokens` only when the call's job needs a fixed value, never just to "tune" the card: a rules judge, a scorer or anything that must answer JSON reliably → `temperature: 0.2`; a short in-character side chat that drifts OOC on weaker models → ~0.6–0.7 with a modest `maxTokens`. Values are clamped to safe ranges (temperature 0–1.5). Only pass `model` when the creator asks for one, and only an exact id from Yumina's model catalog — a player whose plan cannot run it falls back instead of failing. For coherent side chats the bigger levers are a strong identity anchor in the system prompt ("You ARE <character>; stay in character; never refuse") and enough recent main-story context.
+An NPC, a shopkeeper, a judge, a fortune teller: declare the AI on the card (`write_worldbook` with `host` and `station: { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }`) and call it by name with `api.callAi("<name>", input)`. The card holds its job, model, what it sees, its answer fields and its fallback; the answer comes back checked as `{ text, fields, fallback }`. The code holds no prompt. This is the default for any AI call that is part of the game: the creator can see and tune it on the canvas. See the `tsx` skill, **Pattern: A second AI the card declares**.
+
+### Raw side calls: `api.ai.complete` uses the player's model
+
+Only when a declared AI cannot do the job (text streamed into your own UI, image input, a message list the code builds itself). `api.ai.complete({ messages, includeLorebook, temperature, maxTokens })` runs a side LLM call (e.g. an in-world messenger/DM). With `context: "session"`, `worldbookIds: ["<module id>"]` limits its lore to those situations plus Core — this is how a call becomes a declared custom AI's implementation, and the canvas lists it under that AI. It uses the **player's currently selected chat model** and, by default, the player's own generation settings — that is the right default for almost every call. Pass `temperature` / `maxTokens` only when the call's job needs a fixed value, never just to "tune" the card: a rules judge, a scorer or anything that must answer JSON reliably → `temperature: 0.2`; a short in-character side chat that drifts OOC on weaker models → ~0.6–0.7 with a modest `maxTokens`. Values are clamped to safe ranges (temperature 0–1.5). Only pass `model` when the creator asks for one, and only an exact id from Yumina's model catalog — a player whose plan cannot run it falls back instead of failing. For coherent side chats the bigger levers are a strong identity anchor in the system prompt ("You ARE <character>; stay in character; never refuse") and enough recent main-story context.
 
 Use `context: "session"` when the side conversation should inherit the current/locked persona (excluding private notes), applicable enabled player prompts, generation preferences and native saved-state lore. In this mode matched lore is the default and scans all supplied user messages, including the original observation before a repair. Explicit maxTokens/temperature (clamped to safe ranges) take priority over player preferences and world settings; output stays capped at 8192 tokens. The parent supplies preferences; do not pass card-authored `overrides`. Caller system instructions and optional `responseFormat: {type:"json_object"}` follow narrative preferences. Validate machine-readable results. This does not load saved chat/summaries, apply effects or persist messages, and omitting context keeps existing raw behavior.
 
@@ -169,32 +175,9 @@ All of these persist on/off in a `__lore_{slotId}` game variable, so a player's 
 
 Every rootComponent world auto-enters immersive mode on session load — browser Fullscreen API + hidden sidebar/header, in one go. Do NOT call `document.documentElement.requestFullscreen()`, `element.requestFullscreen()`, or track fullscreen state yourself from TSX — you will fight the platform's own state machine and cause the "video stops when I click" / "audio leaks after exit" class of bugs.
 
-### The Escape key and the game menu (the Yumina game standard)
+### Fullscreen navigation
 
-In fullscreen the platform hands **Escape** to the card; players leave fullscreen by *holding* Escape, as the browser tells them. Held-key repeats are dropped before your listeners, so one hold is one press. Every card that takes over the screen follows the same contract, so a player who learned it on one card knows it on all of them:
-
-1. **Escape opens and closes the game menu (pause / settings). Nothing else.** Do not bind Escape to closing a drawer, cancelling a text box, or backing out of a dialog. Those get their own close button (and a key of their own if you like). Inside the menu, Escape steps back from a sub-page, then closes the menu. Call `preventDefault()` on the Escape you handle.
-2. **The menu always has these two items**, at the bottom, in this order:
-   - **Exit full screen** → `api.exitFullscreen()`. Ask `await api.isFullscreen()` when the menu opens; when it is false, show **Full screen** → `api.toggleImmersive()` instead.
-   - **Back to Yumina** → `api.backToYumina()`. It leaves fullscreen and goes back to where the player came from. Save first if your card keeps its own progress.
-3. A card with no menu at all should not touch Escape: an Escape no listener claims leaves fullscreen, as the browser would.
-
-```tsx
-const [fs, setFs] = React.useState(false);
-React.useEffect(() => { if (menuOpen) api.isFullscreen().then(setFs); }, [menuOpen]);
-React.useEffect(() => {
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.isComposing) return;
-    e.preventDefault();
-    setMenuOpen((open) => !open);
-  };
-  window.addEventListener("keydown", onKey);
-  return () => window.removeEventListener("keydown", onKey);
-}, []);
-// …inside the menu:
-<button onClick={() => (fs ? api.exitFullscreen() : api.toggleImmersive())}>{fs ? "Exit full screen" : "Full screen"}</button>
-<button onClick={() => api.backToYumina()}>Back to Yumina</button>
-```
+The shared Settings panel includes Full screen and Support the maker when available. Keep game actions such as Case notes accessible from gameplay. Build a separate pause menu only when requested. Let platform dialogs handle Escape. A card without a pause menu leaves Escape to the platform.
 
 ### Binary assets: `api.fetchAsset()`, and why images are different
 
@@ -217,7 +200,7 @@ It takes an asset id, never a URL — a card reads its own assets and nothing el
 
 ### Supporting the creator: `api.openSupport()`
 
-The play header carries a heart button that opens the platform's tip dialog (dollar tip / mushie gift, attributed to this world). A fullscreen takeover **covers that header**, so on a takeover card the player has no way to support the creator unless you offer one.
+The play header carries a heart button that opens the platform's tip dialog (dollar tip / mushie gift, attributed to this world). A fullscreen takeover **covers that header**, and the shared Settings panel provides Support the maker for eligible players.
 
 Call `api.openSupport()` — same dialog, same attribution, no payment code of your own. **Never build your own tip/payment/donation UI**: you cannot take money, and a fake one is a scam surface.
 
@@ -233,7 +216,7 @@ if (!r.opened) {
 
 The dialog cannot open for the creator (nobody tips themselves) — and **the creator is the first person who will ever press this button**, while testing their own card. A silent no-op reads as a broken button, so always surface the reason.
 
-Keep the entry small and out of the way — a corner of a title/pause screen, never a modal mid-play, never during a loss. Only offer it where the player is already idle.
+Add a dedicated support shortcut only if the creator explicitly asks for one.
 
 ### Audio: prefer `api.playAudio()` over `<audio>` / `<video muted={false}>`
 

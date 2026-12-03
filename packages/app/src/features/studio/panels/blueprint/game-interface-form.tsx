@@ -1,9 +1,23 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "@tanstack/react-router";
 import { useEditorStore } from "@/stores/editor";
+import { GameSummaryView, loadGameOptions, withGame, type GameOption } from "@/edition/slots";
+import { useFeature } from "@/edition/edition";
+import { HOSTED_ROUTES } from "@/edition/routes";
 import { declaresGameInterface, gameInterfaceOf, gameNameOf, gameSide, withGameSide, worldGameOf } from "@/features/editor/lib/game-interface";
 import { Check, DraftInput, Field, Group, Row, Segmented, inputClass } from "./controls";
 
 type Translate = (key: string, opts?: Record<string, unknown>) => string;
+
+/** `steam:<appid>` (a bare Steam app id or store link becomes that) or a lowercase slug; anything else is dropped. */
+export function normalizeGameId(raw: string): string {
+  const text = raw.trim();
+  const steam = /store\.steampowered\.com\/app\/(\d+)/i.exec(text) ?? /^(?:steam:)?(\d{1,12})$/i.exec(text);
+  if (steam) return `steam:${steam[1]}`;
+  const slug = text.toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{1,63}$/.test(slug) ? slug : "";
+}
 
 /**
  * 游戏接口, on the card's own form: whether this card is a character inside
@@ -23,6 +37,14 @@ export function GameInterfaceGroup() {
   if (typeof game?.path === "string") return null;
   const iface = gameInterfaceOf(world);
   const declared = declaresGameInterface(game);
+  const [options, setOptions] = useState<GameOption[] | null>(null);
+  const [manual, setManual] = useState(false);
+  // The list of games lives on yumina.io; without it a card names its game by hand.
+  const hasGameDirectory = useFeature("hub");
+  useEffect(() => { if (declared) void loadGameOptions().then(setOptions); }, [declared]);
+  const picked = game?.id ? options?.find((o) => o.summary.gameId === game.id) ?? null : null;
+  // A game typed by hand (not registered, or registered elsewhere) keeps the name and ID fields.
+  const showManual = manual || (!!game?.id && !picked && options !== null);
   return (
     <Group title={t("blueprint.gameIface.title")} hint={t("blueprint.gameIface.hint")}>
       {iface && !iface.declared ? (
@@ -40,6 +62,43 @@ export function GameInterfaceGroup() {
           />
           {declared && iface && (
             <div className="space-y-2 pt-1" data-game-iface="">
+              <Field label={t("blueprint.gameIface.pick")}>
+                <select
+                  className={inputClass}
+                  value={showManual ? "__other" : game?.id ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "__other") { setManual(true); return; }
+                    setManual(false);
+                    const option = options?.find((o) => o.summary.gameId === value);
+                    if (option) {
+                      const next = withGame(world, game, option.summary, option.summary.gameName || option.name);
+                      setField("variables", next.variables);
+                      setField("game", next.game);
+                    } else {
+                      const { id: _old, ...rest } = game!;
+                      setField("game", rest);
+                    }
+                  }}
+                >
+                  <option value="">{t("blueprint.gameIface.pickNone")}</option>
+                  {(options ?? []).map((o) => (
+                    <option key={o.summary.gameId} value={o.summary.gameId}>
+                      {o.live ? o.name : t("blueprint.gameIface.pickOwn", { name: o.name })}
+                    </option>
+                  ))}
+                  <option value="__other">{t("blueprint.gameIface.pickOther")}</option>
+                </select>
+              </Field>
+              {picked && (
+                <div className="space-y-2 rounded-lg border border-white/10 bg-black/10 p-2.5" data-game-iface-summary="">
+                  <GameSummaryView summary={picked.summary} />
+                  <p className="text-[11px] leading-relaxed text-foreground/55">
+                    {t("blueprint.gameIface.pickedHint", { example: `{{${picked.summary.inputs[0]?.id ?? "hearts"}}}` })}
+                  </p>
+                </div>
+              )}
+              {showManual && (<>
               <Field label={t("blueprint.gameIface.name")}>
                 <DraftInput
                   value={game?.name ?? ""}
@@ -48,6 +107,25 @@ export function GameInterfaceGroup() {
                   className={inputClass}
                 />
               </Field>
+              <Field label={t("blueprint.gameIface.id")}>
+                <DraftInput
+                  value={game?.id ?? ""}
+                  placeholder="steam:413150"
+                  onCommit={(raw) => {
+                    const id = normalizeGameId(raw);
+                    const { id: _old, ...rest } = game!;
+                    setField("game", id ? { ...rest, id } : rest);
+                  }}
+                  className={`${inputClass} font-mono`}
+                />
+              </Field>
+              <p className="text-[11px] leading-relaxed text-foreground/55">{t("blueprint.gameIface.idHint")}</p>
+              </>)}
+              {hasGameDirectory && (
+              <Link to={HOSTED_ROUTES.mods} className="inline-block text-[11px] font-semibold text-foreground/55 transition-colors hover:text-foreground">
+                {t("blueprint.gameIface.manage")}
+              </Link>
+              )}
               <p className="text-[11px] leading-relaxed text-foreground/55" title={t("blueprint.gameIface.counts", { inputs: iface.inputs.size, outputs: iface.outputs.size })}>
                 {t("blueprint.gameIface.countsShort", { inputs: iface.inputs.size, outputs: iface.outputs.size })}
               </p>

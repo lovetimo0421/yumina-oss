@@ -10,10 +10,27 @@ export const OUTSIDE_AI_WRITE_EVENT = "yumina:outside-ai-write";
 const WORKING_FOR_MS = 10_000;
 
 const STACK: AiApp[] = ["claude", "chatgpt", "cursor"];
+/** On the bar each AI shows its maker's own mark: Claude Code's pixel mascot and Codex's prompt read as
+ *  "a robot" at 13px. */
+const MAKER: Partial<Record<AiApp, AiApp>> = { claudeCode: "claude", codex: "chatgpt" };
+const makerOf = (app: AiApp) => MAKER[app] ?? app;
+
+/** The marks on the bar: the AIs connected first, by maker, then the usual ones, three in all. One the
+ *  button cannot name (a token, OpenCode) adds no mark; the green dot says it is there. */
+export function barMarks(names: readonly string[]): AiApp[] {
+  const marks: AiApp[] = [];
+  for (const name of names) {
+    const app = appForClient(name);
+    const maker = app ? makerOf(app) : null;
+    if (maker && !marks.includes(maker)) marks.push(maker);
+  }
+  for (const app of STACK) if (marks.length < 3 && !marks.includes(app)) marks.push(app);
+  return marks.slice(0, 3);
+}
 
 function Mark({ name, size }: { name: string; size: number }) {
   const app = appForClient(name);
-  return app ? <AiAppLogo app={app} size={size} /> : <Bot style={{ width: size, height: size }} aria-hidden />;
+  return app ? <AiAppLogo app={makerOf(app)} size={size} /> : <Bot style={{ width: size, height: size }} aria-hidden />;
 }
 
 /**
@@ -77,18 +94,19 @@ export function ConnectAiButton({ onOpen, refreshKey }: { onOpen: () => void; re
           </span>
           {label}
         </>
-      ) : first ? (
-        <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-foreground/10">
-          <Mark name={first.name} size={14} />
-          <span aria-hidden className="absolute -bottom-px -right-px h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-background" />
-        </span>
       ) : (
-        <span className="flex items-center" aria-hidden>
-          {STACK.map((app, i) => (
-            <span key={app} className={cn("flex h-6 w-6 items-center justify-center rounded-full bg-foreground/10 ring-2 ring-background", i > 0 && "-ml-1.5")}>
+        // The makers' own marks, each its own coin, stacked and ringed like faces in a group (main's look,
+        // 11/25 Jason): connected or not, the bar shows whose AIs these are. A green dot: one is connected.
+        // (Connected, it showed that one AI alone, and an AI it could not name as a robot.)
+        <span className="relative flex items-center" aria-hidden>
+          {barMarks(connected.map((c) => c.name)).map((app, i) => (
+            // No dark ring round each mark, and no overlap: side by side on a faint disc. The owner asked for the
+            // black circles to go on 11/24 and again on 11/27 after they came back; please keep them off.
+            <span key={app} className={cn("flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.07]", i > 0 && "ml-0.5")}>
               <AiAppLogo app={app} size={13} />
             </span>
           ))}
+          {first && <span className="absolute -bottom-px -right-px h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#181920]" />}
         </span>
       )}
     </button>

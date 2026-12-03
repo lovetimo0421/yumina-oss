@@ -5,6 +5,8 @@ description: Compositional patterns for building Yumina worlds — stat systems,
 
 # Skill: World Design Patterns
 
+When designing a card’s player interface, use the **play-settings** skill. When building navigation, add or reuse a Settings button on the gameplay screen that directly opens the shared panel. A themed card or pause menu alone leaves those defaults in place.
+
 This skill is a pattern library. When a user asks for "a combat system" or "relationship tracking", reach for the matching pattern below — don't invent from scratch. A world is a **designed experience** assembled from these recurring compositions, not a loose pile of entries + variables + behaviors.
 
 ---

@@ -105,7 +105,9 @@ test("an entry is written in the column, and a gated one opens showing what gate
     const fold = container.querySelector('[data-learn="entry-delivery"] button')!;
     assert.equal(fold.textContent, "blueprint.writing.deliveryKeywords");
     assert.equal(fold.getAttribute("aria-expanded"), "true");
-    assert.equal(field("Keywords").value, "ore");
+    // Keywords are chips; the box is for the next one.
+    assert.deepEqual([...container.querySelectorAll("[data-keyword-chip]")].map((chip) => chip.textContent), ["ore"]);
+    assert.equal(field("Keywords").value, "");
     assert.equal(useEditorStore.getState()._past.length, 0);
     await click(field("Always send"));
     assert.equal(useEditorStore.getState().worldDraft.entries[0]!.alwaysSend, true);
@@ -354,6 +356,20 @@ test("an AI runs whenever its creator picks, and one going behind the scenes sto
     assert.deepEqual(after?.activation, { mode: "always" }, "no longer waiting for words nobody wrote");
     await change(runWhen(), "turns");
     assert.deepEqual(useEditorStore.getState().worldDraft.worldbooks?.[1]?.station?.trigger, { on: "turns", every: 3 });
+  });
+});
+
+test("on a card with no other AI, running after another one follows the card's own (dylerious, 11/24)", async () => {
+  const only = { id: "new", name: "AI 2", order: 0, host: "card", activation: { mode: "always" as const }, station: { kind: "narrator" as const, onClose: "keep" as const } };
+  await withInspector(world({ worldbooks: [only] }), "module:new", {}, async ({ container, change }) => {
+    const runWhen = () => container.querySelector<HTMLSelectElement>("[data-ai-run-when]")!;
+    await change(runWhen(), "after");
+    const after = useEditorStore.getState().worldDraft.worldbooks?.[0];
+    assert.deepEqual(after?.station?.trigger, { on: "after", from: "core" }, "never an empty pick");
+    // The console's list offers it, and nothing warns that it never wakes.
+    const pick = container.querySelector<HTMLSelectElement>("[data-testid=station-trigger-after]");
+    if (pick) assert.deepEqual([...pick.options].map(o => o.value), ["core"]);
+    assert.equal(container.textContent?.includes("never wake") ?? false, false);
   });
 });
 

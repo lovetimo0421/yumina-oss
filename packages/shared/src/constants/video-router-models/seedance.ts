@@ -49,7 +49,7 @@ export const SEEDANCE_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 150, perSecond: { "480p": 82, "720p": 176 },
   },
   {
-    id: "seedance-2.0-mini", name: "Seedance 2.0 Mini", provider: "comfy-router", family: "seedance", routerModel: "byteplus/dreamina-seedance-2-0-mini",
+    id: "seedance-2.0-mini", name: "Seedance 2.0 Mini", retired: "2026-11-27: 7 of 10 runs refused by the content filter", provider: "comfy-router", family: "seedance", routerModel: "byteplus/dreamina-seedance-2-0-mini",
     resolutions: ["480p", "720p"], defaultResolution: "720p",
     durations: { min: 4, max: 15 }, defaultDuration: 5,
     frames: { first: true, last: true, both: true }, maxReferences: 9, referencesWithoutFrames: true, aspectFromFrame: true,

@@ -1,6 +1,7 @@
 import type { WorldEntry } from "../types/index.js";
 import type {
   UiBoxStyle,
+  UiChatDesign,
   UiDoc,
   UiElement,
   UiFill,
@@ -43,7 +44,9 @@ export type MsgInline =
 export type MsgBlock =
   | { kind: "text"; parts: MsgInline[] }
   | { kind: "banner"; ruleId: string; text: string }
-  | { kind: "choices"; ruleId: string; items: string[] }
+  /** `items` is what each button shows, `sends` what it sends, item for item.
+   *  They differ only for a `title|text` choice. */
+  | { kind: "choices"; ruleId: string; items: string[]; sends: string[] }
   | { kind: "speaker"; ruleId: string; name: string; parts: MsgInline[] };
 
 export interface MessageLayout {
@@ -266,7 +269,51 @@ function findCard(text: string, rules: UiMessageRule[], streaming: boolean): { c
   return { card: null, text };
 }
 
-type LineHit = { rule: UiMessageRule; text: string; name?: string } | "hold" | "drop" | null;
+type LineHit = { rule: UiMessageRule; text: string; name?: string; send?: string } | "hold" | "drop" | null;
+
+/**
+ * One option as the button draws it and as it is sent. Cards ask the AI for
+ * `短标题|完整的行动` so a button stays short while the turn it sends is a
+ * whole first-person line; the title is shown, the text after the bar is
+ * sent. Either half left empty falls back to the other, and a line without a
+ * bar is both, as it always was. The sent half keeps its markdown: `*我拔剑*`
+ * is how a player writes an action.
+ */
+function choiceItem(raw: string, listed = false): { label: string; send: string } | null {
+  let text = raw.trim();
+  // Inside a block the AI often numbers or bullets its options; the marker is
+  // layout, not part of the option.
+  if (listed) text = text.replace(/^(?:[-*•·]\s+|\d{1,2}[.、)）]\s*)/u, "");
+  if (!text) return null;
+  const bar = text.search(/[|｜]/u);
+  if (bar === -1) {
+    const shown = plain(text);
+    return shown ? { label: shown, send: shown } : null;
+  }
+  const title = plain(text.slice(0, bar));
+  const action = text.slice(bar + 1).trim();
+  if (!title && !action) return null;
+  return { label: title || plain(action), send: action || title };
+}
+
+/**
+ * Where a block of choices starts: a wrap choices rule whose opening marker
+ * begins a line and is not closed on it — `<choices>` alone on a line, the
+ * options on the lines below, `</choices>` after them. Returns what follows
+ * the marker on that line (usually nothing). A one-character marker such as
+ * 【 is too common at the start of an ordinary line to open a block unless it
+ * stands alone.
+ */
+function choiceBlockStart(rule: UiMessageRule, line: string): string | null {
+  const m = rule.match;
+  if (rule.show !== "choices" || m.kind !== "wrap") return null;
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(m.open)) return null;
+  const rest = trimmed.slice(m.open.length);
+  if (rest.includes(m.close)) return null;
+  if (rest.trim() && m.open.length < 3) return null;
+  return rest;
+}
 
 /** Speaker lines: 「名字：台词」 and 「【名字】台词」 are the shapes the regex
  *  preset reads; a prefix rule reads `@名字 台词` the same way. */
@@ -318,6 +365,11 @@ function lineHit(rule: UiMessageRule, line: string, streamingTail: boolean): Lin
     }
   }
   if (text === null) return null;
+  if (rule.show === "choices") {
+    const item = choiceItem(text);
+    if (item) return { rule, text: item.label, send: item.send };
+    return m.kind === "wrap" || m.kind === "line-prefix" ? "drop" : null;
+  }
   if (rule.show === "speaker") {
     if (name === undefined) {
       const split = splitName(text);
@@ -414,9 +466,45 @@ export function layoutMessage(content: string, rules: UiMessageRule[] | undefine
     const isTail = streaming && i === lines.length - 1;
     if (isTail && isMarkerTail(line, lineRules)) break;
     let hit: LineHit = null;
+    let block: { rule: UiMessageRule; first: string } | null = null;
     for (const rule of lineRules) {
+      const first = choiceBlockStart(rule, line);
+      if (first !== null) { block = { rule, first }; break; }
       hit = lineHit(rule, line, isTail);
       if (hit) break;
+    }
+    if (block) {
+      // Every line up to the closing marker is one option. The markers and
+      // the lines between them never reach the prose, so an older reply (whose
+      // buttons are no longer live) shows nothing of them either.
+      const close = (block.rule.match as Extract<UiMessageMatch, { kind: "wrap" }>).close;
+      const raw = [block.first];
+      let end = lines.length;
+      let after = "";
+      for (let j = i + 1; j < lines.length; j++) {
+        const at = lines[j]!.indexOf(close);
+        if (at !== -1) {
+          raw.push(lines[j]!.slice(0, at));
+          after = lines[j]!.slice(at + close.length);
+          end = j;
+          break;
+        }
+        raw.push(lines[j]!);
+      }
+      const closed = end < lines.length;
+      // Still being written: the last line may stop mid-option. A finished
+      // reply that never closed the block takes the rest of the message as
+      // options — a choices block ends a reply, and the tag left on screen
+      // as prose is the worse failure.
+      if (!closed && streaming) raw.pop();
+      const items = raw.map((r) => choiceItem(r, true)).filter((x): x is { label: string; send: string } => !!x);
+      touched = true;
+      flush(false);
+      if (items.length) blocks.push({ kind: "choices", ruleId: block.rule.id, items: items.map((x) => x.label), sends: items.map((x) => x.send) });
+      if (!closed) { buffer = []; break; }
+      i = end;
+      if (after.trim()) buffer.push(after);
+      continue;
     }
     if (hit === "hold") break;
     // A bare marker with nothing after it (`※` alone) is dropped, not drawn.
@@ -431,16 +519,77 @@ export function layoutMessage(content: string, rules: UiMessageRule[] | undefine
     if (hit.rule.show === "choices" && last?.kind === "choices" && last.ruleId === hit.rule.id && buffer.every((l) => !l.trim())) {
       buffer = [];
       last.items.push(hit.text);
+      last.sends.push(hit.send ?? hit.text);
       continue;
     }
     flush(false);
     if (hit.rule.show === "banner") blocks.push({ kind: "banner", ruleId: hit.rule.id, text: hit.text });
-    else if (hit.rule.show === "choices") blocks.push({ kind: "choices", ruleId: hit.rule.id, items: [hit.text] });
+    else if (hit.rule.show === "choices") blocks.push({ kind: "choices", ruleId: hit.rule.id, items: [hit.text], sends: [hit.send ?? hit.text] });
     else blocks.push({ kind: "speaker", ruleId: hit.rule.id, name: hit.name ?? "", parts: inline(hit.text, isTail) });
   }
   flush(true);
 
   return { card: carded.card, blocks, touched };
+}
+
+/**
+ * The message without the text its choices rules draw as buttons: a whole
+ * `<choices>` block, or each line a choice rule claims. This is what copying a
+ * reply takes, so the options a player taps never ride along as story text.
+ * Lines are read exactly as `layoutMessage` reads them, rule order included,
+ * so a line is left out only where the transcript drew a button (or dropped a
+ * bare choice marker). Without a choices rule the content comes back as is.
+ */
+export function stripChoiceText(content: string, rules: UiMessageRule[] | undefined, role: LayoutOptions["role"] = "assistant"): string {
+  const original = String(content ?? "");
+  const lineRules = activeRules(rules, role).filter((r) => LINE_SHOWS.has(r.show));
+  if (!lineRules.some((r) => r.show === "choices")) return original;
+  const lines = original.replace(/\r\n?/g, "\n").split("\n");
+  const kept: string[] = [];
+  let cut = false;
+  // Right after a removed piece, the blank lines that framed it would leave a
+  // double gap (or a leading one) in the copy; they go with it.
+  let justCut = false;
+  const keep = (line: string) => {
+    if (justCut && !line.trim() && (kept.length === 0 || !kept[kept.length - 1]!.trim())) return;
+    if (line.trim()) justCut = false;
+    kept.push(line);
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    let blockRule: UiMessageRule | null = null;
+    let hitRule: UiMessageRule | null = null;
+    for (const rule of lineRules) {
+      if (choiceBlockStart(rule, line) !== null) { blockRule = rule; break; }
+      if (lineHit(rule, line, false)) { hitRule = rule; break; }
+    }
+    if (blockRule) {
+      cut = true;
+      justCut = true;
+      const close = (blockRule.match as Extract<UiMessageMatch, { kind: "wrap" }>).close;
+      let end = -1;
+      let after = "";
+      for (let j = i + 1; j < lines.length; j++) {
+        const at = lines[j]!.indexOf(close);
+        if (at !== -1) { end = j; after = lines[j]!.slice(at + close.length); break; }
+      }
+      // An unclosed block took the rest of the reply as options.
+      if (end === -1) break;
+      i = end;
+      if (after.trim()) keep(after);
+      continue;
+    }
+    if (hitRule?.show === "choices") {
+      cut = true;
+      justCut = true;
+      continue;
+    }
+    keep(line);
+  }
+  if (!cut) return original;
+  while (kept.length && !kept[kept.length - 1]!.trim()) kept.pop();
+  return kept.join("\n");
 }
 
 // ── Paint ──────────────────────────────────────────────────────────────────
@@ -530,27 +679,95 @@ type MessagePart = Extract<UiElement, { type: "chat" | "messages" }>;
 
 const isMessagePart = (el: UiElement | undefined): el is MessagePart => el?.type === "chat" || el?.type === "messages";
 
+/** Whether a design draws messages any differently from the stock chat. */
+export function isMessageDesign(design: UiChatDesign | undefined | null): boolean {
+  if (!design || typeof design !== "object") return false;
+  const style = design.messageStyle;
+  const styled = !!style && typeof style === "object"
+    && Object.keys(style).some((k) => k !== "preset" && (style as Record<string, unknown>)[k] !== undefined);
+  return styled || (Array.isArray(design.rules) && design.rules.length > 0);
+}
+
 /** Whether a messages/chat part draws its messages any differently. */
 export function hasMessageDesign(el: UiElement): boolean {
-  if (!isMessagePart(el)) return false;
-  const style = el.messageStyle;
-  const styled = !!style && Object.keys(style).some((k) => k !== "preset" && (style as Record<string, unknown>)[k] !== undefined);
-  return styled || (Array.isArray(el.rules) && el.rules.length > 0);
+  return isMessagePart(el) && isMessageDesign(el);
+}
+
+/** The part types that ARE the chat: `chat` mounts `<Chat/>`, `messages` and
+ *  `composer` its two halves. */
+const CHAT_PART_TYPES: ReadonlySet<string> = new Set(["chat", "messages", "composer"]);
+
+/**
+ * Whether the document places a chat part on any page. `surface: "chat"`
+ * means "the platform chat underneath, because there is no other" — a doc
+ * that places one itself has outgrown it, and keeping the stock layer drew
+ * two chats stacked (2026-10-15, "The Potter Project": the Studio agent
+ * added a chat part to a surface-chat doc and both rendered).
+ *
+ * Built-in parts only. A custom part that mounts `<Chat>` in its own code
+ * was written that way on purpose, over the stock chat, and compiles as it
+ * always has.
+ */
+export function uiDocDrawsChat(doc: Pick<UiDoc, "pages">): boolean {
+  return (doc.pages ?? []).some((page) => (page?.elements ?? []).some((el) => !!el && CHAT_PART_TYPES.has(el.type)));
+}
+
+/**
+ * The design of the platform chat underneath, when that chat is the one on
+ * screen: `surface: "chat"`, no preserved frontend, no chat part of its own.
+ * Anywhere else `doc.chat` draws nothing, so it must not teach the AI either.
+ */
+export function stockChatDesign(doc: Pick<UiDoc, "pages" | "surface" | "base" | "chat"> | undefined): UiChatDesign | null {
+  if (!doc || doc.surface !== "chat" || doc.base || uiDocDrawsChat(doc)) return null;
+  return isMessageDesign(doc.chat) ? doc.chat! : null;
+}
+
+/**
+ * A document that has just placed its own chat stops drawing the platform one,
+ * and the design the creator gave that chat would be left on nothing. It moves
+ * to the first transcript part that has no design of its own, so the buttons
+ * and the look carry over to the chat that replaced it. Returns the same doc
+ * when there is nothing to move.
+ */
+export function adoptStockChatDesign(doc: UiDoc): UiDoc {
+  if (!doc.chat || !uiDocDrawsChat(doc)) return doc;
+  const { chat, ...rest } = doc;
+  if (!isMessageDesign(chat)) return rest as UiDoc;
+  let moved = false;
+  const pages = doc.pages.map((page) => ({
+    ...page,
+    elements: page.elements.map((el) => {
+      if (moved || !isMessagePart(el) || hasMessageDesign(el)) return el;
+      moved = true;
+      return {
+        ...el,
+        ...(isMessageDesign({ messageStyle: chat.messageStyle }) ? { messageStyle: chat.messageStyle } : {}),
+        ...(Array.isArray(chat.rules) && chat.rules.length ? { rules: chat.rules } : {}),
+      };
+    }),
+  }));
+  // When every transcript already has a design of its own, theirs stays.
+  return { ...rest, pages } as UiDoc;
 }
 
 /** Every rule on the card, first occurrence of an id winning — a card with a
- *  transcript on two pages usually shares one set. */
+ *  transcript on two pages usually shares one set. The platform chat's own
+ *  rules count while it is the chat on screen. */
 export function docMessageRules(doc: UiDoc | undefined): UiMessageRule[] {
   const out: UiMessageRule[] = [];
   const seen = new Set<string>();
+  const take = (rules: UiMessageRule[] | undefined) => {
+    if (!Array.isArray(rules)) return;
+    for (const rule of rules) {
+      if (!rule || typeof rule.id !== "string" || seen.has(rule.id)) continue;
+      seen.add(rule.id);
+      out.push(rule);
+    }
+  };
+  take(stockChatDesign(doc)?.rules);
   for (const page of doc?.pages ?? []) {
     for (const el of page?.elements ?? []) {
-      if (!isMessagePart(el) || !Array.isArray(el.rules)) continue;
-      for (const rule of el.rules) {
-        if (!rule || typeof rule.id !== "string" || seen.has(rule.id)) continue;
-        seen.add(rule.id);
-        out.push(rule);
-      }
+      if (isMessagePart(el)) take(el.rules);
     }
   }
   return out;
@@ -580,6 +797,9 @@ function howToWrite(m: UiMessageMatch, lang: Lang): string {
   }
 }
 
+/** A choices rule taught as one wrapped block of `title|text` lines. */
+const isChoiceBlock = (rule: UiMessageRule) => rule.show === "choices" && rule.match.kind === "wrap" && rule.options?.block === true;
+
 /** The sentence a rule teaches when the creator has not written their own. */
 export function defaultAiHint(rule: UiMessageRule, lang?: string): string {
   const l = langOf(lang);
@@ -591,6 +811,12 @@ export function defaultAiHint(rule: UiMessageRule, lang?: string): string {
     case "banner":
       return zh ? `场景或时间推进时，${rule.match.kind === "wrap" ? `单独一行，${how}` : how}。` : `When the scene or time moves on, ${rule.match.kind === "wrap" ? `on its own line, ${how}` : how}.`;
     case "choices":
+      if (isChoiceBlock(rule) && rule.match.kind === "wrap") {
+        const { open, close } = rule.match;
+        return zh
+          ? `每次回复的结尾给玩家 2–4 个可选的行动：先单独一行写 ${open}，每个选项占一行，写成「短标题|玩家点下后发出的完整行动和台词（第一人称）」，最后单独一行写 ${close}。`
+          : `End each reply with 2–4 actions the player could take: a line with just ${open}, then one option per line written as "short title|the full action and words the player sends, in first person", then a line with just ${close}.`;
+      }
       return zh ? `每次回复的结尾给玩家 2–4 个可选的行动，每个${rule.match.kind === "line-prefix" ? `单独一行，以「${rule.match.prefix}」开头` : how}。` : `End each reply with 2–4 actions the player could take, each ${rule.match.kind === "line-prefix" ? `on its own line starting with "${rule.match.prefix}"` : how}.`;
     case "speaker":
       return rule.match.kind === "regex"
@@ -614,6 +840,12 @@ export function ruleExample(rule: UiMessageRule, lang?: string): string | null {
     case "reveal": return wrapOr(zh ? "其实……有一点开心。" : "Actually… that made me a little happy.");
     case "banner": return wrapOr(zh ? "第1天·傍晚" : "Day 1 · Dusk");
     case "choices": {
+      if (isChoiceBlock(rule) && m.kind === "wrap") {
+        const items = zh
+          ? ["🛡️ 挡在她身前|我一步跨到她身前，压低声音说：「别怕，有我在。」", "💬 先问清楚|我按住她的肩膀：「先告诉我，到底发生了什么？」"]
+          : ["🛡️ Shield her|I step in front of her and say quietly, \"Stay behind me.\"", "💬 Ask first|I put a hand on her shoulder. \"Tell me what happened.\""];
+        return [m.open, ...items, m.close].join("\n");
+      }
       if (m.kind !== "wrap" && m.kind !== "line-prefix") return null;
       const items = zh ? ["跟上去", "先回家"] : ["Follow her", "Head home"];
       return items.map((i) => wrapOr(i)).join("\n");
@@ -638,7 +870,12 @@ export function messageRulesPrompt(rules: UiMessageRule[], lang?: string): strin
     const hint = (typeof rule.aiHint === "string" && rule.aiHint.trim()) ? rule.aiHint.trim() : defaultAiHint(rule, lang);
     const example = ruleExample(rule, lang);
     const name = rule.name?.trim();
-    const exampleText = example ? (zh ? ` 例：${example.replace(/\n/g, " ／ ")}` : ` Example: ${example.replace(/\n/g, " / ")}`) : "";
+    // A block is only a block on its own lines; flattened onto one line with
+    // separators it would teach the AI the wrong shape.
+    const asBlock = isChoiceBlock(rule);
+    const exampleText = example
+      ? `${zh ? " 例：" : " Example:"}${asBlock ? "\n" : zh ? "" : " "}${asBlock ? example : example.replace(/\n/g, zh ? " ／ " : " / ")}`
+      : "";
     lines.push(`- ${name ? `${name}${zh ? "：" : ": "}` : ""}${hint}${exampleText}`);
   }
   if (lines.length === 0) return null;
@@ -712,6 +949,14 @@ export const MESSAGE_RULE_PRESETS: Record<string, Omit<UiMessageRule, "id" | "na
   "choice-buttons": {
     match: { kind: "line-prefix", prefix: "※" },
     show: "choices",
+  },
+  // The shape creators (and the Studio assistant) most often ask the AI for:
+  // the options as one <choices> block, a short title and the full line it
+  // sends on each row.
+  "choices-block": {
+    match: { kind: "wrap", open: "<choices>", close: "</choices>" },
+    show: "choices",
+    options: { block: true },
   },
   "speaker-label": {
     match: { kind: "regex", pattern: "^(?:【([^】]{1,16})】|([^\\s：:，。！？「」“”\"]{1,10})[：:])\\s*(.+)$" },

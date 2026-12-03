@@ -25,7 +25,8 @@ The assistant writes the submit and read code and draws the board to match the c
 In interface code (**Panels → Interface code**), get `api` from `useYumina()`:
 
 - `api.leaderboard.submit(board, score, { details?, order? })`: submit when a run ends. Each player keeps only their best per board; it returns `{ ok, best, rank, total, improved }`.
-- `api.leaderboard.get(board, { range?, limit? })`: read the board. `range` is `"top"`, `"around"` (the places around you) or `"friends"` (you and your friends). Each row is `{ rank, name, image, score, details, me }`; the row with `me: true` is the player. `board.me` is the player's own place even when it is not on this page.
+- `api.leaderboard.get(board, { range?, limit? })`: read the board. `range` is `"top"`, `"around"` (the places around you) or `"friends"` (you and your friends). Each row is `{ rank, playerId, name, image, score, details, me }`; the row with `me: true` is the player. `playerId` is one player's stable id on this card (the same on all its boards, never their account), so two players with the same name stay apart. It is also that player's seat id at the card's rules tables, so a lobby can match a row to a seat. `board.me` is the player's own place even when it is not on this page.
+- `api.leaderboard.remove(board, playerId)` and `api.leaderboard.reset(board)`: for the card's creator and editors only (`board.canModerate` is true for them). Remove one row, say a cheated score, or empty a board.
 
 ```tsx
 const BOARD = "High score";
@@ -77,7 +78,7 @@ export default function Game() {
 
 - Every language version of a card shares the same boards.
 - A player can submit 30 times a minute; board names are 1 to 40 characters; scores stay within ±1e15.
-- Only published cards have live boards; the author can also test on their own unpublished card.
+- Only published cards have live boards. Before publishing, the card's boards are test boards for its creator, editors and testers, kept apart from the published ones.
 - Scores are computed by the card in the player's browser, so don't hand out rewards or prizes by rank.
 - The Studio preview shows a sample board so you can check the layout; the real board appears when you play.
 

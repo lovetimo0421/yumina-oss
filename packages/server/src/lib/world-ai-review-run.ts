@@ -25,6 +25,7 @@ import { collectInnerImages, coverKey, explicitWordInCard } from "./world-ai-rev
 import { cardFullText, keywordPassages, minorWordInCard } from "./world-ai-review-core.js";
 import { coversSideBySide } from "./world-ai-review-image.js";
 import {
+  asRestoredBaseline,
   chooseReviewScope, nothingToRead, summarizeChanges, updateReviewInput,
   type ChangeSummary, type ReviewSide, type UpdateChanges,
 } from "./world-ai-review-diff.js";
@@ -155,10 +156,34 @@ async function loadPrecedent(groupKey: string, editions: Edition[]): Promise<Rev
  * (world-ai-review-diff.ts), on the whole card.
  */
 async function reviewEdition(e: Edition, editions: number, precedent: ReviewPrecedent = {}): Promise<WorldAiReview> {
-  const scope = chooseReviewScope(e.live, e, e.approved);
+  // A version restored from history and sent back unchanged: its content was live before
+  // (11/22 Addanc rolled DxD back after overwriting it, and the whole card went to a person).
+  // Only what differs from today's listing (name, text, tags, pictures) is read.
+  const restored = e.live && await wasLiveBefore(e) ? asRestoredBaseline(e.live, e) : null;
+  const scope = chooseReviewScope(restored ?? e.live, e, e.approved || restored !== null);
   return scope.mode === "changes"
     ? reviewChanges(e, e.live!, scope.changes, editions, precedent)
     : reviewWholeCard(e, editions, precedent);
+}
+
+/** True when this exact content, cover and rating was live on this card since its last
+ *  first-publish or rejection: the same rule as switching to an old version directly
+ *  (makeVersionLive), so content removed by moderation never comes back this way. */
+async function wasLiveBefore(e: Edition): Promise<boolean> {
+  if (!e.schema || typeof e.schema !== "object") return false;
+  try {
+    const rows = await db.execute(sql`
+      SELECT 1 FROM world_versions v JOIN worlds w ON w.id = v.world_id
+      WHERE v.world_id = ${e.id} AND v.source = 'live' AND v.age_rating IS NOT NULL
+        AND (w.reviewed_at IS NULL OR coalesce(v.published_at, v.created_at) >= w.reviewed_at)
+        AND (v.schema - 'name') = (${JSON.stringify(e.schema)}::jsonb - 'name')
+        AND v.thumbnail_url IS NOT DISTINCT FROM ${e.thumbnailUrl}
+        AND v.age_rating = ${e.ageRating}
+      LIMIT 1`);
+    return rows.rows.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** The portrait cover, with the desktop (16:9) cover beside it when there is one. */
@@ -416,6 +441,35 @@ export function queueWorldAiReview(groupKey: string, pingAdmins: () => Promise<v
   });
 }
 
+/**
+ * A card that joins (or leaves) a language group after it was submitted keeps its
+ * submission under the old group key, and the queue (keyed by the card's group now)
+ * never shows it: on 2026-11-23, 34 such rows, two of them new cards waiting since
+ * October. Move what still waits to the card's group; a first-publish row whose card
+ * went live anyway (approved under its new group) is closed as approved.
+ */
+export async function healReviewGroupKeys(): Promise<{ closed: number; moved: number }> {
+  const closed = await db.execute(sql`
+    UPDATE world_review_submissions s SET decision = 'approved', decided_at = now()
+    FROM worlds w
+    WHERE w.id = s.world_id AND s.decision = 'pending' AND s.submission_type = 'initial'
+      AND s.group_key <> coalesce(w.language_group_id, w.id)
+      AND w.status = 'published' AND w.is_published AND w.review_status = 'approved'`);
+  const moved = await db.execute(sql`
+    UPDATE world_review_submissions s SET group_key = coalesce(w.language_group_id, w.id)
+    FROM worlds w
+    WHERE w.id = s.world_id AND s.decision = 'pending'
+      AND s.group_key <> coalesce(w.language_group_id, w.id)`);
+  await db.execute(sql`
+    UPDATE world_pending_edits p SET group_key = coalesce(w.language_group_id, w.id)
+    FROM worlds w
+    WHERE w.id = p.world_id AND p.status = 'pending'
+      AND p.group_key <> coalesce(w.language_group_id, w.id)`);
+  const n = (r: unknown) => Number((r as { rowCount?: number | null }).rowCount ?? 0);
+  if (n(closed) || n(moved)) console.log(`[world-ai-review] review rows re-keyed to their card's group: closed=${n(closed)} moved=${n(moved)}`);
+  return { closed: n(closed), moved: n(moved) };
+}
+
 /** Groups never checked (a restart mid-check, or waiting since before the AI). */
 export async function sweepWorldAiReviews(limit = 10): Promise<number> {
   if (!worldAiReviewEnabled()) return 0;
@@ -442,6 +496,8 @@ export function startWorldAiReviewSweep(): void {
   if (sweepTimer) return;
   const run = () => {
     void runExclusive("world-ai-review-sweep", 9 * 60, async () => {
+      await healReviewGroupKeys().catch((error) =>
+        console.error("[world-ai-review] group-key heal failed:", error instanceof Error ? error.message : error));
       await sweepWorldAiReviews();
       const { sweepBundleAiReviews } = await import("./bundle-ai-review.js");
       await sweepBundleAiReviews();

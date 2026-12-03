@@ -4,6 +4,7 @@ import { useBrowseEngagement } from "@/hooks/use-browse-engagement";
 import { useLocation } from "@tanstack/react-router";
 import { UserMuteMonitor } from "@/components/user-mute-monitor";
 import { Sidebar } from "./sidebar";
+import { ShellBackdrop } from "./shell-backdrop";
 import { TopBar } from "./top-bar";
 import { Toaster } from "@/components/ui/sonner";
 import { useUserProfileStore } from "@/stores/user-profile";
@@ -67,6 +68,7 @@ import { captureHubEvent, identifyAnalyticsUser, resetAnalyticsUser, maybeTrackS
 import { useConfigStore } from "@/stores/config";
 import { BlockedDialogHost } from "@/lib/blocked-feedback";
 import { BatFlyby } from "@/components/halloween-decor";
+import { LeafFall } from "@/components/thanksgiving-decor";
 import { getDesktopSidebarOffset } from "@/lib/desktop-sidebar-layout";
 
 interface AppShellProps {
@@ -234,7 +236,9 @@ export function AppShell({ children }: AppShellProps) {
   const isLibrary = location.pathname.startsWith("/app/library") || isCreatePagePicker;
   const isCommunity = location.pathname.startsWith("/app/community");
   const isMessages = location.pathname.startsWith("/app/messages");
-  const isImmersiveBg = isHubOrProfile || isLibrary || isCommunity || isMessages;
+  // 游戏模组 and 开发者 sit on Discover's wallpaper like the other browsing pages.
+  const isGames = location.pathname.startsWith("/app/mods") || location.pathname.startsWith("/app/developer");
+  const isImmersiveBg = isHubOrProfile || isLibrary || isCommunity || isMessages || isGames;
   const isQuestsPage = location.pathname.replace(/\/$/, "") === "/app/quests";
   const isEditorBg = isEditorPage;
   const wallpaperPage: WallpaperPage = isMessages
@@ -272,6 +276,12 @@ export function AppShell({ children }: AppShellProps) {
     }
   );
   const bgImageSrc = getWallpaperSrc(activeWallpaperPreset);
+  // A page that asks for the whole-app painting (stores/shell-backdrop.ts) gets the person's own wallpaper: the
+  // one they chose for Discover (the old single choice before that), else the default picture.
+  const backdropSrc = useUserProfileStore((s) => {
+    const prefs = s.profile?.preferences ?? {};
+    return getWallpaperSrc(normalizeWallpaperChoice(prefs.discoverWallpaper, normalizeWallpaperChoice(prefs.immersiveWallpaper, "starry-night")));
+  });
   const wallpaperOpacityScale = useUserProfileStore((s) =>
     getWallpaperOpacityScale(s.profile?.preferences?.wallpaperOpacity)
   );
@@ -457,6 +467,8 @@ export function AppShell({ children }: AppShellProps) {
   } as CSSProperties;
   const cloudyGlassScale = cloudyGlassStrength / 100;
   const appShellRootStyle = {
+    // The phone menu is a sheet of glass over the same painting the page stands in (globals.css, .mobile-nav-drawer).
+    "--menu-painting": `url(${JSON.stringify(isImmersiveBg ? bgImageSrc : backdropSrc)})`,
     "--cloudy-surface-alpha": `${(0.4 + cloudyGlassScale * 0.18).toFixed(3)}`,
     "--cloudy-surface-soft-alpha": `${(0.34 + cloudyGlassScale * 0.16).toFixed(3)}`,
     "--cloudy-surface-strong-alpha": `${(0.46 + cloudyGlassScale * 0.2).toFixed(3)}`,
@@ -538,6 +550,7 @@ export function AppShell({ children }: AppShellProps) {
       )}
       {!isQuestsPage && !isAdminPage && !isImmersiveBg && !isEditorBg && atmosphereClass !== "atmosphere-none" && (
         <div
+          data-atmosphere-glow
           className="pointer-events-none absolute inset-0 z-0 overflow-hidden transition-opacity duration-500 ease-in-out"
           style={{
             opacity: atmosphereClass === "atmosphere-vibrant" ? 1 : atmosphereClass === "atmosphere-subtle" ? 0.25 : 0,
@@ -548,6 +561,8 @@ export function AppShell({ children }: AppShellProps) {
           <div className="absolute left-[30%] -top-[30%] h-[700px] w-[800px] rounded-full bg-[#947AE4]/[0.10] blur-[140px]" />
         </div>
       )}
+
+      <ShellBackdrop src={backdropSrc} />
 
       {!hideSidebar && <Sidebar />}
 
@@ -570,6 +585,7 @@ export function AppShell({ children }: AppShellProps) {
       <InviteSheetHost />
       <HostedShellOverlays />
       <BatFlyby />
+      <LeafFall />
       <Suspense fallback={null}><PlazaPlayerBar /></Suspense>
       <Toaster />
       <BlockedDialogHost />

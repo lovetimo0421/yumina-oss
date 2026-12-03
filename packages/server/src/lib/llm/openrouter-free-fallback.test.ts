@@ -5,6 +5,7 @@ import {
   getOfficialProviderFallbackModels,
   FREE_ROUTER_MODEL,
   FREE_ROUTER_FALLBACK_MODEL,
+  FREE_ROUTER_LAST_RESORT_MODEL,
 } from "./fallback-models.js";
 import type { StreamChunk } from "./types.js";
 
@@ -98,7 +99,7 @@ test("an exhausted free pool re-runs the turn on the paid fallback", async () =>
     const chunks = await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream(freeParams()));
     const [first, second] = mock.models();
     assert.equal(first, FREE_ROUTER_MODEL);
-    assert.equal(second, "qwen/qwen3-30b-a3b-instruct-2507", "should descend to the primary fallback");
+    assert.equal(second, FREE_ROUTER_FALLBACK_MODEL, "should descend to the primary fallback");
 
     const text = chunks.filter((c) => c.type === "text").map((c) => c.content).join("");
     assert.equal(text, "the story continues");
@@ -107,7 +108,7 @@ test("an exhausted free pool re-runs the turn on the paid fallback", async () =>
     // actually served the turn.
     assert.equal(
       chunks.find((c) => c.model)?.model,
-      "qwen/qwen3-30b-a3b-instruct-2507",
+      FREE_ROUTER_FALLBACK_MODEL,
     );
   } finally {
     mock.restore();
@@ -126,8 +127,8 @@ test("a throttled primary keeps descending to the last rung", async () => {
     const chunks = await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream(freeParams()));
     assert.deepEqual(mock.models(), [
       FREE_ROUTER_MODEL,
-      "qwen/qwen3-30b-a3b-instruct-2507",
-      "qwen/qwen3-235b-a22b-2507",
+      FREE_ROUTER_FALLBACK_MODEL,
+      FREE_ROUTER_LAST_RESORT_MODEL,
     ]);
     const text = chunks.filter((c) => c.type === "text").map((c) => c.content).join("");
     assert.equal(text, "still playing");
@@ -157,8 +158,8 @@ test("a rung whose model id was retired upstream is stepped over, not fatal", as
     const chunks = await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream(freeParams()));
     assert.deepEqual(mock.models(), [
       FREE_ROUTER_MODEL,
-      "qwen/qwen3-30b-a3b-instruct-2507",
-      "qwen/qwen3-235b-a22b-2507",
+      FREE_ROUTER_FALLBACK_MODEL,
+      FREE_ROUTER_LAST_RESORT_MODEL,
     ]);
     const text = chunks.filter((c) => c.type === "text").map((c) => c.content).join("");
     assert.equal(text, "the story continues");

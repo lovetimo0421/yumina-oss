@@ -126,7 +126,7 @@ export function clampMaxContextToModel(
   // rejects a prompt with no user turn. Reserve what a local reply actually uses.
   const isLocal = modelId.startsWith("local/") || modelId.startsWith("ollama/");
   const outputReserve = isLocal
-    ? clampLocalMaxTokens(effectiveMaxTokens(maxTokens, reasoningEffort, modelId))
+    ? clampLocalMaxTokens(effectiveMaxTokens(maxTokens, reasoningEffort, modelId), reasoningEffort)
     : effectiveMaxTokens(maxTokens, reasoningEffort, modelId);
   // 256, not 4096: an 8K-window model reserving 4K has 3,481 left after the
   // 0.85 discount, and a 4,096 floor would hand back more than the window holds.

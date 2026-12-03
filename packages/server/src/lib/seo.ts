@@ -16,6 +16,7 @@ import {
   loadTagCatalog,
   loadTagPage,
   loadThreadPage,
+  loadThreadTranslations,
   loadWorldExtras,
   parsePageParam,
   TAG_SITEMAP_MIN_WORLDS,
@@ -57,6 +58,7 @@ import {
   type WorldVariant,
 } from "./world-address.js";
 import { worlds, user, bundles } from "../db/schema.js";
+import { Converter } from "opencc-js";
 
 const SITE_URL = PUBLIC_ORIGIN;
 
@@ -458,7 +460,7 @@ export function threadPageUrl(threadId: string, page = 1): string {
  * Each page of a long thread is its own canonical address with "Page N" in
  * the title; a reply has no address of its own.
  */
-export function buildThreadMeta(page: ThreadPage, path: string, now: Date = new Date()): PageMeta {
+export function buildThreadMeta(page: ThreadPage, path: string, now: Date = new Date(), view?: ThreadView): PageMeta {
   const { thread, replies } = page;
   if (!isPublicThread(thread)) return hiddenMeta(path);
 
@@ -471,14 +473,19 @@ export function buildThreadMeta(page: ThreadPage, path: string, now: Date = new 
   const body = stripLeadingTitle(thread.content, thread.title);
   const text = cleanMarkdown(body);
   const lang = pageLang(thread.lang);
+  // A link shared with ?lang= previews in the language the sharer was
+  // reading. The address, the structured data and everything search engines
+  // file stay the original's.
+  const shownTitle = view?.title ?? thread.title;
+  const shownBody = view ? stripLeadingTitle(view.content, view.title) : body;
   const base: PageMeta = {
-    title: `${thread.title}${page.page > 1 ? ` - Page ${page.page}` : ""} - ${thread.forumName} - Yumina Community`,
+    title: `${shownTitle}${page.page > 1 ? ` - Page ${page.page}` : ""} - ${thread.forumName} - Yumina Community`,
     // The opening of the first post, cut near 200 characters at a word boundary.
-    description: summarizeText(body, { max: 200, min: 120 }) || thread.title,
+    description: summarizeText(shownBody, { max: 200, min: 120 }) || shownTitle,
     url,
     image,
-    imageAlt: image ? thread.title : undefined,
-    lang,
+    imageAlt: image ? shownTitle : undefined,
+    lang: view ? view.lang : lang,
   };
   if (!threadIndexable(thread, now)) return { ...base, noindex: true, follow: true };
 
@@ -527,6 +534,89 @@ export function buildThreadMeta(page: ThreadPage, path: string, now: Date = new 
     ],
   };
   return { ...base, jsonLd: { "@context": "https://schema.org", "@graph": [posting, breadcrumb] } };
+}
+
+/** The languages community posts are machine-translated into (translate.ts SUPPORTED_LANGS). */
+const TRANSLATED_LANGS: readonly string[] = ["zh", "en", "es", "ja", "ko", "id", "ru"];
+/** Readers of these see the English translation while theirs is missing, as in the app (translation-pick.ts). */
+const FALLS_BACK_TO_ENGLISH: ReadonlySet<string> = new Set(["ko", "id", "ru"]);
+
+/**
+ * What a shared link's `?lang=` asks for, in the translation cache's terms:
+ * Traditional Chinese reads the Simplified (zh) text converted, as the app
+ * does. Null when there is none or the site does not translate into it.
+ */
+export function sharedLinkLang(requested: string | null | undefined): { lang: string; traditional: boolean } | null {
+  const tag = (requested ?? "").trim().toLowerCase();
+  if (!tag) return null;
+  if (tag.startsWith("zh")) return { lang: "zh", traditional: /^zh-(hant|tw|hk|mo)/.test(tag) };
+  const base = tag.split("-")[0]!;
+  return TRANSLATED_LANGS.includes(base) ? { lang: base, traditional: false } : null;
+}
+
+/** A thread's title and body in the language a shared link asks for. */
+export interface ThreadView {
+  title: string;
+  content: string;
+  lang: string;
+}
+
+/** The translation rows `sharedThreadView` may read for a request. */
+export function sharedThreadLangs(requested: string | null | undefined, sourceLang: string | null | undefined): string[] {
+  const want = sharedLinkLang(requested);
+  if (!want || want.lang === sharedLinkLang(sourceLang)?.lang) return [];
+  return FALLS_BACK_TO_ENGLISH.has(want.lang) ? [want.lang, "en"] : [want.lang];
+}
+
+/**
+ * The thread as a reader of `requested` sees it in the app: the original
+ * when it is already in that language, otherwise the cached translation
+ * (Korean, Indonesian and Russian fall back to English, as in the app),
+ * in Traditional script for a Traditional Chinese reader. Undefined when the
+ * preview should stay the original exactly as written.
+ */
+export function sharedThreadView(
+  thread: { title: string; content: string; lang: string | null },
+  requested: string | null | undefined,
+  translations: ReadonlyMap<string, { title: string | null; content: string }>,
+  toTraditional: (text: string) => string = traditionalize,
+): ThreadView | undefined {
+  const want = sharedLinkLang(requested);
+  if (!want) return undefined;
+  const source = sharedLinkLang(thread.lang)?.lang;
+  const script = (view: ThreadView): ThreadView => (want.traditional && view.lang === "zh"
+    ? { title: toTraditional(view.title), content: toTraditional(view.content), lang: "zh-Hant" }
+    : view);
+  if (want.lang === source) return want.traditional ? script({ title: thread.title, content: thread.content, lang: "zh" }) : undefined;
+  const pick = (lang: string): ThreadView | undefined => {
+    if (lang === source) return { title: thread.title, content: thread.content, lang };
+    const row = translations.get(lang);
+    // An empty translation of a non-empty post is a failed one, not a translation.
+    if (!row || (!row.content && thread.content)) return undefined;
+    return { title: row.title?.trim() || thread.title, content: row.content, lang };
+  };
+  const view = pick(want.lang) ?? (FALLS_BACK_TO_ENGLISH.has(want.lang) ? pick("en") : undefined);
+  if (!view || view.lang === source) return undefined;
+  return script(view);
+}
+
+let toTraditionalScript: ((text: string) => string) | null = null;
+/** Simplified to Traditional (Taiwan characters, no vocabulary swaps), the app's own conversion. Built on first use. */
+function traditionalize(text: string): string {
+  toTraditionalScript ??= Converter({ from: "cn", to: "tw" });
+  return toTraditionalScript(text);
+}
+
+/** A thread's preview text for a shared link's ?lang=, or undefined for the original. Never fails the page. */
+async function loadSharedThreadView(thread: ThreadPage["thread"], requested: string | null | undefined): Promise<ThreadView | undefined> {
+  if (!requested || !isPublicThread(thread)) return undefined;
+  try {
+    const langs = sharedThreadLangs(requested, thread.lang);
+    const translations = langs.length ? await loadThreadTranslations(thread.id, langs) : new Map<string, { title: string | null; content: string }>();
+    return sharedThreadView(thread, requested, translations);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A forum board: its name and its own description. */
@@ -666,6 +756,11 @@ export interface PageQuery {
   page?: string | null;
   /** The request carries a search term (`?search=` or `?q=`). */
   search?: boolean;
+  /**
+   * `?lang=`: the language the person who shared the link was reading. A
+   * thread's link preview follows it; the canonical address never carries it.
+   */
+  lang?: string | null;
 }
 
 /**
@@ -780,7 +875,7 @@ async function resolveMeta(rawPath: string, query: PageQuery): Promise<PageMeta>
     const threadMatch = path.match(/^\/app\/community\/thread\/([^/]+)$/);
     if (threadMatch) {
       const page = UUID_RE.test(threadMatch[1]!) ? await loadThreadPage(threadMatch[1]!, parsePageParam(query.page)) : null;
-      return page ? buildThreadMeta(page, path) : hiddenMeta(path, 404);
+      return page ? buildThreadMeta(page, path, new Date(), await loadSharedThreadView(page.thread, query.lang)) : hiddenMeta(path, 404);
     }
 
     // Community event: /app/community/events/:eventId(/submit). The submit
@@ -819,7 +914,7 @@ async function resolveMeta(rawPath: string, query: PageQuery): Promise<PageMeta>
 /** Put a page's real content into the otherwise empty app root. */
 export function injectContent(baseHtml: string, fragment: string | null | undefined): string {
   if (!fragment) return baseHtml;
-  return baseHtml.replace('<div id="root"></div>', `<div id="root">${fragment}</div>`);
+  return baseHtml.replace('<div id="root"></div>', () => `<div id="root">${fragment}</div>`);
 }
 
 function escapeText(str: string): string {
@@ -839,39 +934,37 @@ export function robotsValue(meta: Pick<PageMeta, "follow">): string {
   return meta.follow ? "noindex" : "noindex, nofollow";
 }
 
+/**
+ * Put `value` between the two captured halves of `pattern`'s first match.
+ * Always a function replacer: a string replacement would read "$1", "$&",
+ * "$150,000"… inside user text as backreferences (a "$150,000" prize title
+ * once cut a thread's link preview off at "<meta property=").
+ */
+function fillAttr(html: string, pattern: RegExp, value: string): string {
+  return html.replace(pattern, (_m, before: string, after: string) => `${before}${value}${after}`);
+}
+
 export function injectMeta(baseHtml: string, meta: PageMeta): string {
   let html = baseHtml;
 
   // Every page is titled with its own name; the home page is "Yumina".
-  html = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeText(meta.title)}</title>`);
+  html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeText(meta.title)}</title>`);
 
   if (meta.lang) {
-    html = html.replace(/<html lang="[^"]*"/, `<html lang="${meta.lang}"`);
+    html = html.replace(/<html lang="[^"]*"/, () => `<html lang="${escapeAttr(meta.lang!)}"`);
   }
 
-  html = html.replace(
-    /(<meta name="description" content=")[^"]*(" \/>)/,
-    `$1${escapeAttr(meta.description)}$2`,
-  );
+  html = fillAttr(html, /(<meta name="description" content=")[^"]*(" \/>)/, escapeAttr(meta.description));
 
   // A page that is not there has no canonical address: pointing one at
   // itself would tell search engines the missing address is the real one.
   html = meta.status === 404
     ? html.replace(/[ \t]*<link rel="canonical" href="[^"]*" \/>\r?\n?/, "")
-    : html.replace(/(<link rel="canonical" href=")[^"]*(" \/>)/, `$1${meta.url}$2`);
+    : fillAttr(html, /(<link rel="canonical" href=")[^"]*(" \/>)/, meta.url);
 
-  html = html.replace(
-    /(<meta property="og:title" content=")[^"]*(" \/>)/,
-    `$1${escapeAttr(meta.title)}$2`,
-  );
-  html = html.replace(
-    /(<meta property="og:description" content=")[^"]*(" \/>)/,
-    `$1${escapeAttr(meta.description)}$2`,
-  );
-  html = html.replace(
-    /(<meta property="og:url" content=")[^"]*(" \/>)/,
-    `$1${meta.url}$2`,
-  );
+  html = fillAttr(html, /(<meta property="og:title" content=")[^"]*(" \/>)/, escapeAttr(meta.title));
+  html = fillAttr(html, /(<meta property="og:description" content=")[^"]*(" \/>)/, escapeAttr(meta.description));
+  html = fillAttr(html, /(<meta property="og:url" content=")[^"]*(" \/>)/, meta.url);
 
   if (meta.image) {
     for (const [dimension, value] of [["width", meta.imageWidth], ["height", meta.imageHeight]] as const) {
@@ -882,39 +975,21 @@ export function injectMeta(baseHtml: string, meta: PageMeta): string {
         );
       }
     }
-    html = html.replace(
-      /(<meta property="og:image" content=")[^"]*(" \/>)/,
-      `$1${escapeAttr(meta.image)}$2`,
-    );
-    html = html.replace(
-      /(<meta name="twitter:image" content=")[^"]*(" \/>)/,
-      `$1${escapeAttr(meta.image)}$2`,
-    );
+    html = fillAttr(html, /(<meta property="og:image" content=")[^"]*(" \/>)/, escapeAttr(meta.image));
+    html = fillAttr(html, /(<meta name="twitter:image" content=")[^"]*(" \/>)/, escapeAttr(meta.image));
     if (meta.imageAlt) {
-      html = html.replace(
-        /(<meta property="og:image:alt" content=")[^"]*(" \/>)/,
-        `$1${escapeAttr(meta.imageAlt)}$2`,
-      );
-      html = html.replace(
-        /(<meta name="twitter:image:alt" content=")[^"]*(" \/>)/,
-        `$1${escapeAttr(meta.imageAlt)}$2`,
-      );
+      html = fillAttr(html, /(<meta property="og:image:alt" content=")[^"]*(" \/>)/, escapeAttr(meta.imageAlt));
+      html = fillAttr(html, /(<meta name="twitter:image:alt" content=")[^"]*(" \/>)/, escapeAttr(meta.imageAlt));
     }
   }
 
-  html = html.replace(
-    /(<meta name="twitter:title" content=")[^"]*(" \/>)/,
-    `$1${escapeAttr(meta.title)}$2`,
-  );
-  html = html.replace(
-    /(<meta name="twitter:description" content=")[^"]*(" \/>)/,
-    `$1${escapeAttr(meta.description)}$2`,
-  );
+  html = fillAttr(html, /(<meta name="twitter:title" content=")[^"]*(" \/>)/, escapeAttr(meta.title));
+  html = fillAttr(html, /(<meta name="twitter:description" content=")[^"]*(" \/>)/, escapeAttr(meta.description));
 
   if (meta.noindex) {
     html = html.replace(
       "</head>",
-      `    <meta name="robots" content="${robotsValue(meta)}" />\n  </head>`,
+      () => `    <meta name="robots" content="${robotsValue(meta)}" />\n  </head>`,
     );
   }
 
@@ -925,13 +1000,13 @@ export function injectMeta(baseHtml: string, meta: PageMeta): string {
     const xDefault = meta.alternates.find((a) => /^en(-|$)/i.test(a.lang)) ?? meta.alternates[0]!;
     const links = [...meta.alternates.map((a) => `    <link rel="alternate" hreflang="${escapeAttr(a.lang)}" href="${escapeAttr(a.url)}" />`),
       `    <link rel="alternate" hreflang="x-default" href="${escapeAttr(xDefault.url)}" />`].join("\n");
-    html = html.replace("</head>", `${links}\n  </head>`);
+    html = html.replace("</head>", () => `${links}\n  </head>`);
   }
 
   if (meta.jsonLd) {
     // "<" escaped so a "</script>" inside a string can never close the tag.
     const json = JSON.stringify(meta.jsonLd).replace(/</g, "\\u003c");
-    html = html.replace("</head>", `    <script type="application/ld+json">${json}</script>
+    html = html.replace("</head>", () => `    <script type="application/ld+json">${json}</script>
   </head>`);
   }
 

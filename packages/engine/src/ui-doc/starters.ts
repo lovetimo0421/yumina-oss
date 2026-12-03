@@ -179,7 +179,7 @@ function meter(
 
 function doc(input: UiStarterInput, fallback: UiThemeChoice, entryPageId: string, pages: UiPage[]): UiDoc {
   const theme = buildUiTheme(input.theme ?? fallback);
-  return { version: 1, entryPageId, pages, ...(theme ? { theme } : {}) };
+  return { version: 1, playSettings: { mode: "shared" }, entryPageId, pages, ...(theme ? { theme } : {}) };
 }
 
 const STARTED = { variableId: UI_CHAT_STARTED, operator: "eq" as const, value: true };

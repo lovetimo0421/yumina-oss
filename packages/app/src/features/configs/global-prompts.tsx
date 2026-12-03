@@ -137,7 +137,7 @@ function Field({
 }
 
 const ICON_BUTTON =
-  "inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "relative inline-flex h-9 w-9 items-center justify-center rounded-lg after:absolute after:-inset-1.5 after:content-[''] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Edit / delete on a row: revealed on hover. Touch screens drop them — a
  *  tap on the row opens the editor, which carries delete. */
@@ -227,7 +227,9 @@ export function GlobalPrompts({ embedded = false }: { embedded?: boolean }) {
   const go = (path: string) => void router.navigate({ to: path } as never);
   const goCreate = () => void router.navigate({ to: "/app/prompts/upload", search: { from: "settings" } } as never);
   const isEmpty = prompts.length === 0 && folders.length === 0;
-  const surface = embedded ? "profile-overview-glass profile-overview-glass--soft rounded-2xl" : "rounded-xl border border-border";
+  // On its own it sits inside a glass card over the page's painting. The theme's border colour is near black
+  // and read as a black line under each box there (owner, 11/30); the card's own light hairline is used here too.
+  const surface = embedded ? "profile-overview-glass profile-overview-glass--soft rounded-2xl" : "rounded-xl border border-white/[0.08]";
 
   const body = (
     <div className="space-y-4">
@@ -257,7 +259,7 @@ export function GlobalPrompts({ embedded = false }: { embedded?: boolean }) {
             <button
               type="button"
               onClick={goCreate}
-              className="ml-1.5 inline-flex h-9 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              className="relative ml-1.5 inline-flex h-9 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-3 after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
             >
               <Plus className="h-3.5 w-3.5" />
               {tu("prompts.new")}
@@ -266,11 +268,11 @@ export function GlobalPrompts({ embedded = false }: { embedded?: boolean }) {
         </header>
 
         {loading && isEmpty ? (
-          <p className="border-t border-border/60 px-5 py-7 text-center text-xs text-muted-foreground/60">{t("customPrompts.loading")}</p>
+          <p className="border-t border-white/[0.07] px-5 py-7 text-center text-xs text-muted-foreground/60">{t("customPrompts.loading")}</p>
         ) : isEmpty ? (
-          <p className="border-t border-border/60 px-5 py-8 text-center text-sm text-muted-foreground">{tu("prompts.none")}</p>
+          <p className="border-t border-white/[0.07] px-5 py-8 text-center text-sm text-muted-foreground">{tu("prompts.none")}</p>
         ) : (
-          <div className="divide-y divide-border/60 border-t border-border/60">
+          <div className="divide-y divide-white/[0.07] border-t border-white/[0.07]">
             {folders.map((folder) => (
               <FolderGroup
                 key={folder.id}
@@ -291,6 +293,7 @@ export function GlobalPrompts({ embedded = false }: { embedded?: boolean }) {
                 setEditingId={setEditingPromptId}
                 onUpdatePrompt={updatePrompt}
                 onDeletePrompt={deletePrompt}
+                folders={folders}
               />
             ))}
             {unfolderedPrompts.map((prompt) => (
@@ -302,6 +305,7 @@ export function GlobalPrompts({ embedded = false }: { embedded?: boolean }) {
                 onCancelEdit={() => setEditingPromptId(null)}
                 onUpdate={updatePrompt}
                 onDelete={deletePrompt}
+                folders={folders}
               />
             ))}
           </div>
@@ -366,7 +370,7 @@ function AutoBindSection({
         <h3 className="text-[15px] font-semibold text-foreground">{tu("bindings.title")}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">{tu("bindings.hint")}</p>
       </header>
-      <div className="divide-y divide-border/60 border-t border-border/60">
+      <div className="divide-y divide-white/[0.07] border-t border-white/[0.07]">
         {MODEL_FAMILIES.map((family) => {
           const current = prompts.find((p) => (p.autoModels ?? []).includes(family))?.id ?? "";
           return (
@@ -448,6 +452,7 @@ function FolderGroup({
   setEditingId,
   onUpdatePrompt,
   onDeletePrompt,
+  folders,
 }: {
   folder: PromptFolder;
   prompts: UserPromptItem[];
@@ -459,6 +464,7 @@ function FolderGroup({
   setEditingId: (id: string | null) => void;
   onUpdatePrompt: (id: string, data: Record<string, unknown>) => Promise<void>;
   onDeletePrompt: (id: string) => Promise<void>;
+  folders: PromptFolder[];
 }) {
   const { t } = useTranslation("profile");
   const { t: tc } = useTranslation("common");
@@ -543,6 +549,7 @@ function FolderGroup({
               onCancelEdit={() => setEditingId(null)}
               onUpdate={onUpdatePrompt}
               onDelete={onDeletePrompt}
+              folders={folders}
             />
           ))}
         </div>
@@ -553,6 +560,9 @@ function FolderGroup({
 
 // ─── Custom Prompt Row ───────────────────────────────────────────────
 
+/** The Select needs a non-empty value for "not in a folder". */
+const NO_FOLDER = "__none";
+
 function PromptRow({
   prompt,
   editing,
@@ -560,6 +570,7 @@ function PromptRow({
   onCancelEdit,
   onUpdate,
   onDelete,
+  folders,
   nested = false,
 }: {
   prompt: UserPromptItem;
@@ -568,6 +579,9 @@ function PromptRow({
   onCancelEdit: () => void;
   onUpdate: (id: string, data: Record<string, unknown>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  /** Where the prompt can be moved: a folder made with the + button starts empty,
+   *  and this is the only way to put an existing prompt into it. */
+  folders: PromptFolder[];
   /** Inside a folder: indented under the folder's chevron. */
   nested?: boolean;
 }) {
@@ -583,6 +597,11 @@ function PromptRow({
   const [editPosition, setEditPosition] = useState<number | "">(prompt.position ?? "");
   // No role stored means system: that is how the prompt builder sends it.
   const [editRole, setEditRole] = useState(prompt.apiRole ?? "system");
+  const [editFolder, setEditFolder] = useState(prompt.folderId ?? NO_FOLDER);
+  const folderOptions = [
+    { value: NO_FOLDER, label: t("customPrompts.noFolder") },
+    ...folders.map((f) => ({ value: f.id, label: f.name })),
+  ];
   const roleOptions = (["system", "user", ...(prompt.apiRole === "assistant" ? ["assistant"] as const : [])] as const)
     .map((value) => ({ value, label: t(`customPrompts.role.${value}`) }));
 
@@ -645,6 +664,17 @@ function PromptRow({
               contentClassName={FIELD_MENU_CLASS}
             />
           </Field>
+          {folders.length > 0 && (
+            <Field label={t("customPrompts.fieldFolder")}>
+              <Select
+                value={editFolder}
+                onValueChange={setEditFolder}
+                options={folderOptions}
+                triggerClassName={FIELD_TRIGGER_CLASS}
+                contentClassName={FIELD_MENU_CLASS}
+              />
+            </Field>
+          )}
         </div>
         {SECTION_KEYS[editSection] && (
           <p className="text-xs leading-relaxed text-muted-foreground">{tu(`prompts.sectionHint.${SECTION_KEYS[editSection]!}`)}</p>
@@ -661,6 +691,9 @@ function PromptRow({
               ...(editSection === "chat-history" && { depth: editDepth }),
               position: editPosition === "" ? null : editPosition,
               apiRole: editRole === "system" ? null : editRole,
+              ...((editFolder === NO_FOLDER ? null : editFolder) !== (prompt.folderId ?? null) && {
+                folderId: editFolder === NO_FOLDER ? null : editFolder,
+              }),
             });
             onCancelEdit();
           }}

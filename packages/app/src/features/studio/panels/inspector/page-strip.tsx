@@ -141,8 +141,10 @@ function ChatThumb({ wide }: { wide: boolean }) {
 }
 
 export function PageStrip({
-  doc, currentPageId, onPage, onNew, onEdit, wide = true,
+  doc, currentPageId, onPage, onNew, onEdit, wide = true, glass = false,
 }: {
+  /** Drawn on a sheet of glass (the Player interface page): no fill or edge of its own. */
+  glass?: boolean;
   doc: UiDoc | undefined;
   currentPageId: string | null;
   onPage: (pageId: string) => void;
@@ -206,12 +208,13 @@ export function PageStrip({
   };
   const shape = wide ? "aspect-[16/10]" : "aspect-[10/16]";
   const count = Math.max(1, pages.length);
+  const offset = glass ? "ring-offset-[#191a23]" : "ring-offset-background";
 
   return (
     <nav aria-label={t("studio.pageTemplates.pages")} data-testid="page-strip"
-      className="flex w-[184px] shrink-0 flex-col border-r border-border/50 bg-muted/20">
-      <header className="flex h-10 shrink-0 items-center gap-1.5 pl-3.5 pr-1.5">
-        <span className="text-[12px] font-semibold text-foreground">{t("studio.pageTemplates.pages")}</span>
+      className={cn("flex w-[184px] shrink-0 flex-col", !glass && "border-r border-border/50 bg-muted/20")}>
+      <header className={cn("flex shrink-0 items-center gap-1.5 pl-3.5 pr-1.5", glass ? "h-12" : "h-10")}>
+        <span className={cn("font-semibold", glass ? "text-[13px] text-foreground/90" : "text-[12px] text-foreground")}>{t("studio.pageTemplates.pages")}</span>
         <span className="rounded-full bg-foreground/[0.07] px-1.5 text-[10.5px] font-medium tabular-nums text-muted-foreground">{count}</span>
         <span className="flex-1" />
         <button type="button" onClick={onNew} title={t("studio.pageTemplates.strip.add")} aria-label={t("studio.pageTemplates.strip.add")}
@@ -227,7 +230,7 @@ export function PageStrip({
           <li className="flex items-start gap-1.5 py-1.5">
             <span className="w-4 shrink-0 pt-0.5 text-right text-[11px] font-semibold tabular-nums text-foreground">1</span>
             <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className={cn("relative block w-full overflow-hidden rounded-[5px] shadow-[0_1px_3px_rgba(0,0,0,0.35)] ring-2 ring-foreground/70 ring-offset-2 ring-offset-background", shape)}>
+              <span className={cn("relative block w-full overflow-hidden rounded-[5px] shadow-[0_1px_3px_rgba(0,0,0,0.35)] ring-2 ring-foreground/70 ring-offset-2", offset, shape)}>
                 <ChatThumb wide={wide} />
               </span>
               <span className="truncate text-[11px] text-foreground">{t("studio.pageTemplates.strip.chatPage")}</span>
@@ -263,7 +266,7 @@ export function PageStrip({
                   active ? "font-semibold text-foreground" : "text-muted-foreground")}>{i + 1}</span>
                 <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span className={cn(
-                    "relative block w-full overflow-hidden rounded-[5px] shadow-[0_1px_3px_rgba(0,0,0,0.35)] ring-offset-2 ring-offset-background transition-shadow",
+                    "relative block w-full overflow-hidden rounded-[5px] shadow-[0_1px_3px_rgba(0,0,0,0.35)] ring-offset-2 transition-shadow", offset,
                     shape,
                     active ? "ring-2 ring-foreground/70" : "ring-1 ring-border/60 group-hover:ring-2 group-hover:ring-foreground/25",
                   )}>

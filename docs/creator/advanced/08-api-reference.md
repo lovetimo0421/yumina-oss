@@ -158,7 +158,7 @@ Everything the default chat bar can do, exposed so your custom UI can do it too.
 
 | Method | What it does |
 |--------|--------------|
-| `editMessage(messageId, content, options?)` | Edit an existing message. Returns `Promise<boolean>`; `true` on success. `options.swipeIndex` names the swipe the edit was opened on; the save is refused (`false`) if a different swipe is active by then |
+| `editMessage(messageId, content, options?)` | Edit an existing message. Returns `Promise<boolean>`; `true` on success. `options.swipeIndex` names the swipe the edit was opened on; the save is refused (`false`) if a different swipe is active by then. Rewriting the player's last line regenerates the reply after it; `options.regenerate: false` saves the text and keeps the reply |
 | `deleteMessage(messageId)` | Delete a message. Returns `Promise<boolean>` |
 | `regenerateMessage(messageId)` | Ask the AI to regenerate the given reply (fire-and-forget) |
 | `continueLastMessage({ note }?)` | Continue generating from the last AI message (fire-and-forget). With `note`, it is a turn that carries only a Note to the AI |
@@ -228,6 +228,9 @@ Let the player speak instead of type. The platform records (the card never touch
 | `voice.record(opts?)` | Start recording — call it when your talk button goes down. Automatic silence detection should also set `opts.requireLevels: true`; ordinary hold-to-talk can omit it. `opts.onLevel(level)` gets the live input loudness (0–1, ~15×/s) for a waveform. `opts.hint` lists the names and made-up words players will say, comma separated (`"牧濑红莉栖, 冈部伦太郎, Amadeus"`), so the transcript spells them right. Resolves after `voice.stop()` with `{ ok: true, text }`, or `{ ok: false, reason }` — `reason` is `"cancelled"`, `"too-short"` (a tap, not a hold), `"denied"` (microphone blocked), `"empty"`, `"rate-limited"`, `"unavailable"` (preview/replay), `"timeout"` or `"error"`. Pauses any voice readout so the AI isn't recorded |
 | `voice.stop()` | Finish the clip and transcribe it (talk button released) |
 | `voice.cancel()` | Throw the clip away |
+| `voice.listen(opts)` | Open mic: the player just talks, no button. `opts.onEvent(e)` gets `ready`, `level` (`e.v` 0–1), `speech`, `pause`, `partial` (`e.id`, `e.text` = the words so far, updating while they speak) and `final` (`e.id`, `e.text`). With `variant: "live"` the words stream while the player talks and there is no `final`: send `e.text` once it stops changing for about half a second. The default variant sends `final` ~0.4 s after the player stops. `opts.lang` (e.g. `"zh"`), `opts.hint` (names to spell right). Resolves `{ ok, reason? }` when listening ends; on `ok: false` (`unavailable` on an older host, `denied`, `rate-limited`) fall back to `voice.record()`. Free to the player. |
+| `voice.listenPause(paused)` | Mute the open mic while your own characters talk, so their voices aren't transcribed |
+| `voice.listenStop()` | Close the open mic (leaving the chat closes it too) |
 | `voice.setPrefs(prefs)` | Update the player's voice-input preferences: `{ enabled?, mode?, key? }`. `mode` is `""` (follow the card), `"confirm"` or `"auto"`; `key` is the `KeyboardEvent.code` to hold |
 | `voiceInputState` | Read-only: `{ available, enabled, mode, cardMode, playerMode, key }`. `mode` is what the player wants on release — `"auto"` (send it as spoken) or `"confirm"` (let them review it). It is your card's `settings.voiceInputMode` unless the player overrode it. `key` is the `KeyboardEvent.code` they hold to talk |
 
@@ -314,6 +317,8 @@ The SDK forwards only the notice ID and kind. Existing cards without an `unperso
 | `backToYumina()` | Leave the card for Yumina, as the play page's back button does (fullscreen ends first). The **Back to Yumina** item of your game menu. Does nothing in the editor preview |
 | `openPersonaManager()` | Open the player's persona manager — switch / create / edit personas without leaving the world (the same panel the composer "+" menu opens). In play, a switch changes this session's saved persona and takes effect on the next message |
 | `getPersonaProfile()` | Read the session's selected persona when the player chooses to import it. Returns `Promise<{ name, appearance, personality, backstory, entries? } \| null>` (`entries` is `[{ title, content }]`); `null` when no persona is selected; failures reject. Private notes are never included. Save a copy in your own data if the identity must stay fixed for the run |
+| `pickPersonaProfile()` | Open a picker so the player can copy any of their saved personas into this world. Returns the same role-play fields as `getPersonaProfile()`, or `null` on cancel. The player keeps their current active identity. Save the returned copy in the run if later turns need it. |
+| `await confirmPersonaImport()` | Call when the player accepts an imported character. This turns off automatic persona inclusion in this session’s AI replies and waits for the server to confirm. Then apply the copied character. If saving fails, keep the draft and let the player retry. Picking a preview or canceling leaves the setting alone. |
 | `openModelPicker(options?)` | Open the chat's model picker. Pass `{ purpose: "side-completion" }` when the choice is for your own `ai.complete` calls; chat-only trial models are left out then |
 | `openSessionManager()` | Open the session / branch manager (switch, rename, delete branches) |
 | `sharePlaythrough()` | Open the share dialog to publish this session as a shared playthrough |
@@ -324,11 +329,9 @@ The SDK forwards only the notice ID and kind. Existing cards without an `unperso
 | `navigate(path)` | Ask the parent to route to a path like `"/app/hub"` (replaces `window.location = ...`) |
 | `showToast(message, type?)` | Show a toast in the parent UI. `type`: `"success"`, `"error"`, `"info"` (default) |
 
-**The Escape key and the game menu.** In fullscreen, Escape goes to your card and players leave fullscreen by *holding* Escape (the browser says so). A held key's repeats never reach your listeners. Every card that takes over the screen keeps the same contract, so a player learns it once:
+**Fullscreen navigation.** Place Settings on the gameplay screen and open the shared panel in one press. It includes fullscreen and creator support. A card with a requested pause menu can handle Escape while that menu is active. Otherwise leave Escape to the platform.
 
-1. **Escape opens and closes the game menu (pause / settings), and nothing else.** Drawers, text boxes and dialogs close with their own button, not Escape. Inside the menu, Escape steps back from a sub-page, then closes the menu. Call `preventDefault()` on the Escape you handle.
-2. **The menu always ends with two items:** **Exit full screen** (`exitFullscreen()`; when `isFullscreen()` is false, show **Full screen** → `toggleImmersive()` instead) and **Back to Yumina** (`backToYumina()`; save your own progress first).
-3. A card with no menu leaves Escape alone: an Escape nobody claims leaves fullscreen.
+For a world that uses the imported character sheet as its own source of story context, define a boolean variable with the ID `yuminaPersonaPromptEnabled`. Set it to `false` to skip the automatic persona system message on send, regenerate, and continue in this session. The default is `true` when the variable is absent. Turning it back on resumes automatic inclusion for the currently selected persona. Any persona details the world includes through its own lore entries or chat history can still reach the AI.
 
 ### Browser-local storage (per-world)
 
@@ -376,7 +379,9 @@ The card's own high-score boards, the way Steam games do leaderboards: the card 
 | Method | What it does |
 |--------|--------------|
 | `leaderboard.submit(board, score, { details?, order? })` | Submits a score, keeps only the player's best, and returns their best and rank. `order: "asc"` means lower is better (a time, say); the board's first score sets it for good. `details` is up to 500 characters of JSON shown with that score |
-| `leaderboard.get(board, { range?, limit? })` | Reads the board. `range` is `"top"` (default), `"around"` (the places around you) or `"friends"` (you and your friends); `limit` is at most 50 |
+| `leaderboard.get(board, { range?, limit? })` | Reads the board. `range` is `"top"` (default), `"around"` (the places around you) or `"friends"` (you and your friends); `limit` is at most 50. Each row has a `playerId`, the player's stable id on this card (never their account); `canModerate` is true for the card's creator and editors |
+| `leaderboard.remove(board, playerId)` | Creator and editors: deletes one row |
+| `leaderboard.reset(board)` | Creator and editors: empties the board |
 
 ```tsx
 const r = await api.leaderboard.submit("最高分", 1280, { details: { ball: "steel" } });
@@ -1070,7 +1075,7 @@ useYumina()
 │       setSpatial / onEvent
 ├── UI / navigation
 │   ├── toggleImmersive(), exitFullscreen(), isFullscreen(), backToYumina()
-│   ├── openPersonaManager(), getPersonaProfile() → Promise
+│   ├── openPersonaManager(), getPersonaProfile(), pickPersonaProfile() → Promise
 │   ├── openModelPicker(options?), openSessionManager(), sharePlaythrough()
 │   ├── openSupport() → Promise<{opened, reason}>, openCreditTopUp()
 │   ├── fetchAsset(ref) → Promise<{ok, bytes?, contentType?, error?}>
@@ -1087,7 +1092,9 @@ useYumina()
 │   └── sessionStorage.remove(key, {expectedVersion}) → Promise<{value, version, exists}>
 ├── Leaderboards
 │   ├── leaderboard.submit(board, score, {details?, order?}) → Promise<{ok, best, rank, total, improved, order} | {ok: false, reason}>
-│   └── leaderboard.get(board, {range?, limit?}) → Promise<{ok, order, total, entries, me} | {ok: false, reason}>
+│   ├── leaderboard.get(board, {range?, limit?}) → Promise<{ok, order, total, entries, me, canModerate} | {ok: false, reason}>
+│   ├── leaderboard.remove(board, playerId) → Promise<{ok, removed} | {ok: false, reason}>
+│   └── leaderboard.reset(board) → Promise<{ok, removed} | {ok: false, reason}>
 ├── Session images
 │   ├── media.list(offset?) → Promise<{items, hasMore, uploadsEnabled}>
 │   ├── media.pick(options?) → Promise<{mediaId, entryId} | null>

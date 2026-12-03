@@ -67,6 +67,8 @@ export type StoryRoomRound = {
   windowMs: number;
   failedCode?: string | null;
   need?: { have: number; need: number };
+  /** An untimed room's round: dueAt is the safety net (STORY_ROOM_UNTIMED_FALLBACK_MS), not a countdown the host picked. */
+  fallback?: boolean;
 };
 export type StoryRoomContribution = { userId: string; name: string; text: string; roleId?: string; roleName?: string };
 
@@ -78,6 +80,20 @@ export const STORY_ROOM_MERGE_WINDOW_MAX_MS = 300_000;
 export const STORY_ROOM_DEFAULT_WINDOW_MS = 60_000;
 /** 不限时: no countdown; the round goes when everyone online has acted or is ready, or someone asks. */
 export const STORY_ROOM_UNTIMED = 0;
+/**
+ * An untimed room still sends a round this long after its first action, so one
+ * player who went quiet cannot hold everyone forever. Five minutes is the
+ * longest countdown a host can pick: an untimed room never waits longer than
+ * the slowest timed one would.
+ */
+export const STORY_ROOM_UNTIMED_FALLBACK_MS = 5 * 60_000;
+/** The fallback in force: STORY_ROOM_UNTIMED_FALLBACK_MS, or a shorter one a local test sets. */
+export function untimedFallbackMs(): number {
+  const raw = Number(process.env.STORY_ROOM_UNTIMED_FALLBACK_MS);
+  return process.env.NODE_ENV !== "production" && Number.isFinite(raw) && raw >= 1000 ? raw : STORY_ROOM_UNTIMED_FALLBACK_MS;
+}
+/** A room whose host started below the card's minimum: the room's own copy, the card is untouched. */
+export const STORY_ROOM_STARTED_MIN_SEATS = 1;
 /** The host gone this long (page closed, offline) dissolves the room, as a host leaving a game does. */
 export const STORY_ROOM_HOST_AWAY_MS = 2 * 60_000;
 /** A public room frees a player's seat after they have been gone this long. */
@@ -194,14 +210,29 @@ export function buildMergedTurn(
  * `[Players: Knight (Ann), Mage (Bea), Host]` plus one line of guidance. A
  * role leads so the story calls the character by it, not by the account name.
  */
-export function buildRosterLine(members: ReadonlyArray<{ name: string; roleName?: string | null; persona?: PlayerPersona | null }>): string {
+export function buildRosterLine(
+  members: ReadonlyArray<{ name: string; roleName?: string | null; persona?: PlayerPersona | null }>,
+  openRoles: readonly string[] = [],
+): string {
   const label = (m: (typeof members)[number]) => speaker(cleanName(m.name), cleanLabel(m.roleName ?? "") || cleanLabel(m.persona?.name ?? ""));
   const seats = members.map(label).join(", ");
   // Players without a card role play as their own persona: say who that is.
   const about = members
     .filter((m) => !cleanLabel(m.roleName ?? "") && m.persona?.about)
     .map((m) => `[${label(m)}: ${m.persona!.about}]`);
-  return [`[Players: ${seats}]`, ROSTER_GUIDE, ...about].join("\n");
+  // Card roles nobody took (a room started short): the AI keeps them in the story.
+  const open = [...new Set(openRoles.map(cleanLabel).filter(Boolean))];
+  const empty = open.length ? [`[${OPEN_ROLES_GUIDE} ${open.join(", ")}]`] : [];
+  return [`[Players: ${seats}]`, ROSTER_GUIDE, ...about, ...empty].join("\n");
+}
+
+/** Leads the roles no player took: the AI plays them as it would any character. */
+export const OPEN_ROLES_GUIDE = "No player took these roles; you play them as story characters:";
+
+/** The card's role names that no member holds right now. */
+export function openRoleNames(roles: ReadonlyArray<{ id: string; name: string }>, members: ReadonlyArray<{ roleId?: string | null }>): string[] {
+  const taken = new Set(members.map((m) => m.roleId).filter(Boolean));
+  return roles.filter((r) => !taken.has(r.id)).map((r) => r.name);
 }
 
 /** Sent with the roster: several people share this story, each line below is one of them. */
@@ -236,16 +267,22 @@ export type RoundInput = {
   /** The last failed round: the action ids it held and why. */
   failed: { ids: string; code: string } | null;
   now: number;
+  /** An untimed room's safety net; untimedFallbackMs() when not given. */
+  fallbackMs?: number;
 };
 
 export const roundActionKey = (ids: readonly string[]) => [...ids].sort().join(",");
 
 /**
  * The round as everyone sees it, and whether it should go to the AI now.
- * Free mode sends when the countdown (from the round's first non-hold action,
- * or the last reply's end) runs out, or as soon as every online member has
- * acted or said ready. An untimed room (window 0) only does the latter. Hold actions never start it. Host mode never sends on
- * its own. A failed set of actions is not retried until it changes.
+ * The clock starts at the round's first non-hold action (or the last reply's
+ * end) and runs for the room's countdown; an untimed room (window 0) gets the
+ * untimed fallback instead, so a silent player cannot stall it. When the clock
+ * runs out the round goes, in either turn mode. Free mode also sends as soon
+ * as every online member has acted or said ready; in host mode only the host
+ * sends early. Hold actions never start the clock. Below the room's minimum
+ * nothing goes until the host starts anyway. A failed set of actions is not
+ * retried until it changes.
  */
 export function decideRound(input: RoundInput): { round: StoryRoomRound; fire: boolean } {
   const { room, members, writing, now } = input;
@@ -261,17 +298,19 @@ export function decideRound(input: RoundInput): { round: StoryRoomRound; fire: b
   }
   if (members.length < room.minSeats) return round("waiting", { need: { have: members.length, need: room.minSeats } });
   const armed = open.filter((a) => !a.hold);
-  if (room.turnMode !== "free" || !armed.length) return round("held");
+  if (!armed.length) return round("held");
   const first = Math.min(...armed.map((a) => a.createdAt));
-  // 不限时 (window 0): no due time, only "everyone is done" sends it.
-  const dueAt = windowMs > 0 ? Math.max(first, input.lastDoneAt ?? 0) + windowMs : null;
-  if (dueAt != null && now >= dueAt) return { round: { status: "counting", dueAt, windowMs }, fire: true };
-  const acted = new Set(open.map((a) => a.userId));
-  const online = members.filter((m) => m.online);
-  if (online.length > 0 && online.every((m) => m.ready || acted.has(m.userId))) {
-    return { round: { status: "counting", dueAt, windowMs }, fire: true };
+  // 不限时 (window 0): "everyone is done" sends it, and the fallback catches a silent player.
+  const untimed = windowMs <= 0;
+  const dueAt = Math.max(first, input.lastDoneAt ?? 0) + (untimed ? input.fallbackMs ?? untimedFallbackMs() : windowMs);
+  const counting: StoryRoomRound = { status: "counting", dueAt, windowMs, ...(untimed ? { fallback: true } : {}) };
+  if (now >= dueAt) return { round: counting, fire: true };
+  if (room.turnMode === "free") {
+    const acted = new Set(open.map((a) => a.userId));
+    const online = members.filter((m) => m.online);
+    if (online.length > 0 && online.every((m) => m.ready || acted.has(m.userId))) return { round: counting, fire: true };
   }
-  return { round: { status: "counting", dueAt, windowMs }, fire: false };
+  return { round: counting, fire: false };
 }
 
 // ── Roles ────────────────────────────────────────────────────────────────

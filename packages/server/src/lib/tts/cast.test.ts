@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { castingChoices, detectSpeakerNames, mergeSegments, planReadout, poolFor, resolveAssignments, splitRuns } from "./cast.js";
+import { castingChoices, detectSpeakerNames, emotionOf, mergeSegments, planReadout, poolFor, resolveAssignments, splitRuns } from "./cast.js";
 import { TTS_VOICES, readTtsVoicePool, sanitizeTtsVoicePool } from "@yumina/shared";
 
 test("splitRuns separates narration from quoted dialogue and reassembles exactly", () => {
@@ -55,9 +55,63 @@ test("mergeSegments joins consecutive runs in one voice and drops empty ones", (
     { voice: "a", plain: "「好。」", spoken: "[happy]「好。」" },
     { voice: "n", plain: "  ", spoken: "  " },
   ]);
+  // Whitespace goes with the run before it, whatever its voice.
   assert.deepEqual(segs, [
     { voice: "n", plain: "天亮了。\n", spoken: "天亮了。\n" },
-    { voice: "a", plain: "「好。」", spoken: "[happy]「好。」" },
+    { voice: "a", plain: "「好。」  ", spoken: "[happy]「好。」  " },
+  ]);
+});
+
+test("mergeSegments keeps her lines apart from narration in the same voice, and joins her lines across a line break", () => {
+  const segs = mergeSegments([
+    { voice: "v", plain: "她抬起头。", spoken: "她抬起头。", kind: "narration", speaker: null },
+    { voice: "v", plain: "「你来了。」", spoken: "[happy, bright and warm, smiling]「你来了。」", kind: "dialogue", speaker: "Mia", emotion: "happy" },
+    { voice: "v", plain: "\n", spoken: "\n", kind: "narration", speaker: null },
+    { voice: "v", plain: "「坐吧。」", spoken: "「坐吧。」", kind: "dialogue", speaker: "Mia", emotion: null },
+    { voice: "v", plain: "她笑了。", spoken: "她笑了。", kind: "narration", speaker: null },
+    { voice: "v", plain: "「我也在。」", spoken: "「我也在。」", kind: "dialogue", speaker: "Leo" },
+  ]);
+  assert.deepEqual(segs.map((s) => [s.kind, s.speaker, s.emotion ?? null, s.plain]), [
+    ["narration", null, null, "她抬起头。"],
+    ["dialogue", "Mia", "happy", "「你来了。」\n「坐吧。」"],
+    ["narration", null, null, "她笑了。"],
+    ["dialogue", "Leo", null, "「我也在。」"],
+  ]);
+});
+
+test("her lines split where the emotion changes; a line with no clear emotion goes with the one before it", () => {
+  const line = (plain: string, emotion: "happy" | "sad" | null) => ({ voice: "v", plain, spoken: plain, kind: "dialogue" as const, speaker: "Mia", emotion });
+  const segs = mergeSegments([line("「好啊。」", "happy"), line("「嗯。」", null), line("「可是……」", "sad"), line("「算了。」", "sad"), line("「走吧。」", "happy")]);
+  assert.deepEqual(segs.map((s) => [s.emotion ?? null, s.plain]), [
+    ["happy", "「好啊。」「嗯。」"],
+    ["sad", "「可是……」「算了。」"],
+    ["happy", "「走吧。」"],
+  ]);
+  // A line with no emotion first, then one with: the emotion starts its own clip.
+  assert.deepEqual(mergeSegments([line("「嗯。」", null), line("「太好了！」", "happy")]).map((s) => s.emotion ?? null), [null, "happy"]);
+});
+
+test("emotionOf keeps only a confident answer", () => {
+  assert.equal(emotionOf({ choice: "sad", confidence: 0.8 } as never), "sad");
+  assert.equal(emotionOf({ choice: "sad", confidence: 0.4 } as never), null);
+  assert.equal(emotionOf({ choice: "giddy", confidence: 0.9 } as never), null);
+  assert.equal(emotionOf(undefined), null);
+});
+
+test("a one-character card: her lines carry her name, the narration none, even when one voice reads both", async () => {
+  const own = TTS_VOICES.find((v) => v.lang === "en")!.id;
+  const plan = await planReadout({
+    text: 'The door creaked. "You came." She smiled.',
+    allDialogue: false,
+    world: { entries: [{ name: "Mia", role: "character" }], language: "en" },
+    playerPool: [own],
+    cast: {},
+    emotion: false,
+  });
+  assert.deepEqual(plan.segments.map((s) => [s.kind, s.speaker, s.voice]), [
+    ["narration", null, own],
+    ["dialogue", "Mia", own],
+    ["narration", null, own],
   ]);
 });
 
@@ -125,4 +179,21 @@ test("voices the player picked in a chat beat the card's, for a character and th
   const picked = await planReadout({ ...base, picks: { Alice: mine, narrator: narration } });
   assert.deepEqual(picked.segments.map((s) => s.voice), [narration, mine]);
   assert.equal(picked.cast.Alice, undefined, "a picked voice is not written into the cast");
+});
+
+test("a quoted sound or word inside a sentence stays with the narration; real short replies stay lines", () => {
+  const kinds = (text: string) => splitRuns(text, false).map((r) => [r.kind, r.text]);
+  // zh, ja, en: the sound word is narration, the sentence stays whole
+  assert.deepEqual(kinds("她的耳朵“唰”地竖了起来。"), [["narration", "她的耳朵“唰”地竖了起来。"]]);
+  assert.deepEqual(kinds("耳が「ピン」と立った。「なに？」"), [["narration", "耳が「ピン」と立った。"], ["dialogue", "「なに？」"]]);
+  assert.deepEqual(kinds('He heard a "click" and turned. "Who is there?"'), [["narration", 'He heard a "click" and turned. '], ["dialogue", '"Who is there?"']]);
+  // a one-word reply at the start of a line, one with its own punctuation, or one after a colon or comma is a line
+  assert.deepEqual(kinds("“嗯。”她点点头。").map((r) => r[0]), ["dialogue", "narration"]);
+  assert.deepEqual(kinds("她走过来。\n“嗯”她点点头。").map((r) => r[0]), ["narration", "dialogue", "narration"]);
+  assert.deepEqual(kinds("他说：“好”，转身走了。").map((r) => r[0]), ["narration", "dialogue", "narration"]);
+  assert.deepEqual(kinds("小雪小声说，“好”地一声跑开。").map((r) => r[0]), ["narration", "dialogue", "narration"]);
+  // longer quotes are lines even mid-sentence
+  assert.deepEqual(kinds("她喊了一声“快跑啊”就冲了出去。").map((r) => r[0]), ["narration", "dialogue", "narration"]);
+  const text = "她的耳朵“唰”地竖了起来，“你回来啦！”";
+  assert.equal(splitRuns(text, false).map((r) => r.text).join(""), text);
 });

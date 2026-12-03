@@ -747,7 +747,8 @@ export class GameStateManager {
         // iterates declared vars), but they ARE the source of truth for which
         // frontend lore slot is on — stripping them made the toggle reset itself
         // and the bound entry vanish from the prompt after a reply.
-        this.variables.has(variableId) || variableId.startsWith("__lore_")
+        this.variables.has(variableId) || variableId.startsWith("__lore_") ||
+          variableId === "yuminaPersonaPromptEnabled"
       )
     );
 

@@ -36,7 +36,7 @@ const REASONS: Record<MaterialChangeReason, { key: string; fallback: string }> =
   illustration: { key: "review.pendingEdit.reasonIllustration", fallback: "Illustration style" },
 };
 
-type Tone = "amber" | "blue" | "violet" | "red";
+type Tone = "neutral" | "amber" | "blue" | "violet" | "red";
 type Size = "sm" | "md";
 
 const SIZE: Record<Size, string> = {
@@ -45,6 +45,14 @@ const SIZE: Record<Size, string> = {
 };
 
 const TONE: Record<Tone, { dot: string; chip: string; title: string; btn: string }> = {
+  // A draft nobody else sees yet: the usual state of a card being made, not
+  // a warning. Grey, so the top bar's colour is kept for what needs doing.
+  neutral: {
+    dot: "bg-muted-foreground/60",
+    chip: "border-white/10 bg-transparent text-muted-foreground hover:bg-white/[0.05] hover:text-foreground",
+    title: "text-foreground",
+    btn: "border-white/15 bg-white/[0.04] text-foreground hover:bg-white/[0.08]",
+  },
   amber: {
     dot: "bg-amber-400",
     chip: "border-amber-500/40 bg-amber-500/[0.08] text-amber-300 hover:bg-amber-500/[0.14]",
@@ -436,7 +444,7 @@ export function ReviewStateControl({
     // draft / unpublished → not live yet. THE gap the author hit: they saved a
     // new variant (or draft) and assumed it went live.
     view = {
-      tone: "amber",
+      tone: "neutral",
       chip: t("review.stateControl.chipNotLive", { defaultValue: "Not live" }),
       icon: CircleDot,
       title: t("review.stateControl.notLiveTitle", { defaultValue: "This version isn't live yet" }),

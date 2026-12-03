@@ -42,6 +42,8 @@ const fullSchemaTests = new Set([
   "src/lib/stripe-single-subscription.integration.test.ts",
   "src/routes/agent-image-batch.test.ts",
   "src/routes/agent-job-proposal.test.ts",
+  "src/routes/agent-live-edit-approval.test.ts",
+  "src/lib/rig/edit-limits.test.ts",
   "src/routes/agent-playtest.test.ts",
   "src/lib/generation/image-batch-bindings.test.ts",
   "src/lib/generation/image-batches.test.ts",
@@ -64,6 +66,7 @@ const fullSchemaTests = new Set([
   "src/routes/feed-dismiss-profile.test.ts",
   "src/lib/discovery-measurement.test.ts",
   "src/routes/discovery-attribution.test.ts",
+  "src/routes/levels-playtime.test.ts",
 ]);
 const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const testFile = relative(serverRoot, process.argv[1] ?? "").replaceAll("\\", "/");

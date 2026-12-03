@@ -61,8 +61,8 @@
   "catalog": {
     "live-canon": {
       "name": "Lore Shift (Beta)",
-      "shortDescription": "Actualiza el estado y el lore que el autor permita mientras juegas. Los cambios quedan en esta sesión.",
-      "longDescription": "Lore Shift añade una pequeña capa de edición controlada por el autor a una historia en curso. Usa Estado de la historia para edad, lugar, contadores o indicadores, de modo que reaccionen las reglas existentes. Usa Lore de sesión para hechos narrativos y correcciones autorizadas.\n\nCada cambio pertenece solo a la partida actual. Nunca modifica la tarjeta original ni las historias de otros jugadores. Si el autor cierra la edición, Lore Shift muestra una explicación sin exponer el editor ni sus datos.",
+      "shortDescription": "Cambia variables y lore que el autor permite mientras juegas. Los cambios se quedan en esta sesión.",
+      "longDescription": "Lore Shift permite ajustar una historia en curso dentro de los límites del autor. En Variables van datos como edad, lugar, contadores o interruptores, y las reglas de la tarjeta reaccionan al cambio. En «Lore de sesión» van hechos en prosa y correcciones de lore.\n\nLos cambios solo pertenecen a la sesión actual. La tarjeta del autor y las historias de otros jugadores no cambian. Si el autor cierra la edición, Lore Shift solo muestra un aviso.",
       "tags": {
         "lore": "lore",
         "state": "estado",
@@ -71,8 +71,8 @@
       },
       "explanations": [
         {
-          "title": "Estado de la historia",
-          "body": "Cambia hechos tipados permitidos, como edad o lugar, para que reaccionen las reglas existentes."
+          "title": "Variables",
+          "body": "Cambia las variables que el autor permite, como edad o lugar. Las reglas de la tarjeta reaccionan como siempre."
         },
         {
           "title": "Lore de sesión",

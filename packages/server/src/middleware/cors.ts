@@ -38,3 +38,23 @@ export const corsMiddleware = cors({
   credentials: true,
   maxAge: 86400,
 });
+
+/**
+ * Paths an app on any origin calls with a Bearer token and no cookie: the AI
+ * gateway, scan-to-sign-in, and the OAuth token / revoke endpoints a browser
+ * game uses for its PKCE exchange. Any origin, never credentials — a cookie
+ * is never what authorizes these.
+ */
+export function isBearerApiPath(path: string): boolean {
+  return path.startsWith("/api/ai/v1/") || path === "/api/ai/v1"
+    || path === "/api/apps/link" || path === "/api/apps/link/poll"
+    || path === "/api/auth/oauth2/token" || path === "/api/auth/oauth2/revoke";
+}
+
+export const bearerCorsMiddleware = cors({
+  origin: "*",
+  allowHeaders: ["Content-Type", "Authorization", "X-Own-Key"],
+  allowMethods: ["GET", "POST", "OPTIONS"],
+  credentials: false,
+  maxAge: 86400,
+});

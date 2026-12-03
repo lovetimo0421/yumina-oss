@@ -71,3 +71,7 @@ export function resetHostedStoresOnSignOut(): void {}
 export function syncCreditsFromMessageResponse(_credits: StreamCreditsPayload): void {}
 export function handleStreamCreditError(_errorCode: string | undefined): void {}
 export function fetchCreditsForChat(): void {}
+
+// ── Notifications ───────────────────────────────────────────────────────────
+/** No live notifications in the local edition: the value never changes. */
+export function useNotificationEventAt(): number { return 0; }

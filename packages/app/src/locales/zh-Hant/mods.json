@@ -1,0 +1,64 @@
+{
+  "title": "遊戲模組",
+  "subtitle": "在你玩的遊戲裡，跟 Yumina 的角色說話。角色記得這個存檔裡的事，知道遊戲裡正在發生什麼，有時還會送你一點東西。",
+  "forDevelopers": "在做遊戲或模組？",
+  "allGames": "全部遊戲",
+  "open": "進去看看",
+  "loading": "載入中…",
+  "back": "回到遊戲模組",
+  "notFound": "這個遊戲還沒接入 Yumina。",
+  "characters": "{{count}} 個角色",
+  "ways": "{{count}} 個版本可選",
+  "kind": {
+    "game": "官方",
+    "mod": "模組"
+  },
+  "how": {
+    "title": "怎麼玩",
+    "get": {
+      "title": "裝上遊戲或模組",
+      "body": "到作者的頁面下載（Nexus、工作坊等），跟平常一樣安裝。"
+    },
+    "signIn": {
+      "title": "用 Yumina 登入",
+      "body": "第一次會請你登錄：電腦上會打開瀏覽器；全屏或者在 Steam Deck 上會顯示二維碼，用手機掃。"
+    },
+    "talk": {
+      "title": "想說什麼就打什麼",
+      "body": "角色在遊戲裡回你。每句話從你的蘑菇幣里扣，默認模型下大約 1 個；不夠了遊戲會提示你。"
+    }
+  },
+  "write": {
+    "eyebrow": "給寫卡的人",
+    "title": "幫遊戲寫一個角色",
+    "body": "不用寫程式。挑一個遊戲，Studio 會打開一張已經設定好的卡：遊戲的即時資料都在卡上，發布以後，玩家就能在遊戲裡選你的角色。",
+    "cta": "開始寫"
+  },
+  "empty": {
+    "title": "第一批遊戲快來了",
+    "body": "遊戲和模組通過審核後會出現在這裡。你在做一個嗎？把 Yumina 的角色接進去。",
+    "cta": "給開發者"
+  },
+  "game": {
+    "play": "在遊戲裡玩",
+    "getMod": "下載模組",
+    "getGame": "取得遊戲",
+    "noLink": "下載連結即將放出",
+    "characters": "角色",
+    "noCharacters": "還沒有人寫角色",
+    "noCharactersBody": "來寫第一個吧。發布的角色會出現在這裡，也會出現在遊戲裡。",
+    "write": "幫它寫角色",
+    "writeBody": "{{game}} 每輪會把下面這些告訴你的角色，角色也能請遊戲做這些事。你只管寫人，其他的遊戲會補上。",
+    "writeCta": "去 Studio 寫",
+    "getFrom": "去 {{site}} 下載",
+    "workshop": "Steam 工作坊",
+    "offsite": "開啟作者的頁面，Yumina 不提供安裝檔。",
+    "pick": "加到遊戲裡",
+    "picked": "已在遊戲裡",
+    "picksHint": "加到遊戲裡的角色，下次打開遊戲會排在最前面。",
+    "writeDetails": "遊戲會給角色哪些信息"
+  },
+  "beFirst": "等你來寫第一個角色",
+  "downloadOn": "在 {{site}} 下載",
+  "noCharactersYet": "還沒有角色"
+}

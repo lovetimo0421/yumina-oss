@@ -112,8 +112,52 @@ export function withToolNote(messages: ChatMessage[], note: string): ChatMessage
   }
   let payload: unknown;
   try { payload = JSON.parse(last.content); } catch { payload = last.content; }
+  // A second note on the same result joins the first instead of replacing it
+  // (the last-step note used to wipe that step's validation errors).
+  const earlier = payload !== null && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>).studioNote : undefined;
+  const joined = typeof earlier === "string" && earlier ? `${earlier}
+
+${note}` : note;
   const noted = payload !== null && typeof payload === "object" && !Array.isArray(payload)
-    ? { ...payload as Record<string, unknown>, studioNote: note }
-    : { result: payload, studioNote: note };
+    ? { ...payload as Record<string, unknown>, studioNote: joined }
+    : { result: payload, studioNote: joined };
   return [...messages.slice(0, -1), { ...last, content: JSON.stringify(noted) }];
+}
+
+// How much of a line is in each script: a Han, kana or Hangul character
+// counts one, a Latin or Cyrillic word of two letters or more counts one.
+function scriptUnits(line: string): Record<string, number> {
+  return {
+    han: (line.match(/\p{Script=Han}/gu) ?? []).length,
+    kana: (line.match(/[぀-ヿ]/g) ?? []).length,
+    hangul: (line.match(/\p{Script=Hangul}/gu) ?? []).length,
+    latin: (line.match(/\p{Script=Latin}{2,}/gu) ?? []).length,
+    cyrillic: (line.match(/\p{Script=Cyrillic}{2,}/gu) ?? []).length,
+  };
+}
+
+const OWN_SCRIPTS: Record<string, string[]> = {
+  Chinese: ["han"], Japanese: ["kana", "han"], Korean: ["hangul"], Russian: ["cyrillic"],
+};
+
+/**
+ * A note between steps written in another language than the creator's. The
+ * prompt already asks for the creator's language, but in long runs, after
+ * English tool results, a line slips through ("Now mash J for ~8 seconds like
+ * the creator did.", 2026-11-23). It counts only when the other script
+ * outweighs the creator's four to one, so names and code in an otherwise
+ * Chinese line never do. English, Spanish and Indonesian share a script and
+ * are not told apart.
+ */
+export function stepNoteLanguageSlip(text: string, creatorLanguage: string): boolean {
+  const units = scriptUnits(text.trim());
+  const ownKeys = OWN_SCRIPTS[creatorLanguage] ?? ["latin"];
+  const own = ownKeys.reduce((sum, key) => sum + units[key]!, 0);
+  const other = Math.max(...Object.entries(units).filter(([key]) => !ownKeys.includes(key)).map(([, n]) => n));
+  return other >= 3 && own * 4 < other;
+}
+
+export function stepNoteLanguageNote(creatorLanguage: string): string {
+  return `Your last note to the creator was not in ${creatorLanguage}. They write ${creatorLanguage}: write every line they see in ${creatorLanguage}, the short notes between steps included.`;
 }

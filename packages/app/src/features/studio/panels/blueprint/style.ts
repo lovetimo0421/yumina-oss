@@ -52,6 +52,9 @@ import {
  * Adding a block kind means answering these five before inventing anything.
  */
 /** Edge tint by relationship type — every wire means one real schema binding. */
+/** A drawn link's colour says its kind, the same on the wire and its bar. */
+export const LINK_COLOR: Record<string, string> = { depends: "#60a5fa", "loads-with": "#2dd4bf", before: "#fbbf24" };
+
 export function edgeColor(edgeId: string): string {
   if (edgeId.startsWith("e:world->")) return "#a1a1aa"; // the card owns this opening
   if (edgeId.includes("->module:")) return "#d9a13f"; // activation (gold)

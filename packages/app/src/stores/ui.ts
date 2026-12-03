@@ -1,8 +1,12 @@
-import type { MessageButtonColor } from "../../sandbox/protocol";
+import type { MessageButtonColor, PlayFontSize } from "../../sandbox/protocol";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type FontSize = "small" | "default" | "large" | "x-large" | "xx-large";
+export type FontSize = PlayFontSize;
+
+export function isFontSize(value: unknown): value is FontSize {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(FONT_SIZE_SCALE, value);
+}
 
 /** Root font-size multiplier per setting. Single source for the host document
  *  (app-shell writes it to --font-size-scale) AND the play sandbox (the
@@ -34,7 +38,15 @@ interface UiState {
   setMessageButtonColor: (sessionId: string, color: MessageButtonColor) => void;
   playColorMode: "dark" | "light";
   setPlayColorMode: (mode: "dark" | "light") => void;
+  /** Composer "+" menu items the player pinned beside the "+" button, in
+   *  pin order. Browser-local, shared by every chat. */
+  composerPins: string[];
+  setComposerPins: (ids: string[]) => void;
   fontSize: FontSize;
+  /** Text size the player picked for one card ("+" menu), keyed by world id.
+   *  Absent = follow `fontSize`. Browser-local. */
+  worldFontSizes: Record<string, FontSize>;
+  setWorldFontSize: (worldId: string, size: FontSize | null) => void;
   composerSendKey: ComposerSendKey;
   mobileNavOpen: boolean;
   theaterMode: boolean;
@@ -118,6 +130,17 @@ export interface RecentPlayedWorldInput {
 
 const MAX_RECENT_PLAYED_WORLDS = 5;
 
+/** Pins are short ids the sandbox composer knows; anything else is dropped. */
+export function normalizeComposerPins(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const id of raw) {
+    if (typeof id === "string" && /^[a-z][a-zA-Z]{0,31}$/.test(id) && !out.includes(id)) out.push(id);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 function normalizeRecentPlayedWorld(world: RecentPlayedWorldInput): RecentPlayedWorld {
   return {
     id: world.id,
@@ -139,7 +162,17 @@ export const useUiStore = create<UiState>()(
       }),
       playColorMode: "dark",
       setPlayColorMode: (mode) => set({ playColorMode: mode === "light" ? "light" : "dark" }),
+      composerPins: [],
+      setComposerPins: (ids) => set({ composerPins: normalizeComposerPins(ids) }),
       fontSize: "default" as FontSize,
+      worldFontSizes: {},
+      setWorldFontSize: (worldId, size) => set((state) => {
+        if (!worldId) return {};
+        const sizes = { ...(state.worldFontSizes ?? {}) };
+        if (size && isFontSize(size)) sizes[worldId] = size;
+        else delete sizes[worldId];
+        return { worldFontSizes: sizes };
+      }),
       composerSendKey: "enter" as ComposerSendKey,
       mobileNavOpen: false,
       theaterMode: false,
@@ -231,6 +264,7 @@ export const useUiStore = create<UiState>()(
           ...persisted,
           guestContentLevel: normalizeStoredContentLevel(persisted.guestContentLevel),
           playColorMode: persisted.playColorMode === "light" ? "light" : "dark",
+          composerPins: normalizeComposerPins(persisted.composerPins),
         };
       },
     },

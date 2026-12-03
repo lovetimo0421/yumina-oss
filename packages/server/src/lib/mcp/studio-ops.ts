@@ -15,6 +15,10 @@ export const VIDEOS_PER_HOUR = 10;
 export const STUDIO_OPS: ToolDefinition[] = [];
 export const STUDIO_OP_NAMES = new Set<string>();
 
+export function studioOpOffered(_name: string): boolean {
+  return false;
+}
+
 export async function runStudioOp(_args: { userId: string; name: string; input: Record<string, unknown> }): Promise<StudioOpResult> {
   return { ok: false, error: "Studio media tools are not available in this edition." };
 }

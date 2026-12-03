@@ -11,8 +11,8 @@ import type { StoreApi, UseBoundStore } from "zustand";
 import type { RefObject } from "react";
 import type { InstalledBundle, WorldDefinition, YuminaBundle } from "@yumina/engine";
 import type { UseNavigateResult } from "@tanstack/react-router";
-import type { MediaTool, MediaToolId } from "@yumina/shared";
-import type { StudioMediaToolProposal } from "@/stores/studio-media-tool";
+import type { MediaPlacement, MediaTool, MediaToolId } from "@yumina/shared";
+import type { CardCharacter, MediaCardView } from "@/stores/studio-media-card";
 
 export type ProviderKind = "official" | "private";
 
@@ -73,8 +73,12 @@ export interface OpenWorldPreviewHandle {
 export type HubReturnState = Record<string, unknown>;
 
 export interface HubSearchHandle {
+  /** What the search box shows. */
   query: string;
+  /** A change made in the search box. */
   setQuery: (query: string) => void;
+  /** Search now for what is typed (Enter, the search button). Absent where there is no hub search. */
+  commit?: () => void;
 }
 
 /** Payload shape the message SSE `done` event carries for the wallet. */
@@ -234,13 +238,21 @@ export interface DmMessageIconProps {
   className?: string;
 }
 
-/** A media-tool proposal card in the Studio chat (hosted media tools; the local edition shows nothing). */
-export interface MediaToolProposalCardProps {
-  proposal: StudioMediaToolProposal;
+/** The assistant's media card in the Studio chat: one card for a picture, a clip, a voice line, music, a
+ *  sound or a 3D model, from asking to the thing itself (hosted generation; the local edition shows nothing). */
+export interface AssistantMediaCardProps {
+  view: MediaCardView;
+  worldId: string;
   /** Only the card the run is waiting on has live buttons; older ones are records. */
   interactive: boolean;
-  onRun: (inputs: Record<string, unknown>) => void;
-  onDecline: () => void;
+  /** The assistant is working: "Try again" waits. */
+  busy: boolean;
+  /** The card's characters, for the places that belong to one. */
+  characters: CardCharacter[];
+  onAnswer: (answer: { approved: true; prompt?: string; inputs?: Record<string, unknown> } | { approved: false }) => void;
+  onSettled: (toolCallId: string, result: { status: "done"; assetIds: string[]; costMushies?: number } | { status: "failed"; error: string; refundMushies?: number }) => void;
+  onPlaced: (toolCallId: string, placement: MediaPlacement) => void;
+  onRetry: () => void;
 }
 
 /** Open the "publish this picture to the Plaza" dialog for a chat message (hosted). */
@@ -260,6 +272,8 @@ export type QuickTarget =
   | { kind: "scene-image"; sceneImageId: string }
   | { kind: "background"; backgroundId?: string }
   | { kind: "cover" }
+  /** A loose picture on the canvas board: it belongs to no spot until the creator puts it on one. */
+  | { kind: "board" }
   | { kind: "audio"; trackId?: string; type: "bgm" | "sfx" | "ambient" };
 
 export interface QuickContext { title?: string; text?: string }
@@ -273,6 +287,13 @@ export interface QuickGenerateProps {
   folderId?: string;
   onLanded: (landed: LandedAsset) => void;
   onClose: () => void;
+}
+
+/** The box on a canvas spot: QuickGenerate's props, plus the trigger it stands beside and the world's characters. */
+export interface SpotGenerateProps extends QuickGenerateProps {
+  characters?: { name: string; text?: string }[];
+  /** The button or chip the box belongs to, asked as the canvas moves. */
+  anchor: () => HTMLElement | null;
 }
 
 export interface MediaToolSheetProps {
@@ -294,4 +315,17 @@ export interface IllustrationLoraFieldProps {
   value?: ImageLoraBinding;
   onChange: (binding: ImageLoraBinding | undefined) => void;
   variant?: "row" | "compact";
+}
+
+/** The live character (动态立绘) picker on a character entry. Picking one hands back her ref and, with it, her. */
+export interface PickedLiveCharacter { voice?: { id: string; name?: string } | null }
+export interface EntryLiveCharacterFieldProps {
+  value?: string;
+  onChange: (next: string | undefined, character?: PickedLiveCharacter) => void;
+}
+
+/** 克隆 in the card editor's voice picker: record or upload a voice and keep it. */
+export interface CloneVoiceFormProps {
+  onCloned: (voice: { id: string; name: string }) => void | Promise<void>;
+  compact?: boolean;
 }

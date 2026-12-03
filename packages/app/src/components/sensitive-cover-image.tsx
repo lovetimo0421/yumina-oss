@@ -24,6 +24,25 @@ function setShown(key: string, on: boolean) {
   for (const fn of watchers) fn();
 }
 
+// The cards a cover sits in restyle around it (the save button rises above the controls, a hidden cover drops
+// the hover caption). The cover tells them with an attribute, so the stylesheet needs no `:has()` on every card.
+const CARD_ANCESTORS = ".discover-card-cover, .hub-card, .discover-poster-card, .featured-art, .discover-featured-world";
+const CARD_ATTR = "data-sensitive-cover";
+function markCards(cover: HTMLElement) {
+  const cards: HTMLElement[] = [];
+  for (let card = cover.parentElement?.closest<HTMLElement>(CARD_ANCESTORS); card; card = card.parentElement?.closest<HTMLElement>(CARD_ANCESTORS))
+    cards.push(card);
+  const sync = (leaving?: HTMLElement) => {
+    for (const card of cards) {
+      const covers = [...card.querySelectorAll<HTMLElement>(".sensitive-cover")].filter(other => other !== leaving);
+      if (!covers.length) card.removeAttribute(CARD_ATTR);
+      else card.setAttribute(CARD_ATTR, covers.some(other => other.dataset.coverHidden === "true") ? "hidden" : "shown");
+    }
+  };
+  sync();
+  return () => sync(cover);
+}
+
 export const MEDIA_SETTINGS_HREF = "/app/settings#content-safety/blur-sensitive";
 
 /** Temporary consent for this image only. No account preference is written. */
@@ -37,6 +56,7 @@ function CoverImage({ conceal, decorative = false, presentation, worldId, viewer
   const key = `${viewer}:${worldId ?? image.src}`;
   const revealed = useSyncExternalStore(watch, () => shown.has(key), () => false);
   const actionRef = useRef<HTMLButtonElement>(null);
+  const coverRef = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
   const hidden = conceal && !revealed;
   const stop = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); };
@@ -51,10 +71,11 @@ function CoverImage({ conceal, decorative = false, presentation, worldId, viewer
       restoreFocus.current = false;
     }
   }, [revealed]);
+  useLayoutEffect(() => coverRef.current ? markCards(coverRef.current) : undefined, [hidden]);
 
   if (!conceal) return <CroppedImage {...image} className={className} style={style} />;
 
-  return <div className={`sensitive-cover ${className ?? ""}`} style={style}
+  return <div ref={coverRef} className={`sensitive-cover ${className ?? ""}`} style={style}
     data-cover-hidden={hidden ? "true" : "false"} data-presentation={presentation}>
     {hidden ? <div className="sensitive-cover-fog" aria-hidden="true">
       <img src={cardImageUrl(image.src, 24, { still: true })} alt="" loading={image.loading} decoding="async" draggable={false} />

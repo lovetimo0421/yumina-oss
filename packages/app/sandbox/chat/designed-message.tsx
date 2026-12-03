@@ -209,9 +209,13 @@ function roleStyleFor(style: UiMessageStyle | undefined, role: string, greeting:
 
 // ── The message ────────────────────────────────────────────────────────────
 
+/**
+ * The message itself: everything a reply's rules draw except its choices,
+ * which DesignedChoices draws below the bubble. A transcript mounts both.
+ */
 export function DesignedMessage({
   design, fontMap, host, content, role, isStreaming = false, messageId, swipeIndex = 0,
-  isLastMessage = false, isGreeting = false, renderMarkdown,
+  isGreeting = false, renderMarkdown,
 }: DesignedMessageProps) {
   const rules = useMemo(() => (Array.isArray(design.rules) ? design.rules : []), [design.rules]);
   const byId = useMemo(() => new Map(rules.map((r) => [r.id, r])), [rules]);
@@ -219,12 +223,6 @@ export function DesignedMessage({
     () => layoutMessage(content ?? "", rules, { role, streaming: isStreaming }),
     [content, rules, role, isStreaming],
   );
-  const [sent, setSent] = useState<string | null>(null);
-  const lastContent = useRef(content);
-  if (lastContent.current !== content) {
-    lastContent.current = content;
-    if (sent) setSent(null);
-  }
 
   const own = roleStyleFor(design.style, role, isGreeting);
   const resolve = host.resolveAssetUrl;
@@ -242,7 +240,6 @@ export function DesignedMessage({
   if (own?.bubble && surface.padding === undefined) surface.padding = 12;
 
   const ctx = { rules: byId, host, messageId, swipeIndex, render: renderMarkdown };
-  const choicesLive = role === "assistant" && isLastMessage && !isStreaming;
 
   const drawBlock = (block: MsgBlock, i: number) => {
     const rule = "ruleId" in block ? byId.get(block.ruleId) : undefined;
@@ -260,30 +257,9 @@ export function DesignedMessage({
           </div>
         );
       case "choices":
-        if (!choicesLive) return null;
-        return (
-          <div key={i} className="yc-msg-choices" role="group">
-            {block.items.map((item, j) => (
-              <button
-                key={j}
-                type="button"
-                className="yc-msg-choice"
-                data-picked={sent === item ? "" : undefined}
-                disabled={sent !== null}
-                style={{ ...box, ...text }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (sent !== null || !host.canSend()) return;
-                  setSent(item);
-                  host.sendMessage(item);
-                }}
-              >
-                <span className="yc-msg-choice-text">{item}</span>
-                <span className="yc-msg-choice-arrow" aria-hidden="true">›</span>
-              </button>
-            ))}
-          </div>
-        );
+        // Drawn by DesignedChoices, under the bubble rather than in it: the
+        // options a player taps are not part of the story text.
+        return null;
       case "speaker": {
         const color = speakerColor(block.name, rule?.options?.colors);
         const avatar = rule?.options?.avatars?.[block.name];
@@ -330,11 +306,86 @@ export function DesignedMessage({
 }
 
 /**
+ * A reply's choices as buttons, for the transcript to mount below the
+ * message's bubble (and outside any card rule's card), above its action row.
+ * Inside the bubble they read as more of the story; out here they are the
+ * player's turn. Only the newest finished reply offers them; for every other
+ * message this draws nothing.
+ */
+export function DesignedChoices({
+  design, fontMap, host, content, role, isStreaming = false, isLastMessage = false, isGreeting = false,
+}: DesignedMessageProps) {
+  const live = role === "assistant" && isLastMessage && !isStreaming;
+  const rules = useMemo(() => (Array.isArray(design.rules) ? design.rules : []), [design.rules]);
+  const groups = useMemo(
+    () => (live
+      ? layoutMessage(content ?? "", rules, { role }).blocks.filter((b): b is Extract<MsgBlock, { kind: "choices" }> => b.kind === "choices")
+      : []),
+    [live, content, rules, role],
+  );
+  const [sent, setSent] = useState<string | null>(null);
+  const lastContent = useRef(content);
+  if (lastContent.current !== content) {
+    lastContent.current = content;
+    if (sent) setSent(null);
+  }
+  if (groups.length === 0) return null;
+
+  const resolve = host.resolveAssetUrl;
+  // The message's own type (family, colour, size) still reaches the buttons,
+  // as it did inside the bubble; its box does not.
+  const own = roleStyleFor(design.style, role, isGreeting);
+  const type = messageTextCss(own?.text, fontMap) as React.CSSProperties;
+  return (
+    <div className="yc-msg-after" style={type}>
+      {groups.map((block, i) => {
+        const rule = rules.find((r) => r.id === block.ruleId);
+        const box = rule?.options?.box ? (messageBoxCss(rule.options.box, resolve) as React.CSSProperties) : undefined;
+        const text = rule?.options?.text ? (messageTextCss(rule.options.text, fontMap) as React.CSSProperties) : undefined;
+        return (
+          <div key={i} className="yc-msg-choices" role="group">
+            {block.items.map((item, j) => {
+              // A `title|text` option shows the title and sends the text; the
+              // whole line it will send is a hover away on a desktop.
+              const send = block.sends?.[j] ?? item;
+              const key = `${j}:${send}`;
+              return (
+                <button
+                  key={j}
+                  type="button"
+                  className="yc-msg-choice"
+                  data-picked={sent === key ? "" : undefined}
+                  disabled={sent !== null}
+                  title={send !== item ? send : undefined}
+                  style={{ ...box, ...text }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (sent !== null || !host.canSend()) return;
+                    setSent(key);
+                    host.sendMessage(send);
+                  }}
+                >
+                  <span className="yc-msg-choice-text">{item}</span>
+                  <span className="yc-msg-choice-arrow" aria-hidden="true">›</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
  * The look of the pieces. Colours come from the platform theme variables with
  * fallbacks, so the defaults sit on a dark card, a light card and a themed one
  * without per-card work — and every piece can still be overridden by the rule's
  * own box/text style (inline) or the card's free CSS (these are plain classes).
  */
+// A card theme that sets its option chips (--yc-chip-bg / --yc-chip-fg) colours
+// the choice buttons too: a creator asked for white options and the assistant set
+// exactly those, but the buttons ignored them (11/30). A rule's own box still wins.
 export const DESIGNED_MESSAGE_CSS = `
 .yc-msg { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
 .yc-msg--bubble { border-radius: 14px; }
@@ -345,7 +396,9 @@ export const DESIGNED_MESSAGE_CSS = `
 .yc-msg-banner-text { flex: 0 1 auto; white-space: pre-wrap; }
 .yc-msg-banner-rule { flex: 1 1 0; height: 1px; min-width: 16px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-primary, #d9a13f) 55%, transparent), transparent); }
 .yc-msg-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 0.9em; }
-.yc-msg-choice { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--color-primary, #d9a13f) 38%, transparent); background: color-mix(in srgb, var(--color-primary, #d9a13f) 9%, transparent); color: inherit; font: inherit; font-size: 0.94em; line-height: 1.45; cursor: pointer; transition: background 160ms ease, transform 160ms ease, border-color 160ms ease; animation: ycRise 260ms ease both; -webkit-user-select: none; user-select: none; }
+.yc-msg-after { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+.yc-msg-after > .yc-msg-choices:first-child { margin-top: 10px; }
+.yc-msg-choice { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--color-primary, #d9a13f) 38%, transparent); background: var(--yc-chip-bg, color-mix(in srgb, var(--color-primary, #d9a13f) 9%, transparent)); color: var(--yc-chip-fg, inherit); font: inherit; font-size: 0.94em; line-height: 1.45; cursor: pointer; transition: background 160ms ease, transform 160ms ease, border-color 160ms ease; animation: ycRise 260ms ease both; -webkit-user-select: none; user-select: none; }
 .yc-msg-choice:nth-child(2) { animation-delay: 60ms; } .yc-msg-choice:nth-child(3) { animation-delay: 120ms; } .yc-msg-choice:nth-child(4) { animation-delay: 180ms; }
 .yc-msg-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--color-primary, #d9a13f) 18%, transparent); border-color: color-mix(in srgb, var(--color-primary, #d9a13f) 65%, transparent); transform: translateX(2px); }
 .yc-msg-choice:disabled { cursor: default; opacity: 0.45; }
@@ -386,6 +439,16 @@ const escapeOnly = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\n/g, "<br />");
 
 /**
+ * A message renderer that also draws something below the message's bubble.
+ * MessageBubble mounts `Choices` (when the renderer has one) under the bubble
+ * and above the action row, with the props it gives the renderer. A card's own
+ * renderer has no `Choices` and keeps owning the whole message.
+ */
+export type DesignRenderer = React.FC<Record<string, unknown>> & {
+  Choices?: React.ComponentType<Record<string, unknown>>;
+};
+
+/**
  * A message renderer for MessageList's `rendererComponent` slot, bound to a
  * design. Its identity follows the design's CONTENT — a design written inline
  * in JSX is a new object every render, and a new renderer type would remount
@@ -395,7 +458,7 @@ export function useDesignRenderer(
   design: MessageDesign | undefined | null,
   fontMap: Record<string, string> | undefined,
   host: DesignedMessageHost,
-): React.ComponentType<Record<string, unknown>> | null {
+): DesignRenderer | null {
   const key = design ? JSON.stringify([design, fontMap ?? null]) : "";
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -412,22 +475,25 @@ export function useDesignRenderer(
   return useMemo(() => {
     if (!key) return null;
     const [parsedDesign, parsedFonts] = JSON.parse(key) as [MessageDesign, Record<string, string> | null];
-    const Renderer = (props: Record<string, unknown>) => (
-      <DesignedMessage
-        design={parsedDesign}
-        fontMap={parsedFonts ?? undefined}
-        host={stableHost}
-        content={String(props.content ?? "")}
-        role={(props.role as DesignedMessageProps["role"]) ?? "assistant"}
-        isStreaming={!!props.isStreaming}
-        messageId={typeof props.messageId === "string" ? props.messageId : undefined}
-        swipeIndex={typeof props.swipeIndex === "number" ? props.swipeIndex : 0}
-        isLastMessage={!!props.isLastMessage}
-        isGreeting={!!props.isGreeting}
-        renderMarkdown={(props.renderMarkdown as (t: string) => string) ?? escapeOnly}
-      />
-    );
+    const propsOf = (props: Record<string, unknown>): DesignedMessageProps => ({
+      design: parsedDesign,
+      fontMap: parsedFonts ?? undefined,
+      host: stableHost,
+      content: String(props.content ?? ""),
+      role: (props.role as DesignedMessageProps["role"]) ?? "assistant",
+      isStreaming: !!props.isStreaming,
+      messageId: typeof props.messageId === "string" ? props.messageId : undefined,
+      swipeIndex: typeof props.swipeIndex === "number" ? props.swipeIndex : 0,
+      isLastMessage: !!props.isLastMessage,
+      isGreeting: !!props.isGreeting,
+      renderMarkdown: (props.renderMarkdown as (t: string) => string) ?? escapeOnly,
+    });
+    const Renderer: DesignRenderer = (props) => <DesignedMessage {...propsOf(props)} />;
     Renderer.displayName = "DesignedMessageRenderer";
+    // The bubble mounts this one below itself, with the same props.
+    const Choices = (props: Record<string, unknown>) => <DesignedChoices {...propsOf(props)} />;
+    Choices.displayName = "DesignedChoicesRenderer";
+    Renderer.Choices = Choices;
     return Renderer;
   }, [key, stableHost]);
 }

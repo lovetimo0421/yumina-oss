@@ -1,43 +1,29 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronLeft, ChevronRight } from "lucide-react";
-import { computeActiveWorldbookIds, CONTINUITY_KEEP, CONTINUITY_NONE, CONTINUITY_PLAYLIST, isAlwaysSendEntry, UNPLACED_WORLDBOOK_ID, type Variable } from "@yumina/engine";
+import { Bot, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { computeActiveWorldbookIds, CONTINUITY_KEEP, CONTINUITY_NONE, CONTINUITY_PLAYLIST, UNPLACED_WORLDBOOK_ID, type Variable } from "@yumina/engine";
 import { cn } from "@/lib/utils";
+import { DESK_SHEET, DESK_SHEET_HEAD } from "../player-desk";
 import { useChatStore } from "@/stores/chat";
 import { useEditorStore } from "@/stores/editor";
+import { useStudioStore } from "@/stores/studio";
 import type { PromptSegmentKind, RuntimeRecord } from "../lib/runtime-records";
-import { changeHint, explainTurn, type ChangeSource, type HeldReason, type RuleRow } from "../lib/turn-explain";
+import { changeHint, explainTurn, type ChangeSource, type HeldReason } from "../lib/turn-explain";
+import { sessionDigest } from "../lib/playtest-session";
+import { explainLore, scannedTexts, stateBefore } from "../lib/lore-explain";
+import { Group, Item, show, Tag, Why } from "./playtest-why-parts";
+import { FiredView, LogView, LoreView, ValuesView } from "./playtest-run-views";
 
 const OPEN_KEY = "yumina-playtest-why-open";
-const show = (value: unknown) => {
-  if (typeof value === "boolean") return value ? "✓" : "✗";
-  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "—";
-  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+const TAB_KEY = "yumina-playtest-why-tab";
+/** 这回合 and 设定 read one result; the other three follow the whole run. */
+const TABS = ["turn", "lore", "values", "fired", "log"] as const;
+type Tab = (typeof TABS)[number];
+const readTab = (): Tab => {
+  try { const v = localStorage.getItem(TAB_KEY); return (TABS as readonly string[]).includes(v ?? "") ? v as Tab : "turn"; } catch { return "turn"; }
 };
 const pct = (p: number) => Math.round(p * 100);
-const readOpen = () => { try { return localStorage.getItem(OPEN_KEY) !== "0"; } catch { return true; } };
-
-type Tone = "ai" | "judge" | "rule" | "fix" | "warn" | "plain";
-const toneClass: Record<Tone, string> = {
-  ai: "border-amber-500/40 text-amber-300",
-  judge: "border-sky-400/40 text-sky-300",
-  rule: "border-violet-400/40 text-violet-300",
-  fix: "border-emerald-400/40 text-emerald-300",
-  warn: "border-red-400/45 text-red-300",
-  plain: "border-border text-muted-foreground",
-};
-function Tag({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={cn("shrink-0 rounded border px-1 text-[10.5px] leading-[17px]", toneClass[tone])}>{children}</span>;
-}
-function Why({ tone, tag, children }: { tone: Tone; tag: ReactNode; children?: ReactNode }) {
-  return <div className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-foreground/80"><Tag tone={tone}>{tag}</Tag>{children && <span className="min-w-0">{children}</span>}</div>;
-}
-function Item({ children, dim }: { children: ReactNode; dim?: boolean }) {
-  return <div className={cn("flex flex-col gap-1 rounded-lg border border-border/70 bg-card/70 px-2.5 py-2", dim && "opacity-70")}>{children}</div>;
-}
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="flex flex-col gap-1.5"><h5 className="text-[11px] tracking-wider text-muted-foreground">{title}</h5>{children}</section>;
-}
+export const readWhyOpen = () => { try { return localStorage.getItem(OPEN_KEY) !== "0"; } catch { return true; } };
 
 /** One colour per part of the prompt, in the order the server assembles it. */
 const SEGMENT: Record<PromptSegmentKind, { dot: string; label: string }> = {
@@ -117,22 +103,33 @@ function Timeline({ turns, silences, picked, onPick, variableName }: {
 
 /** The playtest's "what happened this turn" column: who moved each value, what
  *  held the others, how far each behavior still is from firing. */
-export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: string; overlay?: boolean }) {
+export const writeWhyOpen = (open: boolean) => { try { localStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* per-viewer convenience only */ } };
+
+export function PlaytestRuntimeLog({ sessionId, overlay = false, desk }: {
+  sessionId: string; overlay?: boolean;
+  /** On the Player interface page: a sheet of glass beside the screen, opened and closed from the page's bar. */
+  desk?: { open: boolean; onOpenChange: (open: boolean) => void };
+}) {
   const { t } = useTranslation("editor");
   const records = useChatStore((s) => s.runtimeRecords);
   const silences = useChatStore((s) => s.quietSilences);
   const messages = useChatStore((s) => s.messages);
   const world = useEditorStore((s) => s.worldDraft);
   // Over the card (narrow screens) it only opens when asked.
-  const [open, setOpen] = useState(() => !overlay && readOpen());
+  const [ownOpen, setOpen] = useState(() => !overlay && readWhyOpen());
+  const open = desk ? desk.open : ownOpen;
   const [picked, setPicked] = useState<string | null>(null);
   const [allHeld, setAllHeld] = useState(false);
-  const [allRules, setAllRules] = useState(false);
+  const [tab, setTabState] = useState<Tab>(readTab);
+  const gameState = useChatStore((s) => s.gameState);
+  const streaming = useChatStore((s) => s.isStreaming);
+  // While the assistant plays, the creator's hands stay off the session.
+  const aiPlaying = useStudioStore((s) => !!s.aiPlaytest && !s.aiPlaytest.done);
 
   const turns = useMemo(() => records.filter((r) => r.sessionId === sessionId && r.kind !== "restore"), [records, sessionId]);
   const latest = turns[turns.length - 1] ?? null;
   // A new result always takes the column back to the newest turn.
-  useEffect(() => { setPicked(null); setAllHeld(false); setAllRules(false); }, [latest?.id]);
+  useEffect(() => { setPicked(null); setAllHeld(false); }, [latest?.id]);
   const current = turns.find((r) => r.id === picked) ?? latest;
   const index = current ? turns.indexOf(current) : -1;
   const explained = useMemo(
@@ -160,14 +157,32 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
     };
   }, [world.worldbooks, current, turns, index]);
 
+  const digest = useMemo(() => sessionDigest(turns), [turns]);
+  /** The state the turn being read started from: what its lore matched on. */
+  const before = useMemo(() => index >= 0 ? stateBefore(turns, index) : null, [turns, index]);
+  const lore = useMemo(() => {
+    if (!current?.injectedEntryIds || !before) return null;
+    const texts = scannedTexts(messages, current.messageId, world.settings?.lorebookScanDepth ?? 2);
+    return explainLore(world, current.injectedEntryIds, before, texts, current.entryLinkTrace ?? null);
+  }, [world, current, before, messages]);
+  const turnNumber = current ? current.turnCount ?? index + 1 : null;
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    try { localStorage.setItem(TAB_KEY, next); } catch { /* per-viewer convenience only */ }
+  };
+  /** From the run's lists back to that result, explained. */
+  const jump = (recordId: string) => { setPicked(recordId); setTab("turn"); };
+
   const toggle = (next: boolean) => {
+    if (desk) { desk.onOpenChange(next); return; }
     setOpen(next);
     if (overlay) return;
-    try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* per-viewer convenience only */ }
+    writeWhyOpen(next);
   };
   const variable = (id: string) => world.variables.find((v) => v.id === id);
   const ruleName = (id: string) => world.reactions?.find((r) => r.id === id)?.name ?? world.rules?.find((r) => r.id === id)?.name ?? id;
 
+  if (!open && desk) return null;
   if (!open) {
     const moved = latest?.changes.length ?? 0;
     return (
@@ -242,31 +257,6 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
     }
   };
 
-  const ruleWhy = (row: RuleRow) => {
-    const s = row.status;
-    switch (s.kind) {
-      case "fired": return <Why tone="rule" tag={t("studio.why.rule.fired", { defaultValue: "触发了" })} />;
-      case "unmet": return null;
-      case "stopped": return <Why tone="plain" tag={t("studio.why.rule.notFired", { defaultValue: "没触发" })}>{t("studio.why.rule.stopped", { defaultValue: "停止条件成立了" })}</Why>;
-      case "cooldown": return <Why tone="plain" tag={t("studio.why.rule.cooldownTag", { defaultValue: "冷却中" })}>{t("studio.why.rule.cooldown", { n: s.turnsLeft, defaultValue: "还要等 {{n}} 回合" })}</Why>;
-      case "maxed": return <Why tone="plain" tag={t("studio.why.rule.maxedTag", { defaultValue: "用完了" })}>{t("studio.why.rule.maxed", { n: s.count, defaultValue: "已经触发过 {{n}} 次" })}</Why>;
-      case "inactive": return <Why tone="plain" tag={t("studio.why.rule.notFired", { defaultValue: "没触发" })}>{t("studio.why.rule.inactive", { defaultValue: "它所在的情境现在没开" })}</Why>;
-      case "chance": return <Why tone="plain" tag={t("studio.why.rule.chanceTag", { defaultValue: "没抽中" })}>{t("studio.why.rule.chance", { p: s.percent, defaultValue: "条件满足了，{{p}}% 的概率这次没中" })}</Why>;
-      case "timing": {
-        const tr = s.trigger;
-        const text = tr.kind === "every-n" ? t("studio.why.rule.everyN", { n: tr.n, next: tr.next, defaultValue: "每 {{n}} 回合一次，下次在第 {{next}} 回合" })
-          : tr.kind === "crossing" ? t("studio.why.rule.crossing", { defaultValue: "只在越过那条线的那一下触发" })
-          : tr.kind === "player-words" ? t("studio.why.rule.playerWords", { defaultValue: "要等玩家说到关键词" })
-          : tr.kind === "ai-words" ? t("studio.why.rule.aiWords", { defaultValue: "要等 AI 写到关键词" })
-          : tr.kind === "action" ? t("studio.why.rule.action", { defaultValue: "要等玩家点按钮" })
-          : tr.kind === "every-turn" ? t("studio.why.rule.nextTurn", { defaultValue: "条件现在满足了，下回合会触发" })
-          : t("studio.why.rule.timing", { defaultValue: "触发时机还没到" });
-        return <Why tone="plain" tag={t("studio.why.rule.notFired", { defaultValue: "没触发" })}>{text}</Why>;
-      }
-      default: return null;
-    }
-  };
-
   const said = (() => {
     if (!current?.messageId || current.kind === "action" || current.kind === "quiet") return null;
     const i = messages.findIndex((m) => m.id === current.messageId);
@@ -276,15 +266,6 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
 
 
   const seen = current?.prompt ?? null;
-  const injected = new Set(current?.injectedEntryIds ?? []);
-  const sentEntries = world.entries.filter((e) => injected.has(e.id));
-  const entryNames = (always: boolean) => sentEntries.filter((e) => isAlwaysSendEntry(e) === always);
-  const unsent = current?.injectedEntryIds ? world.entries.filter((e) => e.enabled !== false && !isAlwaysSendEntry(e) && !injected.has(e.id)).length : 0;
-  const entryChips = (list: typeof sentEntries) => list.length > 0 && <div className="flex flex-wrap gap-1 pl-3.5">
-    {list.slice(0, 4).map((e) => <span key={e.id}
-      className="max-w-[9rem] truncate rounded bg-muted/70 px-1.5 text-[10.5px] leading-[18px] text-foreground/75">{e.name}</span>)}
-    {list.length > 4 && <span className="text-[10.5px] leading-[18px] text-muted-foreground">+{list.length - 4}</span>}
-  </div>;
   const asked = current?.trace?.asked ?? [];
   const jevSubject = (q: (typeof asked)[number]) => {
     if (q.key.startsWith("var__")) return variable(q.key.slice(5))?.name ?? q.key.slice(5);
@@ -310,17 +291,51 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
   const loud = held.filter((h) => h.reason.kind !== "ai-silent");
   const silent = held.filter((h) => h.reason.kind === "ai-silent");
   const showSilentRows = allHeld || silent.length <= 3;
-  const rules = explained?.rules ?? [];
-  const shownRules = allRules ? rules : rules.slice(0, 3);
+  const variableName = (id: string) => variable(id)?.name ?? id;
 
   return (
-    <aside data-playtest-why="column" className={cn("flex w-[300px] shrink-0 flex-col border-l border-border",
-      overlay ? "absolute inset-y-0 right-0 z-20 max-w-[90%] bg-background shadow-2xl" : "bg-card/40")} aria-label={t("studio.why.title", { defaultValue: "这回合" })}>
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <span className="text-xs font-medium">{t("studio.why.title", { defaultValue: "这回合" })}</span>
+    // Over the card on a phone it takes the whole width; a 300px sheet left
+    // a sliver of chat that read as broken.
+    <aside data-playtest-why="column" className={desk
+      ? cn("absolute bottom-3 right-3 top-3 z-20 flex w-[340px] max-w-[calc(100%-24px)] flex-col", DESK_SHEET)
+      : cn("flex shrink-0 flex-col border-l border-border",
+      overlay ? "absolute inset-y-0 right-0 z-20 w-full bg-background shadow-2xl sm:w-[320px] sm:max-w-[90%]" : "w-[320px] bg-card/40")} aria-label={t("studio.why.title", { defaultValue: "这回合" })}>
+      <div className={desk ? cn(DESK_SHEET_HEAD, "gap-0.5 pl-2") : "flex items-center gap-0.5 border-b border-border px-1.5 py-1.5"}>
+        <div role="tablist" className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
+          {TABS.map((id) => <button key={id} type="button" role="tab" aria-selected={tab === id} data-playtest-why-tab={id} onClick={() => setTab(id)}
+            className={desk
+              ? cn("flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-medium transition-colors",
+                tab === id ? "bg-white/[0.14] text-foreground" : "text-foreground/60 hover:bg-white/[0.07] hover:text-foreground")
+              : cn("shrink-0 whitespace-nowrap rounded-md px-1.5 text-[11.5px] font-medium transition-colors",
+              overlay ? "py-1.5" : "py-1",
+              tab === id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {id === "turn" ? t("studio.why.title", { defaultValue: "这回合" })
+              : id === "lore" ? t("studio.why.tab.lore", { defaultValue: "设定" })
+              : id === "values" ? t("studio.why.tab.values", { defaultValue: "数值" })
+              : id === "fired" ? t("studio.why.tab.fired", { defaultValue: "触发" })
+              : t("studio.why.tab.log", { defaultValue: "记录" })}
+          </button>)}
+        </div>
         <button type="button" onClick={() => toggle(false)} aria-label={t("studio.why.close", { defaultValue: "收起" })}
-          className="ml-auto rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"><ChevronRight className="h-4 w-4" /></button>
+          className={desk
+            ? "ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-foreground/60 transition-colors hover:bg-white/[0.07] hover:text-foreground"
+            : cn("ml-auto shrink-0 rounded text-muted-foreground hover:bg-muted hover:text-foreground", overlay ? "p-1.5" : "p-0.5")}>{desk ? <X className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</button>
       </div>
+      {(tab === "lore" || tab === "fired") && current && <div data-why-turn-step className="flex items-center gap-1 border-b border-border px-2 py-1 text-[11px] tabular-nums text-muted-foreground">
+        <button type="button" disabled={index <= 0} onClick={() => setPicked(turns[index - 1]?.id ?? null)} aria-label="‹"
+          className="rounded p-0.5 hover:bg-muted hover:text-foreground disabled:opacity-30"><ChevronLeft className="h-3.5 w-3.5" /></button>
+        <span>{t("studio.why.turnN", { n: turnNumber, defaultValue: "第 {{n}} 回合" })}</span>
+        <button type="button" disabled={index >= turns.length - 1} onClick={() => setPicked(turns[index + 1]?.id ?? null)} aria-label="›"
+          className="rounded p-0.5 hover:bg-muted hover:text-foreground disabled:opacity-30"><ChevronRight className="h-3.5 w-3.5" /></button>
+      </div>}
+      {tab === "lore" && <LoreView world={world} lore={lore} state={before} hasTurns={turns.length > 0} locked={aiPlaying} />}
+      {tab === "values" && <ValuesView variables={world.variables} values={Object.keys(gameState).length > 0 ? gameState : latest?.state?.variables ?? {}}
+        latest={latest} log={digest.log} locked={aiPlaying || streaming}
+        onSet={(id, value) => useChatStore.getState().setVariableDirectly(id, value as never)} />}
+      {tab === "fired" && <FiredView world={world} rows={digest.fired} turnRules={explained?.rules ?? []} state={current?.state ?? null}
+        hasTurns={turns.length > 0} variableName={variableName} onPick={setPicked} locked={aiPlaying} />}
+      {tab === "log" && <LogView rows={digest.log} variableName={variableName} onPick={jump} />}
+      {tab === "turn" && <>
       <Timeline turns={turns} silences={silences.filter((q) => q.sessionId === sessionId)} picked={current?.id ?? null}
         onPick={setPicked} variableName={(id) => variable(id)?.name ?? id} />
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3 pb-4 pt-2.5">
@@ -373,11 +388,11 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
                     : t(`studio.why.seen.seg.${seg.kind}`, { defaultValue: SEGMENT[seg.kind].label })}</span>
                   <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{seg.chars.toLocaleString()}</span>
                 </div>
-                {seg.kind === "lore" && entryChips(entryNames(true))}
-                {seg.kind === "lore-triggered" && entryChips(entryNames(false))}
               </div>)}
-              {unsent > 0 && <p className="text-[11px] text-muted-foreground">
-                {t("studio.why.seen.unsent", { n: unsent, defaultValue: "这次没发：{{n}} 条设定（没说到关键词，或不在现在的情境）" })}</p>}
+              {/* Which entries, and why: the 设定 tab. */}
+              {lore && <button type="button" data-why-lore-open onClick={() => setTab("lore")}
+                className="self-start text-[11px] text-teal-300/90 hover:text-teal-200">
+                {t("studio.why.lore.open", { sent: lore.sent.length, unsent: lore.unsent.length, defaultValue: "设定：发了 {{sent}} 条，没发 {{unsent}} 条 ›" })}</button>}
             </div>
           </Item>
         </Group>}
@@ -417,28 +432,12 @@ export function PlaytestRuntimeLog({ sessionId, overlay = false }: { sessionId: 
             </div>
           </Item>)}
         </Group>}
-        {rules.length > 0 && <Group title={t("studio.why.rules", { defaultValue: "行为" })}>
-          {shownRules.map((row) => <Item key={row.id} dim={row.status.kind !== "fired" && !row.progress}>
-            <div className="flex items-baseline gap-1.5 text-xs">
-              <span className="min-w-0 truncate text-violet-300">{row.name}</span>
-              {row.status.kind === "unmet" && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{t("studio.why.rule.notFired", { defaultValue: "没触发" })}</span>}
-            </div>
-            {row.progress ? <>
-              <div className="h-1.5 overflow-hidden rounded bg-muted"><i className="block h-full bg-violet-400"
-                style={{ width: `${Math.max(2, Math.min(100, row.progress.target === 0 ? 0 : (row.progress.current / row.progress.target) * 100))}%` }} /></div>
-              <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
-                <span>{t("studio.why.rule.now", { name: variable(row.progress.variableId.split(".")[0]!)?.name ?? row.progress.variableId, c: row.progress.current, target: row.progress.target, defaultValue: "{{name}} 现在 {{c}} / 要到 {{target}}" })}</span>
-                <span>{t("studio.why.rule.left", { n: Math.abs(row.progress.remaining), defaultValue: "还差 {{n}}" })}</span>
-              </div>
-              {row.progress.eta !== null && <p className="text-[11px] text-muted-foreground">{t("studio.why.rule.eta", { n: row.progress.eta, defaultValue: "照最近的速度，大约还要 {{n}} 回合" })}</p>}
-            </> : row.status.kind === "unmet"
-              ? <Why tone="plain" tag={t("studio.why.rule.notFired", { defaultValue: "没触发" })}>{t("studio.why.rule.unmet", { defaultValue: "条件还没满足" })}</Why>
-              : ruleWhy(row)}
-          </Item>)}
-          {rules.length > shownRules.length && <button type="button" onClick={() => setAllRules(true)} className="self-start text-[11px] text-muted-foreground hover:text-foreground">
-            {t("studio.why.rulesMore", { n: rules.length - shownRules.length, defaultValue: "还有 {{n}} 条 ›" })}</button>}
-        </Group>}
+        {/* Each behavior on this turn, fired or why not: the 触发 tab. */}
+        {explained && explained.rules.length > 0 && <button type="button" data-why-rules-open onClick={() => setTab("fired")}
+          className="self-start text-[11px] text-violet-300/90 hover:text-violet-200">
+          {t("studio.why.rulesOpen", { fired: explained.rules.filter((r) => r.status.kind === "fired").length, n: explained.rules.length, defaultValue: "行为：触发了 {{fired}} 条，共 {{n}} 条 ›" })}</button>}
       </div>
+      </>}
     </aside>
   );
 }

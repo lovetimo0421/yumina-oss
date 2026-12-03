@@ -110,6 +110,34 @@ test("saving an edit to the player's line takes the note; editing a reply does n
   assert.equal(getNoteDraft(), "she is angry");
 });
 
+test("a note changed in the edit box is saved on the line and the new answer follows it; cleared sends null", async () => {
+  const saved = api().editMessage("u1", "Hi there.", { swipeIndex: null, playerNote: "  she is angry " });
+  assert.deepEqual(last().args, ["u1", "Hi there.", { playerNote: "she is angry", note: "she is angry" }]);
+  resolveApiCall(last().callId, true);
+  await saved;
+
+  const cleared = api().editMessage("u1", "Hi there.", { playerNote: null });
+  assert.deepEqual(last().args, ["u1", "Hi there.", { playerNote: null }]);
+  resolveApiCall(last().callId, true);
+  await cleared;
+
+  // The composer's open note still rides along with the edited one.
+  setNoteDraft("short reply");
+  const both = api().editMessage("u1", "Hi there.", { playerNote: "she is angry" });
+  assert.deepEqual(last().args, ["u1", "Hi there.", { playerNote: "she is angry", note: "short reply\n\nshe is angry" }]);
+  resolveApiCall(last().callId, true);
+  await both;
+});
+
+test("saving the player's line without a new answer sends regenerate:false and leaves the composer's note", async () => {
+  setNoteDraft("short reply");
+  const saved = api().editMessage("u1", "Hi there.", { swipeIndex: null, playerNote: "she is angry", regenerate: false });
+  assert.deepEqual(last().args, ["u1", "Hi there.", { playerNote: "she is angry", regenerate: false }]);
+  resolveApiCall(last().callId, true);
+  assert.equal(await saved, true);
+  assert.equal(getNoteDraft(), "short reply");
+});
+
 test("an edit that fails to save puts the note back", async () => {
   setNoteDraft("she is angry");
   const saved = api().editMessage("u1", "Hi there.");

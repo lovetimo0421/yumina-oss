@@ -14,6 +14,7 @@ import { DOCS_URLS } from "@/lib/docs-urls";
 import { OtherAiSettings } from "@/features/settings/ai-role-tiles";
 import { BackgroundChargesSettings } from "@/features/settings/background-charges-settings";
 import { InfoTip } from "@/components/ui/info-tip";
+import { SamplingExample } from "@/features/settings/sampling-example";
 import { MemoryEverySetting, RecapShareSetting } from "@/features/settings/recap-share-setting";
 import { RegexRulesSetting } from "@/features/settings/regex-rules-setting";
 import { temperatureMayGarble } from "@/lib/temperature-warning";
@@ -292,7 +293,7 @@ export function AiConfigTab() {
             {/* Temperature */}
             <div className="border-b border-white/5 pb-6">
               <div className="mb-4 flex items-center justify-between">
-                <label className="text-sm font-semibold text-main">{t("config.creativity")}</label>
+                <label className="flex items-center gap-1.5 text-sm font-semibold text-main">{t("config.creativity")}<InfoTip text={t("config.creativityDesc")}><SamplingExample kind="temperature" high={tempMax} /></InfoTip></label>
                 <span className="text-xs text-sub">{temperature.toFixed(2)}</span>
               </div>
               <input
@@ -365,7 +366,7 @@ export function AiConfigTab() {
                 <div className="mt-4 space-y-5 animate-in fade-in duration-200">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-sm font-medium text-main">{t("config.topP")}</label>
+                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.topP")}<InfoTip text={t("config.topPDesc")}><SamplingExample kind="topP" label={t("config.topP")} value={topP} /></InfoTip></label>
                       <span className="text-xs text-sub">{topP.toFixed(2)}</span>
                     </div>
                     <input type="range" min={0} max={1} step={0.01} value={topP} onChange={(e) => setConfig("topP", Number(e.target.value))} className="w-full accent-gold" />
@@ -374,7 +375,7 @@ export function AiConfigTab() {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-sm font-medium text-main">{t("config.frequencyPenalty")}</label>
+                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.frequencyPenalty")}<InfoTip text={t("config.frequencyPenaltyDesc")}><SamplingExample kind="frequency" /></InfoTip></label>
                       <span className="text-xs text-sub">{frequencyPenalty.toFixed(2)}</span>
                     </div>
                     <input type="range" min={PLAYER_SAMPLING_BOUNDS.frequencyPenalty.min} max={PLAYER_SAMPLING_BOUNDS.frequencyPenalty.max} step={0.01} value={frequencyPenalty} onChange={(e) => setConfig("frequencyPenalty", Number(e.target.value))} className="w-full accent-gold" />
@@ -383,7 +384,7 @@ export function AiConfigTab() {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-sm font-medium text-main">{t("config.presencePenalty")}</label>
+                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.presencePenalty")}<InfoTip text={t("config.presencePenaltyDesc")}><SamplingExample kind="presence" /></InfoTip></label>
                       <span className="text-xs text-sub">{presencePenalty.toFixed(2)}</span>
                     </div>
                     <input type="range" min={PLAYER_SAMPLING_BOUNDS.presencePenalty.min} max={PLAYER_SAMPLING_BOUNDS.presencePenalty.max} step={0.01} value={presencePenalty} onChange={(e) => setConfig("presencePenalty", Number(e.target.value))} className="w-full accent-gold" />
@@ -402,7 +403,7 @@ export function AiConfigTab() {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.topK")}<InfoTip text={t("config.topKDesc")} /></label>
+                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.topK")}<InfoTip text={t("config.topKDesc")}><SamplingExample kind="topK" label={t("config.topK")} value={topK} /></InfoTip></label>
                       <span className="text-xs text-sub">{topK === 0 ? t("config.topKDisabled") : topK}</span>
                     </div>
                     <NumberInput min={0} max={500} step={1} value={topK} onChange={(value) => setConfig("topK", Math.max(0, Math.min(500, Number(value) || 0)))} className={themedNumberInputClass} />
@@ -410,7 +411,7 @@ export function AiConfigTab() {
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-sm font-medium text-main">{t("config.minP")}</label>
+                      <label className="flex items-center gap-1.5 text-sm font-medium text-main">{t("config.minP")}<InfoTip text={t("config.minPDesc")}><SamplingExample kind="minP" label={t("config.minP")} value={minP} /></InfoTip></label>
                       <span className="text-xs text-sub">{minP === 0 ? t("config.minPDisabled") : minP.toFixed(2)}</span>
                     </div>
                     <input type="range" min={0} max={1} step={0.01} value={minP} onChange={(e) => setConfig("minP", Number(e.target.value))} className="w-full accent-gold" />

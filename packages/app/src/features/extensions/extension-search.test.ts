@@ -48,7 +48,8 @@ test("sandbox message edits and swipes immediately update validation status", ()
   assert.match(renderer, /stateValidation: Object\.hasOwn\(data, "stateValidation"\)/);
   assert.match(renderer, /store\.updateMessage\(messageId, data\)/, "edits use the server response, including cleared audit and existing main fields");
   const route = readFileSync(new URL("../../../../server/src/routes/messages.ts", import.meta.url), "utf8");
-  assert.match(route, /\.set\(\{ \.\.\.messageContentUpdate\(body\.content\), stateValidation: null \}\)/);
+  // An edit may carry the player's note for the AI too (notePatch, 2026-11-24).
+  assert.match(route, /\.set\(\{ \.\.\.messageContentUpdate\(body\.content\),( \.\.\.notePatch,)? stateValidation: null \}\)/);
 });
 
 test("the linked preview has dialog semantics and keyboard focus containment", () => {

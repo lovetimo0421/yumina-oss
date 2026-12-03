@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, before, beforeEach, mock, test } from "node:test";
 import { Hono } from "hono";
 import { db } from "../db/index.js";
-import { follows, user, worlds } from "../db/schema.js";
+import { sql } from "drizzle-orm";
+import { follows, user, worlds, worldTesters } from "../db/schema.js";
 import { leaderboardsSql } from "../db/leaderboards.js";
 import { auth } from "../lib/auth.js";
 import { LEADERBOARD_MAX_BOARDS, cleanBoardName, leaderboardRoutes } from "./leaderboards.js";
@@ -77,7 +78,7 @@ test("each player keeps their best; ranks share ties; every language version sha
   assert.deepEqual(top.data.entries.map((e: any) => [e.name, e.score, e.rank]), [["Bea", 1500, 1], ["Ann", 1200, 2], ["Cy", 1200, 2]]);
   assert.deepEqual(top.data.entries.find((e: any) => e.name === "Ann").details, { ball: "steel" });
   assert.equal(top.data.entries.find((e: any) => e.name === "Ann").me, true);
-  assert.deepEqual(top.data.me, { rank: 2, score: 1200 });
+  assert.deepEqual([top.data.me.rank, top.data.me.score], [2, 1200]);
 
   const friends = await json(await read(ids.ann, card.zh, "最高分", "?range=friends"));
   assert.deepEqual(friends.data.entries.map((e: any) => e.name), ["Bea", "Ann"], "friends: me and my mutual follows only");
@@ -105,4 +106,38 @@ test("bad input, unpublished cards and the board limit", async () => {
   const over = await submit(ids.author, card.other, "one-too-many", { score: 1 });
   assert.equal(over.status, 409);
   assert.equal((await json(over)).code, "too-many-boards");
+});
+
+test("a draft's testers share its boards, which stay apart from the published ones", async () => {
+  await db.insert(worldTesters).values({ worldId: card.draft, userId: ids.bea, invitedBy: ids.author });
+  assert.equal((await submit(ids.bea, card.draft, "draft-board", { score: 7 })).status, 200, "a tester plays the draft's board");
+  assert.equal((await submit(ids.cy, card.draft, "draft-board", { score: 9 })).status, 404, "a stranger does not");
+  const board = await json(await read(ids.author, card.draft, "draft-board"));
+  assert.deepEqual(board.data.entries.map((e: { name: string }) => e.name), ["Bea"]);
+  const [row] = (await db.execute(sql`SELECT card_key FROM card_leaderboard_entries WHERE board = 'draft-board'`)).rows as Array<{ card_key: string }>;
+  assert.ok(row!.card_key.startsWith("draft:"), "test scores never reach the published board");
+});
+
+test("rows carry a stable player id; the card's team removes rows and resets boards", async () => {
+  await submit(ids.ann, card.zh, "ids", { score: 5 });
+  await submit(ids.bea, card.en, "ids", { score: 6 });
+  const seen = await json(await read(ids.cy, card.zh, "ids"));
+  const [bea, ann] = seen.data.entries as Array<{ name: string; playerId: string; me: boolean }>;
+  assert.equal(bea!.name, "Bea");
+  assert.match(ann!.playerId, /^p[0-9a-f]{12}$/, "the same id a rules table gives this player");
+  assert.notEqual(ann!.playerId, ids.ann, "never the account id");
+  assert.equal(seen.data.canModerate, false);
+  const mine = await json(await read(ids.ann, card.en, "ids"));
+  assert.equal(mine.data.me.playerId, ann!.playerId, "the same id on every language version");
+
+  const del = (who: string, playerId: string) => call(`/api/leaderboards/${card.zh}/ids/entries/${playerId}`, who, "DELETE");
+  assert.equal((await del(ids.cy, ann!.playerId)).status, 403, "a player can't remove rows");
+  assert.equal((await json(await del(ids.author, ann!.playerId))).data.removed, 1);
+  const after = await json(await read(ids.author, card.zh, "ids"));
+  assert.deepEqual(after.data.entries.map((e: { name: string }) => e.name), ["Bea"]);
+  assert.equal(after.data.canModerate, true);
+
+  assert.equal((await call(`/api/leaderboards/${card.zh}/ids`, ids.ann, "DELETE")).status, 403);
+  assert.equal((await json(await call(`/api/leaderboards/${card.zh}/ids`, ids.author, "DELETE"))).data.removed, 1);
+  assert.equal((await json(await read(ids.cy, card.zh, "ids"))).data.total, 0);
 });

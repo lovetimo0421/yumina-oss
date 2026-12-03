@@ -17,8 +17,9 @@ const LIBRARY_ACTIVITY_METRICS = [
 const CREATOR_ACTIVITY_METRICS = [
   { valueKey: "uniquePlayerCount", labelKey: "detail.uniquePlayers", format: formatStatCount },
   { valueKey: "averagePlaytimePerPlayerSeconds", labelKey: "detail.averagePlaytimePerPlayer", format: formatAveragePlaytimePerPlayer },
-  { valueKey: "averageRating", labelKey: "detail.averageRating", format: formatAverageRating },
 ] as const;
+
+const RATING_METRIC = { valueKey: "averageRating", labelKey: "detail.averageRating", format: formatAverageRating } as const;
 
 /** Shown only where the server shares the all-saves playtime total. */
 const PLAYTIME_METRIC = {
@@ -44,16 +45,19 @@ export function LibraryDetailActivityCard({
   const headingId = `library-detail-${layout}-activity-heading`;
   const isDesktop = layout === "desktop";
   const isPreview = layout === "preview";
-  const showPlaytime = typeof stats.totalPlaytimeSeconds === "number" && Number.isFinite(stats.totalPlaytimeSeconds);
+  // Callers pass true only for the card's creator (and admins in Library).
+  const showPrivateMetrics = showCreatorMetrics;
+  const showPlaytime = showPrivateMetrics && typeof stats.totalPlaytimeSeconds === "number" && Number.isFinite(stats.totalPlaytimeSeconds);
   const metrics = [
     ...LIBRARY_ACTIVITY_METRICS,
-    ...(showCreatorMetrics ? CREATOR_ACTIVITY_METRICS : []),
+    ...(showPrivateMetrics ? CREATOR_ACTIVITY_METRICS : []),
+    RATING_METRIC,
     ...(showPlaytime ? [PLAYTIME_METRIC] : []),
   ];
   const ratingCount = typeof stats.reviewCount === "number" && stats.reviewCount > 0 ? stats.reviewCount : null;
 
   const metricOrder = ["uniquePlayerCount", "messageCount", "totalPlaytimeSeconds", "downloadCount", "favoriteCount", "averagePlaytimePerPlayerSeconds", "averageRating"];
-  if (showCreatorMetrics) {
+  if (showPrivateMetrics) {
     metrics.sort((a, b) => metricOrder.indexOf(a.valueKey) - metricOrder.indexOf(b.valueKey));
   }
   const noReviews = stats.reviewCount === 0;

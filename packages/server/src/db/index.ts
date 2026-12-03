@@ -13,6 +13,7 @@ import pg from "pg";
 import { sql, notInArray, type SQL } from "drizzle-orm";
 import { MAX_WORLD_TAGS } from "@yumina/shared";
 import * as schema from "./schema.js";
+import { JAM_STATEMENTS } from "./jam-ddl.js";
 import { USER_MUTES_STATEMENTS } from "./user-mutes-ddl.js";
 import { WORLD_AUDIENCE_DDL } from "./world-audience-ddl.js";
 import { CREATIVE_UPLOAD_STATEMENTS } from "./creative-upload-ddl.js";
@@ -306,6 +307,7 @@ export async function ensureSessionPersonaColumn() {
 }
 
 const TABLE_DDLS = [
+  ...JAM_STATEMENTS,
   ...NATIVE_PLAYTIME_HISTORY_DDLS,
   // Native playtime schema is prepared explicitly on PostgreSQL before deploy;
   // these definitions keep fresh PGlite development databases compatible.
@@ -319,6 +321,15 @@ const TABLE_DDLS = [
     active_ms BIGINT NOT NULL DEFAULT 0 CHECK(active_ms>=0), active BOOLEAN NOT NULL DEFAULT false,
     stopped BOOLEAN NOT NULL DEFAULT false, last_server_ms BIGINT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), CHECK(NOT(stopped AND active))
+  )`,
+  // Rolling Featured (scripts/add-featured-pool.sql is the apply path on PostgreSQL).
+  `CREATE TABLE IF NOT EXISTS featured_pool_settings (
+    id TEXT PRIMARY KEY DEFAULT 'switch' CHECK (id = 'switch'), live BOOLEAN NOT NULL DEFAULT false,
+    updated_by TEXT, updated_at TIMESTAMP NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS featured_pools (
+    language TEXT NOT NULL, audience TEXT NOT NULL CHECK (audience IN ('safe','sensitive')),
+    state JSONB NOT NULL, computed_at TIMESTAMP NOT NULL DEFAULT now(), PRIMARY KEY (language, audience)
   )`,
   `CREATE TABLE IF NOT EXISTS featured_collections (
   channel TEXT NOT NULL CHECK (channel IN ('all','games','literature','roleplays','anime','screen')),
@@ -415,6 +426,7 @@ const TABLE_DDLS = [
     allow_reviews BOOLEAN NOT NULL DEFAULT true,
     allow_live_canon BOOLEAN NOT NULL DEFAULT false,
     allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false,
+    allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false,
     retained JSONB,
     sealed_content BOOLEAN NOT NULL DEFAULT false,
     age_rating TEXT NOT NULL DEFAULT 'all', visibility TEXT NOT NULL DEFAULT 'public',
@@ -1004,9 +1016,34 @@ const TABLE_DDLS = [
 )`,
   `CREATE INDEX IF NOT EXISTS session_memory_versions_session_idx ON session_memory_versions (session_id, processed_at)`,
   `CREATE INDEX IF NOT EXISTS session_memory_versions_message_idx ON session_memory_versions (processed_message_id)`,
+  // Games on Yumina (lib/game-link); prod DDL: scripts/2026-10-22-game-link.sql.
+  `CREATE TABLE IF NOT EXISTS game_memory (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    client_id TEXT NOT NULL, prev_id TEXT, character TEXT NOT NULL, char_prev_id TEXT,
+    char_heads JSONB NOT NULL DEFAULT '{}'::jsonb, conversation_id TEXT NOT NULL, period TEXT,
+    data JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS game_memory_user_client_idx ON game_memory (user_id, client_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS app_link_sessions (
+    id TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE, client_id TEXT NOT NULL, authorize_url TEXT NOT NULL,
+    state TEXT NOT NULL UNIQUE, poll_hash TEXT NOT NULL UNIQUE, code TEXT, status TEXT NOT NULL DEFAULT 'pending',
+    expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE TABLE IF NOT EXISTS game_app_manifests (
+    client_id TEXT NOT NULL, version INTEGER NOT NULL, game_id TEXT NOT NULL, manifest JSONB NOT NULL,
+    created_by TEXT REFERENCES "user"(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (client_id, version)
+  )`,
 ];
 
 TABLE_DDLS.push(...TURN_IMAGE_TASK_DDLS);
+TABLE_DDLS.push(`CREATE TABLE IF NOT EXISTS featured_pool_overrides (
+    id TEXT PRIMARY KEY, world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('pin','block','approve','hide','auto')), language TEXT NOT NULL DEFAULT 'all', tab TEXT NOT NULL DEFAULT 'all',
+    ends_at TIMESTAMP, created_by TEXT, created_at TIMESTAMP NOT NULL DEFAULT now(),
+    CONSTRAINT featured_pool_overrides_scope_unique UNIQUE (world_id, kind, language, tab)
+  )`);
 
 const INDEX_DDLS = [
   `CREATE INDEX IF NOT EXISTS game_guest_links_user_idx ON game_guest_links(user_id)`,
@@ -1446,6 +1483,7 @@ const COLUMN_ALTERS = [
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_custom_api BOOLEAN NOT NULL DEFAULT true`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_additions BOOLEAN NOT NULL DEFAULT false`,
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS allow_live_canon_all_state BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS retained JSONB`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS sealed_content BOOLEAN NOT NULL DEFAULT false`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS blur_cover BOOLEAN`,
@@ -1974,6 +2012,7 @@ export async function ensureTables() {
   await ensureVoiceLiveCallsSchema();
   await ensureStoryRoomsSchema();
   await ensureLeaderboardsSchema();
+  await ensureRulesTablesSchema();
   console.log("[DEV] PGlite tables + indexes created");
 }
 
@@ -2098,6 +2137,7 @@ export async function ensureWorldsSchemaDerived() {
       NEW.landscape_cover_url := NULLIF(NEW.schema->>'landscapeCover', '');
       NEW.landscape_cover_crop := NEW.schema->'landscapeCoverCrop';
       NEW.game_path := NEW.schema->'game'->>'path';
+      NEW.game_id := NEW.schema->'game'->>'id';
       RETURN NEW;
     EXCEPTION WHEN OTHERS THEN
       NEW.custom_ui_loc := COALESCE(NEW.custom_ui_loc, 0);
@@ -2220,6 +2260,7 @@ export async function ensureWorldReviewControlsColumn() {
     // Two more the schema has declared for a while without this DDL catching up.
     `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS target_audience TEXT NOT NULL DEFAULT 'all'`,
     `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS game_path TEXT`,
+    `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS game_id TEXT`,
   ]);
 }
 
@@ -2267,6 +2308,13 @@ export async function ensureRecentAdditiveSchema() {
 export async function ensureLeaderboardsSchema() {
   const { installLeaderboards } = await import("./leaderboards.js");
   await installLeaderboards(db);
+}
+
+/** Fallback self-heal for public rules tables. The apply path is
+ * scripts/rules-tables.sql, run by hand (dev, then prod) before the code ships. */
+export async function ensureRulesTablesSchema() {
+  const { installRulesTables } = await import("./rules-tables.js");
+  await installRulesTables(db);
 }
 
 /** Fallback self-heal for story rooms. The apply path is scripts/story-rooms.sql,

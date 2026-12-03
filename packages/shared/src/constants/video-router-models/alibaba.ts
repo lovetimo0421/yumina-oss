@@ -43,7 +43,7 @@ export const ALIBABA_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 200, perSecond: { "480p": 98, "720p": 201, "1080p": 401 },
   },
   {
-    id: "wan-2.7", name: "Wan 2.7", provider: "comfy-router", family: "wan", routerModel: "wan/wan2.7-t2v",
+    id: "wan-2.7", name: "Wan 2.7", retired: "2026-11-27: 6 of 8 runs refused by the content filter", provider: "comfy-router", family: "wan", routerModel: "wan/wan2.7-t2v",
     aspects: ["16:9", "4:3", "1:1", "3:4", "9:16"],
     resolutions: ["720p", "1080p"], defaultResolution: "720p",
     // Text and frames take 2–15 s, references only 2–10 s: the spec has one
@@ -98,7 +98,7 @@ export const ALIBABA_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 130, perSecond: { "720p": 201, "1080p": 258 },
   },
   {
-    id: "happyhorse-1.0", name: "HappyHorse 1.0", provider: "comfy-router", family: "happyhorse", routerModel: "wan/happyhorse-1.0-t2v",
+    id: "happyhorse-1.0", name: "HappyHorse 1.0", retired: "2026-11-27: 4 of 5 runs refused by the content filter", provider: "comfy-router", family: "happyhorse", routerModel: "wan/happyhorse-1.0-t2v",
     aspects: ["16:9", "4:3", "1:1", "3:4", "9:16"],
     resolutions: ["720p", "1080p"], defaultResolution: "720p",
     durations: { min: 3, max: 15 }, defaultDuration: 5,

@@ -1,5 +1,6 @@
 // Shared plan tier theme, icons, and helpers used by credit-indicator + AI provider tab
 import { useHalloweenDecor } from "./halloween-decor";
+import { useThanksgivingDecor } from "./thanksgiving-decor";
 
 export type PlanId = "free" | "go" | "plus" | "pro" | "ultra" | "internal";
 
@@ -25,6 +26,7 @@ export const PLAN_THEME: Record<PlanId, {
 export function MushroomIcon({ className }: { className?: string }) {
   // Halloween: the cap turns pumpkin and grows a glowing jack-o'-lantern face.
   const halloween = useHalloweenDecor();
+  const thanksgiving = useThanksgivingDecor();
   if (halloween) {
     return (
       <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
@@ -32,6 +34,22 @@ export function MushroomIcon({ className }: { className?: string }) {
         <path d="M8.2 4.9C7 6 6.2 7.6 6 9.4" stroke="#FFB15C" strokeWidth="0.9" strokeLinecap="round" opacity="0.6" />
         <path d="M8 8.6l1.5-2 1.4 2zM13.1 8.6l1.4-2 1.5 2z" fill="#FFE08A" />
         <path d="M8.6 9.7c1.4 1.4 5.4 1.4 6.8 0l-.9.4-.7-.4-.8.5-.8-.5-.8.5-.8-.5-.7.4z" fill="#FFE08A" />
+        <path d="M10 12h4v6c0 1.1-.9 2-2 2s-2-.9-2-2v-6z" fill="currentColor" opacity="0.4" />
+      </svg>
+    );
+  }
+  if (thanksgiving) {
+    // Thanksgiving: turkey tail feathers fanned out behind the cap.
+    return (
+      <svg viewBox="0 0 24 24" fill="none" className={className} xmlns="http://www.w3.org/2000/svg">
+        {["#8A4B22", "#C8452B", "#E0662A", "#E8A33A", "#E0662A", "#C8452B", "#8A4B22"].map((c, i) => (
+          <ellipse key={i} cx="12" cy="5.2" rx="1.7" ry="4.6" fill={c} transform={`rotate(${-66 + i * 22} 12 11)`} />
+        ))}
+        <path d="M12 4.6C8 4.6 4.8 7.4 4.8 10.4c0 .9.7 1.6 1.6 1.6h11.2c.9 0 1.6-.7 1.6-1.6 0-3-3.2-5.8-7.2-5.8z" fill="#A8622E" />
+        <path d="M8.4 6.4C7.4 7.2 6.8 8.4 6.6 9.6" stroke="#E0A060" strokeWidth="0.9" strokeLinecap="round" opacity="0.7" />
+        <circle cx="10.4" cy="8.4" r="0.6" fill="#2B1A10" />
+        <circle cx="13.6" cy="8.4" r="0.6" fill="#2B1A10" />
+        <path d="M11.4 9.2h1.2L12 10.3z" fill="#F2B33D" />
         <path d="M10 12h4v6c0 1.1-.9 2-2 2s-2-.9-2-2v-6z" fill="currentColor" opacity="0.4" />
       </svg>
     );

@@ -31,3 +31,12 @@ export function parseEditedValue(raw: string, type?: Variable["type"]): unknown 
   if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
   try { return JSON.parse(t); } catch { return t; }
 }
+
+/** One step of a number's starting value: by 1, kept inside its range, and
+ *  without the float dust (0.1 + 1 stays 1.1). */
+export function stepNumberValue(value: number, direction: 1 | -1, min?: number, max?: number): number {
+  let next = Math.round((value + direction) * 1e9) / 1e9;
+  if (typeof min === 'number') next = Math.max(min, next);
+  if (typeof max === 'number') next = Math.min(max, next);
+  return next;
+}

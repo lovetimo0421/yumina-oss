@@ -1,10 +1,12 @@
 import { useDiscoverAccess } from "@/hooks/use-discover-access";
 import { selectWorldArtwork } from "@/lib/discover-world-artwork";
-import { Play, Heart, Trash2, Download, Pencil, Check, Loader2, Users } from "lucide-react";
+import { Play, Heart, Trash2, Download, Pencil, Check, Loader2, Users, MoreHorizontal, Info } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useTranslation } from "react-i18next";
 import type { WorldItem } from "@/stores/worlds";
 import { CroppedImage } from "@/lib/cover-crop";
 import { HalloweenSticker } from "@/components/halloween-decor";
+import { ThanksgivingSticker } from "@/components/thanksgiving-decor";
 
 const CASTLE_ICON = "\u{1F3F0}";
 
@@ -59,6 +61,10 @@ export function LibraryGameCard({
   const { t } = useTranslation("library");
   const { enabled: discoverPreview } = useDiscoverAccess();
   const portrait = selectWorldArtwork(item, "portrait");
+  // Phone: Edit and Delete sat side by side as two small circles, a few pixels
+  // from the card's own tap. There they fold into one "more" button.
+  const editAction = onEdit || onCopyToProject;
+  const phoneMenu = !selectable && Boolean(editAction || onDelete);
   const handleCardClick = (e: React.MouseEvent) => {
     if (selectable) {
       e.stopPropagation();
@@ -89,6 +95,7 @@ export function LibraryGameCard({
         }`}
       >
         <HalloweenSticker seed={item.id} className="halloween-sticker--inside" />
+        <ThanksgivingSticker seed={item.id} className="thanksgiving-sticker--inside" />
         <div className="absolute inset-0 overflow-hidden">
           {item.thumbnailUrl ? (
             <CroppedImage
@@ -202,7 +209,57 @@ export function LibraryGameCard({
           </div>
         )}
 
-        {!selectable && <div className="library-game-card-actions touch-reveal absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+        {phoneMenu && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={t("card.more")}
+                className="library-game-card-more absolute bottom-0 right-0 z-20 flex h-[44px] w-[44px] items-center justify-center md:hidden"
+              >
+                <span className="library-overview-action-button flex h-8 w-8 items-center justify-center rounded-full text-white shadow-lg">
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            {/* Portaled, but React still bubbles its clicks to the card. */}
+            <DropdownMenuContent
+              align="end"
+              side="top"
+              onClick={(e) => e.stopPropagation()}
+              className="min-w-[12rem] rounded-xl p-1.5"
+            >
+              <DropdownMenuItem className="min-h-[44px] rounded-lg px-3 text-[15px]" onSelect={() => onClick()}>
+                <Info aria-hidden="true" />
+                {t("detail.details")}
+              </DropdownMenuItem>
+              {editAction && (
+                <DropdownMenuItem className="min-h-[44px] rounded-lg px-3 text-[15px]" onSelect={() => editAction()}>
+                  <Pencil aria-hidden="true" />
+                  {onEdit ? t("card.editProject") : t("card.editAsMyProject")}
+                </DropdownMenuItem>
+              )}
+              {!onDelete && onDownload && (
+                <DropdownMenuItem className="min-h-[44px] rounded-lg px-3 text-[15px]" onSelect={() => onDownload()}>
+                  <Download aria-hidden="true" />
+                  {t("detail.download")}
+                </DropdownMenuItem>
+              )}
+              {onDelete && (
+                <DropdownMenuItem
+                  className="min-h-[44px] rounded-lg px-3 text-[15px] text-red-400 focus:bg-red-500/10 focus:text-red-400"
+                  onSelect={() => onDelete()}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {deleteTitle || t("detail.delete")}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {!selectable && <div className={`library-game-card-actions touch-reveal absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1 opacity-0 transition-opacity duration-300 group-hover:opacity-100 ${phoneMenu ? "max-md:hidden" : ""}`}>
           {(onEdit || onCopyToProject) && (
             <button
               onClick={(e) => {

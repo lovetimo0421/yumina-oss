@@ -63,6 +63,32 @@ function harness(t: TestContext, onApiCall: ApiHandler, onStreamCall?: StreamHan
   return { api, responses, request, emit, fakeWindow, bridge, errorReports };
 }
 
+test("persona preview and cancellation leave inclusion alone; confirmation requires a session receipt", async t => {
+  const methods: string[] = [];
+  let picked: { name: string } | null = null;
+  let commit!: (value: unknown) => void;
+  const { api } = harness(t, (method, args) => {
+    methods.push(method);
+    if (method === "pickPersonaProfile") return picked;
+    assert.equal(method, "confirmPersonaImport");
+    assert.deepEqual(args, ["s1"]);
+    return new Promise(resolve => { commit = resolve; });
+  });
+  assert.equal(await api.pickPersonaProfile(), null);
+  picked = { name: "Copied persona" };
+  assert.deepEqual(await api.pickPersonaProfile(), picked);
+  assert.deepEqual(methods, ["pickPersonaProfile", "pickPersonaProfile"]);
+  const unconfirmed = api.confirmPersonaImport();
+  commit({ error: "unknown_method" });
+  await assert.rejects(unconfirmed, /not confirmed/);
+  const confirmed = api.confirmPersonaImport();
+  commit(true);
+  await confirmed;
+  const readonly = buildAPI({ mode: "session", sessionId: "s1", readOnly: true, variables: {}, messages: [] } as unknown as Parameters<typeof buildAPI>[0]);
+  await assert.rejects(readonly.confirmPersonaImport(), /writable/);
+  assert.equal(methods.length, 4);
+});
+
 test("code diagnostics cross the bridge without dropping source evidence or breaking legacy messages", t => {
   const h = harness(t, () => {});
   const diagnostic = { phase: "compile" as const, name: "SyntaxError", message: "Unexpected token", file: "Card.tsx", line: 4, column: 2, excerpt: "> 4 | broken", stack: "SyntaxError: Unexpected token", revision: "fixture" };

@@ -61,7 +61,7 @@ import {
   selectPendingMemoryBatch,
   shouldUpdateSessionMemory,
 } from "./session-memory-core.js";
-import { DEFAULT_SESSION_MEMORY_MODEL } from "./background-model-defaults.js";
+import { BRIEF_MEMORY_LINE, DEFAULT_SESSION_MEMORY_MODEL, DEFAULT_SUMMARY_RUN_MODEL, withBrevityLine } from "./background-model-defaults.js";
 
 /**
  * The output cap the updater ran with for months. Some user-selected memory
@@ -253,7 +253,7 @@ async function generateMemoryText(args: {
     for await (const chunk of resolved.provider.generateStream({
       conversationId: `play:${args.sessionId}`,
       model: activeModel,
-      messages: prompt,
+      messages: withBrevityLine(activeModel, prompt, BRIEF_MEMORY_LINE),
       // Must hold a MEMORY_TARGET_CHARS memory in CJK (see session-memory-core).
       // A second size-limited response may be saved with a visible warning.
       maxTokens,
@@ -261,6 +261,8 @@ async function generateMemoryText(args: {
       // Memory needs final text; native DeepSeek thinking otherwise consumes
       // this output budget before the memory can be completed.
       disableReasoning: true,
+      // The platform's memory model falls back to the previous one (Flash Lite) when its provider fails.
+      ...(activeModel === DEFAULT_SUMMARY_RUN_MODEL ? { fallbackModels: [DEFAULT_SESSION_MEMORY_MODEL] } : {}),
     })) {
       if (chunk.type === "text") text += chunk.content;
       if (chunk.usage) {
@@ -368,7 +370,10 @@ async function generateHealthyMemoryText(args: {
     const allowedModel = await planAllowedModel(args.userId, args.model, DEFAULT_SESSION_MEMORY_MODEL);
     if (allowedModel !== args.model) args = { ...args, model: allowedModel };
   }
-  const fallbackModel = args.model.startsWith("deepseek/")
+  // A looping or oversized memory is retried on another model: Flash Lite for
+  // DeepSeek and for the platform's memory model (Inkling 2 Mini looped on 1 of
+  // 40 memories in the 2026-11-26 check), DeepSeek for anything else.
+  const fallbackModel = args.model.startsWith("deepseek/") || args.model === DEFAULT_SUMMARY_RUN_MODEL
     ? DEFAULT_SESSION_MEMORY_MODEL
     : DEGENERATE_SESSION_MEMORY_FALLBACK_MODEL;
   const primaryProvider = args.qaProvider ?? await resolveProviderForModel(args.userId, args.model, {
@@ -864,7 +869,8 @@ async function regenerateSessionMemoryForSessionNow(args: {
   // memory default instead (job.sessionModel below). See role-model.ts.
   const pick = await chatModelPick(args.userId, "memory", args.model, row.session.sessionMemoryModel);
   const sessionModel = applyModelRedirect((pick || row.session.sessionMemoryModel || DEFAULT_SESSION_MEMORY_MODEL).trim());
-  let model = pick ?? await chatRunModel(args.userId, "memory", row.session.sessionMemoryModel);
+  // A pick of a platform default (moving a chat off its own pick) runs what the chat now follows.
+  let model = await chatRunModel(args.userId, "memory", pick ?? row.session.sessionMemoryModel);
 
   let job: PreparedMemoryJob | null = null;
   try {

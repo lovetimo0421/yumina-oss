@@ -42,6 +42,7 @@ export interface SlotContribution {
  * inside a dropdown.
  */
 export interface ToolMenuContribution {
+  label: (language: string) => string;
   /** Stable id, unique across tools (conventionally the extension key). */
   id: string;
   priority: number;

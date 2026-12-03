@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { UI_PAGE_TEMPLATES, migrateWorldDefinition, type WorldDefinition } from "@yumina/engine";
+import { MEDIA_TOOLS } from "@yumina/shared";
 import { BRIEF_HEADINGS, PAGE_TEMPLATE_NAMES, advisorPrompt, approxPromptSize, capabilitySheet, cardLanguageName, cardOutline, creatorLanguage, describeLanguage, referenceIndex, saveBrief } from "./studio-advisor.js";
 import { createBuildProposal, advisorTools, localizeBriefHeadings, sheetLanguageProblem } from "./studio-advisor.js";
 import { STUDIO_TOOLS } from "./studio-tools/tools.js";
@@ -17,7 +18,7 @@ test("build offers validate concise scope and identify the exact saved brief", (
   assert.equal(createBuildProposal("x".repeat(6001), "summary", ["Opening"]), null);
   assert.equal(createBuildProposal("story", "summary", [null]), null);
   assert.deepEqual(advisorTools(STUDIO_TOOLS).map(t => t.function.name).sort(),
-    ["grep_world", "list_loras", "read_entities", "read_source", "read_ui_doc", "read_web_page", "save_brief", "search_source", "simulate_behaviors", "translate_card", "view_asset", "web_search"]);
+    ["grep_world", "list_loras", "read_entities", "read_source", "read_ui_doc", "read_web_page", "save_brief", "search_source", "simulate_behaviors", "sketch_concept", "translate_card", "view_asset", "web_search"]);
 });
 
 test("every ready-made page the engine has is named for the advisor", () => {
@@ -34,6 +35,21 @@ test("the advisor knows about live characters only where they can be made", () =
   const world = migrateWorldDefinition({ id: "w", version: "19.0.0", name: "x", entries: [], variables: [], rules: [], reactions: [],
     components: [], audioTracks: [], customUI: [], settings: {} } as unknown as WorldDefinition);
   assert.ok(advisorPrompt({ world, sources: [], brief: null, language: "Chinese", liveCharacter: true }).static.includes("A live character from one picture"));
+});
+
+test("the advisor knows the workbench's picture tools, and the matching set only once the catalog has it", () => {
+  // 2026-11-26: asked for a set of expressions in discussion mode, the advisor said cutting out a background or a
+  // matching set was not something Yumina had, and sent the creator to batch generation
+  const sheet = capabilitySheet("en");
+  assert.ok(sheet.includes("cut out the background") && sheet.includes("another camera angle"));
+  assert.equal(sheet.includes("A matching set from one character picture"), MEDIA_TOOLS.some((tool) => (tool.id as string) === "image-set"));
+});
+
+test("the advisor knows friends can play a card together", () => {
+  // 2026-11-24: the sheet still said authors could not build multiplayer, a month after story rooms and rules tables shipped
+  const sheet = capabilitySheet("en");
+  assert.ok(sheet.includes("Playing together") && sheet.includes("rules table") && sheet.includes("Leaderboards"));
+  assert.ok(!sheet.includes("cannot build their own real-time multiplayer"));
 });
 
 test("the advisor's whole prompt stays small", () => {
@@ -119,4 +135,10 @@ test("a confirmation sheet in another language than the creator's is caught", ()
   assert.equal(sheetLanguageProblem("修复房间", ["保护列表"], "Chinese"), null);
   assert.equal(sheetLanguageProblem("部屋が消える不具合を直す", ["リストを守る"], "Japanese"), null);
   assert.ok(sheetLanguageProblem("修复房间消失", ["保护列表"], "Japanese"));
+});
+
+test("a button's fixed line does not set the creator's language", () => {
+  const asks = [{ content: "做一张很小的卡：雨夜客栈的掌柜" }, { content: "Build the first version from the creative brief." }];
+  assert.notEqual(creatorLanguage(asks, "en"), creatorLanguage([{ content: "Build the first version from the creative brief." }], "en"));
+  assert.equal(creatorLanguage(asks, "en"), creatorLanguage([{ content: "做一张很小的卡：雨夜客栈的掌柜" }], "en"));
 });

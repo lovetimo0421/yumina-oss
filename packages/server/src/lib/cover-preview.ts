@@ -97,9 +97,9 @@ export function createCoverPreviewService(storage: CoverPreviewStorage, encode =
     if (!animatedCoverHeader(header)) return save(key, { kind: "static" });
     if (head.contentLength <= SMALL_ANIMATION) return save(key, { kind: "original" });
     if (head.contentLength > MAX_BYTES || !head.etag) return save(key, { kind: "still" });
-    const hash = createHash("sha256").update(`${key}\n${head.etag}\nv1-480-720-crf20`).digest("hex");
+    const hash = createHash("sha256").update(`${key}\n${head.etag}\nv2-landscape1080-crf22`).digest("hex");
     // Keep owner-prefix deletion effective, but deny this internal suffix on raw CDN routes.
-    const outputKey = `${key}.cover-previews/v1-${hash}.mp4`;
+    const outputKey = `${key}.cover-previews/v2-${hash}.mp4`;
     try {
       const output = await storage.head(outputKey);
       if (output.contentLength > 0 && output.contentLength < 12 * 1024 * 1024) return save(key, { kind: "video", key: outputKey });

@@ -15,6 +15,14 @@ export interface StickyNoteView {
   /** The stuck-to targets' ids, as the canvas names them. */
   targets?: string[];
   text: string;
+  /** Pictures pinned on it (concept art, references): @asset refs. */
+  images?: Array<{ src: string; label?: string; kind?: string }>;
+  /** The area on the board it lies in (a named outline the creator drew around a group of notes and
+   *  pictures: a mood wall, one chapter's ideas). Things in one area belong together. */
+  area?: string;
+  /** "idea": the note a new card opens with, the creator's own answers to
+   *  what they want to make. */
+  kind?: "idea";
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -80,15 +88,44 @@ export function describeCanvasTarget(world: WorldDefinition, id: string): string
   return id;
 }
 
+/** A comment on the board: people on the card talking to each other (who
+ *  wrote it, replies, @names). Not an instruction to any AI, so no AI reads it. */
+export const isCommentNote = (n: { kind?: string }) => n.kind === "comment";
+
+/** The idea note starts as a template: a short label per line ending in a
+ *  colon (「想做的游戏：」), the creator's words after it. A label still
+ *  waiting for words is the template, not something the creator said. */
+/** Only the three template lines are read as the template: a heading the creator writes further down ("Rules:") is theirs. */
+const IDEA_TEMPLATE_LINES = 3;
+export function ideaNoteWords(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line, i) => !(i < IDEA_TEMPLATE_LINES && /^[^:：]{1,40}[:：]\s*$/.test(line.trim())))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function stickyNotes(world: WorldDefinition): StickyNoteView[] {
-  return (world.graphLayout?.notes ?? [])
-    .filter((n) => n.text.trim())
+  const all = world.graphLayout?.notes ?? [];
+  const areas = all.filter((n) => (n as { kind?: string }).kind === "area" && n.text.trim());
+  /** The named area a loose note's corner lies in. */
+  const areaOf = (n: { x: number; y: number; targets?: string[]; on?: string }) =>
+    n.targets?.length || n.on ? undefined : areas.find((a) => n.x >= a.x && n.x <= a.x + a.w && n.y >= a.y && n.y <= a.y + a.h)?.text.trim();
+  return all
+    // An area is an outline on the board, not something said to the AIs.
+    .filter((n) => !isCommentNote(n) && (n as { kind?: string }).kind !== "area")
+    .map((n) => (n.kind === "idea" ? { ...n, text: ideaNoteWords(n.text) } : n))
+    .filter((n) => n.text.trim() || n.images?.length)
     .map((n) => {
       const targets = n.targets?.length ? n.targets : n.on ? [n.on] : [];
       return {
         id: n.id,
         ...(targets.length ? { on: targets.map((t) => describeCanvasTarget(world, t)).join(", "), targets } : {}),
         text: n.text,
+        ...(n.kind === "idea" ? { kind: "idea" as const } : {}),
+        ...(n.images?.length ? { images: n.images.map((p) => ({ src: p.src, ...(p.label ? { label: p.label } : {}), ...(p.kind && p.kind !== "image" ? { kind: p.kind } : {}) })) } : {}),
+        ...(areaOf(n) ? { area: areaOf(n) } : {}),
       };
     });
 }

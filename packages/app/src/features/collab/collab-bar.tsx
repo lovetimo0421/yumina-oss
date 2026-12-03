@@ -20,7 +20,12 @@ import { EDITING_HOLD_MS } from "./use-collab-presence";
  * phone) it goes to the part of the card they are in. Your own other tabs
  * are left out — that's you, not someone else.
  */
-export function CollabBar({ compact = false, className }: { compact?: boolean; className?: string }) {
+export function CollabBar({ compact = false, iconOnly = false, className }: {
+  compact?: boolean;
+  /** The invite button as its icon, its words on hover (the studio's top bar). */
+  iconOnly?: boolean;
+  className?: string;
+}) {
   const { t } = useTranslation("editor");
   const { data: session } = useSession();
   const myId = session?.user?.id;
@@ -128,11 +133,11 @@ export function CollabBar({ compact = false, className }: { compact?: boolean; c
         data-collab-share
         className={cn(
           "hover-surface inline-flex shrink-0 items-center text-muted-foreground hover:text-foreground",
-          compact ? "h-9 w-9 justify-center rounded-xl" : "gap-1.5 rounded-lg px-2 py-1.5 text-xs",
+          compact ? "h-9 w-9 justify-center rounded-xl" : iconOnly ? "rounded-lg p-1.5" : "gap-1.5 rounded-lg px-2 py-1.5 text-xs",
         )}
       >
         <Users className={compact ? "h-4 w-4" : "h-3.5 w-3.5"} />
-        {!compact && t("collab.share", "Share")}
+        {!compact && !iconOnly && <span data-bar-label="">{t("collab.share", "Share")}</span>}
       </button>
       {open && <ShareDialog worldId={worldId} open={open} onOpenChange={setOpen} />}
     </div>

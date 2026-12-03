@@ -603,15 +603,17 @@ test("bounded playback times out and releases the media element", async () => {
   } finally { resetStore(); mock.timers.reset(); }
 });
 
-test("voice exposes measured output without rerouting the element and closes capture on stop", async () => {
+test("voice exposes measured output without rerouting the element and parks capture on stop", async () => {
   resetStore();
   mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  let resumes = 0, closed = 0, stopped = 0, disconnected = 0;
+  let resumes = 0, closed = 0, suspended = 0, stopped = 0, disconnected = 0, contexts = 0;
   const analyser = { fftSize: 512, getByteTimeDomainData(buf: Uint8Array) { buf.fill(144); }, disconnect() { disconnected++; } };
   class Context {
+    constructor() { contexts++; }
     state = "suspended";
     async resume() { resumes++; this.state = "running"; }
+    async suspend() { suspended++; this.state = "suspended"; }
     async close() { closed++; this.state = "closed"; }
     createAnalyser() { return analyser; }
     createMediaStreamSource() { return { connect(node: unknown) { assert.equal(node, analyser); }, disconnect() { disconnected++; } }; }
@@ -629,9 +631,24 @@ test("voice exposes measured output without rerouting the element and closes cap
     assert.equal(useAudioStore.getState().voicePlayback?.level, 0.5);
     useAudioStore.getState().stopVoice();
     assert.deepEqual(await receipt, { ok: false, reason: "cancelled" });
-    assert.equal(closed, 1);
+    // the meter context is shared across lines: parked, not closed (creating one stalls ~100 ms on Windows)
+    assert.equal(closed, 0);
+    assert.equal(suspended, 1);
     assert.equal(stopped, 1);
     assert.equal(disconnected, 2);
+    // the next line reuses it
+    playOutcomes.push("pending");
+    const receipt2 = useAudioStore.getState().playVoice("measured-2", "/voice2.mp3", { measureLevel: true });
+    const audio2 = created.at(-1)!;
+    audio2.captureStream = () => ({ getTracks: () => [{ stop() { stopped++; } }] }) as unknown as MediaStream;
+    audio2.resolvePlay!();
+    await flush();
+    mock.timers.tick(100);
+    assert.equal(contexts, 1);
+    assert.equal(resumes, 2);
+    assert.equal(useAudioStore.getState().voicePlayback?.level, 0.5);
+    useAudioStore.getState().stopVoice();
+    await receipt2;
   } finally {
     resetStore(); mock.timers.reset();
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
@@ -688,4 +705,40 @@ test("pausing blocked audio cancels gesture retries until explicitly resumed", a
   s.resumeTrack("paused");
   await flush();
   assert.equal(audio.paused, false);
+});
+
+test("the shared readout meter can be primed ahead of the first line, and the first line reuses it", async () => {
+  resetStore();
+  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let contexts = 0;
+  const analyser = { fftSize: 512, getByteTimeDomainData(buf: Uint8Array) { buf.fill(144); }, disconnect() {} };
+  class Context {
+    constructor() { contexts++; }
+    state = "suspended";
+    async resume() { this.state = "running"; }
+    async suspend() { this.state = "suspended"; }
+    async close() { this.state = "closed"; }
+    createAnalyser() { return analyser; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  }
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { AudioContext: Context } });
+  try {
+    const { primeVoiceMeter } = await import("./audio");
+    primeVoiceMeter(); primeVoiceMeter();
+    const before = contexts;
+    playOutcomes.push("pending");
+    const receipt = useAudioStore.getState().playVoice("primed", "/voice3.mp3", { measureLevel: true });
+    const audio = created.at(-1)!;
+    audio.captureStream = () => ({ getTracks: () => [] }) as unknown as MediaStream;
+    audio.resolvePlay!();
+    await flush(); mock.timers.tick(100);
+    assert.equal(contexts, before);
+    useAudioStore.getState().stopVoice();
+    await receipt;
+  } finally {
+    resetStore(); mock.timers.reset();
+    if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });

@@ -35,6 +35,7 @@ import {
   STORY_ROOM_MERGE_WINDOW_MIN_MS,
   STORY_ROOM_SPEND_CAP_MAX,
   STORY_ROOM_SPEND_CAP_MIN,
+  STORY_ROOM_STARTED_MIN_SEATS,
   STORY_ROOM_UNTIMED,
   adultGateFailure,
   clearReady,
@@ -806,6 +807,25 @@ storyRoomRoutes.post("/:code/ready", async (c) => {
   await publish(found.room, "ready", { userId: found.membership.userId, ready: body.ready });
   void evaluateRoom(found.room.id);
   return c.json({ data: { ready: body.ready } });
+});
+
+// POST /api/story-rooms/:code/start — 人不够也开始 (host): the room stops waiting
+// for the card's minimum. Only this room's copy of the minimum drops; the card's
+// own setting is untouched and the next room it opens waits for it again. Who
+// pays is unchanged (the host, or a split room's players).
+storyRoomRoutes.post("/:code/start", async (c) => {
+  const found = await requireMember(c, { host: true, open: true });
+  if ("response" in found) return found.response;
+  if (found.room.minSeats <= STORY_ROOM_STARTED_MIN_SEATS) return c.json({ data: serializeRoom(found.room) });
+  const [updated] = await db
+    .update(storyRooms)
+    .set({ minSeats: STORY_ROOM_STARTED_MIN_SEATS })
+    .where(and(eq(storyRooms.id, found.room.id), eq(storyRooms.status, "open")))
+    .returning();
+  const room = serializeRoom(updated ?? found.room);
+  await publish(found.room, "room", { room });
+  void evaluateRoom(found.room.id);
+  return c.json({ data: room });
 });
 
 // POST /api/story-rooms/:code/turn — 让 AI 接: send the round now. Any member

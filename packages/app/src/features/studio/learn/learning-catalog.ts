@@ -39,7 +39,7 @@ export const LEARNING_LESSONS = [
   // `focus` is what the camera frames — the block this lesson is about.
   { id: "opening", revision: 19, part: "required", panel: "first-message", stage: ["opening"], focus: ["opening"], canvasTarget: "opening" },
   { id: "setting", revision: 17, part: "required", panel: "lorebook", stage: ["opening", "lore"], focus: ["lore"], canvasTarget: "setting" },
-  { id: "interface", revision: 16, part: "required", panel: "frontend", stage: ["opening", "lore", "frontend"], focus: ["frontend"] },
+  { id: "interface", revision: 20, part: "required", panel: "frontend", stage: ["opening", "lore", "frontend"], focus: ["frontend"] },
   // ── More ── each brings its own block onto the three the learner knows.
   { id: "state", revision: 18, part: "more", panel: "variables", stage: ["opening", "lore", "frontend", "state"], focus: ["state"] },
   { id: "behavior", revision: 14, part: "more", panel: "rules", stage: ["opening", "lore", "frontend", "state", "behavior"], focus: ["behavior"] },
@@ -50,7 +50,7 @@ export const LEARNING_LESSONS = [
   { id: "looks", revision: 10, part: "more", panel: "frontend", stage: ["opening", "lore", "frontend"], focus: ["frontend"] },
   { id: "modules", revision: 15, part: "more", panel: "modules" },
   { id: "ais", revision: 10, part: "more", panel: "modules" },
-  { id: "canvas", revision: 15, part: "more", panel: "blueprint" },
+  { id: "canvas", revision: 16, part: "more", panel: "blueprint" },
   { id: "ship", revision: 16, part: "more", panel: "playtest" },
 ] as const satisfies readonly { id: string; revision: number; part: LearningPart; panel: string; stage?: readonly BlockKind[]; focus?: readonly BlockKind[]; canvasTarget?: string }[];
 

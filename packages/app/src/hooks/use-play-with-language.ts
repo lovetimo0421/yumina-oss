@@ -1,4 +1,5 @@
-import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createElement, useCallback, useEffect, useRef, useState } from "react";
+import type { ClubWorldAccess } from "@yumina/shared";
 import { create } from "zustand";
 import { useNavigate } from "@tanstack/react-router";
 import { feedback } from "@/lib/feedback";
@@ -6,6 +7,7 @@ import i18n from "@/lib/i18n";
 import { useUiStore } from "@/stores/ui";
 import { useLibraryStore } from "@/stores/library";
 import { fetchCreditsForChat } from "@/edition/slots.state";
+import { ClubWorldLock } from "@/edition/slots";
 import { getPlansHref } from "@/edition/routes";
 import type { LanguageVariant } from "@/lib/languages";
 import { SessionPickerModal } from "@/components/session-picker-modal";
@@ -16,6 +18,18 @@ import { captureStoryReturnContext, type StoryReturnContext } from "@/lib/story-
 import { discoveryAttribution, type FeedOrigin } from "@/lib/discovery-attribution";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
+
+// A club world refused to someone outside its rank: what it is and the way in. The seam's ClubWorldLock is
+// already lazy (it loads only when shown); wrapping it in a second lazy made React throw, and the refusal
+// showed as a broken page instead of the way into the club.
+type ClubRefusal = Extract<ClubWorldAccess, { allowed: false }>;
+
+/** The club a refused session names, when the server refused it because the world is for club members. */
+async function clubRefusal(res: Response): Promise<ClubRefusal | null> {
+  if (res.status !== 403) return null;
+  const body = await res.json().catch(() => null) as { code?: string; club?: ClubRefusal } | null;
+  return body?.code === "club_only" && body.club && body.club.allowed === false ? body.club : null;
+}
 
 // This module is a hook + store, so it has no useTranslation of its own.
 const tr = (key: string, fallback: string, opts?: Record<string, unknown>) =>
@@ -58,6 +72,8 @@ interface PlaySessionPickerState {
   /** Pre-play context warning — when set, the session picker stays closed
    * until the user picks Ignore or Raise. */
   contextGate: ContextGateInfo | null;
+  /** The world is for club members: the way in is shown instead of the picker. */
+  clubLock: ClubRefusal | null;
 }
 
 const initialPickerState: PlaySessionPickerState = {
@@ -70,6 +86,7 @@ const initialPickerState: PlaySessionPickerState = {
   onSessionCreated: null,
   returnContext: null,
   contextGate: null,
+  clubLock: null,
 };
 
 const usePlaySessionPickerStore = create<PlaySessionPickerState>(() => initialPickerState);
@@ -134,6 +151,7 @@ export function PlaySessionPickerHost() {
   const pendingWorld = usePlaySessionPickerStore((state) => state.pendingWorld);
   const creating = usePlaySessionPickerStore((state) => state.creating);
   const contextGate = usePlaySessionPickerStore((state) => state.contextGate);
+  const clubLock = usePlaySessionPickerStore((state) => state.clubLock);
 
   const handleClose = useCallback(() => {
     variantsAbortController?.abort();
@@ -210,6 +228,12 @@ export function PlaySessionPickerHost() {
       });
 
       if (!res.ok) {
+        const club = await clubRefusal(res);
+        if (club) {
+          usePlaySessionPickerStore.setState({ creating: false, open: false, clubLock: club });
+          resolveCurrentFlow();
+          return;
+        }
         startSessionFailed();
         usePlaySessionPickerStore.setState({ creating: false, open: true });
         resolveCurrentFlow();
@@ -233,6 +257,14 @@ export function PlaySessionPickerHost() {
   }, []);
 
   if (!pendingWorld) return null;
+
+  if (clubLock) {
+    return createElement(Suspense, { fallback: null }, createElement(ClubWorldLock, {
+      access: clubLock,
+      world: { name: pendingWorld.name, cover: pendingWorld.thumbnailUrl ?? null },
+      onClose: handleClose,
+    }));
+  }
 
   if (contextGate) {
     return createElement(ContextGateModal, {
@@ -324,7 +356,9 @@ export function usePlayWithLanguage(options: UsePlayWithLanguageOptions) {
                   body: JSON.stringify({ worldId: world.id, discoveryAttribution: attribution }),
                 });
                 if (!createRes.ok) {
-                  startSessionFailed();
+                  const club = await clubRefusal(createRes);
+                  if (club) resetPickerState({ pendingWorld: world, clubLock: club });
+                  else startSessionFailed();
                   return;
                 }
                 const { data } = await createRes.json();

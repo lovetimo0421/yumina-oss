@@ -44,7 +44,7 @@ const TYPE_ICONS: Record<string, typeof ImageIcon> = {
 const apiBase = import.meta.env.VITE_API_URL || "";
 
 export function AssetPicker({ worldId, mediaUsage = "assets", filterType, onSelect, onClose, onUploadFile }: AssetPickerProps) {
-  const { t } = useTranslation("editor");
+  const { t } = useTranslation(["editor", "common"]);
   const { assets, loading, fetchAssets } = useAssetStore();
   const {
     assets: globalAssets,
@@ -167,7 +167,7 @@ export function AssetPicker({ worldId, mediaUsage = "assets", filterType, onSele
   const isLoading = loading || globalLoading;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center max-md:pt-[calc(var(--mobile-safe-top)+0.75rem)] max-md:pb-[calc(var(--mobile-safe-bottom)+0.75rem)]">
       {/* Backdrop */}
       <div className="absolute inset-0 modal-backdrop" onClick={onClose} />
 
@@ -179,11 +179,13 @@ export function AssetPicker({ worldId, mediaUsage = "assets", filterType, onSele
         onDrop={(e) => void handlePanelDrop(e)}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold text-foreground">{t("assetPicker.assetsTitle")}</h3>
           <button
+            type="button"
+            aria-label={t("common:action.close")}
             onClick={onClose}
-            className="rounded-full p-1.5 text-muted-foreground/40 transition-colors hover:bg-accent hover:text-foreground"
+            className="studio-dlg-close inline-flex items-center justify-center rounded-full p-1.5 text-muted-foreground/40 transition-colors hover:bg-accent hover:text-foreground max-md:min-h-[44px] max-md:min-w-[44px]"
           >
             <X className="h-4 w-4" />
           </button>

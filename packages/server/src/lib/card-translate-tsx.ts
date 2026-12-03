@@ -356,6 +356,19 @@ export function extractDisplayStrings(code: string, sourceLang: "en" | "zh" | "e
 const sameLang = (key: string, lang: string) => { const k = key.toLowerCase().replace("_", "-"); return k === lang || k.startsWith(lang + "-") || (lang === "zh" && k === "cn"); };
 
 /**
+ * The platform's yumina-extras helper (voice readout, hold-to-talk, story pictures) carries its own button texts
+ * per language and picks them by the `lang` the card passes: `useYuminaExtras(api, { lang: "zh", ... })`.
+ * A translated card kept passing the source language, so an English version showed 朗读 / 画这一幕 / 按住说话.
+ * Point that option at the target language (a language its table lacks falls back to English inside the helper).
+ * Only a literal equal to the source language is touched; `lang: LANG` or another language is the author's choice.
+ */
+export function retargetExtrasLang(code: string, sourceLang: string, targetLang: string): string {
+  if (!code.includes("useYuminaExtras")) return code;
+  return code.replace(/(useYuminaExtras\s*\(\s*[A-Za-z_$][\w$]*\s*,\s*\{\s*lang\s*:\s*)(["'])([A-Za-z-]{2,5})\2/g,
+    (all, head: string, q: string, lang: string) => (sameLang(lang, sourceLang) ? `${head}${q}${targetLang}${q}` : all));
+}
+
+/**
  * A file with a one-language string table and `const LANG = "en"` (the card swaps both per language it ships):
  * after its texts are translated, LANG (and the table's own "lang" field) name the target language. Left alone
  * when LANG picks a sub-table (`T[LANG]`), since that table has no target-language branch to pick.

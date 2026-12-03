@@ -12,6 +12,7 @@ import {
   Settings2,
   ArrowLeft,
   Copy,
+  ChevronRight,
 } from "lucide-react";
 import { feedback } from "@/lib/feedback";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
@@ -26,6 +27,7 @@ import { DebouncedInput } from "../components/debounced-field";
 import { NumberInput } from "@/components/ui/number-input";
 import { InfoTip } from "@/components/ui/info-tip";
 import type { AudioTrack } from "@yumina/engine";
+import { PhoneDeleteAction, PhoneDetailHead, PhonePrimary } from "../components/phone-chrome";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 
 const TRACK_TYPES: { value: AudioTrack["type"]; labelKey: string; badgeColor: string }[] = [
@@ -204,20 +206,22 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
     <div className="@container flex min-h-0 flex-1 flex-col">
       {/* ── Header (full editor only) ── */}
       {!compact && (
-        <div className="shrink-0 border-b border-border bg-card px-6 py-4">
+        <div className="studio-phone-list-only shrink-0 border-b border-border bg-card px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-xl">
               <h1 className="text-[22px] font-bold text-foreground tracking-tight">{t("audio.title")}</h1>
-              <a href={DOCS_URLS.audio} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("audio.learnMore")}</a>
+              <a href={DOCS_URLS.audio} target="_blank" rel="noopener noreferrer" className="studio-phone-guide mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("audio.learnMore")}</a>
             </div>
+            <PhonePrimary>
             <button
               onClick={handleAddTrack}
               data-tour="audio-add"
-              className="flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+              className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
             >
               <Plus className="h-3.5 w-3.5" />
               {t("audio.addTrack")}
             </button>
+            </PhonePrimary>
           </div>
         </div>
       )}
@@ -230,7 +234,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
           (selected || showBgmPanel) && "hidden @[640px]:flex"
         )}>
           {/* Search + compact actions */}
-          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5")}>
+          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5", !compact && audioTracks.length < 8 && "max-md:hidden")}>
             <div className={cn(compact && "flex items-center gap-2")}>
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/40" />
@@ -243,13 +247,15 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 />
               </div>
               {compact && (
+                <PhonePrimary>
                 <button
                   onClick={handleAddTrack}
                   data-tour="audio-add"
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  className="studio-sec-primary flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
+                </PhonePrimary>
               )}
             </div>
           </div>
@@ -260,7 +266,8 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
             <button
               onClick={showBgmConfig}
               className={cn(
-                "mb-1 flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all",
+                "studio-phone-list-row mb-1 flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all",
+                audioTracks.length === 0 && "max-md:order-last",
                 showBgmPanel
                   ? "border-primary/30 bg-primary/[0.06] shadow-[0_0_15px_hsl(var(--primary)/0.08)]"
                   : "border-dashed border-border/60 hover:border-border hover:bg-accent/40"
@@ -281,10 +288,11 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 )}>
                   {t("audio.bgmConfigTitle")}
                 </div>
-                <div className="text-[11px] text-muted-foreground/60 truncate">
+                <div className="studio-phone-row-meta text-[11px] text-muted-foreground/60 truncate">
                   {t("audio.bgmConfigSubtitle")}
                 </div>
               </div>
+              <ChevronRight className="studio-phone-row-chevron md:hidden" />
             </button>
 
             {/* Rules for AI-picked music. Each question appears only once the
@@ -330,8 +338,15 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
               );
             })()}
 
+            {/* A phone's empty page is the one action, in the middle of the screen. */}
             {audioTracks.length === 0 && (
-              <div className="rounded-xl border border-dashed border-border py-12 text-center">
+              <button type="button" onClick={handleAddTrack} className="studio-phone-empty md:hidden">
+                <Music />
+                <span>{t("audio.addTrack")}</span>
+              </button>
+            )}
+            {audioTracks.length === 0 && (
+              <div className="rounded-xl border border-dashed border-border py-12 text-center max-md:hidden">
                 <Music className="mx-auto h-8 w-8 text-muted-foreground/20" />
                 <p className="mt-2 text-sm text-muted-foreground/40">{t("audio.noTracks")}</p>
               </div>
@@ -344,7 +359,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                   key={track.id}
                   onClick={() => selectTrack(track.id)}
                   className={cn(
-                    "flex items-center gap-3 rounded-xl p-3.5 text-left transition-all",
+                    "studio-phone-list-row flex items-center gap-3 rounded-xl p-3.5 text-left transition-all",
                     isActive
                       ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_15px_hsl(var(--primary)/0.08)]"
                       : "border border-transparent hover:bg-accent/50"
@@ -352,7 +367,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 >
                   <div
                     className={cn(
-                      "shrink-0 rounded px-2 py-0.5 text-[10px] font-bold border",
+                      "shrink-0 rounded px-2 py-0.5 text-[10px] font-bold border max-md:hidden",
                       typeInfo?.badgeColor ?? ""
                     )}
                   >
@@ -365,12 +380,16 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                     )}
                   >
                     {track.name || t("audio.unnamed")}
+                    <span className="studio-phone-row-meta md:hidden">
+                      {typeInfo ? t(typeInfo.labelKey as any) : track.type}{track.aiNote?.trim() ? " · AI" : ""}
+                    </span>
                   </span>
                   {track.aiNote?.trim() && (
-                    <span title={t("audio.aiPickBadgeTitle")} className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    <span title={t("audio.aiPickBadgeTitle")} className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground max-md:hidden">
                       AI
                     </span>
                   )}
+                  <ChevronRight className="studio-phone-row-chevron md:hidden" />
                 </button>
               );
             })}
@@ -390,18 +409,27 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
           {showBgmPanel ? (
             <BgmConfigPanel onBack={() => selectTrack(null)} />
           ) : selected ? (
+            <>
+            <PhoneDetailHead
+              key={selected.id}
+              title={selected.name || t("audio.trackTitle")}
+              onBack={() => selectTrack(null)}
+              backLabel={t("audio.back")}
+              actions={() => <PhoneDeleteAction onConfirm={() => handleDeleteTrack(selected.id)} label={t("audio.delete")} />}
+            />
             <div className="p-8 lg:p-12">
               {/* Back button — narrow mode only */}
               <button
                 onClick={() => selectTrack(null)}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @[640px]:hidden mb-4"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-md:hidden @[640px]:hidden mb-4"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {t("audio.back")}
               </button>
-              <div className="mx-auto max-w-3xl space-y-6">
+              {/* A phone: its name, the sound itself, when the AI plays it, how it plays; the ID is last. */}
+              <div className="mx-auto max-w-3xl space-y-6 max-md:flex max-md:flex-col max-md:gap-5 max-md:space-y-0">
                 {/* Track Name & Delete */}
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-4 max-md:order-1">
                   <div className="flex-1 space-y-1.5">
                     <label className="text-[13px] font-bold text-foreground">{t("audio.trackTitle")}</label>
                     <DebouncedInput
@@ -415,7 +443,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                   </div>
                   <TwoTapDeleteButton
                     onConfirm={() => handleDeleteTrack(selected.id)}
-                    className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/10 mt-6"
+                    className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/10 mt-6 max-md:hidden"
                     armedChildren={<><Trash2 className="h-3.5 w-3.5" />{t("twoTapConfirm")}</>}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -429,7 +457,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 {(() => {
                   const isSfx = selected.type === "sfx";
                   return (
-                    <div className="rounded-2xl border border-border bg-card p-6">
+                    <div className="rounded-2xl border border-border bg-card p-6 max-md:order-3">
                       <div className="flex items-center gap-2">
                         <h3 className="text-[15px] font-bold tracking-wide text-foreground">
                           {isSfx ? t("audio.aiPickSfxTitle") : t("audio.aiPickTitle")}
@@ -452,7 +480,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                   );
                 })()}
 
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 max-md:order-5">
                   <label htmlFor="audio-track-id" className="flex items-center gap-1 text-[13px] font-bold text-foreground">{t("audio.trackId")}<InfoTip text={t("audio.trackIdHelp")} /></label>
                   <div className="flex min-w-0 items-center gap-2">
                     <input id="audio-track-id" readOnly value={selected.id} className={cn(inputClass, "min-w-0 flex-1 font-mono")} onFocus={(e) => e.target.select()} />
@@ -468,7 +496,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 </div>
 
                 {/* ── Audio Source ── */}
-                <div className="rounded-2xl border border-border bg-card p-6">
+                <div className="rounded-2xl border border-border bg-card p-6 max-md:order-2">
                   <h3 className="text-[15px] font-bold text-foreground tracking-wide mb-4">
                     {t("audio.audioSource")}
                   </h3>
@@ -535,7 +563,7 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                 </div>
 
                 {/* ── Playback Settings ── */}
-                <div className="rounded-2xl border border-border bg-card p-6">
+                <div className="rounded-2xl border border-border bg-card p-6 max-md:order-4">
                   <h3 className="text-[15px] font-bold text-foreground tracking-wide mb-6">
                     {t("audio.playbackSettings")}
                   </h3>
@@ -649,9 +677,10 @@ export function AudioSection({ compact, mobileListMode }: { compact?: boolean; m
                   </div>
                 </div>
 
-                <div className="pb-20" />
+                <div className="pb-20 max-md:order-last" />
               </div>
             </div>
+            </>
           ) : (
             <div className="flex h-full w-full items-center justify-center">
               {/* An empty list already says what goes here and offers the first one

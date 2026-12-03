@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Check, Loader2, Pause, Play, Plus, Search, X } from "lucide-react";
+import { Check, Loader2, Mic, Pause, Play, Plus, Search, X } from "lucide-react";
 import {
   TTS_VOICES, TTS_VOICE_POOL_MAX, isValidTtsVoice, readTtsCustomVoices, resolveTtsVoiceAlias, ttsCustomVoiceLabel,
   type WorkbenchPublicElement, type WorkbenchWork,
@@ -11,7 +11,8 @@ import { feedback } from "@/lib/feedback";
 import { previewVoice } from "@/lib/tts-playback";
 import { useAudioStore } from "@/stores/audio";
 import { useUserProfileStore } from "@/stores/user-profile";
-import { VoiceDesignPanel } from "./voice-design-panel";
+import { VoiceDesignPanel, type VoiceAbout } from "./voice-design-panel";
+import { CloneVoiceForm, HAS_VOICE_CLONE } from "@/edition/slots";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -34,8 +35,15 @@ export type SoundPickerProps =
     kind: "voice";
     title: string;
     value?: string;
-    onChange: (voice: string | undefined) => void;
+    /** The voice picked (and its name, when the list knows it). */
+    onChange: (voice: string | undefined, name?: string) => void;
     onClose: () => void;
+    /** Inside another window (a live character's voice): the list alone, no frame of its own. */
+    embedded?: boolean;
+    /** The ways to make a new voice (describe, clone) at the top of 我的; off where the window around has its own. */
+    makers?: boolean;
+    /** Whose voice it is: the description starts from her (VoiceDesignPanel). */
+    about?: VoiceAbout;
     /** The narrator's window only: what the player's voice input does on release. */
     inputMode?: "confirm" | "auto";
     onInputModeChange?: (mode: "confirm" | "auto") => void;
@@ -116,14 +124,14 @@ export function SoundPicker(props: SoundPickerProps) {
     const load = async (): Promise<Row[]> => {
       if (voiceMode && source === "mine") {
         // Mine first (what I designed, cloned or kept), then the curated ones every account has.
-        const mine = await get<{ voices?: Array<{ name: string; voiceId: string; lang: string | null; coverUrl: string | null; description: string }> }>("/api/voice-design/mine")
+        const mine = await get<{ voices?: Array<{ name: string; label?: string; voiceId: string; lang: string | null; coverUrl: string | null; description: string }> }>("/api/voice-design/mine")
           .then((d) => d.voices ?? []).catch(() => []);
         const seen = new Set<string>();
         const own: Row[] = [];
         for (const v of mine) {
           if (seen.has(v.voiceId)) continue;
           seen.add(v.voiceId);
-          own.push({ key: v.voiceId, name: v.name, tags: v.lang ? [t(`voiceField.lang.${v.lang}` as never) as string] : [], description: v.description.replace(/^[🎙📎]\s*/u, ""), coverUrl: v.coverUrl, lang: v.lang, sample: { voice: v.voiceId, lang: v.lang ?? uiLang }, voiceId: v.voiceId, group: "mine" });
+          own.push({ key: v.voiceId, name: v.label ?? v.name, tags: v.lang ? [t(`voiceField.lang.${v.lang}` as never) as string] : [], description: v.description.replace(/^[🎙📎]\s*/u, ""), coverUrl: v.coverUrl, lang: v.lang, sample: { voice: v.voiceId, lang: v.lang ?? uiLang }, voiceId: v.voiceId, group: "mine" });
         }
         for (const v of savedCustom) {
           if (seen.has(v.id) || TTS_VOICES.some((p) => p.id === v.id)) continue;
@@ -212,7 +220,7 @@ export function SoundPicker(props: SoundPickerProps) {
         } catch { /* It still reads on the card without being kept. */ } finally { setBusy(null); }
       }
       stop();
-      props.onChange(row.voiceId);
+      props.onChange(row.voiceId, row.name);
       props.onClose();
       return;
     }
@@ -252,21 +260,14 @@ export function SoundPicker(props: SoundPickerProps) {
   const currentName = currentId ? (rows ?? []).find((r) => r.voiceId === currentId)?.name
     ?? (TTS_VOICES.find((v) => v.id === currentId) ? ts(`display.tts.voices.${TTS_VOICES.find((v) => v.id === currentId)!.labelKey}` as never) as string : undefined)
     ?? savedCustom.find((v) => v.id === currentId)?.name ?? `${currentId.slice(0, 8)}…` : null;
-  const chip = (on: boolean) => cn("h-7 shrink-0 rounded-full border px-3 text-xs transition-colors", on ? "border-amber-400/50 bg-amber-400/10 text-amber-300" : "border-white/[0.1] text-muted-foreground hover:text-foreground");
-  const headBtn = "h-7 shrink-0 rounded-md border border-white/[0.1] px-2.5 text-xs text-muted-foreground transition-colors hover:border-amber-400/40 hover:text-foreground";
+  const chip = (on: boolean) => cn("mk-chip h-7 shrink-0 rounded-full border px-3 text-xs transition-colors", on ? "border-amber-400/50 bg-amber-400/10 text-amber-300" : "border-white/[0.1] text-muted-foreground hover:text-foreground");
+  const headBtn = "mk-quiet h-7 shrink-0 rounded-md border border-white/[0.1] px-2.5 text-xs text-muted-foreground transition-colors hover:border-amber-400/40 hover:text-foreground";
 
-  return createPortal(
-    <div className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 sm:items-center sm:p-4" onClick={props.onClose} role="presentation">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={props.title}
-        data-sound-picker={props.kind}
-        {...(voiceMode ? { "data-voice-picker": "" } : {})}
-        onClick={(e) => e.stopPropagation()}
-        className="flex h-[88dvh] w-full max-w-2xl flex-col rounded-t-2xl border border-white/[0.08] bg-[#181a24] text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.6)] sm:h-[min(80vh,44rem)] sm:rounded-2xl"
-      >
-        <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
+  const embedded = props.kind === "voice" && !!props.embedded;
+  const makers = props.kind === "voice" && props.makers !== false;
+  const inner = (
+      <>
+        {!embedded && <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
           <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold">{props.title}</h2>
           {props.kind === "audio" && (
             <>
@@ -276,19 +277,19 @@ export function SoundPicker(props: SoundPickerProps) {
             </>
           )}
           <button type="button" onClick={props.onClose} aria-label={t("voiceField.close")} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"><X className="h-4 w-4" /></button>
-        </div>
+        </div>}
 
-        {voiceMode && (
+        {voiceMode && !embedded && (
           <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-white/[0.04] px-3 py-2 text-sm" data-sound-picker-current>
             <span className="shrink-0 text-xs text-muted-foreground">{t("soundPicker.current")}</span>
             <span className="min-w-0 flex-1 truncate">{currentName ?? t("voiceField.follow")}</span>
             {currentId && (
-              <button type="button" data-voice-option="" onClick={() => { props.onChange(undefined); props.onClose(); }} className="shrink-0 text-xs text-amber-300 hover:underline">{t("soundPicker.giveBack")}</button>
+              <button type="button" data-voice-option="" onClick={() => { props.onChange(undefined); props.onClose(); }} className="mk-link shrink-0 text-xs text-amber-300 hover:underline">{t("soundPicker.giveBack")}</button>
             )}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-2">
+        <div className={cn("flex flex-wrap items-center gap-2 pb-2", embedded ? "px-1" : "px-4")}>
           {!voiceMode && (["music", "sfx"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={shelf === k} className={chip(shelf === k)} onClick={() => setShelf(k)} data-sound-picker-shelf={k}>{t(`soundPicker.${k}`)}</button>
           ))}
@@ -296,7 +297,7 @@ export function SoundPicker(props: SoundPickerProps) {
           {(["mine", "plaza"] as const).map((k) => (
             <button key={k} type="button" aria-pressed={source === k} className={chip(source === k)} onClick={() => { setSource(k); setLang(null); }} data-sound-picker-source={k}>{t(`soundPicker.${k}`)}</button>
           ))}
-          <label className="flex h-7 min-w-[8rem] flex-1 items-center gap-1.5 rounded-full border border-white/[0.1] px-2.5 focus-within:border-amber-400/40">
+          <label className="mk-search flex h-7 min-w-[8rem] flex-1 items-center gap-1.5 rounded-full border border-white/[0.1] px-2.5 focus-within:border-amber-400/40">
             <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("soundPicker.search")} aria-label={t("soundPicker.search")} maxLength={40}
               className="h-full min-w-0 flex-1 bg-transparent text-xs placeholder:text-muted-foreground/50 focus:outline-none" data-sound-picker-search />
@@ -309,10 +310,11 @@ export function SoundPicker(props: SoundPickerProps) {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-white/[0.07] px-2 py-2">
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-white/[0.07] py-2", embedded ? "px-0" : "px-2")}>
           {voiceMode && source === "mine" && !query && (
             <>
-              <VoiceDesignPanel onPick={(id) => { props.onChange(id); props.onClose(); }} />
+              {makers && <VoiceDesignPanel about={props.kind === "voice" ? props.about : undefined} onPick={(id, name) => { props.onChange(id, name); props.onClose(); }} />}
+              {makers && HAS_VOICE_CLONE && <VoiceClonePanel onPick={(id, name) => { props.onChange(id, name); props.onClose(); }} />}
               {pasting ? (
                 <div className="flex items-center gap-1.5 px-2 py-1.5">
                   <input type="text" autoFocus value={pasted} onChange={(e) => setPasted(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") applyPasted(); }}
@@ -333,7 +335,7 @@ export function SoundPicker(props: SoundPickerProps) {
             return (
               <div key={row.key}>
                 {heading && <h3 className="px-2 pb-1 pt-3 text-[11px] font-medium text-muted-foreground">{t("soundPicker.presets")}</h3>}
-                <div className={cn("flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.04]", selected && "bg-amber-400/10 hover:bg-amber-400/10")} data-sound-row={row.key}>
+                <div className={cn("mk-row flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-white/[0.04]", selected && "bg-amber-400/10 hover:bg-amber-400/10")} data-selected={selected || undefined} data-sound-row={row.key}>
                   <button type="button" onClick={() => listen(row)} aria-label={t("voiceField.preview")} title={t("voiceField.preview")}
                     className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400" data-sound-row-play>
                     {row.coverUrl ? <img src={row.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Bars seed={row.voiceId ?? row.key} />}
@@ -349,8 +351,8 @@ export function SoundPicker(props: SoundPickerProps) {
                     {row.description && <p className="truncate text-xs text-muted-foreground">{row.description}</p>}
                   </div>
                   <button type="button" onClick={() => void choose(row)} disabled={busy !== null || selected || done}
-                    {...(voiceMode ? { "data-voice-option": row.voiceId } : {})} data-sound-row-choose
-                    className={cn("flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
+                    {...(voiceMode ? { "data-voice-option": row.voiceId } : {})} data-sound-row-choose data-done={selected || done || undefined}
+                    className={cn("mk-pick flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
                       selected || done ? "border-transparent text-amber-300" : "border-white/[0.14] text-foreground hover:border-amber-400/50 hover:bg-amber-400/10 disabled:opacity-50")}>
                     {busy === row.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : selected || done ? <Check className="h-3.5 w-3.5" /> : !voiceMode ? <Plus className="h-3.5 w-3.5" /> : null}
                     {t(selected ? "soundPicker.inUse" : done ? "soundPicker.added" : voiceMode ? "soundPicker.use" : "soundPicker.add")}
@@ -360,7 +362,7 @@ export function SoundPicker(props: SoundPickerProps) {
             );
           })}
           {voiceMode && source === "mine" && !query && !pasting && rows !== null && (
-            <button type="button" onClick={() => setPasting(true)} className="mx-2 mt-2 text-[11px] text-muted-foreground hover:text-foreground" data-sound-picker-paste>{t("soundPicker.pasteId")}</button>
+            <button type="button" onClick={() => setPasting(true)} className="mk-link mx-2 mt-2 text-[11px] text-muted-foreground hover:text-foreground" data-sound-picker-paste>{t("soundPicker.pasteId")}</button>
           )}
         </div>
 
@@ -376,8 +378,45 @@ export function SoundPicker(props: SoundPickerProps) {
             </div>
           </div>
         )}
+      </>
+  );
+  if (embedded) {
+    return <div className="flex min-h-0 flex-1 flex-col" data-sound-picker={props.kind} data-voice-picker="">{inner}</div>;
+  }
+  return createPortal(
+    <div className="mk-dim fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 sm:items-center sm:p-4" onClick={props.onClose} role="presentation">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={props.title}
+        data-sound-picker={props.kind}
+        {...(voiceMode ? { "data-voice-picker": "" } : {})}
+        onClick={(e) => e.stopPropagation()}
+        className="mk-sheet flex h-[88dvh] w-full max-w-2xl flex-col rounded-t-2xl border border-white/[0.08] bg-[#181a24] text-foreground shadow-[0_24px_80px_rgba(0,0,0,0.6)] sm:h-[min(80vh,44rem)] sm:rounded-2xl"
+      >
+        {inner}
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** 克隆 inside the voice list: a recording becomes one of 我的声音 and this speaker's voice. */
+function VoiceClonePanel({ onPick }: { onPick: (id: string, name: string) => void }) {
+  const { t } = useTranslation("editor");
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button type="button" data-voice-clone-open onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+        <Mic className="h-3.5 w-3.5 text-amber-400" />
+        <span className="flex-1">{t("voiceField.clone")}</span>
+      </button>
+    );
+  }
+  return (
+    <div className="atelier mx-1 my-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] p-2.5" data-voice-clone-panel>
+      <CloneVoiceForm compact onCloned={({ id, name }) => onPick(id, name)} />
+    </div>
   );
 }

@@ -115,8 +115,14 @@ export function markdownToParagraphs(
   return out;
 }
 
+/** Same test as the app's `coverPreviewUrl` (packages/app/src/lib/asset-url.ts). */
+const APP_MANAGED_COVER_RE = /^\/cdn\/(?:key\/[A-Za-z0-9_-]+|[0-9a-f-]{36})$/i;
+/** The width Discover's card asks for first (`width={540}` in discover-preview/hub-card.tsx). At 480 every cover
+ *  in the fragment was downloaded once here and once more by the app. */
+const APP_CARD_COVER_WIDTH = 540;
+
 /** Edge-resized cover when the origin sits behind Cloudflare; the plain CDN URL elsewhere. */
-export function coverUrl(ref: string | null | undefined, width: number): string | null {
+export function coverUrl(ref: string | null | undefined, width: number, opts: { asAppCard?: boolean } = {}): string | null {
   const url = resolveImageCdn(ref);
   if (!url) return null;
   let host = "";
@@ -127,7 +133,10 @@ export function coverUrl(ref: string | null | undefined, width: number): string 
   }
   if (!/(^|\.)yumina\.io$/.test(host) || !url.startsWith(`${PUBLIC_ORIGIN}/cdn/`)) return url;
   const path = url.slice(PUBLIC_ORIGIN.length);
-  return `${PUBLIC_ORIGIN}/cdn-cgi/image/width=${width},quality=85,format=auto,anim=false,onerror=redirect${path}`;
+  // The app's card (CroppedImage with a width) asks for a managed cover without `onerror=redirect`. Naming the
+  // very same address here lets the browser reuse this download when the app replaces the fragment.
+  const redirect = opts.asAppCard && APP_MANAGED_COVER_RE.test(path) ? "" : ",onerror=redirect";
+  return `${PUBLIC_ORIGIN}/cdn-cgi/image/width=${width},quality=85,format=auto,anim=false${redirect}${path}`;
 }
 
 export { worldHref };
@@ -135,7 +144,7 @@ export { worldHref };
 // ── pure renderers (tested) ──────────────────────────────────────────────────
 
 function renderCard(card: WorldCard): string {
-  const img = coverUrl(card.thumbnailUrl, 480);
+  const img = coverUrl(card.thumbnailUrl, APP_CARD_COVER_WIDTH, { asAppCard: true });
   const cover = img
     ? `<img class="pre-card__img" src="${esc(img)}" alt="" loading="lazy" width="480" height="640" />`
     : `<span class="pre-card__img pre-card__img--blank" aria-hidden="true"></span>`;

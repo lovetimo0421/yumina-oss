@@ -18,7 +18,14 @@ def convert(source, target):
         count = getattr(image, "n_frames", 1)
         if not 1 < count <= 600 or width * height * count > 500_000_000:
             raise ValueError("cover frame budget exceeded")
-        scale = min(1, 480 / width, 720 / height)
+        # Portrait covers fill small cards in grids: keep them small, many play
+        # at once. A landscape cover is the featured banner, drawn page-wide:
+        # give it the bound of a cover uploaded today (cover-upload.ts). The old
+        # 480x720 box left it at 480x270, stretched across the banner.
+        if width > height:
+            scale = min(1, (1920 * 1080 / (width * height)) ** 0.5)
+        else:
+            scale = min(1, 480 / width, 720 / height)
         size = (max(2, int(width * scale) // 2 * 2), max(2, int(height * scale) // 2 * 2))
         # Resample the timeline, not the animation's duration. At most 30fps.
         durations = []
@@ -32,7 +39,7 @@ def convert(source, target):
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
             "-r", "30", "-i", "pipe:0", "-an", "-c:v", "libx264", "-threads", "2",
-            "-crf", "20", "-preset", "medium", "-pix_fmt", "yuv420p",
+            "-crf", "22", "-preset", "medium", "-pix_fmt", "yuv420p",
             "-fs", str(12 * 1024 * 1024), "-movflags", "+faststart", "-y", target,
         ], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         try:

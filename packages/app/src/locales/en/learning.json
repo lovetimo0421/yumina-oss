@@ -66,8 +66,8 @@
     "interface": {
       "title": "Player screen",
       "goal": "What the player actually sees.",
-      "body": "This is what players see while they play, and it follows your opening as you edit it. Phone / Desktop underneath switches between the two; to change the layout and colours, click Edit interface and pick a template.",
-      "bodyMobile": "The Player screen page is what players see while they play. You can switch between phone and desktop there; pick a template to change the layout and colours.",
+      "body": "This is what players see while they play, and it follows your opening as you edit it. Phone / Desktop underneath switches between the two; to change the layout and colours, click Edit interface and pick a template. When Studio builds navigation, it adds a Settings button that opens the shared panel directly from gameplay. Ask Studio for a custom button or page if you want one.",
+      "bodyMobile": "The Player screen page is what players see while they play. You can switch between phone and desktop there; pick a template to change the layout and colours. When Studio builds navigation, it adds a Settings button that opens the shared panel directly from gameplay. Ask Studio for a custom button or page if you want one.",
       "beats": {
         "pages": {
           "title": "Give your card a screen",
@@ -277,7 +277,7 @@
       "title": "Moving around the canvas",
       "goal": "Pan, zoom, find things.",
       "body": "The canvas is your whole card; each block holds one kind of content. Click a row to select it, then click again or use its arrow to expand settings below it. Rename it in the header. Audio and Context expand here too. Double-click a content row for its full editor; hold Ctrl and click or drag a box to pick several.",
-      "bodyMobile": "On a phone it's the same board: drag with one finger, pinch to zoom. Tap any block to open its page; back brings you to the same spot. The top-left corner adds things and finds your scenarios.",
+      "bodyMobile": "On a phone it's the same board: drag with one finger, pinch to zoom. Tap any block to open its page; back brings you to the same spot. ＋ at the bottom adds things; ⋯ at the top has search and the rest.",
       "beats": {
         "fit": {
           "title": "See everything",

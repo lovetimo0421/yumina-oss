@@ -7,11 +7,11 @@
  * implements the same `synthesizeSpeech` shape and slots in behind the route.
  *
  * Billing note: the response itself carries no usage — cost is computed by the
- * caller as utf8ByteLength(input) × TTS_PRICE_USD_PER_UTF8_BYTE (verified
+ * caller as utf8ByteLength(input) × billedTtsPricePerByte(model) (verified
  * against OpenRouter generation records, which lag by minutes).
  */
 
-import { TTS_MODEL, TTS_PRICE_USD_PER_UTF8_BYTE } from "@yumina/shared";
+import { TTS_MODEL, TTS_MODEL_PRICES, ttsPricePerByte } from "@yumina/shared";
 import { captureServerError } from "../posthog.js";
 
 const OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech";
@@ -30,17 +30,35 @@ export interface SynthesizeResult {
 }
 
 // ── Price-drift guard ───────────────────────────────────────────────
-// Billing computes cost from the local TTS_PRICE_USD_PER_UTF8_BYTE constant
+// Billing computes cost from the local per-byte prices in @yumina/shared
 // (the provider returns no usage on the speech endpoint, and the generation
 // accounting record lags by minutes). If OpenRouter/Fish quietly reprices,
 // every synth silently under- or over-charges — the same failure class as the
-// model-retirement trap. This throttled check compares the constant against
-// the live models listing about once a day per process and alarms loudly on
-// mismatch. It never blocks or fails a synthesis.
+// model-retirement trap. This throttled check reads the live models listing
+// every few hours per process for EVERY voice model we bill, alarms loudly on
+// mismatch, and remembers the live price so billing never charges less than
+// the provider does (billedTtsPricePerByte). It never blocks or fails a
+// synthesis. (Until 2026-11-26 it only watched TTS_MODEL, and Drama 3 billed
+// at a fifth of its price for two weeks unnoticed.)
 
-const PRICING_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const PRICING_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PRICING_CHECK_RETRY_MS = 60 * 60 * 1000; // transient fetch failure → retry hourly
 let _nextPricingCheckAt = 0;
+const _livePricePerByte = new Map<string, number>();
+
+/** What a synth of `model` is billed per UTF-8 byte: the local price, raised to the provider's live price when
+ *  the last listing read showed it higher. Never lower than the local price — a price cut waits for a deploy. */
+export function billedTtsPricePerByte(model: string, now: number = Date.now()): number {
+  const local = ttsPricePerByte(model, now);
+  const live = _livePricePerByte.get(model);
+  return live !== undefined && live > local ? live : local;
+}
+
+/** Test seam: record a live listing price as the drift check would. */
+export function _setLiveTtsPriceForTest(model: string, perByte: number | undefined): void {
+  if (perByte === undefined) _livePricePerByte.delete(model);
+  else _livePricePerByte.set(model, perByte);
+}
 
 export function schedulePricingDriftCheck(apiKey: string): void {
   const now = Date.now();
@@ -56,27 +74,31 @@ export function schedulePricingDriftCheck(apiKey: string): void {
         return;
       }
       const body = (await res.json()) as { data?: Array<{ id: string; pricing?: { prompt?: string } }> };
-      const model = body.data?.find((m) => m.id === TTS_MODEL);
-      if (!model) {
-        // Model gone from the listing — the retirement trap. Alarm: synthesis
-        // is about to start failing (or already has).
-        console.error(`[TTS] ${TTS_MODEL} is no longer listed on OpenRouter — voice readout will fail until the model constant is updated.`);
-        captureServerError("tts-model-missing", new Error(`tts model missing: ${TTS_MODEL}`), { model: TTS_MODEL });
-        return;
-      }
-      const live = Number(model.pricing?.prompt);
-      if (!Number.isFinite(live) || live <= 0) return;
-      // >1% divergence means the constant is stale in one direction or the other.
-      if (Math.abs(live - TTS_PRICE_USD_PER_UTF8_BYTE) > TTS_PRICE_USD_PER_UTF8_BYTE * 0.01) {
-        const direction = live > TTS_PRICE_USD_PER_UTF8_BYTE ? "UNDERCHARGING (platform subsidy)" : "overcharging users";
-        console.error(
-          `[TTS] price drift: billing constant $${TTS_PRICE_USD_PER_UTF8_BYTE}/byte vs live $${live}/byte — currently ${direction}. Update TTS_PRICE_USD_PER_UTF8_BYTE in @yumina/shared.`,
-        );
-        captureServerError("tts-price-drift", new Error(`tts price drift: live=${live}`), {
-          model: TTS_MODEL,
-          livePricePerByte: String(live),
-          billingConstant: String(TTS_PRICE_USD_PER_UTF8_BYTE),
-        });
+      for (const id of Object.keys(TTS_MODEL_PRICES)) {
+        const model = body.data?.find((m) => m.id === id);
+        if (!model) {
+          // Model gone from the listing — the retirement trap. Alarm: synthesis
+          // is about to start failing (or already has).
+          console.error(`[TTS] ${id} is no longer listed on OpenRouter — synthesis with it will fail until the model constant is updated.`);
+          captureServerError("tts-model-missing", new Error(`tts model missing: ${id}`), { model: id, primary: String(id === TTS_MODEL) });
+          continue;
+        }
+        const live = Number(model.pricing?.prompt);
+        if (!Number.isFinite(live) || live <= 0) continue;
+        _livePricePerByte.set(id, live);
+        const local = ttsPricePerByte(id);
+        // >1% divergence means the constant is stale in one direction or the other.
+        if (Math.abs(live - local) > local * 0.01) {
+          const direction = live > local ? "UNDERCHARGING (billing follows the live price until fixed)" : "overcharging users";
+          console.error(
+            `[TTS] price drift on ${id}: billing constant $${local}/byte vs live $${live}/byte — currently ${direction}. Update TTS_MODEL_PRICES / TTS_PROMO_PRICES in @yumina/shared.`,
+          );
+          captureServerError("tts-price-drift", new Error(`tts price drift: ${id} live=${live}`), {
+            model: id,
+            livePricePerByte: String(live),
+            billingConstant: String(local),
+          });
+        }
       }
     } catch {
       _nextPricingCheckAt = now + PRICING_CHECK_RETRY_MS;

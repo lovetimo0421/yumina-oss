@@ -54,14 +54,14 @@ export function SourceTexts() {
   if (rows.length === 0) return null;
   const compact = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
   return (
-    <div className="mb-2 flex flex-wrap gap-1.5 px-1" data-testid="source-texts">
+    <div className="contents" data-testid="source-texts">
       {rows.map((row) => (
-        <span key={row.id} className="group inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/60 bg-muted/60 px-2 py-1 text-[10.5px] text-muted-foreground">
-          <BookOpen className="h-3 w-3 shrink-0" />
-          <span className="min-w-0 truncate text-foreground/80">{row.name}</span>
+        <span key={row.id} className="sa-chip group">
+          <BookOpen className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 truncate text-[var(--studio-ink)]">{row.name}</span>
           {row.digest ? (
             <span className="inline-flex shrink-0 items-center gap-1" data-testid="source-digest">
-              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              <Loader2 className="h-3 w-3 animate-spin" />
               {t(`studio.sources.digest.${row.digest.phase}` as never, { done: row.digest.done, total: row.digest.total })}
             </span>
           ) : (
@@ -76,9 +76,9 @@ export function SourceTexts() {
               const res = await fetch(`${apiBase}/api/studio/${encodeURIComponent(worldId)}/sources/${encodeURIComponent(row.id)}`, { method: "DELETE", credentials: "include" }).catch(() => null);
               if (res?.ok) { setRows((r) => r.filter((x) => x.id !== row.id)); feedback.notice(t("studio.sources.removed", { name: row.name })); }
             }}
-            className="shrink-0 rounded p-0.5 opacity-60 transition-opacity hover:bg-accent hover:opacity-100"
+            className="sa-chip-x"
           >
-            <X className="h-2.5 w-2.5" />
+            <X className="h-3 w-3" />
           </button>
         </span>
       ))}

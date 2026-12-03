@@ -1,0 +1,343 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Studio dialogs — everything that opens over the Studio (a dialog, a
+   confirm, a picker, a popover card, a toast) in the Studio's material
+   (studio-material.css): painting → dim → glass → content.
+
+   These are drawn at the page's root, outside `.studio-desk`, so the rules
+   are scoped with `body.in-studio`: the same dialogs keep the
+   site's look anywhere else they open.
+
+   What counts as a dialog's sheet (no file has to opt in):
+     · a Radix dialog or any `role="dialog"` / `role="alertdialog"` box
+     · the panel that follows, or sits in, a `.modal-backdrop`
+     · anything that names itself `studio-dlg`
+   The making tools (sound, voice, LoRA, spot generate) dress themselves and
+   are left out by name.
+
+   One gold thing per dialog: the button that does what the dialog is for
+   (`bg-primary`). Everything else that used to be gold (an outline, a tint,
+   an active tab, a focus ring) is lit glass or the lamp's halo.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── The dim ───────────────────────────────────────────────────────────
+   Soft, so the painting stays in the room; the sheet's own blur does the
+   separating. */
+body.in-studio .modal-backdrop,
+body.in-studio .studio-dlg-dim {
+  background-color: rgba(8, 9, 14, 0.3);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* ── The sheet ─────────────────────────────────────────────────────────*/
+/* Which elements are sheets is decided once, by lib/dialog-scope.ts (it tags them
+   .studio-dlg-scope: dialogs, alert dialogs, the box beside or inside a
+   .modal-backdrop, .studio-dlg). A class lets the browser skip the board's
+   thousands of elements outright; the list it replaced was checked on each of
+   them every time the board moved. The class is repeated and :not(html) added
+   so the rules weigh what the list weighed. */
+body.in-studio .studio-dlg-scope.studio-dlg-scope.studio-dlg-scope:not(html) {
+  --dlg-ink: var(--studio-ink);
+  --dlg-ink-2: var(--studio-ink-2);
+  --dlg-ink-3: var(--studio-ink-3);
+  --dlg-ink-4: var(--studio-ink-4);
+  --dlg-line: rgba(255, 255, 255, 0.06);
+  --dlg-fill-1: rgba(255, 255, 255, 0.045);
+  --dlg-fill-2: rgba(255, 255, 255, 0.075);
+  --dlg-fill-3: rgba(255, 255, 255, 0.11);
+  --dlg-lit: rgba(255, 255, 255, 0.13);
+  --dlg-float: rgba(27, 29, 40, 0.97);
+  --dlg-gold: #d9ad5c;
+  --dlg-gold-hover: #e3ba6d;
+  --dlg-gold-ink: #1a160e;
+  --dlg-danger: #e58a84;
+
+  /* The site's theme, re-pointed at the glass. */
+  --color-background: var(--dlg-fill-1);
+  --color-card: var(--dlg-fill-1);
+  --color-muted: rgba(255, 255, 255, 0.035);
+  --color-secondary: var(--dlg-fill-2);
+  --color-accent: var(--dlg-fill-2);
+  --color-input: var(--dlg-fill-1);
+  --color-border: var(--dlg-line);
+  --color-popover: var(--dlg-float);
+  --color-foreground: var(--dlg-ink);
+  --color-card-foreground: var(--dlg-ink);
+  --color-secondary-foreground: var(--dlg-ink);
+  --color-accent-foreground: var(--dlg-ink);
+  --color-popover-foreground: var(--dlg-ink);
+  --color-muted-foreground: var(--dlg-ink-2);
+  --color-primary: var(--dlg-gold);
+  --color-primary-hover: var(--dlg-gold-hover);
+  --color-primary-foreground: var(--dlg-gold-ink);
+  --color-ring: rgba(240, 198, 116, 0.4);
+  --color-destructive: var(--dlg-danger);
+
+  background: linear-gradient(180deg, rgba(34, 37, 51, 0.84), rgba(22, 24, 34, 0.86));
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 40px 90px -30px rgba(0, 0, 0, 0.95),
+    0 12px 30px -18px rgba(0, 0, 0, 0.7);
+  color: var(--dlg-ink);
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-width: thin;
+
+
+  & * { scrollbar-color: rgba(255, 255, 255, 0.14) transparent; scrollbar-width: thin; }
+
+  /* ── Type: nothing under 12px; no tracked capitals ────────────────── */
+  /* The title: the heading at the head of the sheet. */
+  & > :is(h2, h3, h4),
+  & > :first-child :is(h2, h3, h4) { font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: 0; color: var(--dlg-ink); }
+  & .text-xs { font-size: 13px; line-height: 1.45; }
+  & .text-\[12px\] { font-size: 13px; }
+  & :is(.text-\[11px\], .text-\[11\.5px\]) { font-size: 12.5px; line-height: 1.45; }
+  & :is(.text-\[10px\], .text-\[10\.5px\], .text-\[9px\]) { font-size: 12px; line-height: 1.4; }
+  & .uppercase { text-transform: none; letter-spacing: 0; }
+  & :is([class*="tracking-wide"], [class*="tracking-["]) { letter-spacing: 0; }
+  & :is(.font-bold, .font-extrabold) { font-weight: 600; }
+  & label { font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--dlg-ink-2); }
+
+  /* ── Fields: studio-control, 12px corners, the lamp's halo on focus ─ */
+  & :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select) {
+    background-color: var(--dlg-fill-1);
+    border-color: rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    color: var(--dlg-ink);
+    --tw-ring-color: transparent;
+    transition: background-color 140ms, border-color 140ms, box-shadow 140ms;
+  }
+  & :is(input, textarea)::placeholder { color: var(--dlg-ink-4); }
+  & :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select):hover {
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+  & :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea, select):focus {
+    outline: none;
+    border-color: rgba(240, 198, 116, 0.42);
+    background-color: rgba(255, 255, 255, 0.065);
+    box-shadow: 0 0 0 3px rgba(240, 198, 116, 0.1);
+  }
+  & select option { background: #1a1c27; color: #ebe7de; }
+  & :is(input, textarea).bg-transparent:not(:focus) { background-color: transparent; box-shadow: none; }
+  & input:is([type="checkbox"], [type="radio"]) { accent-color: #d8d3c8; }
+
+  /* ── Buttons ───────────────────────────────────────────────────────
+     Only a field keeps a hairline. A button that had an outline is words
+     on a faint fill; a button that had nothing gets a fill on hover. */
+  & button { border-radius: 10px; }
+  & button:is(.rounded-full, .rounded-xl, .rounded-2xl, .rounded-none) { border-radius: revert-layer; }
+  & button[class~="border"]:not(.border-dashed, .studio-dlg-keep-line) { border-color: transparent; }
+  & button[class~="border"]:not(.border-dashed, [class^="bg-"], [class*=" bg-"], [class*="studio-dlg-"]) { background-color: var(--dlg-fill-1); }
+  & button[class~="border"]:not(.border-dashed, [class^="bg-"], [class*=" bg-"], [class*="studio-dlg-"]):hover:not(:disabled) { background-color: var(--dlg-fill-2); }
+  & button:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(240, 198, 116, 0.16); }
+  /* The one gold thing. */
+  & :is(button, a).bg-primary:not(.studio-dlg-seg-item, .studio-dlg-lit, .studio-dlg-chip, .studio-dlg-row) {
+    border-color: transparent;
+    border-radius: 12px;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -12px rgba(217, 173, 92, 0.7);
+  }
+  & :is(button, a).bg-primary:not(.studio-dlg-seg-item, .studio-dlg-lit, .studio-dlg-chip, .studio-dlg-row):hover:not(:disabled) { background-color: var(--dlg-gold-hover); opacity: 1; }
+  & :is(button, a).bg-primary:disabled { opacity: 0.45; box-shadow: none; }
+  /* A destructive confirm: quiet red, never a red slab. */
+  & button:is(.bg-destructive, .bg-red-600, .bg-red-500) {
+    background-color: rgba(229, 138, 132, 0.14);
+    color: #f0a09a;
+    border-color: transparent;
+    border-radius: 12px;
+  }
+  & button:is(.bg-destructive, .bg-red-600, .bg-red-500):hover:not(:disabled) { background-color: rgba(229, 138, 132, 0.22); }
+
+  /* ── What was gold as paint is light ───────────────────────────────*/
+  & :is([class~="border-primary"], [class*="border-primary/"]):not(:focus) { border-color: rgba(255, 255, 255, 0.12); }
+  & [class*="ring-primary"] { --tw-ring-color: rgba(255, 255, 255, 0.16); }
+  & :is([class~="bg-primary/5"], [class~="bg-primary/10"], [class~="bg-primary/15"], [class~="bg-primary/20"]) { background-color: var(--dlg-fill-3); }
+  & :is(.text-primary, [class~="text-primary/80"], [class~="text-primary/70"]) { color: var(--dlg-ink); }
+  & :is(span, div, li, p, i).bg-primary { background-color: rgba(235, 231, 222, 0.72); }
+
+  /* The warm wash some dialogs carried (amber hairlines, amber tints, amber
+     gradients) is the same neutral glass. */
+  & :is(div, section, header, footer, ul, li)[class*="border-amber-"] { border-color: var(--dlg-line); }
+  & :is([class*="bg-amber-50/"], [class*="bg-amber-100/"], [class*="bg-amber-200/"], [class*="bg-amber-500/["]) { background-color: var(--dlg-fill-1); }
+  & :is([class*="from-amber-"], [class*="via-amber-"]) { background-image: none; }
+  & :is([class*="text-amber-100"], [class*="text-amber-200"]) { color: var(--dlg-ink-2); }
+
+  /* ── Corners and panes ─────────────────────────────────────────────*/
+  & :is(.rounded, .rounded-sm) { border-radius: 8px; }
+  & .rounded-md { border-radius: 10px; }
+  & .rounded-lg { border-radius: 12px; }
+  & :is(div, section, li, article)[class~="border"]:is(.rounded-lg, .rounded-xl, .rounded-2xl):is(.bg-card, .bg-background, [class*="bg-card/"], [class*="bg-muted/"], [class*="bg-background/"], [class*="bg-white/"]):not(.border-dashed) {
+    border-color: transparent;
+  }
+  /* Things that float inside the sheet must hide what scrolls under them. */
+  & :is(.absolute, .fixed, .sticky):is(.bg-card, .bg-background, .bg-popover, .bg-secondary) {
+    background-color: var(--dlg-float);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+
+  /* ── Switches: brightness says on ──────────────────────────────────*/
+  & [role="switch"] { border-color: transparent; background-color: rgba(255, 255, 255, 0.1); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35); }
+  & [role="switch"] > span { background-color: rgba(235, 231, 222, 0.55); }
+  & [role="switch"][aria-checked="true"] { background-color: rgba(235, 231, 222, 0.46); }
+  & [role="switch"][aria-checked="true"] > span { background-color: #fff; }
+
+  /* ── Pieces a dialog can name ──────────────────────────────────────*/
+  /* The round close button, top right, 32px. */
+  & .studio-dlg-close,
+  & > button.absolute:has(> .lucide-x) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex: none;
+    border: 0;
+    border-radius: 9999px;
+    background-color: transparent;
+    color: var(--dlg-ink-3);
+    transition: background-color 120ms, color 120ms;
+  }
+  & > button.absolute:has(> .lucide-x) { top: 16px; right: 16px; --tw-ring-shadow: 0 0 #0000; --tw-ring-offset-shadow: 0 0 #0000; }
+  & .studio-dlg-close:hover:not(:disabled),
+  & > button.absolute:has(> .lucide-x):hover { background-color: var(--dlg-fill-2); color: var(--dlg-ink); }
+  /* Title and the line under it. */
+  & .studio-dlg-title { font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: 0; color: var(--dlg-ink); }
+  & .studio-dlg-desc { font-size: 14px; line-height: 1.5; color: var(--dlg-ink-2); }
+  /* A field's label. */
+  & .studio-dlg-label { font-size: 13px; line-height: 1.4; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--dlg-ink-2); }
+  /* The primary action when the file does not use bg-primary. */
+  & .studio-dlg-primary,
+  & button.studio-dlg-primary:hover:not(:disabled) {
+    background-color: var(--dlg-gold);
+    color: var(--dlg-gold-ink);
+    border-color: transparent;
+    border-radius: 12px;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -12px rgba(217, 173, 92, 0.7);
+  }
+  & button.studio-dlg-primary:hover:not(:disabled) { background-color: var(--dlg-gold-hover); }
+  & .studio-dlg-primary:disabled { opacity: 0.45; box-shadow: none; }
+  /* A second action: no outline, a faint fill. */
+  & .studio-dlg-quiet {
+    border-color: transparent;
+    border-radius: 12px;
+    background-color: var(--dlg-fill-1);
+    color: var(--dlg-ink-2);
+    font-weight: 500;
+    box-shadow: none;
+    transition: background-color 120ms, color 120ms;
+  }
+  & .studio-dlg-quiet:hover:not(:disabled) { background-color: var(--dlg-fill-2); color: var(--dlg-ink); }
+  /* Words only (cancel, skip, later). */
+  & .studio-dlg-ghost { border-color: transparent; border-radius: 12px; background-color: transparent; color: var(--dlg-ink-2); box-shadow: none; }
+  & .studio-dlg-ghost:hover:not(:disabled) { background-color: var(--dlg-fill-1); color: var(--dlg-ink); }
+  /* Destructive words. */
+  & .studio-dlg-danger { border-color: transparent; border-radius: 12px; background-color: transparent; color: var(--dlg-danger); box-shadow: none; }
+  & .studio-dlg-danger:hover:not(:disabled) { background-color: rgba(229, 138, 132, 0.1); color: #f0a09a; }
+  /* Lit glass: an active tab, segment, chip or chosen card that used to be gold. */
+  & .studio-dlg-lit,
+  & button.studio-dlg-lit:hover:not(:disabled) {
+    background-color: var(--dlg-lit);
+    color: var(--dlg-ink);
+    border-color: transparent;
+    font-weight: 500;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  /* A segmented control / tab row: a 4% track, the active one lit. */
+  & .studio-dlg-seg { gap: 2px; padding: 3px; border: 0; border-radius: 12px; background-color: var(--dlg-fill-1); }
+  & .studio-dlg-seg-item {
+    border: 0;
+    border-radius: 9px;
+    background-color: transparent;
+    color: var(--dlg-ink-3);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: none;
+    transition: background-color 120ms, color 120ms;
+  }
+  & .studio-dlg-seg-item:hover { color: var(--dlg-ink); }
+  & .studio-dlg-seg-item:is([data-active="true"], [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .bg-primary) {
+    background-color: var(--dlg-lit);
+    color: var(--dlg-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  /* A row of tabs under the title: the same segments, laid on the sheet. */
+  & .studio-dlg-tabs { display: flex; gap: 2px; border: 0; padding: 0 16px 4px; }
+  & .studio-dlg-tabs > .studio-dlg-seg-item { padding: 7px 12px; }
+  /* A chip. */
+  & .studio-dlg-chip { border: 0; border-radius: 9999px; background-color: var(--dlg-fill-1); color: var(--dlg-ink-2); font-size: 13px; }
+  & button.studio-dlg-chip:hover { background-color: var(--dlg-fill-2); color: var(--dlg-ink); }
+  & .studio-dlg-chip:is([data-active="true"], [aria-pressed="true"]) { background-color: var(--dlg-lit); color: var(--dlg-ink); }
+  /* A row in a list: space and a hover fill, no lines. */
+  & .studio-dlg-row { border-color: transparent; border-radius: 12px; background-color: transparent; transition: background-color 120ms, color 120ms; }
+  & .studio-dlg-row:hover { background-color: rgba(255, 255, 255, 0.05); }
+  & .studio-dlg-row:is([data-selected="true"], [aria-selected="true"], [aria-current="true"]) { background-color: rgba(255, 255, 255, 0.09); }
+  /* A pane inside the sheet. */
+  & .studio-dlg-pane { border-color: transparent; border-radius: 16px; background-color: rgba(255, 255, 255, 0.035); box-shadow: none; }
+  /* A header or footer strip: part of the sheet, no line. */
+  & .studio-dlg-bar { border-color: transparent; background-color: transparent; padding-left: 24px; padding-right: 16px; }
+  /* A footer: actions to the right, the primary last. */
+  & .studio-dlg-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+}
+
+/* Never taller than the room it is given (the window, or the pane a host
+   draws it in): the sheet's own body scrolls. */
+body.in-studio .modal-backdrop.fixed > div:not(.fixed, .studio-dlg-none) { max-height: 100%; }
+body.in-studio .modal-backdrop + div:not(.inset-0, .studio-dlg-none, [role="dialog"]) { max-height: calc(100% - 2rem); }
+
+/* On a desktop window every sheet has the same generous corner. (A phone's
+   bottom sheet keeps its own shape.) */
+@media (min-width: 640px) {
+  body.in-studio .studio-dlg-scope.studio-dlg-scope:not(.studio-dlg-card):not(html) {
+    border-radius: 24px;
+  }
+}
+
+/* ── The Templates gallery (panels/inspector/new-page-gallery.tsx) ─────
+   Its file belongs to the Player interface page; it is dressed from here. */
+body.in-studio [data-testid="new-page-gallery"] {
+  & > div:first-child { align-items: center; border-color: transparent; padding: 20px 20px 4px 24px; }
+  & > div:first-child > button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; padding: 0; border-radius: 9999px;
+    color: var(--dlg-ink-3);
+  }
+  & > div:first-child > button:hover { background-color: var(--dlg-fill-2); color: var(--dlg-ink); }
+  & [data-testid="gallery-tip"] { border-color: transparent; border-radius: 14px; background-color: var(--dlg-fill-1); }
+  & section > h3 { font-size: 13px; font-weight: 500; color: var(--dlg-ink-3); padding-bottom: 8px; }
+  & section > div { gap: 4px; }
+  & button.group { border-radius: 16px; padding: 8px; }
+  & button.group:hover:not(:disabled) { background-color: rgba(255, 255, 255, 0.06); }
+  & button.group > div:first-child { border-color: rgba(255, 255, 255, 0.06); border-radius: 12px; background-color: rgba(0, 0, 0, 0.2); }
+}
+
+/* A small card that is anchored to something (the canvas intro, a lesson,
+   a checklist popover): the same glass, a smaller corner. */
+body.in-studio .studio-dlg-card { border-radius: 20px; }
+
+/* ── Toasts ────────────────────────────────────────────────────────────
+   The pill (styles/feedback.css) as a sheet of the same glass. */
+body.in-studio [data-sonner-toaster] { width: min(480px, calc(100vw - 24px)); }
+body.in-studio [data-sonner-toaster] [data-sonner-toast].yp-toast-shell { max-width: min(480px, 100%); }
+body.in-studio .yp-pill:not([data-expanded="true"]) { height: 44px; padding: 0 18px; }
+body.in-studio .yp-pill {
+  background: rgba(30, 32, 44, 0.82);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  backdrop-filter: blur(24px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 20px 44px -18px rgba(0, 0, 0, 0.95);
+  color: var(--studio-ink);
+  font-size: 14px;
+}
+/* Over the canvas the board's dock stands at the bottom centre: the pill
+   rises above it instead of covering its tools. */
+body.has-board-dock [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--offset-bottom, 24px) + 68px);
+}

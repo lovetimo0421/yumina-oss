@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENTRY_LINKS_MAX } from "../lorebook/entry-links.js";
 import { gameComponentSchema as _gameComponentSchema } from "./component-schemas.js";
 import { uiBlueprintSchema as _uiBlueprintSchema } from "./ui-blueprint-schema.js";
 import { uiDocSchema as _uiDocSchema } from "../ui-doc/schema.js";
@@ -351,6 +352,12 @@ export const lorebookEntrySchema = z.object({
 
 export const sealedMarkSchema = z.object({ by: z.string().min(1), from: z.string().optional() });
 
+// Kept small: link resolution runs on the server for every message.
+export const entryLinkSchema = z.object({
+  to: z.string().min(1),
+  kind: z.enum(["depends", "loads-with", "before"]),
+});
+
 export const worldEntrySchema = z.object({
   id: z.string(),
   name: z.string().min(1),
@@ -390,6 +397,9 @@ export const worldEntrySchema = z.object({
     .record(z.union([z.number(), z.string(), z.boolean()]))
     .optional(),
   sealed: sealedMarkSchema.optional(),
+  // Canvas links drawn from this entry. Optional with no default, so a card
+  // without links parses (and saves) exactly as before.
+  links: z.array(entryLinkSchema).max(ENTRY_LINKS_MAX).optional(),
 });
 
 export const loreUiBindingSchema = z.object({
@@ -679,6 +689,9 @@ export const coverCropSettingsSchema = coverCropFrameSchema.extend({
   desktop: coverCropFrameSchema.extend({ aspect: z.number().positive().optional() }).optional(),
 });
 
+/** Who wrote a comment or reply on the board (graphLayout.notes). */
+const noteAuthorSchema = z.object({ id: z.string().max(80), name: z.string().max(120), image: z.string().max(2000).nullable().optional() });
+
 export const worldDefinitionSchema = z.object({
   id: z.string(),
   version: z.string().default("1.0.0"),
@@ -724,6 +737,7 @@ export const worldDefinitionSchema = z.object({
   game: z.object({
     path: z.string().max(500).optional(),
     name: z.string().max(80).optional(),
+    id: z.string().max(80).optional(),
     inputs: z.array(z.string().max(200)).max(200).optional(),
     outputs: z.array(z.string().max(200)).max(200).optional(),
     ais: z.array(z.object({
@@ -775,7 +789,18 @@ export const worldDefinitionSchema = z.object({
           loose: z.boolean().optional(),
         }),
       ),
-      notes: z.array(z.object({ id: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number(), text: z.string(), on: z.string().max(300).optional(), targets: z.array(z.string().max(300)).max(50).optional(), collapsed: z.boolean().optional(), color: z.enum(["yellow", "pink", "blue", "green"]).optional() })).optional(),
+      notes: z.array(z.object({ id: z.string(), x: z.number(), y: z.number(), w: z.number(), h: z.number(), text: z.string(), on: z.string().max(300).optional(), targets: z.array(z.string().max(300)).max(50).optional(), collapsed: z.boolean().optional(), color: z.enum(["yellow", "pink", "blue", "green"]).optional(), images: z.array(z.object({ src: z.string().max(2000), label: z.string().max(120).optional(), prompt: z.string().max(2000).optional(), kind: z.enum(["image", "video", "music", "sfx", "voice"]).optional() })).max(24).optional(), kind: z.enum(["idea", "comment", "area"]).optional(), answers: z.array(z.string().max(4000)).max(6).optional(), author: noteAuthorSchema.optional(), at: z.string().max(40).optional(), replies: z.array(z.object({ id: z.string().max(80), author: noteAuthorSchema, text: z.string().max(4000), at: z.string().max(40), mentions: z.array(z.string().max(80)).max(20).optional() })).max(200).optional(), resolved: z.boolean().optional(), mentions: z.array(z.string().max(80)).max(20).optional(), tags: z.array(z.string().max(40)).max(12).optional() })).optional(),
+      // Concept boards (graph/concepts.ts). Their data is normalized by kind
+      // where it is written and again where it is drawn.
+      concepts: z.array(z.object({
+        id: z.string().max(80),
+        kind: z.enum(["sparks", "directions", "loop", "cast", "screen", "mood", "pictures"]),
+        title: z.string().max(120).optional(),
+        about: z.array(z.string().max(300)).max(10).optional(),
+        data: z.record(z.unknown()),
+        folded: z.boolean().optional(),
+      })).max(40).optional(),
+      conceptZone: z.object({ x: z.number().optional(), y: z.number().optional(), folded: z.boolean().optional() }).optional(),
     })
     .optional(),
   settings: worldSettingsSchema,

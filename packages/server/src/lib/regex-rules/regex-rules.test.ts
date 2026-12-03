@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyRegexRules, makeTextRule, parseSillyTavernRegex, regexRuleSchema, type RegexRule } from "@yumina/shared";
+import { applyRegexRules, canNeverShow, makeNeverShowRule, makeTextRule, parseSillyTavernRegex, regexRuleSchema, type RegexRule } from "@yumina/shared";
 
 const regex = (find: string, extra: Partial<RegexRule> = {}): RegexRule => ({
   id: find, find, replace: "", isRegex: true, ai: true, user: false, display: true, prompt: true, enabled: true, ...extra,
@@ -81,4 +81,32 @@ test("history: rules rewrite what the AI is sent, and a runaway regex never stal
   assert.ok(warnings.some((w) => w.includes("took over 400ms")), `the running worker's short limit applied: ${warnings.join(" | ")}`);
   const ok = await runner.applyRegexRulesInWorkerForTest(rows, [makeTextRule("vanguard ")]);
   assert.deepEqual(ok, ["hello", "The rides. " + "a".repeat(40) + "!"], "the next turn gets a fresh worker");
+});
+
+test("a plain-text rule never edits image links, links or tags", () => {
+  const two = { ...makeTextRule("2"), flags: "i" };
+  const reply = "She smiled 2 times. ![Embedded image](https://yumina.io/cdn/2f2a-22) <img src=\"/cdn/22\"> see https://x.io/a2";
+  assert.equal(
+    applyRegexRules(reply, [two], { role: "assistant", where: "display" }),
+    "She smiled  times. ![Embedded image](https://yumina.io/cdn/2f2a-22) <img src=\"/cdn/22\"> see https://x.io/a2",
+  );
+  // A rule written as markup is aimed at markup, and still applies.
+  const br = makeTextRule("<br>");
+  assert.equal(applyRegexRules("a<br>b", [br], { role: "assistant", where: "display" }), "ab");
+  // Regex rules (imported SillyTavern scripts) keep rewriting tags on purpose.
+  assert.equal(applyRegexRules("x<status>hp</status>y", [regex("<status>[\\s\\S]*?</status>")], { role: "assistant", where: "display" }), "xy");
+});
+
+test("Never show this takes only real words, and whole words when it can", () => {
+  for (const text of ["2", "!", "42", "…", "嗯", "a"]) assert.equal(canNeverShow(text), false, text);
+  for (const text of ["Kayla", "ok", "嗯嗯", "smirks softly", "the faint scent of"]) assert.equal(canNeverShow(text), true, text);
+  assert.equal(canNeverShow("two\nlines"), false);
+  const ass = makeNeverShowRule(" ass ");
+  assert.equal(ass.find, "ass");
+  assert.equal(applyRegexRules("The class sat. Ass!", [ass], { role: "assistant", where: "display" }), "The class sat. !");
+  // Not a word at its edges (CJK, a phrase ending in punctuation): plain match.
+  const cjk = makeNeverShowRule("嘴角上扬");
+  assert.equal(cjk.wholeWord, undefined);
+  assert.equal(applyRegexRules("她嘴角上扬了", [cjk], { role: "assistant", where: "display" }), "她了");
+  assert.ok(regexRuleSchema.safeParse(ass).success, "wholeWord survives the saved-settings schema");
 });

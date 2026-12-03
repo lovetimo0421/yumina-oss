@@ -6,6 +6,21 @@ Yumina started as a personal project - a fork of [SillyTavern](https://github.co
 
 This is Yumina's open-source version where your local service handles everything. The hosted service at [yumina.io](https://yumina.io) runs this same engine and adds discovery, a creator revenue share, and community. This repository is the engine, the editor, and the player. Why both exist is in the [vision](https://docs.yumina.io/vision/).
 
+## What is in this repository
+
+| Part | What it is for | License |
+|---|---|---|
+| Engine (`packages/engine`) | The library that runs a card: lore, prompts, state, behaviors. Bundle it in your own game or app | Apache-2.0 |
+| Server and app (`packages/server`, `packages/app`) | Yumina on your own machine: play, write and host with your own model keys | AGPL-3.0 |
+| Editor (Studio, inside the app) | The canvas where you manage lore, memory, state and several AIs in one place | AGPL-3.0 |
+| World spec (`docs/world-spec`) | The card format, written so an AI coding tool can produce valid cards | CC BY 4.0 |
+
+Three ways to build on it:
+
+1. **Write a card.** Open the editor, write the character and its lore, play it, export the file.
+2. **Put a card in your game.** Bundle the engine and call the model with the player's own key. [Characters in games](docs/creator/games.md) shows the four calls.
+3. **Run your own server.** `pnpm start` gives you the whole app with your keys and your data on your disk.
+
 ## What the engine controls
 
 Everything below is data in a world file. The model never executes code; it emits directives, and the engine applies them.
@@ -119,4 +134,4 @@ Report vulnerabilities privately through the repository's Security tab, or to `s
 
 ## License
 
-Code: [AGPL-3.0-only](LICENSE). Documentation under `docs/`: [CC BY 4.0](LICENSE-DOCS.md). "Yumina" and the logo are trademarks and not covered by either license; see [TRADEMARK.md](TRADEMARK.md).
+Code: [AGPL-3.0-only](LICENSE), except the engine in `packages/engine`, which is [Apache-2.0](packages/engine/LICENSE) so that a closed-source game can bundle it. Documentation under `docs/`: [CC BY 4.0](LICENSE-DOCS.md). "Yumina" and the logo are trademarks and not covered by either license; see [TRADEMARK.md](TRADEMARK.md).

@@ -58,3 +58,12 @@ test("a block the variable alone cannot place keeps its rows", () => {
   const g = gateGrouping([...card(), entry("ref", [{ variableId: "vol", operator: "gte", value: 0, valueRef: "goal" }])], [vol])!;
   assert.ok(g.groups.find((group) => group.on === null)!.entryIds.includes("ref"), "compared with another variable: under the other conditions");
 });
+
+test("an entry with no condition is in no group: it stays a plain row, not under 「看别的条件」", () => {
+  const cast = [entry("bell", [], { role: "character", keywords: ["Bell"] }), entry("hestia", [], { role: "character" })];
+  const g = gateGrouping([...cast, ...card()], [vol])!;
+  assert.ok(g);
+  const grouped = g.groups.flatMap((group) => group.entryIds);
+  assert.ok(!grouped.includes("bell") && !grouped.includes("hestia"));
+  assert.ok(g.groups.find((group) => group.on === null)!.entryIds.includes("pov"), "gated by something else still reads 「看别的条件」");
+});

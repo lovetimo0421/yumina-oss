@@ -91,9 +91,9 @@ const mobilePanelSource = readFileSync(
   "utf8",
 );
 
-test("all accessible library details request the expanded activity metrics", () => {
-  assert.match(desktopPanelSource, /const canViewCreatorAnalytics = true;/);
-  assert.match(mobilePanelSource, /const canViewCreatorAnalytics = true;/);
+test("library details reserve creator metrics for owners and admins", () => {
+  assert.match(desktopPanelSource, /const canViewCreatorAnalytics = isOwner \|\| isAdmin;/);
+  assert.match(mobilePanelSource, /const canViewCreatorAnalytics = isOwner \|\| isAdmin;/);
 });
 
 test("activity stats hydrate every numeric counter from the preview response", async () => {
@@ -309,7 +309,7 @@ test("activity stats skip unnecessary requests and retain baseline data on suppl
       calls += 1;
       return new Response(null, { status: 200 });
     }) as typeof fetch;
-    const complete = { ...baseline, messageCount: 2, favoriteCount: 3 };
+    const complete = { ...baseline, messageCount: 2, favoriteCount: 3, reviewCount: 0 };
     try {
       await harness.render({ ...complete, apiBase: "", enabled: true, fetcher });
       assert.equal(calls, 0);
@@ -359,6 +359,7 @@ test("selection changes abort the old request and suppress a stale response", as
       downloadCount: 20,
       messageCount: 30,
       favoriteCount: 40,
+      reviewCount: 0,
     };
     await harness.render({ ...next, apiBase: "", enabled: true, fetcher });
     assert.equal(oldSignal?.aborted, true);
@@ -390,12 +391,31 @@ test("same-world prop refreshes replace stale remote counters", async () => {
       downloadCount: 100,
       messageCount: 200,
       favoriteCount: 300,
+      reviewCount: 0,
     };
     await harness.render({ ...refreshed, apiBase: "", enabled: true, fetcher });
     assert.deepEqual(harness.current.activityStats, refreshed);
   } finally {
     await harness.unmount();
   }
+});
+
+test("public Library ratings hydrate without requesting player analytics", async () => {
+  const harness = createHookHarness();
+  const requests: string[] = [];
+  const fetcher = (async (input: URL | RequestInfo) => {
+    requests.push(String(input));
+    return new Response(JSON.stringify({ data: {
+      downloadCount: 10, messageCount: 20, favoriteCount: 30, averageRating: 4.7, reviewCount: 5,
+    } }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await harness.render({ ...baseline, messageCount: 20, favoriteCount: 30, apiBase: "", enabled: true, fetcher });
+    assert.deepEqual(requests, ["/api/worlds/world-a?preview=true"]);
+    assert.equal(harness.current.activityStats.averageRating, 4.7);
+    assert.equal(harness.current.activityStats.reviewCount, 5);
+    assert.equal(harness.current.activityStats.uniquePlayerCount, undefined);
+  } finally { await harness.unmount(); }
 });
 
 test("favorite reconciliation updates known counts and resists an older preview response", async () => {
@@ -474,7 +494,7 @@ test("favorite overrides are scoped to one world when the selection changes", as
   const fetcher = (async () => new Response(JSON.stringify({
     data: { downloadCount: 22, messageCount: 33, favoriteCount: 9 },
   }), { status: 200 })) as typeof fetch;
-  const first = { ...baseline, messageCount: 2, favoriteCount: 5 };
+  const first = { ...baseline, messageCount: 2, favoriteCount: 5, reviewCount: 0 };
 
   try {
     await harness.render({ ...first, apiBase: "", enabled: true, fetcher });

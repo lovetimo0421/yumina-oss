@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { JSDOM } from "jsdom";
 import type { UiMessageRule } from "@yumina/engine";
 
@@ -18,7 +18,7 @@ const globals = {
 const previous = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 const { createRoot } = await import("react-dom/client");
-const { DesignedMessage, __resetRevealMemory } = await import("@/../sandbox/chat/designed-message");
+const { DesignedMessage, DesignedChoices, __resetRevealMemory } = await import("@/../sandbox/chat/designed-message");
 const { renderMessage } = await import("@/../sandbox/chat/markdown");
 after(() => {
   dom.window.close();
@@ -53,11 +53,15 @@ function makeHost() {
 }
 
 type Props = Parameters<typeof DesignedMessage>[0];
+/** The message and, below it, its choices: what a transcript mounts. */
 async function mount(props: Omit<Props, "renderMarkdown">) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => root.render(createElement(DesignedMessage, { ...props, renderMarkdown: renderMessage })));
+  const full = { ...props, renderMarkdown: renderMessage };
+  await act(async () => root.render(createElement(Fragment, null,
+    createElement(DesignedMessage, full),
+    createElement("div", { className: "after" }, createElement(DesignedChoices, full)))));
   // Let the async memory read land.
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   return { el: host, unmount: () => act(async () => root.unmount()) };
@@ -127,6 +131,55 @@ test("choice lines become buttons that send themselves, on the newest reply only
   const streaming = await mount({ design: { rules: [choices] }, host, content, role: "assistant", isLastMessage: true, isStreaming: true });
   assert.equal(streaming.el.querySelectorAll("button.yc-msg-choice").length, 0, "no choices while the reply streams");
   await streaming.unmount();
+});
+
+test("a <choices> block of title|text lines shows the titles and sends the whole line", async () => {
+  __resetRevealMemory();
+  const { host, sent } = makeHost();
+  const block: UiMessageRule = { id: "block", name: "选项块", match: { kind: "wrap", open: "<choices>", close: "</choices>" }, show: "choices", options: { block: true } };
+  const content = "她看着你。\n<choices>\n🛡️ 挡在她身前|我一步跨到她身前：「别怕，有我在。」\n💓 牵她的手｜我握住她的手。\n</choices>";
+  const live = await mount({ design: { rules: [block] }, host, content, role: "assistant", messageId: "m9", isLastMessage: true });
+  const buttons = [...live.el.querySelectorAll("button.yc-msg-choice")];
+  assert.deepEqual(buttons.map((b) => b.textContent?.replace("›", "").trim()), ["🛡️ 挡在她身前", "💓 牵她的手"]);
+  assert.equal(buttons[0]!.getAttribute("title"), "我一步跨到她身前：「别怕，有我在。」");
+  assert.doesNotMatch(live.el.textContent ?? "", /choices|我一步跨到/, "neither the tag nor the sent line is prose");
+  await click(buttons[0]);
+  assert.deepEqual(sent, ["我一步跨到她身前：「别怕，有我在。」"]);
+  assert.ok(buttons[0]!.hasAttribute("data-picked"));
+  await live.unmount();
+
+  const old = await mount({ design: { rules: [block] }, host, content, role: "assistant", messageId: "m9", isLastMessage: false });
+  assert.equal(old.el.querySelectorAll("button.yc-msg-choice").length, 0, "older replies do not offer choices");
+  assert.doesNotMatch(old.el.textContent ?? "", /choices|挡在她身前/, "nor show the block as text");
+  await old.unmount();
+});
+
+test("choices are drawn outside the message's bubble and card, keeping their rule's look", async () => {
+  __resetRevealMemory();
+  const { host } = makeHost();
+  const block: UiMessageRule = {
+    id: "block", name: "选项块", match: { kind: "wrap", open: "<choices>", close: "</choices>" }, show: "choices",
+    options: { block: true, box: { fills: [{ kind: "color", color: "rgb(9, 8, 7)" }] }, text: { size: 13 } },
+  };
+  const card: UiMessageRule = { id: "card", name: "播报", match: { kind: "contains", text: "【播报】" }, show: "card" };
+  const design = {
+    style: { assistant: { bubble: true, box: { fills: [{ kind: "color" as const, color: "rgb(1, 2, 3)" }] }, text: { family: "Serif" } } },
+    rules: [card, block],
+  };
+  const content = "【播报】\n雨停了。\n<choices>\nA|做A\nB|做B\n</choices>";
+  const m = await mount({ design, host, content, role: "assistant", messageId: "m10", isLastMessage: true });
+  const bubble = m.el.querySelector(".yc-msg")!;
+  assert.ok(bubble.querySelector(".yc-msg-card"), "the card rule still wraps the message");
+  assert.equal(bubble.querySelectorAll(".yc-msg-choice").length, 0, "no button inside the bubble or the card");
+  assert.match(bubble.textContent ?? "", /雨停了/);
+  const after = m.el.querySelector(".after .yc-msg-after") as HTMLElement;
+  const buttons = [...after.querySelectorAll<HTMLButtonElement>("button.yc-msg-choice")];
+  assert.equal(buttons.length, 2, "the buttons sit below it");
+  assert.equal(buttons[0]!.style.background, "rgb(9, 8, 7)", "the rule's own box");
+  assert.equal(buttons[0]!.style.fontSize, "13px", "and text");
+  assert.equal(after.style.background, "", "the message's box stays on the bubble");
+  assert.match(after.style.fontFamily, /Serif/, "its type reaches the buttons");
+  await m.unmount();
 });
 
 test("banners, speakers and cards draw model text as text, never as markup", async () => {

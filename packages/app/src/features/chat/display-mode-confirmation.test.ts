@@ -4,6 +4,7 @@ import {
   DISPLAY_MODE_CONFIRM_TIMEOUT_MS,
   getDisplayModeConfirmationStep,
   getDisplayModeSecondsRemaining,
+  shouldAskDisplayMode,
 } from "./display-mode-confirmation";
 
 describe("display mode confirmation step", () => {
@@ -30,5 +31,23 @@ describe("display mode confirmation countdown", () => {
   it("never returns a negative value after the deadline", () => {
     assert.equal(getDisplayModeSecondsRemaining(10_000, 10_000), 0);
     assert.equal(getDisplayModeSecondsRemaining(10_000, 12_500), 0);
+  });
+});
+
+describe("display mode ask", () => {
+  const unanswered = { prefUnset: true, readOnly: false, moderated: false, phone: false };
+
+  it("asks a desktop player who has never chosen", () => {
+    assert.equal(shouldAskDisplayMode(unanswered), true);
+  });
+
+  it("never asks on a phone, where there is nothing to choose", () => {
+    assert.equal(shouldAskDisplayMode({ ...unanswered, phone: true }), false);
+  });
+
+  it("stays quiet once answered, in read-only replays and in moderation views", () => {
+    assert.equal(shouldAskDisplayMode({ ...unanswered, prefUnset: false }), false);
+    assert.equal(shouldAskDisplayMode({ ...unanswered, readOnly: true }), false);
+    assert.equal(shouldAskDisplayMode({ ...unanswered, moderated: true }), false);
   });
 });

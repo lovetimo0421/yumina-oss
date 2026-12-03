@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { EmptyStateGhost } from "@/components/halloween-decor";
+import { EmptyStateTurkey } from "@/components/thanksgiving-decor";
 
 interface LibraryEmptyStateProps {
   icon: ReactNode;
@@ -34,6 +35,7 @@ export function LibraryEmptyState({
           {icon}
         </div>
         <EmptyStateGhost className="absolute -right-6 -top-6 z-20" />
+        <EmptyStateTurkey className="absolute -right-6 -top-6 z-20" />
       </div>
 
       <h3 className="mb-2 text-center text-[18px] font-bold text-white">

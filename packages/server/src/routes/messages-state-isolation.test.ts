@@ -7,6 +7,7 @@ import { migrateWorldDefinition, type WorldDefinition } from "@yumina/engine";
 import { db } from "../db/index.js";
 import { user, worlds, playSessions, messages, creditWallets, modelPrices } from "../db/schema.js";
 import { messageRoutes } from "./messages.js";
+import { muteCare } from "../lib/care-check.js";
 import { normalizeGameState } from "../lib/game-state.js";
 import { OpenRouterProvider } from "../lib/llm/openrouter.js";
 import { env } from "../lib/env.js";
@@ -43,6 +44,9 @@ test("send, regenerate, swipe, and continue preserve independent reply outcomes 
   await db.insert(worlds).values({ id: worldId, creatorId: uid, name: world.name, status: "draft", schema: world as unknown as Record<string, unknown> });
   const before = normalizeGameState(world, { turnCount: 0 });
   const [session] = await db.insert(playSessions).values({ userId: uid, worldId, state: before as unknown as Record<string, unknown> }).returning();
+  // This test counts the story's own model calls: the care check (lib/care-check.ts) reads each player message on
+  // the same provider beside the turn, so it is muted for this session the way a player mutes it.
+  await muteCare(session!.id);
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => { c.set("user", { id: uid } as AppEnv["Variables"]["user"]); await next(); });
   for (const pattern of ["/sessions/:sessionId/messages", "/sessions/:sessionId/continue", "/messages/:id/regenerate", "/messages/:id/swipe"]) {

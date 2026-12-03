@@ -13,7 +13,7 @@ import {
   promptPacks,
 } from "../db/schema.js";
 import { recordUsageLog } from "./usage-log.js";
-import { requestFormattedTranslation } from "./translate-format.js";
+import { isTextArt, requestFormattedTranslation } from "./translate-format.js";
 import {
   INTERNAL_PERMISSIVE_FALLBACK_MODEL as TRANSLATION_FALLBACK_MODEL,
   INTERNAL_PRIMARY_MODEL as TRANSLATION_PRIMARY_MODEL,
@@ -764,8 +764,12 @@ export function looksLikeRefusal(translated: string, source?: string): boolean {
  * ten letters (an invite code, "gg", a model name) has no script to speak of.
  */
 export function looksLikeUntranslated(translated: string, source: string, targetLang: SupportedLang): boolean {
+  // Text art comes back untouched by design. Counted as prose, thirty lines of
+  // braille drowned a real Chinese or Korean translation under the script
+  // ratios below and it was rejected as "wrong language" (a thank-you post).
   const strip = (s: string) =>
     s
+      .split("\n").filter((line) => !isTextArt(line)).join("\n")
       .replace(/!?\[[^\]]*]\([^)]+\)/g, "")
       .replace(/```[\s\S]*?```/g, "")
       .replace(/`[^`]+`/g, "")

@@ -1,0 +1,7 @@
+/* Fixed to the screen, not to the page's box, so it is in the same spot on every page and screen size.
+   It takes no taps and no room. The 250 ms wait is long enough to skip a load that is nearly done
+   and short enough that a real wait is acknowledged before a second tap (see styles/motion.css). */
+.route-loading { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: none; opacity: 0; animation: motion-fade-in var(--motion-fade) linear 250ms forwards; }
+.route-loading__ring { height: 1.5rem; width: 1.5rem; border-radius: 9999px; border: 2px solid color-mix(in srgb, var(--color-primary) 22%, transparent); border-top-color: var(--color-primary); animation: route-loading-spin 0.8s linear infinite; }
+@keyframes route-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .route-loading__ring { animation-duration: 2.4s; } }

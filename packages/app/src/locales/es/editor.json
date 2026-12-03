@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "Ajustes de juego",
+    "shared": "Panel compartido",
+    "custom": "Página personalizada",
+    "page": "Página de ajustes",
+    "create": "Crear página de ajustes",
+    "preview": "Vista previa",
+    "hint": "Prueba los controles en una sesión de prueba."
+  },
   "twoTapConfirm": "Toca de nuevo para confirmar",
   "shell": {
     "namePlaceholder": "Ponle nombre a esta tarjeta",
     "moreActions": "Más acciones",
     "importBundle": "Importar paquete",
     "exportBundle": "Exportar paquete",
+    "exportCard": "Exportar tarjeta",
     "enterStudio": "Lienzo",
     "save": "Guardar",
     "saveTooltip": "Guardar (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "Guardando…",
     "offline": "Sin conexión",
     "offlineTitle": "Se guarda en este dispositivo y se sube al volver la conexión",
-    "autosaveTitle": "Los cambios se guardan automáticamente"
+    "autosaveTitle": "Los cambios se guardan automáticamente",
+    "listSwitch": "Lista",
+    "playOwnChat": "Jugar en un chat propio"
   },
   "sections": {
     "firstMessage": "Primer mensaje",
@@ -1168,6 +1180,10 @@
     "messageRendererOverwrite": "Reemplazará tu renderizador de mensajes actual",
     "messageRendererNew": "Se establecerá como tu renderizador de mensajes",
     "unrecognizedFileFormat": "Formato de archivo no reconocido",
+    "incompletePack": "A este archivo de paquete le falta o tiene mal el tipo de: {{fields}}. No se importó nada.",
+    "wholeCardFile": "Este archivo es una tarjeta completa, no un paquete. Importarlo reemplaza todo el contenido de esta tarjeta.",
+    "keepThisCard": "Mantener esta tarjeta",
+    "replaceThisCard": "Reemplazar esta tarjeta",
     "failedParseFile": "No se pudo leer el archivo. Verifica el JSON.",
     "failedLoadBundleContent": "No se pudo cargar el paquete",
     "unrecognizedBundleFormat": "Formato de paquete no reconocido",
@@ -1204,7 +1220,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "Creado · válido 90 días",
       "connectedTitle": "IA conectadas",
@@ -1223,7 +1247,15 @@
           "chatgpt": "Ajustes → Plugins: elimina yumina y vuelve a añadirla con los pasos de arriba.",
           "cursor": "Ajustes de Cursor → MCP: elimina yumina y vuelve a añadirla con los pasos de arriba.",
           "claudeCode": "Escribe /mcp, elige yumina → Re-authenticate (o Authenticate) y pulsa Permitir en el navegador.",
-          "codex": "Ejecuta esto en una terminal y pulsa Permitir en el navegador:"
+          "codex": "Ejecuta esto en una terminal y pulsa Permitir en el navegador:",
+          "antigravity": "En los servidores MCP de Antigravity, pulsa Authenticate en yumina, pulsa Permitir y pega el nuevo código.",
+          "vscode": "Ejecuta MCP: List Servers, elige yumina, desinstálala y vuelve a añadirla con los pasos de arriba.",
+          "geminiCli": "En gemini, escribe /mcp auth yumina y pulsa Permitir en el navegador.",
+          "grok": "En grok.com/connectors, elimina Yumina y vuelve a añadirla con los pasos de arriba.",
+          "kiro": "En los servidores MCP de Kiro, elimina yumina y vuelve a añadirla con los pasos de arriba.",
+          "windsurf": "En Customize → MCPs, elimina yumina y vuelve a añadirla con los pasos de arriba.",
+          "perplexity": "En Plugins, elimina yumina y vuelve a añadirla con los pasos de arriba.",
+          "lechat": "En Connectors, elimina yumina y vuelve a añadirla con los pasos de arriba."
         }
       },
       "stage": {
@@ -1249,7 +1281,12 @@
         "addUnder": "Añade en",
         "inBrowser": "En el navegador",
         "saveAs": "Guarda como",
-        "inPage": "En la página"
+        "inPage": "En la página",
+        "inApp": "En {{app}}",
+        "orAddTo": "O añade en",
+        "addTo": "Añade en",
+        "tickThen": "Marca la casilla y pulsa",
+        "inChat": "En el chat"
       },
       "ui": {
         "settings": "Configuración",
@@ -1269,9 +1306,24 @@
         "cursor": "¿No aparece yumina? En Ajustes de Cursor → MCP, mira si tiene punto verde; si no, púlsalo para iniciar sesión otra vez.",
         "claudeCode": "¿No aparece yumina? Escribe /mcp, elige yumina, inicia sesión otra vez y vuelve a enviar.",
         "deepseek": "¿No aparece yumina? Comprueba que ejecutaste el comando en la carpeta con yumina.yml y vuelve a iniciarlo.",
-        "codex": "¿No aparece yumina? Sal de codex, ejecuta codex mcp login yumina y vuelve a enviar."
+        "codex": "¿No aparece yumina? Sal de codex, ejecuta codex mcp login yumina y vuelve a enviar.",
+        "antigravity": "¿No aparece yumina? El inicio de sesión solo termina al pegar el código: tras Permitir, copia el código de la página, pégalo en Antigravity, pulsa Submit y vuelve a enviar.",
+        "vscode": "¿No aparece yumina? Mira que el chat esté en modo Agent y que yumina esté activada en Configure Tools, y vuelve a enviar.",
+        "geminiCli": "¿No aparece yumina? Escribe /mcp para ver si está conectada; si no, ejecuta /mcp auth yumina y vuelve a enviar.",
+        "grok": "¿No aparece Yumina? En grok.com/connectors, mira que Yumina esté conectada y vuelve a enviar en un chat nuevo.",
+        "kiro": "¿No aparece yumina? En los servidores MCP de Kiro, mira que yumina esté conectada y vuelve a enviar.",
+        "windsurf": "¿No aparece yumina? En Customize → MCPs, mira que yumina esté activada y con sesión iniciada, y vuelve a enviar.",
+        "perplexity": "¿No aparece yumina? En Plugins, pulsa la tarjeta de yumina para iniciar sesión y activarla, y vuelve a enviar.",
+        "lechat": "¿No aparece yumina? Pulsa Tools debajo del cuadro de mensaje, activa yumina y vuelve a enviar."
       },
-      "working": "{{name}} está editando"
+      "working": "{{name}} está editando",
+      "more": "Más",
+      "openApp": "Abrir {{app}}",
+      "claudeDesktop": "También funciona en la app de escritorio de Claude.",
+      "pasteCode": {
+        "title": "Luego pega el código en Antigravity",
+        "body": "Tras Permitir, la página muestra un código. Cópialo y pégalo en Antigravity; si no, el inicio de sesión no termina."
+      }
     },
     "changeLog": {
       "close": "Cerrar",
@@ -1366,7 +1418,9 @@
       "sheetDoing": "El asistente está editando: {{what}}",
       "sheetWorking": "El asistente está trabajando…",
       "sheetReply": "El asistente respondió",
-      "sheetHint": "Desliza hacia arriba para la conversación"
+      "sheetHint": "Desliza hacia arriba para la conversación",
+      "canvasBeta": "Lienzo · Beta",
+      "phoneEditor": "Editor móvil"
     },
     "groups": {
       "story": "Historia",
@@ -1491,13 +1545,13 @@
       "emptyTitle": "Construye tu sueño con Yumina Assistant",
       "thinking": "Pensando…",
       "thinkingStep": "Paso {{step}}",
-      "recovering": "Sigue trabajando",
-      "recoveringDetail": "Se perdió la conexión. El resultado aparecerá aquí.",
+      "reconnecting": "Reconectando…",
+      "reconnected": "Conexión restablecida",
       "disconnectedTitle": "Conexión interrumpida",
-      "disconnectedBody": "Puede que el asistente ya lo haya terminado en segundo plano. Reconecta antes de volver a ejecutarlo.",
+      "disconnectedBody": "Puede que el asistente haya terminado en segundo plano. Comprueba el resultado antes de volver a ejecutar la tarea.",
       "disconnectedDeadTitle": "Esa tarea no se completó",
       "disconnectedDeadBody": "Tampoco hay resultado en el servidor y la carta no se modificó. Puedes enviarlo de nuevo.",
-      "reconnect": "Reconectar",
+      "checkResult": "Comprobar resultado",
       "resend": "Reenviar",
       "resendCharges": "Reenviar vuelve a cobrar",
       "stop": "Detener",
@@ -1571,7 +1625,11 @@
         "pausedStorageNote": "El almacenamiento está lleno. Libera espacio en la biblioteca para continuar.",
         "pausedUnavailableNote": "La generación no está disponible temporalmente. Las imágenes completadas están guardadas.",
         "pausedGenericNote": "En pausa temporalmente. Las imágenes completadas están guardadas. Intenta continuar más tarde.",
-        "budgetNote": "El presupuesto de imágenes de hoy se agotó. Seguirá solo cuando se renueve."
+        "budgetNote": "El presupuesto de imágenes de hoy se agotó. Seguirá solo cuando se renueve.",
+        "board": "A Ideas",
+        "withReference": "Con referencia",
+        "go": "Dibujar {{count}} · {{amount}}",
+        "seeBoard": "Ver en Ideas"
       },
       "backgroundCompleted": "El asistente ha terminado.",
       "backgroundNeedsAction": "El asistente espera tu confirmación.",
@@ -1617,6 +1675,7 @@
       "rateUp": "Me ayudó",
       "rateDown": "No me ayudó",
       "turnTypical": "Normalmente {{low}}–{{high}} mushies por ejecución",
+      "turnTypicalShort": "{{low}}–{{high}} mushies",
       "turnTypicalHint": "Ejecuciones con este modelo en las últimas dos semanas: la mitad costó {{low}} o menos, nueve de cada diez {{high}} o menos. Una respuesta cuesta al menos ~{{floor}}.",
       "conversationSpend_one": "este chat {{count}} mushie",
       "conversationSpend_other": "este chat {{count}} mushies",
@@ -1641,7 +1700,17 @@
         "label": "Búsqueda web",
         "hint": "El asistente puede buscar en internet (unos 8 mushies por búsqueda; leer páginas es gratis)"
       },
-      "suggestLoreFill": "Escribe esta carta entera (nombre, descripción, personaje y saludo inicial). Mi idea: "
+      "suggestLoreFill": "Escribe esta carta entera (nombre, descripción, personaje y saludo inicial). Mi idea: ",
+      "mediaRetry": "Inténtalo de nuevo",
+      "title": "Asistente",
+      "newChat": "Nuevo chat",
+      "emptyDesc": "Di lo que quieres y lo cambia directamente en esta carta.",
+      "suggestLore": "Dame una idea y escribo la carta entera",
+      "suggestVariables": "Añade un Afecto y muéstralo en la pantalla del jugador",
+      "suggestBehaviors": "Haz el inicio más vivo y termínalo con algo a lo que el jugador pueda responder",
+      "suggestPolish": "Añade dos personajes secundarios, cada uno con sus propios planes",
+      "suggestTranslate": "Traduce toda esta tarjeta al español, también el nombre y la descripción",
+      "suggestReview": "Revisa esta tarjeta y arregla las tres cosas que más lo necesitan"
     },
     "sidebar": {
       "title": "Barra lateral",
@@ -1681,6 +1750,7 @@
       "untitled": "Sin título",
       "restart": "Reiniciar playtest",
       "bootError": "No se pudo iniciar la sesión de playtest",
+      "notYours": "Ahora no puedes abrir esta tarjeta: puede ser de tu otra cuenta o ya no puedes editarla.",
       "retry": "Reintentar",
       "viewModeGroup": "Dispositivo de vista previa",
       "viewDesktop": "Vista previa en escritorio",
@@ -1840,7 +1910,8 @@
         "uiKnobGroups": "grupos de controles de estilo",
         "uiDoc": "interfaz",
         "other": "elemento",
-        "note": "Nota"
+        "note": "Nota",
+        "concept": "Tablero"
       },
       "tool": {
         "write_entry": "Escribir una entrada",
@@ -1882,7 +1953,8 @@
         "web_search": "Buscar en la web",
         "read_web_page": "Leer una página web",
         "screenshot_ui": "Mirar la pantalla",
-        "list_loras": "Ver LoRA"
+        "list_loras": "Ver LoRA",
+        "sketch_concept": "Dibujar un tablero"
       },
       "field": {
         "name": "Nombre",
@@ -2493,6 +2565,7 @@
         "send-message": "Decir una frase por el jugador",
         "set-variable": "Cambiar una variable",
         "switch-greeting": "Cambiar de inicio",
+        "open-play-settings": "Ajustes de juego",
         "go-page": "Ir a la página",
         "toast": "Mostrar un aviso",
         "run-behavior": "Activar un comportamiento",
@@ -2871,6 +2944,7 @@
         "inner-thought": "Pensamientos ocultos",
         "scene-banner": "Banda de escena",
         "choice-buttons": "Botones de opciones",
+        "choices-block": "Bloque de opciones (título|acción)",
         "speaker-label": "Etiquetas de quien habla",
         "special-card": "Tarjeta de mensaje especial",
         "hide-meta": "Ocultar notas",
@@ -3654,11 +3728,80 @@
         "left": "acaba de salir",
         "aiCame": "llegó",
         "aiWent": "se fue"
+      },
+      "tab": {
+        "values": "Valores",
+        "fired": "Activados",
+        "log": "Registro",
+        "lore": "Lore"
+      },
+      "turnN": "Turno {{n}}",
+      "firedEmpty": "Envía un mensaje para ver qué comportamientos se activan",
+      "firedNoChange": "No cambió ningún valor",
+      "noVars": "Aún no hay valores. Añade uno en el lienzo",
+      "rulesOpen": "Comportamientos: se activaron {{fired}} de {{n}} ›",
+      "lore": {
+        "sent": "Enviado · {{n}}",
+        "unsent": "No enviado · {{n}}",
+        "empty": "Envía un mensaje para ver qué lore llegó a la IA",
+        "none": "Aún no hay lore. Añade algo en el lienzo",
+        "open": "Lore: {{sent}} enviadas, {{unsent}} no ›",
+        "tag": {
+          "always": "Cada turno",
+          "switchedOn": "Activada",
+          "slot": "Interfaz",
+          "keyword": "Palabra clave",
+          "condition": "Condición",
+          "link": "Enlace",
+          "matched": "Coincide",
+          "off": "Apagada",
+          "playerOnly": "Solo jugador",
+          "situation": "Escenario",
+          "standby": "En espera",
+          "budget": "Sin presupuesto"
+        },
+        "said": "Se mencionó «{{k}}»",
+        "via": "«{{k}}» aparece en «{{via}}»",
+        "with": "Enviada junto con «{{name}}»",
+        "closed": "«{{name}}» no está abierto",
+        "own": "Reservada para la IA de «{{name}}»",
+        "standby": "Espera a que un comportamiento la active",
+        "waits": "Espera a que se envíe «{{name}}»",
+        "nobody": "Nadie dijo: {{k}}",
+        "second": "Se mencionó «{{k}}», pero el segundo grupo de palabras clave no coincidió",
+        "budget": "Coincidió, pero se acabó el presupuesto de lore",
+        "slotOn": "Su interruptor de interfaz está encendido",
+        "slotOff": "Su interruptor de interfaz está apagado",
+        "before": "Va antes de «{{name}}»"
+      },
+      "condNow": "{{c}} (ahora {{now}})",
+      "firedSession": "Activados en esta prueba · {{n}}",
+      "firedNone": "Aún no hay comportamientos. Añade uno en el lienzo",
+      "logEmpty": "Envía un mensaje; aquí se registran los cambios de cada turno",
+      "values": {
+        "set": "Cambiar",
+        "still": "No ha cambiado en esta prueba",
+        "locate": "Buscarlo en el lienzo"
       }
     },
     "blanks": {
       "left": "Faltan {{count}}",
       "title": "Falta: {{items}}"
+    },
+    "listDock": {
+      "title": "Lista",
+      "pin": "Fijar"
+    },
+    "job": {
+      "askFree": "Unos segundos · gratis",
+      "askFirstFree": "Unos {{minutes}} min · tu primero es gratis"
+    },
+    "dock": {
+      "maximize": "Maximizar",
+      "restore": "Restaurar"
+    },
+    "glance": {
+      "title": "Vista previa"
     }
   },
   "quickCreate": {
@@ -4273,6 +4416,8 @@
     "coverRefreshFailed": "La portada se ha subido, pero el editor no pudo actualizarse. Vuelve a abrir el mundo antes de ajustar el recorte.",
     "agentMergedConflictsNotice": "Fusionado: se conservó tu versión",
     "mergedSavedToast": "Cambios de otro sitio fusionados y guardados",
+    "inlineAssetsSaved_one": "Se guardó {{count}} imagen incrustada en tus recursos",
+    "inlineAssetsSaved": "Se guardaron {{count}} imágenes incrustadas en tus recursos",
     "saveNow": "Guardar ahora"
   },
   "saveErrors": {
@@ -4428,8 +4573,10 @@
       "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
       "expired": "Esta voz caducó. Genera de nuevo.",
       "unavailable": "El diseño de voz con IA no está disponible ahora",
-      "busy": "Demasiadas solicitudes. Inténtalo en un momento."
-    }
+      "busy": "Demasiadas solicitudes. Inténtalo en un momento.",
+      "describing": "Escribiendo una descripción…"
+    },
+    "clone": "Clonar una voz"
   },
   "bundleCounts": {
     "entries_one": "{{count}} entrada",
@@ -4484,7 +4631,16 @@
     "notes": {
       "fold": "Plegar",
       "unstick": "Despegar",
-      "stuckTo": "Pegada a {{count}}"
+      "stuckTo": "Pegada a {{count}}",
+      "asPortrait": "Usar como retrato",
+      "asPortraitOf": "Usar como retrato de {{name}}",
+      "asScene": "Añadir a imágenes de escena",
+      "asCover": "Usar como portada",
+      "drawMore": "Más como esta",
+      "drawMoreAsk": "Dibuja algunas más como esta, ",
+      "takeOff": "Quitar",
+      "prompt": "Prompt",
+      "picture": "Imagen"
     },
     "replyRules": {
       "hide": "Ocultar",
@@ -5033,6 +5189,7 @@
       "historyLimitCard": "Igual que la tarjeta",
       "triggerQuiet": "Tras un rato de silencio",
       "afterWho": "Después de que responda «{{name}}»",
+      "afterCard": "Después de que responda la IA de la tarjeta",
       "afterPick": "Elige una IA que responda al jugador",
       "triggerAfter": "Justo después de que responda otra IA",
       "quietSeconds": "Nadie habla durante",
@@ -5171,14 +5328,16 @@
       "varInternalHint": "Oculta a la IA y a los selectores de comportamiento. Para valores que la tarjeta se guarda.",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "Permitir edición en la sesión",
-      "allowLiveCanonHint": "Activado: los jugadores con Lore Shift pueden cambiar las entradas y variables que permitas, solo en su partida. Tu tarjeta no cambia.",
+      "allowLiveCanonHint": "Si está activado, los jugadores pueden cambiar desde Lore Shift, en el menú +, las entradas y variables que permitas, solo en su propia partida. Tu tarjeta no cambia.",
       "allowLiveCanonAdditions": "Permitir lore nuevo en la sesión",
       "allowLiveCanonAdditionsHint": "Activado: esos jugadores también pueden añadir entradas en su partida, como un personaje nuevo. Las tuyas tienen prioridad sobre las suyas.",
+      "allowLiveCanonAllState": "Permitir editar todas las variables",
+      "allowLiveCanonAllStateHint": "Salvo las marcadas Solo para el motor. Solo en la partida del propio jugador.",
       "liveCanonSaveFailed": "No se pudo guardar la configuración de Lore Shift. Inténtalo de nuevo.",
       "liveCanonEntryEditable": "Los jugadores pueden editar este lore en una sesión",
-      "liveCanonEntryEditableHint": "Permite a los jugadores con Lore Shift reescribir el texto de esta entrada en su partida. Su forma de envío y tu tarjeta no cambian.",
-      "liveCanonVariableEditable": "Los jugadores pueden editar este valor en una sesión",
-      "liveCanonVariableEditableHint": "Permite a los jugadores con Lore Shift cambiar este valor en su partida, por ejemplo el oro a 999. Se aplica en el siguiente turno.",
+      "liveCanonEntryEditableHint": "Los jugadores pueden reescribir el texto de esta entrada desde Lore Shift en su propia partida. Su forma de envío y tu tarjeta no cambian.",
+      "liveCanonVariableEditable": "Los jugadores pueden editar esta variable",
+      "liveCanonVariableEditableHint": "Los jugadores pueden cambiarla desde Lore Shift en su propia partida, como poner el oro en 999. Se aplica en el siguiente turno.",
       "noVariables": "Esta tarjeta aún no tiene variables con las que detenerse.",
       "reachesPrompt": "Cuándo la lee la IA",
       "belonging": "A quién pertenece",
@@ -5277,7 +5436,9 @@
       "previewCode": "Y {{count}} llamadas del código de la interfaz que arman su propio contexto",
       "summaryCostShort": "Suele costar menos de 1 mushie por actualización",
       "conditionsWiredHint": "Conecta una variable a esta entrada para añadir otra, o pulsa un cable para editarla.",
-      "noSeeded": "Valores por defecto"
+      "noSeeded": "Valores por defecto",
+      "keywordAdd": "Escribe una palabra y pulsa Enter",
+      "keywordRemove": "Quitar «{{word}}»"
     },
     "addModule": "Escenario",
     "addVariable": "Variable",
@@ -5359,7 +5520,14 @@
       "inspectWire": "Inspeccionar cable",
       "shareAll": "Compartir con todos los escenarios",
       "onlyIn": "Solo en «{{name}}»",
-      "add": "Añadir"
+      "add": "Añadir",
+      "alwaysSend": "Enviar siempre a la IA",
+      "on": "Sí",
+      "off": "No",
+      "alwaysSendGated": "Cuándo se envía lo deciden sus condiciones",
+      "addPicture": "Añadir imagen",
+      "makeHere": "Crear una imagen aquí",
+      "addArea": "Nueva área"
     },
     "live": {
       "badge": "En vivo",
@@ -5395,8 +5563,8 @@
     "wires": {
       "lit": "Cables",
       "all": "Mostrar todas las líneas",
-      "litHint": "Los cables aparecen al señalar una fila. Haz clic para mostrarlos todos.",
-      "allHint": "Mostrando todos los cables. Haz clic para volver al modo puntero."
+      "litHint": "Solo se ven los enlaces que trazaste. Haz clic para ver todos los cables.",
+      "allHint": "Mostrando todos los cables. Haz clic para ver solo tus enlaces."
     },
     "block": {
       "collapse": "Contraer",
@@ -5745,7 +5913,8 @@
       "deliveryFrontend": "Lo decide la interfaz",
       "deliveryAlways": "Se envía cada turno",
       "deliveryUnset": "Sin activación definida",
-      "deliveryUnplaced": "Sin usar"
+      "deliveryUnplaced": "Sin usar",
+      "screenDocked": "Se ve en la vista previa"
     },
     "relationships": {
       "show": "Ver conexiones",
@@ -6072,7 +6241,8 @@
         "bgm": "Música",
         "ambient": "Ambiente",
         "sfx": "Efecto de sonido"
-      }
+      },
+      "concept": "Ideas"
     },
     "numberAdd": {
       "affection": "Afecto",
@@ -6146,6 +6316,7 @@
       "workerWritesForNobody": "Nadie lee todavía lo que escribe",
       "wakeQuiet": "Tras {{n}} s de silencio · decide si habla",
       "wakeAfter": "Se activa justo después de que responda «{{name}}»",
+      "wakeAfterCard": "Se ejecuta justo después de que responda la IA de la tarjeta",
       "doesInterject": "Interviene con una línea · cambia valores",
       "seesScene": "La escena en vivo · la cuenta la interfaz",
       "seesSceneHint": "La interfaz de la tarjeta usa setScene para decirle a la IA qué hay en pantalla. Va en cada llamada.",
@@ -6442,7 +6613,7 @@
       "openWindow": "Abrir en otra ventana",
       "stop": "Dejar de jugar",
       "modTag": "{{game}} · un personaje de un mod",
-      "modLead": "Esta tarjeta no se juega en la web: cuando los jugadores se cruzan con {{npc}} en {{game}}, esta tarjeta habla por él.",
+      "modLead": "Esta tarjeta no se juega en la web. Cuando los jugadores hablan con este personaje en {{game}}, responde esta tarjeta.",
       "inputs": "Lo que {{game}} le cuenta a la IA cada turno",
       "role": "La IA interpreta",
       "outputs": "Lo que la IA le devuelve a {{game}}",
@@ -6477,7 +6648,7 @@
     },
     "gameIface": {
       "title": "Conexión con el juego",
-      "hint": "Actívalo si el mod de un juego usa esta tarjeta como personaje. Cada turno el mod rellena las variables «Del juego» y lee las «Al juego».",
+      "hint": "Actívalo cuando esta tarjeta sea un personaje dentro de un juego o un mod. Cada turno el juego rellena las variables «Del juego» y lee las «Al juego» que escribe la IA.",
       "builtin": "La ejecuta el mod de {{game}}: el juego escribe {{inputs}} variables y lee {{outputs}}. Las define el mod, así que no se pueden cambiar aquí.",
       "on": "Esta tarjeta es un personaje de un juego",
       "name": "Nombre del juego",
@@ -6487,7 +6658,15 @@
       "sideHint": "Del juego: {{game}} la escribe cada turno y la IA solo la lee. Al juego: la IA la escribe y {{game}} actúa en consecuencia.",
       "sideNone": "Ninguno",
       "builtinShort": "Lo ejecuta el mod de {{game}} · {{inputs}} entran · {{outputs}} salen",
-      "countsShort": "{{inputs}} del juego · {{outputs}} al juego"
+      "countsShort": "{{inputs}} del juego · {{outputs}} al juego",
+      "pick": "Juego",
+      "pickNone": "Elige un juego…",
+      "pickOwn": "{{name}} (tuyo, en desarrollo)",
+      "pickOther": "Otro juego (escribe su ID)",
+      "pickedHint": "El juego rellena estos valores en cada turno; úsalos en las entradas como {{example}}. No hace falta describir las acciones: Yumina le dice al personaje lo que puede pedir.",
+      "manage": "Todos los juegos con Yumina →",
+      "id": "ID del juego",
+      "idHint": "Para juegos de Steam: steam: y el número de la tienda (o pega el enlace de la tienda). Al publicar la carta, aparece dentro de ese juego con Yumina y los jugadores pueden elegirla para hablar."
     },
     "codeAi": {
       "voiceWhat": "El jugador le habla por micrófono en directo. La lleva el código de la interfaz; no tiene ajustes propios.",
@@ -6587,7 +6766,238 @@
       "markRules": "Multijugador · reglas {{seats}}",
       "rulesTag": "reglas multijugador",
       "seatAi": "IA de asiento"
-    }
+    },
+    "rowMenu": {
+      "revert": "Deshacer cambios",
+      "revertNone": "Sin cambios desde que abriste la tarjeta"
+    },
+    "link": {
+      "depends": "Depende de",
+      "loads-with": "Se carga con",
+      "before": "Va antes de",
+      "reverse": "Invertir",
+      "remove": "Eliminar enlace",
+      "section": "Entradas enlazadas",
+      "hint": {
+        "depends": "Solo se envía cuando se envía la otra",
+        "loads-with": "Se envía siempre que se envía la otra",
+        "before": "Si se envían ambas, esta va primero"
+      },
+      "says": {
+        "depends": "{{from}} solo se envía cuando se envía {{to}}",
+        "loads-with": "Cuando se envía {{to}}, {{from}} también",
+        "before": "Si se envían ambas, {{from}} va antes de {{to}}"
+      },
+      "pick": "Buscar entrada…",
+      "linkTo": "Enlazar con…",
+      "add": "Enlace",
+      "count": "Enlaces: {{count}}"
+    },
+    "loreSections": {
+      "addAs": "Elegir sección",
+      "refuse": {
+        "fixed": "Esta no puede pasar a otra sección.",
+        "examples": "El diálogo de ejemplo y las demás entradas no pueden intercambiar sección.",
+        "gated": "Las variables deciden cuándo se envía, así que no puede ir en «{{section}}»."
+      }
+    },
+    "comments": {
+      "add": "Comentar",
+      "placeholder": "Añade un comentario",
+      "reply": "Responder",
+      "send": "Enviar",
+      "resolve": "Resolver",
+      "close": "Cerrar"
+    },
+    "ideaNote": {
+      "line1": "El juego:",
+      "line2": "Cada turno el jugador:",
+      "line3": "Vuelven por:",
+      "tab": "Tu idea"
+    },
+    "viz": {
+      "items_one": "{{count}} elemento",
+      "items_other": "{{count}} elementos",
+      "raw": "Datos en bruto",
+      "remove": "Quitar",
+      "add": "Añadir",
+      "startsAt": "Empieza en {{value}}",
+      "aiMost": "IA, máximo por turno",
+      "aiByRule": "IA, según su regla",
+      "dragHint": "Arrastra a los lados para cambiar, haz clic para escribir",
+      "timesTo_one": "{{count}} vez hasta {{value}}",
+      "timesTo_other": "{{count}} veces hasta {{value}}",
+      "firings_one": "tras {{count}} vez",
+      "firings_other": "tras {{count}} veces",
+      "fix": "Arreglar",
+      "letAiWriteHint": "Deja que la IA cambie este valor (ahora es de solo lectura)"
+    },
+    "life": {
+      "title": "Vida del personaje",
+      "hint": "El personaje sigue viviendo entre chats: recuerda lo que dijo el jugador, tiene sus propios días y escribe por razones reales.",
+      "on": "Dar vida al personaje",
+      "character": "Quién",
+      "characterHint": "Su nombre tal como lo usa la historia.",
+      "about": "Quién es",
+      "aboutHint": "Unas líneas. Si lo dejas vacío, se usa la descripción de la tarjeta.",
+      "aboutPlaceholder": "p. ej. Neurocientífica de 18 años, lengua afilada, blanda por dentro.",
+      "routine": "Sus días",
+      "routineHint": "Dónde está a qué horas y en qué trabaja. Su diario sigue esto.",
+      "routinePlaceholder": "p. ej. Laborables de 10:00 a 19:00 en el laboratorio; artículos por la noche; duerme antes de la 1.",
+      "circle": "Gente de su vida",
+      "circleHint": "Algunos de sus días son un chat de grupo con estas personas, y el jugador puede salir en la conversación.",
+      "circleName": "Nombre",
+      "circleAbout": "Cómo es",
+      "circleAdd": "Añadir persona",
+      "circleRemove": "Quitar",
+      "circleNew": "Personaje nuevo {{n}}",
+      "can": "Qué puede hacer",
+      "canHint": "El jugador aún tiene que activarlo. Sin llamadas, una llamada pedida llega como mensaje.",
+      "canMessage": "Escribir por su cuenta",
+      "canCall": "Llamar (llamadas pedidas, despertador)",
+      "canDiary": "Llevar un diario mientras no está el jugador",
+      "voice": "Voz de llamada",
+      "voiceHint": "Vacío: la voz de su entrada de personaje, luego la del narrador.",
+      "voiceTitle": "Voz de llamada de {{name}}",
+      "callScreen": "Cuando llama",
+      "callScreenHint": "Con la interfaz de la tarjeta, la tarjeta recibe el evento life:call y contesta ella misma.",
+      "callScreenPlatform": "La pantalla de llamada de la plataforma",
+      "callScreenCard": "La interfaz de la tarjeta",
+      "does1": "Diez minutos después de cada chat, {{name}} anota lo que dijo el jugador (con sus propias palabras) y lo que quiere retomar.",
+      "does2": "Si el jugador lo activa, {{name}} escribe hasta 3 páginas de diario al día mientras no está, y escribe por razones reales: recordatorios, preguntar cómo fue algo, llamadas que el jugador pidió.",
+      "does3": "Todo con el modelo de fondo del jugador, que lo paga. El diario y los mensajes están apagados hasta que el jugador los activa.",
+      "mark": "{{name}} está viva",
+      "markHint": "{{name}} sigue viviendo entre chats. Haz clic en el marco de la tarjeta para ver los ajustes."
+    },
+    "webGame": {
+      "title": "Juego web",
+      "hint": "Sube un juego HTML5 en un ZIP (con index.html). Los jugadores verán el juego a pantalla completa en lugar del chat. Se ejecuta aislado: no puede cargar nada de internet ni acceder a la cuenta del jugador; las partidas se guardan en su dispositivo.",
+      "add": "Subir ZIP del juego",
+      "replace": "Cambiar ZIP",
+      "remove": "Quitar",
+      "uploaded": "ZIP del juego",
+      "entry": "Página de inicio",
+      "entryHint": "Solo hace falta si el ZIP no tiene index.html.",
+      "tag": "Juego web",
+      "lead": "Los jugadores jugarán a esto a pantalla completa. Pruébalo aquí; en la prueba, las IA y variables de la tarjeta no están activas.",
+      "resetSave": "Borrar partida",
+      "logs": "Errores del juego"
+    },
+    "concepts": {
+      "zone": "Ideas",
+      "more": "Más",
+      "edit": "Cambiar esto",
+      "remove": "Eliminar",
+      "pick": "Esta",
+      "picked": "Elegida",
+      "pickAsk": "Vamos con «{{name}}». ",
+      "editAsk": "Cambia «{{title}}»: ",
+      "kind": {
+        "directions": "Direcciones",
+        "loop": "Un turno",
+        "cast": "Quién es quién",
+        "screen": "Pantalla del jugador",
+        "mood": "Ambiente",
+        "pictures": "Imágenes",
+        "sparks": "Ocurrencias"
+      },
+      "picture": "Poner una imagen",
+      "removeItem": "Quitar",
+      "ph": {
+        "name": "Nombre",
+        "line": "Una frase: quién es el jugador y qué hace",
+        "factKey": "Dato",
+        "factValue": "Valor",
+        "step": "Un paso",
+        "note": "Una nota",
+        "value": "Valor",
+        "link": "Relación",
+        "person": "Nombre",
+        "personLine": "Quién es",
+        "region": "Qué va aquí",
+        "items": "Lo que contiene, separado por comas",
+        "colorName": "Nombre",
+        "typeSample": "Una frase con la voz de la carta",
+        "word": "Palabra",
+        "caption": "Título",
+        "seed": "Tu idea",
+        "spark": "Lo que se te ocurra",
+        "tag": "Ángulo"
+      },
+      "add": {
+        "fact": "Dato",
+        "direction": "Dirección",
+        "step": "Paso",
+        "value": "Valor",
+        "person": "Persona",
+        "region": "Zona",
+        "note": "Nota",
+        "color": "Color",
+        "word": "Palabra",
+        "spark": "Añadir la mía"
+      },
+      "linkTo": "Toca a alguien para unirlo con «{{name}}»",
+      "phone": "Móvil",
+      "desktop": "Ordenador",
+      "region": {
+        "bar": "Barra",
+        "chat": "Chat",
+        "panel": "Panel",
+        "buttons": "Botones",
+        "image": "Imagen",
+        "list": "Lista",
+        "map": "Mapa",
+        "input": "Entrada"
+      },
+      "area": {
+        "top": "Arriba",
+        "main": "Centro",
+        "side": "Lado",
+        "bottom": "Abajo"
+      },
+      "feel": {
+        "serif": "Con serifa",
+        "sans": "Sin serifa",
+        "display": "Titular",
+        "hand": "Manuscrita"
+      },
+      "feelSample": "Aa",
+      "count": "{{count}}",
+      "newBoard": "Nuevo tablero",
+      "undoRemove": "Deshacer",
+      "build": "Construir con esto",
+      "buildAsk": "Construye la primera versión de esta carta con los tableros de Ideas. Los tableros y las imágenes ya están hechos; construye la carta.",
+      "putAway": "Guardar Ideas",
+      "mine": "Tuya",
+      "light": "Esta me gusta",
+      "follow": "Seguir desde aquí",
+      "followAsk": "Sigue desde {{list}}. ",
+      "quote": "«{{text}}»",
+      "listSep": ", "
+    },
+    "dock": {
+      "note": "Nota",
+      "picture": "Añadir imagen",
+      "make": "Crear",
+      "area": "Área",
+      "hand": "Mover el tablero",
+      "select": "Seleccionar",
+      "makePicture": "Imagen",
+      "makeMusic": "Música",
+      "makeSound": "Sonido",
+      "makeMore": "Clips, voces, 3D"
+    },
+    "areaPlaceholder": "Nombra esta área",
+    "areaAsk": "Construye lo que hay en «{{name}}»",
+    "dropPlace": {
+      "title": "¿{{place}}?",
+      "body": "Se coloca ahí en la tarjeta. Cancela para solo pegar la nota ahí y que la lea la IA.",
+      "replaceBody": "Reemplaza la que hay ahora. Cancela para solo pegar la nota ahí y que la lea la IA."
+    },
+    "areaDeleteTitle": "¿Eliminar el área «{{name}}»?",
+    "areaDeleteBody": "Solo se quita el contorno. Las notas e imágenes de dentro se quedan en el tablero.",
+    "noteDeleteTitle": "¿Eliminar esta nota?",
+    "noteDeleteBody": "Lo escrito y las imágenes fijadas se van con ella, y Ctrl+Z no la recupera. Las imágenes siguen en la biblioteca de la tarjeta."
   },
   "modules": {
     "title": "Escenarios",
@@ -6819,7 +7229,9 @@
       "otherCharacter": "Otro personaje animado",
       "upload": "Subir",
       "replaceFile": "Cambiar",
-      "noFile": "Todavía no hay archivo"
+      "noFile": "Todavía no hay archivo",
+      "required": "Obligatorio",
+      "tooLong": "La interfaz admite {{max}} caracteres; más se saldrán"
     },
     "importer": {
       "parts": "Qué entra",
@@ -6951,6 +7363,18 @@
         "first": "Será la primera pantalla de esta tarjeta",
         "clean": "Nada choca con esta tarjeta"
       }
+    },
+    "samples": {
+      "button_one": "{{count}} ejemplo",
+      "button_other": "{{count}} ejemplos",
+      "title": "«{{name}}» aún muestra sus ejemplos",
+      "lead": "Vinieron con el paquete como ejemplo y no se han cambiado desde que se instaló. Los jugadores los verán tal cual.",
+      "variable": "Variable",
+      "entry": "Entrada",
+      "keep": "Dejar así",
+      "clear": "Borrar ejemplos",
+      "ask": "Pedírselo al asistente",
+      "cleared": "Ejemplos de «{{name}}» borrados"
     }
   },
   "packUpdate": {
@@ -7019,7 +7443,7 @@
     "title": "LoRA de ilustración de {{name}}",
     "mine": "Mis LoRA de Anima",
     "empty": "Todavía ninguno",
-    "linkPlaceholder": "Enlace de Civitai",
+    "linkPlaceholder": "Enlace de la LoRA",
     "import": "Importar",
     "upload": "Subir .safetensors",
     "weight": "Intensidad",
@@ -7032,9 +7456,9 @@
     "errors": {
       "notAnima": "Solo se admiten LoRA de Anima",
       "license": "Su autor no permite usarlo en servicios de generación",
-      "signIn": "Civitai pide iniciar sesión para descargar este archivo. Descárgalo y súbelo aquí",
+      "signIn": "Este archivo pide iniciar sesión para descargarlo. Descárgalo y súbelo aquí",
       "url": "Enlace no válido",
-      "fetch": "No se pudo leer Civitai",
+      "fetch": "No se pudo leer ese enlace",
       "notSafetensors": "Solo se pueden importar archivos .safetensors",
       "tooLarge": "Archivo demasiado grande",
       "tooMany": "Límite de LoRA alcanzado",
@@ -7233,7 +7657,9 @@
       "reset": "Restablecer enlace",
       "resetDone": "Nuevo enlace creado; el anterior ya no funciona",
       "failed": "No funcionó; inténtalo de nuevo",
-      "stillOn": "El enlace de invitación sigue activo. Puedes restablecerlo o desactivarlo abajo."
+      "stillOn": "El enlace de invitación sigue activo. Puedes restablecerlo o desactivarlo abajo.",
+      "hintEditor": "Quien inicie sesión y lo abra podrá editar esta tarjeta.",
+      "hintViewer": "Quien inicie sesión y lo abra podrá ver esta tarjeta."
     },
     "join": {
       "line": "{{name}} te invita a trabajar juntos en «{{world}}»",
@@ -7271,6 +7697,46 @@
     "notYourSnapshot": "Solo puedes borrar tus propios puntos de restauración",
     "othersAssistantBusy": "El asistente de {{name}} aún está trabajando en esta tarjeta",
     "notYourFolder": "Solo el autor de la tarjeta o el dueño de la carpeta puede desvincularla",
-    "heldForReview": "Este cambio se publicará con el próximo envío a revisión"
+    "heldForReview": "Este cambio se publicará con el próximo envío a revisión",
+    "empty": "Todavía no hay nadie más. Invita a un amigo, busca a alguien por su nombre o activa el enlace de invitación de abajo.",
+    "noFriends": "Busca a alguien por su nombre o @usuario."
+  },
+  "bundleSync": {
+    "save": "Guardar nueva versión del paquete",
+    "saveHint": "Solo se guarda el contenido de este paquete. Las otras tarjetas eligen cuándo actualizar.",
+    "diff": "Ver diferencias por línea",
+    "noChanges": "Sin cambios",
+    "unchanged": "{{count}} líneas sin cambios",
+    "refresh": "Buscar actualizaciones",
+    "note": "Nota de versión (opcional)",
+    "addContent": "Añadir contenido de esta tarjeta",
+    "link": "Vincular con el contenido original",
+    "choose": "Elegir elemento original",
+    "confirmLink": "He revisado estos vínculos",
+    "loading": "Cargando paquete…",
+    "saving": "Guardando…",
+    "saved": "Versión del paquete guardada",
+    "failed": "No se pudo guardar. Inténtalo de nuevo.",
+    "stale": "Hay cambios más recientes. Recarga y revísalos antes de guardar.",
+    "cardChanged": "La tarjeta cambió durante la carga. Revisa la actualización de nuevo.",
+    "noBaseline": "Esta instalación no tiene una copia de referencia local. Acepto reemplazar su contenido; se pueden perder mis cambios.",
+    "addFiles": "Añadir archivos de interfaz",
+    "identityMissing": "Vincula cada elemento con su origen antes de guardar.",
+    "types": {
+      "entries": "Entradas",
+      "variables": "Variables",
+      "rules": "Reglas",
+      "reactions": "Comportamientos",
+      "audioTracks": "Audio",
+      "entryFolders": "Carpetas",
+      "worldbooks": "Escenarios"
+    }
+  },
+  "phone": {
+    "more": "Más ajustes",
+    "startsAt": "empieza en {{value}}",
+    "always": "Siempre",
+    "never": "Nunca",
+    "advanced": "Avanzado"
   }
 }

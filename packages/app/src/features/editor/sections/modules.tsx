@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, ExternalLink, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from "lucide-react";
+import { Boxes, Brain, ExternalLink, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from "lucide-react";
 import type { Worldbook } from "@yumina/engine";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/stores/editor";
@@ -8,6 +8,7 @@ import { ModuleConsole } from "../components/module/module-console";
 import { ModuleMemoryChip, ModuleMemoryLine } from "../components/module/module-memory-line";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { DebouncedInput } from "../components/debounced-field";
+import { PhoneFoldRow, PhonePrimary, useHasPhonePrimarySlot } from "../components/phone-chrome";
 import { DraftNumberInput } from "../components/condition-editor";
 import { ModuleActivationEditor } from "../components/module-activation-editor";
 import { ModuleContents } from "../components/module-contents";
@@ -196,6 +197,9 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
   const CARD = "card";
   const [selectedId, setSelectedId] = useState<string>(CARD);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [phoneAiOpen, setPhoneAiOpen] = useState(false);
+  // With one scenario and the bar's ＋ to make another, the row of scenarios has nothing to switch.
+  const hasPhoneBar = useHasPhonePrimarySlot();
   const isMobile = useIsMobileModules();
 
   // Another page (the canvas, a chip) asked for a specific module.
@@ -254,7 +258,15 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Mobile: the list is a row of pills above the page. */}
-      {isMobile && (
+      {/* In the phone List editor a new scenario is the bar's gold ＋. */}
+      {isMobile && hasPhoneBar && (
+        <PhonePrimary>
+          <button type="button" onClick={createModule}>
+            <Plus /> {t("modules.newModule")}
+          </button>
+        </PhonePrimary>
+      )}
+      {isMobile && !(hasPhoneBar && worldbooks.length === 0) && (
         <div
           className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-card px-3 py-2"
           style={{ scrollbarWidth: "none" } as React.CSSProperties}
@@ -283,14 +295,16 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
               {wb.name || t("modules.untitled")}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={createModule}
-            className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-border px-3 py-1 text-xs font-bold text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-          >
-            <Plus className="mr-1 inline h-3 w-3" />
-            {t("modules.newModule")}
-          </button>
+          {!hasPhoneBar && (
+            <button
+              type="button"
+              onClick={createModule}
+              className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-border px-3 py-1 text-xs font-bold text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <Plus className="mr-1 inline h-3 w-3" />
+              {t("modules.newModule")}
+            </button>
+          )}
         </div>
       )}
 
@@ -381,12 +395,13 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
                     else is, which is not a setting anyone can change. */}
                 <section className="space-y-2">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" title={t("modules.cardAlwaysOn")}>{t("modules.contents")}</h3>
-                  <ModuleContents book={null} />
+                  <ModuleContents book={null} phoneRows={!compact} />
                 </section>
 
                 <section className="space-y-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("modules.cardAi")}</h3>
-                  <div className="space-y-3 rounded-lg border border-border px-2.5 py-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground max-md:hidden">{t("modules.cardAi")}</h3>
+                  <PhoneFoldRow label={t("modules.cardAi")} icon={<Brain className="h-5 w-5" />} open={phoneAiOpen} onToggle={() => setPhoneAiOpen((v) => !v)} />
+                  <div className={cn("space-y-3 rounded-lg border border-border px-2.5 py-2", !phoneAiOpen && "max-md:hidden")}>
                     <ModuleMemoryLine book={null} />
                     {/* The card's context window. It also lives in the lorebook
                         page's settings; it belongs here too, because "how much
@@ -468,7 +483,7 @@ export function ModulesSection({ compact }: { compact?: boolean } = {}) {
 
                 <section className="space-y-2">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t("modules.contents")}</h3>
-                  <ModuleContents book={selected} />
+                  <ModuleContents book={selected} phoneRows={!compact} />
                 </section>
 
                 <section className="space-y-2">

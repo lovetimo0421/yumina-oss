@@ -64,6 +64,8 @@ export const feedback = {
 
   /** Unanchored failure (network, stream). Field validation never comes here. */
   error(text: string, action?: FeedbackAction, options?: { expanded?: boolean; id?: string }): () => void {
+    // Nothing to say (the person declined a prompt that stood in for the error).
+    if (!text.trim()) return () => {};
     // Full save diagnostics may contain multiple field errors and instructions.
     // They must not pass through the one-line copy policy.
     if (!options?.expanded) guard(text);

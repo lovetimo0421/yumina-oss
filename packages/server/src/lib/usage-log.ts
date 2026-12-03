@@ -5,6 +5,7 @@ import { captureServerError } from "./posthog.js";
 import { touchLastActive } from "./last-active.js";
 import { QUEST_TURN_ENDPOINT_SET } from "./quest-turn-endpoints.js";
 import type { LedgerDatabase } from "./transaction-hash.js";
+import { reportRedditReturn } from "./reddit-returned.js";
 
 type UsageLogInsert = typeof usageLogs.$inferInsert;
 
@@ -75,6 +76,8 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   "side-completion": "billed",
   // AI seats at a rules room table (lib/rules-room.ts), billed to the table's host.
   "rules-ai": "billed",
+  // A card's rules asking for text (a game master, a narrator), billed to the host the same way.
+  "rules-gm": "billed",
   // Same existing side-call billing; distinguish silent output so it does not
   // become a successful play interaction in analytics.
   "side-completion_empty": "billed",
@@ -84,6 +87,22 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // app_empty and never charged.
   app: "billed",
   app_empty: "free-by-design",
+  // A game turn on the player's own key (Settings → AI): nothing to bill (lib/ai-gateway/generate.ts resolveOwnKey).
+  app_byok: "byok-only",
+  // "Said, not done" check after a game turn that proposed no action (lib/game-link/promise-check.ts):
+  // one small call, billed to the player with the turn it checks (owner-approved 2026-10-23, option A).
+  app_check: "billed",
+  app_check_byok: "byok-only",
+  // A game character's long-term memory (engine game/recap.ts): one call that rewrites the recap once 8 turns
+  // have aged out of the 16 sent word for word, paid like the turn it follows: the player's mushies (free
+  // daily ones included) or their own key (owner decision 2026-12-02).
+  app_recap: "billed",
+  app_recap_byok: "byok-only",
+  // A step of an agent loop on the player's PC (the Mod Workshop making a mod, /agent/completions):
+  // billed like a Studio assistant turn; a step that brought nothing back is app_agent_empty and free.
+  // Owner-approved 2026-10-26 ("use ours, pay us").
+  app_agent: "billed",
+  app_agent_empty: "free-by-design",
   "pvz-dave": "billed",
   // Failed, cancelled and silent Dave generations are not heard by the player.
   "pvz-dave-unheard": "free-by-design",
@@ -138,13 +157,27 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // Gallery (生图广场) AI first review: one vision call per posted picture, on
   // the platform key. Moderation is Yumina's cost, owner-approved 2026-11-06.
   "image-post-review": "free-by-design",
+  // Self-harm care check (lib/care-check.ts): a cheap screen on every player message and a confirm on the
+  // few it flags, on the platform key for every player. A legal safety duty (CA SB 243), Yumina's cost.
+  "care-check": "free-by-design",
+  // Expand's scene read (Gemini Flash, ~1/20 of a cent): part of the tool's price, which the person already paid.
+  "tool-expand-scene": "free-by-design",
   // A live character's picture looked at before anything is charged (lib/rig/picture-check.ts): the platform's
   // small model, paid by the platform, so a refused picture costs the creator nothing.
   "rig-picture-check": "free-by-design",
+  // Finding the eyes for open eyes drawn on a live character's picture (rig/open-eyes.ts): its price
+  // (RIG_OPEN_EYES_MUSHIES, charged up front) covers these calls with the drawings.
+  "rig-open-eyes": "free-by-design",
+  // The workbench's "describe a change" for a live character (lib/rig/edit-plan.ts): one vision call that turns the
+  // creator's words into edits they then confirm; the edits are billed as they run. Same policy as the picture check.
+  "rig-edit-plan": "free-by-design",
   // Voice readout (TTS). Priced per UTF-8 byte of input text; cost is computed
   // locally (byteLength × per-byte price) and deducted via providerCostUsd —
   // cache hits (same text+voice replayed) never reach recordUsageLog at all.
   tts: "billed",
+  // The same readout made on the platform's fish.audio account (lib/tts/fish-tts.ts, for its word timings):
+  // billed exactly like "tts"; only the provider bill differs.
+  "tts-fish": "billed",
   // Hold-to-talk transcription: free to every player by owner decision
   // (2026-09-28), always on the platform key; ~$0.002 per minute of speech,
   // bounded by the per-user clip rate limit in routes/voice-input.ts.
@@ -250,6 +283,8 @@ export async function recordUsageLog(row: UsageLogInsert, options?: {database?: 
     // this writer. Load it after module initialization to avoid a router cycle.
     // Capture the event time now so crossing a reward reset cannot move it.
     const at = new Date();
+    // A new ad signup playing again on day 1 or 2 is the conversion ads optimize for.
+    reportRedditReturn(values.userId);
     void import("./quest-auto-collect.js")
       .then(({ scheduleQuestCollect }) => scheduleQuestCollect(values.userId, at))
       .catch((error) => captureServerError("quest-collect-schedule-failed", error, { userId: values.userId }));

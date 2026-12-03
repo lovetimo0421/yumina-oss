@@ -97,33 +97,31 @@ export function VisualSurfaceSwitch({ on, onToggle, disabled, tour = "studio", i
         // The canvas lessons point at the way out under this name.
         data-visual-surface-switch=""
         data-tour={tour}
-        onClick={() => toggle("pill")}
+        onClick={(e) => {
+          // Two segments, the one you are in lit: clicking that one stays put (it read as "go here",
+          // and left the canvas). With one segment shown (compact) it is a plain switch.
+          const seg = (e.target as HTMLElement).closest("[data-surface-seg]")?.getAttribute("data-surface-seg");
+          if (!compact && seg === (on ? "canvas" : "list")) return;
+          toggle("pill");
+        }}
         disabled={disabled}
         title={t(on ? (studio ? "shell.studioExitHint" : "shell.visualExitHint") : (studio ? "shell.studioEnterHint" : "shell.visualEnterHint"))}
         className={cn(
-          "group flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40",
-          on
-            ? "border-primary/40 bg-primary/10 text-primary hover:border-primary/60 hover:bg-primary/[0.18]"
-            : "border-border/70 text-muted-foreground hover:border-border hover:bg-accent hover:text-foreground",
+          "group flex shrink-0 items-center whitespace-nowrap rounded-full bg-white/[0.06] p-[3px] text-[13px] font-medium transition-colors disabled:opacity-40",
           className,
         )}
       >
-        <Workflow className="h-3.5 w-3.5" />
-        <span className={cn(compact && "sr-only")}>{t(studio ? "shell.studioSwitch" : "shell.visualSwitch")}</span>
-        <span
-          aria-hidden
-          className={cn(
-            "relative h-3.5 w-7 rounded-full transition-colors",
-            on ? "bg-primary/60" : "bg-muted-foreground/25",
-          )}
-        >
-          <span
-            className={cn(
-              "absolute top-[2px] h-2.5 w-2.5 rounded-full bg-background shadow-sm transition-all duration-200",
-              on ? "left-[15px]" : "left-[3px]",
-            )}
-          />
+        {/* Two places, the one you are in lit: a click goes to the other. It was a pill with a little
+            switch in it, which said "a setting" where it meant "another view of the same card". */}
+        <span data-surface-seg="canvas" className={cn("flex h-7 items-center gap-1.5 rounded-full px-3 transition-colors", on ? "cursor-default bg-white/[0.12] text-foreground" : "text-muted-foreground group-hover:text-foreground")}>
+          {compact && <Workflow className="h-3.5 w-3.5" />}
+          <span className={cn(compact && "sr-only")}>{t(studio ? "shell.studioSwitch" : "shell.visualSwitch")}</span>
         </span>
+        {!compact && (
+          <span data-surface-seg="list" className={cn("flex h-7 items-center rounded-full px-3 transition-colors", on ? "text-muted-foreground group-hover:text-foreground" : "cursor-default bg-white/[0.12] text-foreground")}>
+            {t("shell.listSwitch")}
+          </span>
+        )}
       </button>
 
       {showIntro && (
@@ -131,7 +129,7 @@ export function VisualSurfaceSwitch({ on, onToggle, disabled, tour = "studio", i
           role="dialog"
           aria-label={t("shell.visualIntroTitle")}
           data-visual-surface-intro=""
-          className="absolute left-0 top-full mt-2 w-[19rem] rounded-xl border border-border bg-popover p-3.5 text-left text-popover-foreground shadow-xl"
+          className="studio-dlg-card absolute left-0 top-full z-30 mt-2 w-[20rem] whitespace-normal rounded-xl border border-border bg-popover p-4 text-left text-popover-foreground shadow-xl"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 text-sm font-semibold">
@@ -142,17 +140,17 @@ export function VisualSurfaceSwitch({ on, onToggle, disabled, tour = "studio", i
               type="button"
               onClick={dismiss}
               aria-label={t("shell.visualIntroLater")}
-              className="hover-surface -mr-1 -mt-1 rounded-md p-1 text-muted-foreground"
+              className="studio-dlg-close hover-surface -mr-1.5 -mt-1.5 rounded-md p-1 text-muted-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t("shell.visualIntroBody")}</p>
-          <div className="mt-3 flex items-center justify-end gap-2">
+          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">{t("shell.visualIntroBody")}</p>
+          <div className="mt-4 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={dismiss}
-              className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="studio-dlg-ghost rounded-lg px-3 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               {t("shell.visualIntroLater")}
             </button>
@@ -160,7 +158,7 @@ export function VisualSurfaceSwitch({ on, onToggle, disabled, tour = "studio", i
               type="button"
               disabled={disabled}
               onClick={() => { dismiss(); toggle("intro"); }}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="rounded-lg bg-primary px-3.5 py-1.5 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               {t("shell.visualIntroTry")}
             </button>

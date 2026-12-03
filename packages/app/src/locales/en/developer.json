@@ -1,0 +1,479 @@
+{
+  "title": "Developers",
+  "viewOnMods": "See it on Game Mods",
+  "docs": "Developer docs",
+  "docsUrl": "https://docs.yumina.io/developers/",
+  "docsManifestUrl": "https://docs.yumina.io/developers/concepts",
+  "loading": "Loading…",
+  "cancel": "Cancel",
+  "save": "Save",
+  "saved": "Saved",
+  "copy": "Copy",
+  "kind": {
+    "game": "My own game",
+    "mod": "A mod for someone else's game"
+  },
+  "kindHelp": {
+    "game": "You make this game and can change its code.",
+    "mod": "A mod for a released game: BepInEx, SMAPI, MelonLoader and the like."
+  },
+  "fields": {
+    "kind": "What are you registering?",
+    "name": "Name players see",
+    "namePlaceholder": "e.g. Moonlit Valley",
+    "namePlaceholderMod": "e.g. Stardew · Villagers Talk Back",
+    "description": "Description for players",
+    "descriptionPlaceholder": "Shown on your game's page: what the game is, where characters show up, what they can do.",
+    "homepage": "Store page or website",
+    "homepageMod": "Mod page (Nexus, Workshop, GitHub…)",
+    "gameId": "Game ID",
+    "gameIdPlaceholder": "Steam store link, app ID, or a short name like my-game",
+    "gameIdHelp": "Which game this is: card authors use it to write characters for it. You can leave it for now and set it in the manifest.",
+    "gameIdBad": "Paste a Steam store link or app ID, or use lowercase letters, digits and dashes.",
+    "nameShort": "At least 2 characters.",
+    "gameIdOk": "this is the ID characters will use",
+    "gameIdTwin": "You already registered this game as “{{name}}”. That's fine (a game can have several mods), and characters written for this ID play in all of them."
+  },
+  "status": {
+    "development": "In development",
+    "in_review": "In review",
+    "live": "Live",
+    "suspended": "Suspended"
+  },
+  "statusHelp": {
+    "development": "Only you and your testers can sign in, each using their own mushies. Work through the steps, then submit for review.",
+    "in_review": "Yumina is checking what characters may do in your game. You and your testers can keep using it meanwhile. The result shows up here.",
+    "live": "Every Yumina player can sign in to your game. Changes to the manifest or the name reach players after you submit them and they're approved.",
+    "suspended": "Yumina suspended this game; players can't use it until it is restored. Contact us if you have questions."
+  },
+  "actions": {
+    "submit": "Submit for review",
+    "withdraw": "Withdraw",
+    "delete": "Delete",
+    "deleteConfirm": "Deleting signs every player out and retires this client_id for good. Delete it?",
+    "submitUpdate": "Submit for review",
+    "discard": "Discard changes"
+  },
+  "templates": {
+    "stardew": "Stardew Valley (Yumina kit)",
+    "life": "Life sim / farming",
+    "rpg": "RPG",
+    "story": "Visual novel / romance"
+  },
+  "testers": {
+    "title": "Testers",
+    "help": "Yumina usernames, separated by commas. Before launch only you and these people can sign in, and they can use Try it too.",
+    "placeholder": "Yumina usernames, e.g. alice, bob",
+    "current": "Testers now:",
+    "none": "No testers yet: only you can sign in.",
+    "unknown": "No Yumina user called {{names}}. Check the spelling (usernames, not display names)."
+  },
+  "credentials": {
+    "title": "Sign-in settings",
+    "help": "The SDK's sign-in addresses (on the player's computer, and for scanning a QR code) are already registered, so you rarely need to change anything here. There is no secret key: your game can ship this client_id as it is.",
+    "redirects": "Extra redirect URLs",
+    "redirectsHelp": "One per line. Web games: your own https page. Desktop apps: another http://127.0.0.1 port."
+  },
+  "code": {
+    "intro": "Pick your engine and copy these lines. The first time a player talks to a character, the SDK opens a browser or shows a QR code to sign them in; after that every line is one turn.",
+    "docs": "Full docs",
+    "langs": {
+      "dotnet": "C# / Unity",
+      "javascript": "JavaScript",
+      "godot": "Godot",
+      "http": "HTTP",
+      "link": "Yumina Link"
+    },
+    "help": {
+      "dotnet": "Yumina.Games: .NET Standard 2.0, no dependencies. Unity, Godot .NET, MonoGame, and BepInEx / MelonLoader / SMAPI mods.",
+      "javascript": "@yumina/games: web games, Electron and Node 18+, no dependencies.",
+      "godot": "Copy addons/yumina into your project. Pure GDScript, works in Godot 4 as is.",
+      "http": "Any other language: standard OAuth 2.1 sign-in plus one turn endpoint.",
+      "link": "Mods that can only write files or call localhost (Lua, Python, BG3 Script Extender…): players run the small Yumina Link app and the mod talks through it."
+    },
+    "install": {
+      "dotnet": "Get the SDK: download Yumina.Games.dll (and for Stardew mods Yumina.Games.Stardew.dll) from /downloads/games-sdk/dotnet/ on this site, or take them from the starter project. NuGet comes later.",
+      "javascript": "Getting the SDK: @yumina/games isn't on npm yet. Until it is, ask Yumina for the package.",
+      "godot": "Getting the add-on: addons/yumina isn't on the Asset Library yet. Until it is, ask Yumina for the folder.",
+      "http": "Nothing to install: any language that can send HTTPS requests works. The full reference is in the docs.",
+      "link": "Getting Yumina Link: it isn't published yet. Until it is, ask Yumina for the program to ship with your mod."
+    }
+  },
+  "try": {
+    "title": "Try it",
+    "character": "Character",
+    "mode": {
+      "quick": "Quick character",
+      "json": "Your card (JSON)",
+      "hub": "Published"
+    },
+    "name": "Name",
+    "personaDefault": "You live in {{game}} and are talking to the player for the first time. Decide who you are and what you are doing, then speak as that person.",
+    "hubPlaceholder": "Card id",
+    "hubHelp": "The part after /w/ in the card's address. A game in development can only use your own and your testers' cards.",
+    "inputs": "Game state for this turn",
+    "usingDraft": "Using the manifest you're editing, not yet saved.",
+    "usingSaved": "Using the saved manifest.",
+    "editManifest": "Edit manifest",
+    "cost": "Turns are billed like a real game, from your own mushies.",
+    "balance": "Balance {{balance}}.",
+    "reset": "Start over",
+    "empty": "Say something to the character. Under each reply you'll see what it handed back and what it asked the game to do.",
+    "thinking": "Thinking…",
+    "placeholder": "Say something as the player",
+    "send": "Send",
+    "outputs": "Returned",
+    "action": "Requested",
+    "applied": "Applied",
+    "notApplied": "Not applied",
+    "reported": "Reported to the character next turn",
+    "badManifest": "The manifest isn't valid JSON yet. Fix it in the Manifest tab.",
+    "nameDefault": "Villager",
+    "jsonHelp": "Paste the card your game builds at runtime (card.world). Each entry needs only content.",
+    "jsonDocsLink": "How to write one",
+    "jsonDocs": "https://docs.yumina.io/developers/cards",
+    "jsonBad": "The card isn't valid JSON yet.",
+    "turnRules": "This turn's allow and blocked (JSON, optional)",
+    "turnRulesHelp": "What your game would send this turn: allowed actions (an object narrows a parameter) and why the others are out.",
+    "turnRulesBad": "This turn's allow / blocked isn't valid JSON.",
+    "yes": "Yes",
+    "no": "No",
+    "reportAs": "Answer as your game would:",
+    "blockedExample": "the game doesn't allow it right now",
+    "turnRulesExample": "Insert an example"
+  },
+  "note": {
+    "title": "This card is a character for {{game}}.",
+    "inputs": "Each turn the game tells the character these (use them in entries, e.g. {{example}}):",
+    "actions": "The character can ask the game for these (no need to describe them, Yumina tells it):",
+    "outputs": "The character hands these back to the game:"
+  },
+  "settings": {
+    "liveName": "Renaming a live game goes through review: save here, then submit it from Overview. Players see the old name until then.",
+    "danger": "Delete this game",
+    "dangerHelp": "Players who signed in are signed out and this client_id stops working for good."
+  },
+  "mine": {
+    "subtitle": "Games and mods you registered. Open one to write its manifest, try characters in the browser, copy the integration code and submit for review."
+  },
+  "apps": {
+    "new": "Register a game or mod",
+    "create": "Register",
+    "noManifest": "No manifest yet"
+  },
+  "register": {
+    "title": "Register a game or mod",
+    "note": "It starts in development: only you and the testers you add can use it, each on their own mushies. You can change the name and description later.",
+    "full": "You have {{max}} games registered, the most one account can have. Delete one you no longer need (its page → Settings) to register another."
+  },
+  "summary": {
+    "inputs": "The game tells the character",
+    "outputs": "The character hands back",
+    "actions": "The character can ask the game to",
+    "choices_one": "{{count}} reply suggestion for the player each turn",
+    "choices_other": "{{count}} reply suggestions for the player each turn",
+    "empty": "The manifest is empty.",
+    "perConversation": "at most {{count}} per conversation",
+    "perPeriod": "at most {{count}} per game period"
+  },
+  "tabs": {
+    "overview": "Overview",
+    "profile": "Game profile",
+    "manifest": "Manifest",
+    "try": "Try it",
+    "log": "Turn log",
+    "code": "Code",
+    "settings": "Settings"
+  },
+  "overview": {
+    "reviewNote": "Note from review",
+    "calls": "Turns (30 days)",
+    "players": "Players (30 days)",
+    "cost": "Mushies players spent (30 days)",
+    "costHint": "From their own wallets, not yours",
+    "cards": "Characters written for it",
+    "rejected": "Review sent this back",
+    "rejectedNext": "Fix what the note asks, then submit again from the steps below.",
+    "submittedAt": "Submitted on {{date}}. The result shows up here.",
+    "updateReady": "Players don't have your latest changes yet",
+    "updateManifest": "Manifest v{{version}} is saved; players run v{{live}}.",
+    "updateName": "New name: {{name}}.",
+    "updateInReview": "Version {{version}} is in review (sent {{date}}). Players keep the current version until it's approved.",
+    "updateRejected": "This update was sent back",
+    "updateRejectedNext": "Players still have the reviewed version. Change what the note asks and submit again, or discard your changes.",
+    "discardConfirm": "Go back to the manifest and name players have now? Your changes since the last review are dropped (older versions stay in the history)."
+  },
+  "steps": {
+    "manifest": {
+      "title": "Write the manifest",
+      "body": "Tell Yumina what the game tells a character each turn, what it should hand back, and what it may ask the game to do. Starting from a template is fastest.",
+      "cta": "Write it"
+    },
+    "try": {
+      "title": "Try it in the browser",
+      "body": "No code needed: talk to a character for a few turns and check it hands back data and asks for actions the way your manifest says.",
+      "cta": "Try it"
+    },
+    "code": {
+      "title": "Wire it into your game",
+      "body": "Pick your engine and copy a few lines. This step is done once a character answers from your game itself (Try it doesn't count).",
+      "cta": "See code"
+    },
+    "review": {
+      "title": "Submit for review",
+      "body": "We check that what characters can do in your game is reasonable. Once approved, every player can use it and your game shows up on Game Mods.",
+      "cta": "Submit"
+    },
+    "live": {
+      "title": "Live",
+      "body": "Goes live as soon as review approves it.",
+      "cta": "—"
+    }
+  },
+  "usage": {
+    "title": "Turns per day, last 30 days",
+    "peak": "Busiest day: {{count}}"
+  },
+  "profile": {
+    "intro": "What players see on Game Mods: your name, description and download button on the game's page.",
+    "description": "Description for players",
+    "homepageHint": "Where the game page's Get button goes.",
+    "cover": "Cover image",
+    "coverSteam": "This is a Steam game, so its Steam store art is used automatically.",
+    "coverHint": "An https link to a wide image (about 460:215, like a Steam header). Leave it empty for art made from the game's name.",
+    "preview": "How it looks on Game Mods",
+    "noDescription": "No description yet.",
+    "pendingName": "Players still see “{{name}}”. Submit the new name for review from Overview.",
+    "previewPending": "On Game Mods once the new name is approved"
+  },
+  "manifest": {
+    "title": "Manifest",
+    "help": "The manifest is the contract between your game and its characters: what the game tells a character each turn, what the character hands back, and what it may ask the game to do and how often. Yumina checks every action against it; your game still decides what really happens.",
+    "liveNote": "This game is live: players run the version that was reviewed. Saving a new version only reaches you and your testers until you submit it for review again.",
+    "templates": "Start from a template…",
+    "replaceConfirm": "Replace the current manifest with this template? Unsaved changes will be lost.",
+    "mode": {
+      "form": "Form",
+      "json": "JSON"
+    },
+    "preview": "What card authors see",
+    "previewHelp": "This is what people writing characters see on the game page and in Studio, so make the descriptions clear.",
+    "docs": "How manifests work",
+    "unsaved": "Unsaved changes",
+    "version": "Saved · version {{version}}",
+    "none": "Not saved yet",
+    "tryIt": "Try it",
+    "save": "Save as new version",
+    "fix_one": "{{count}} thing needs fixing, marked in red.",
+    "fix_other": "{{count}} things need fixing, marked in red.",
+    "startTitle": "Start from a kind of game",
+    "startBody": "Pick the nearest one and change it to fit your game. Your game's ID and name stay as they are."
+  },
+  "form": {
+    "game": "Game",
+    "gameHint": "Which game this manifest is for. Card authors attach their cards to your game by its ID.",
+    "gameId": "Game ID",
+    "gameIdHint": "Steam games: steam: and the store page number (or paste the store link). Others: a short lowercase name.",
+    "gameName": "Game name",
+    "rules": "What every character knows",
+    "rulesHint": "The setting, the tone, how long replies are. Every character reads this before speaking.",
+    "inputsHint": "Before each turn the game sends these to the character: affection, the season, what the player is holding.",
+    "outputsHint": "Numbers the character hands back each turn, like how much this line moved them. Give a range and anything outside is clamped.",
+    "actionsHint": "What the character may ask the game to do. Yumina checks the parameters and how often; your game decides whether it happens.",
+    "type": "Type",
+    "types": {
+      "number": "Number",
+      "string": "Text",
+      "boolean": "Yes/No",
+      "json": "JSON"
+    },
+    "example": "Example",
+    "description": "Description",
+    "inputDescription": "What it is and its range",
+    "outputDescription": "How the character decides it",
+    "actionDescription": "When the character should do this",
+    "addInput": "Add one",
+    "addOutput": "Add one",
+    "addAction": "Add an action",
+    "min": "Min",
+    "max": "Max",
+    "perConversation": "Max per conversation",
+    "perPeriod": "Max per game period",
+    "params": "Parameters",
+    "paramName": "Name",
+    "enum": "Allowed values, comma separated (empty: any text)",
+    "addParam": "Add a parameter",
+    "remove": "Remove",
+    "choices": "Reply suggestions",
+    "choicesHint": "How many tappable replies the player gets each turn. 0 for none.",
+    "issues": {
+      "id": "Use lowercase letters, digits and _, starting with a letter (40 at most).",
+      "empty": "This can't be empty.",
+      "duplicate": "This id is used twice or is reserved.",
+      "gameId": "Use steam:<number> or a short lowercase name."
+    },
+    "id": "ID (used in code)",
+    "exampleLabel": "Example value",
+    "limitsHint": "Empty means no limit. A “game period” is whatever your game sends as period: a day, a month, a run.",
+    "paramsHint": "What the character fills in when it asks, e.g. which item. For text, list the allowed values separated by commas, or leave empty for any.",
+    "when": "When it's on offer",
+    "whenHint": "Conditions on your inputs, checked by Yumina every turn. If one fails, the character is told the reason and declines in its own words; your code doesn't have to check.",
+    "whenInput": "Input",
+    "whenOp": "Check",
+    "whenValue": "Value",
+    "whenReason": "What the character is told when it fails (optional)",
+    "addWhen": "Add condition",
+    "whenOps": {
+      "min": "at least",
+      "max": "at most",
+      "is": "is",
+      "in": "is one of"
+    },
+    "onlyWhenAsked": "Only when the player asks"
+  },
+  "landing": {
+    "title": "NPCs that answer anything your players type.",
+    "lede": "Yumina runs your characters. They remember this save, see what's happening in the game, and can ask the game to act: hand over an item, start a quest. Players sign in with their own Yumina account and pay for the AI themselves.",
+    "cta": "Register your game",
+    "free": "Free to integrate. No monthly fee and no AI bill.",
+    "props": {
+      "cost": {
+        "title": "Players pay for the AI, not you",
+        "body": "Players sign in with their Yumina account and each line is paid from their mushies, or from their own AI key if they set one up. There's no API key to hide in your build and no usage bill to watch."
+      },
+      "memory": {
+        "title": "Memory lives in the save",
+        "body": "Every turn returns a memory id that you store with the save. Load an older save and characters only remember that timeline."
+      },
+      "community": {
+        "title": "Creators write characters for you",
+        "body": "Once you're live, your game appears on Game Mods. Yumina's creators can write characters for it, and your game lists them with one call."
+      }
+    },
+    "how": {
+      "title": "What happens in one turn",
+      "game": "Your game",
+      "sends": "sends",
+      "y1": "Builds the character from your manifest (what your game and its characters agreed on)",
+      "y2": "Brings this save's memory",
+      "y3": "Checks what the character wants to do",
+      "returns": "returns",
+      "back": "Back to your game",
+      "note": "Actions are only proposals. Yumina checks each one against your rules (parameter ranges, how often per day), and your game makes the final call."
+    },
+    "engines": {
+      "title": "Works with your engine",
+      "unity": "Unity · C#",
+      "godot": "Godot",
+      "mods": "BepInEx · SMAPI · MelonLoader",
+      "js": "Web · Electron · Node",
+      "http": "Any language · HTTP",
+      "link": "File-only mods · Yumina Link",
+      "note": "On PC, players sign in through the browser with one click. On Steam Deck, consoles or in full screen, they scan a QR code with their phone."
+    },
+    "live": "Games already live",
+    "allMods": "All →",
+    "final": {
+      "title": "Try it in the browser before you write code",
+      "body": "Right after registering, you can write the manifest and talk to your characters. Wire it into the game once you like what you see. Until review, only you and your testers can use it."
+    },
+    "mock": {
+      "player": "Morning! Got anything warm? I've been up since four.",
+      "name": "Mira · tea stall in town",
+      "line": "Four? You look it. …Here, hot tea. Drink it before the fog makes it cold.",
+      "c1": "Thanks, Mira",
+      "c2": "You're up early too?",
+      "c3": "Do you write on foggy days?"
+    }
+  },
+  "engagement": {
+    "conversations": "Conversations",
+    "conversationsHint": "Each time a player starts talking",
+    "turns": "Turns per conversation",
+    "turnsHint_one": "Median: {{count}} turn",
+    "turnsHint_other": "Median: {{count}} turns",
+    "length": "Conversation length",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "underMinute": "Under a minute",
+    "lengthHint": "Median, first line to last",
+    "returning": "Returning players",
+    "returningHint": "Came back another day: {{share}}%",
+    "characters": "In-game characters players seek out",
+    "cards": "Most-played Yumina characters",
+    "cardGone": "No longer listed",
+    "row": "{{turns}} turns · {{players}} players"
+  },
+  "log": {
+    "title": "Turn log",
+    "help": "The newest turns you and your testers played, in your game or in Try it: what the game sent, what came back, and what it cost. Players' conversations never show here.",
+    "empty": "Nothing yet. Talk to a character in your game or in Try it, and each turn shows up here.",
+    "refresh": "Refresh",
+    "cost": "{{cost}} mushies",
+    "choices": "Suggested:",
+    "sent": "What the game sent",
+    "truncated": "The inputs were too big to keep.",
+    "reportedApplied": "game applied {{action}}",
+    "reportedNot": "{{action}} did not happen",
+    "character": "Character",
+    "period": "Period",
+    "model": "Model",
+    "tryIt": "Try it",
+    "said": "Player:",
+    "replied": "Character:",
+    "more": "Show more",
+    "notOffered": "Not offered this turn:"
+  },
+  "submit": {
+    "title": "Submit for review?",
+    "titleUpdate": "Submit the new version?",
+    "confirm": "Yumina will check what characters may do in your game. Once approved, every player can sign in and your game shows up on Game Mods.",
+    "confirmUpdate": "Players keep the current version until Yumina approves this one.",
+    "missing": "Worth adding first: {{list}}. You can also submit as it is.",
+    "sep": ", ",
+    "noDescription": "a description for players",
+    "noHomepage": "where to get the game",
+    "noModPage": "the mod's download page",
+    "noCover": "a cover image",
+    "placeholderId": "Set your game's real ID in the manifest first (a Steam link, or a short name of your own). The template's ID would gather another game's characters.",
+    "emptyManifest": "The manifest is still empty: add at least one thing the game tells characters, or one they hand back."
+  },
+  "ai": {
+    "title": "Hand it to your AI",
+    "body": "Connect the AI you code with to Yumina once. It can then read the integration guide, write and save this game's manifest, try turns and read the turn log by itself, while it writes the game's code in your project.",
+    "step1": "1. Connect it (once)",
+    "tools": {
+      "claudeCode": "Claude Code",
+      "codex": "Codex CLI",
+      "cursor": "Cursor"
+    },
+    "cursorButton": "Add to Cursor",
+    "cursorOr": "or add this MCP address:",
+    "signIn": "The first time, a browser asks you to sign in to Yumina and allow it. Its turns are charged to your own mushies, like Try it.",
+    "step2": "2. Ask it, for example:",
+    "prompt": "Use the yumina tools to put Yumina characters into my game {{name}} (client_id {{clientId}}). Start with get_game_guide. Read my game's code to see what it knows about its people, write the manifest and check it with try_game_turn, then write the integration in this project."
+  },
+  "attention": {
+    "rejected": "Sent back",
+    "updateInReview": "Update in review",
+    "unsubmitted": "Changes not submitted"
+  },
+  "templateHint": {
+    "stardew": "Every input and action is one the Yumina Stardew kit already handles: download the starter project and it plays.",
+    "life": "Friendship, seasons, small gifts and invitations.",
+    "rpg": "Quests, reputation, paying the player and offering jobs.",
+    "story": "Affection, chapters, moods and secrets."
+  },
+  "starter": {
+    "title": "Starter project",
+    "body": "A project built from this game's manifest, ready to build: the Yumina kit already does sign-in, the player's own API key, settings, the conversation and what villagers remember, and reads the inputs and applies the actions it knows. For anything else in your manifest, ModEntry has a stub to fill in.",
+    "kinds": {
+      "smapi": "Stardew Valley mod (SMAPI)"
+    },
+    "more": "More engines are coming; for now, use the code below.",
+    "download": "Download the starter project",
+    "needsManifest": "Save a manifest first (the Manifest tab).",
+    "failed": "Couldn't build the project. Try again.",
+    "after": "Then: dotnet build in the folder, start the game with SMAPI, and press Q facing a villager. Download it again after you change the manifest, or copy the manifest JSON into yumina-manifest.json."
+  }
+}

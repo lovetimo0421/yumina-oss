@@ -230,3 +230,86 @@ test("translateCard: a regex-read variable keeps its listed values in a Russian 
   assert.equal(r.schema.variables[0].defaultValue, "doorway");
   assert.ok(r.schema.rootComponent.files["index.tsx"].includes("label: 'изножье кровати'"), "the interface label is still translatable");
 });
+
+test("literals: a pattern the code builds from a name (field(\"EMOCION\")) guards that label in the prompt", () => {
+  // 12/1 Vesper Noir es→en: the panel read EMOCION/LOCACION; the prompt came back asking for EMOTION/LOCATION.
+  const code = [
+    String.raw`function parsePanel(raw) {`,
+    String.raw`  var m = raw.match(/<panel>([\s\S]*?)<\/panel>/i);`,
+    String.raw`  if (!m) return null;`,
+    String.raw`  var body = m[1];`,
+    String.raw`  function field(name) {`,
+    String.raw`    var r = new RegExp(name + "\\s*:\\s*(.*)", "i");`,
+    String.raw`    var mm = body.match(r);`,
+    String.raw`    return mm ? mm[1].trim() : "";`,
+    String.raw`  }`,
+    String.raw`  return { emocion: field("EMOCION"), locacion: field("LOCACION"), hora: field("HORA") };`,
+    String.raw`}`,
+    String.raw`const keys = ["MENTE", "FECHA"].map((k) => new RegExp("^" + k + ":\\s*(.+)", "m"));`,
+  ].join("\n");
+  const lit = cardLiterals({ rootComponent: { files: { "index.tsx": code } } });
+  const srcs = lit.patterns.map((p) => p.src);
+  for (const w of ["EMOCION", "LOCACION", "HORA", "MENTE", "FECHA"]) assert.ok(srcs.some((s) => s.includes(w)), `${w} pattern: ${srcs.join(" ")}`);
+
+  const src = "<panel>\nEMOCION: [emoción actual de {{char}}]\nLOCACION: [lugar exacto]\nHORA: [HH:MM]\n</panel>";
+  const out = "<panel>\nEMOTION: [current emotion of {{char}}]\nLOCATION: [exact place]\nTIME: [HH:MM]\n</panel>";
+  assert.equal(lostPatterns(src, out, lit.patterns, false).length, 3);
+  const r = restoreMarkers(src, out, lit, false);
+  assert.equal(r.text, "<panel>\nEMOCION: [current emotion of {{char}}]\nLOCACION: [exact place]\nHORA: [HH:MM]\n</panel>");
+
+  // A function that only builds a pattern from a non-literal, or an unrelated call, adds nothing.
+  const none = cardLiterals({ rootComponent: { files: { "a.tsx": `function f(x) { return new RegExp(x); } f(input); label("Hello");` } } });
+  assert.equal(none.patterns.length, 0);
+});
+
+test("literals: a built pattern that grows past any real label is skipped, and the work stays bounded", () => {
+  const big = "x".repeat(5000);
+  const chain = Array.from({ length: 200 }, () => "k").join(" + ");
+  const calls = Array.from({ length: 2000 }, (_, i) => `f("L${i}:");`).join(" ");
+  const code = `function f(k) { return new RegExp(k + "${big}"); } function g(k) { return new RegExp(${chain}); } ${calls} g("AB:");`;
+  const t = Date.now();
+  const lit = cardLiterals({ rootComponent: { files: { "a.tsx": code } } });
+  assert.equal(lit.patterns.length, 0);
+  assert.ok(Date.now() - t < 5000, `took ${Date.now() - t}ms`);
+  assert.equal(cardLiterals({ rootComponent: { files: { "a.tsx": `function f(k){return new RegExp(k + ":(.*)")} f("MOOD");` } } }, { all: true }).patterns.length, 0);
+});
+
+test("literals: a field read until the next label is restored by its head (姓名： … until the next line with a colon)", async () => {
+  // 11/20 귀몽 시뮬레이터 ko: the code read 现实时间/姓名… with /姓名\s*[：:]([\s\S]*?)(?=\n\S[^\n]*[：:]|$)/,
+  // a pattern spanning lines, so the line restore skipped it and "이름:" stayed in 13 of 17 fields.
+  const { labelHead } = await import("./card-translate-literals.js");
+  assert.equal(labelHead(String.raw`姓名\s*[：:]([\s\S]*?)(?=\n\S[^\n]*[：:]|$)`), "姓名");
+  assert.equal(labelHead(String.raw`^Mood:\s*([\s\S]*)`), "Mood");
+  assert.equal(labelHead(String.raw`[\s\S]*?Mood:`), null);
+  const code = String.raw`function grab(t, k) { return t.match(new RegExp(k + "\\s*[：:]([\\s\\S]*?)(?=\\n\\S[^\\n]*[：:]|$)")); } grab(x, "现实时间"); grab(x, "姓名");`;
+  const lit = cardLiterals({ rootComponent: { files: { "a.tsx": code } } });
+  const src = "<status-bar>\n现实时间：{{isodate}}\n</status-bar>\n<player-card>\n姓名：（玩家姓名）\n</player-card>";
+  const out = "<status-bar>\n현실 시간: {{isodate}}\n</status-bar>\n<player-card>\n이름: (플레이어의 이름)\n</player-card>";
+  const r = restoreMarkers(src, out, lit, false);
+  assert.equal(r.text, "<status-bar>\n现实时间： {{isodate}}\n</status-bar>\n<player-card>\n姓名： (플레이어의 이름)\n</player-card>");
+  assert.equal(lostPatterns(src, r.text, lit.patterns, false).length, 0);
+});
+
+test("translate: the interface code keeps the names it builds patterns from, in step with the prompt", async () => {
+  // A whole-file rewrite that turns field("EMOCION") into field("EMOTION") while the prompt keeps EMOCION: would
+  // break the panel the other way round. The name is interface logic now, so that rewrite is refused.
+  const code = [
+    String.raw`function field(body, name) { var mm = body.match(new RegExp(name + '\\s*:\\s*(.*)', 'i')); return mm ? mm[1] : ''; }`,
+    "export default function P({ raw }) { return <div><b>Emoción</b>{field(raw, \"EMOCION\")}</div>; }",
+  ].join("\n");
+  const schema: any = { entries: [{ id: "e1", name: "Formato", content: "Termina con:\n<panel>\nEMOCION: [emoción actual]\n</panel>" }], variables: [], rules: [], rootComponent: { files: { "index.tsx": code } } };
+  const chat: ChatFn = async (messages) => {
+    const sys = messages[0]!.content, user = messages[messages.length - 1]!.content;
+    if (sys.startsWith("You build a translation glossary")) return { text: '{"terms":{}}', costUsd: 0, model: "m" };
+    if (user.startsWith("File ")) return { text: "```tsx\n" + code.replace("Emoción", "Emotion").replace('"EMOCION"', '"EMOTION"') + "\n```", costUsd: 0, model: "m" };
+    const obj = JSON.parse(user.slice(user.indexOf("{")));
+    const en = (t: string) => t.replace("Termina con:", "End with:").replace("EMOCION:", "EMOTION:").replace("emoción actual", "current emotion").replace("Emoción", "Emotion").replace("Formato", "Format");
+    return { text: JSON.stringify(Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, en(String(v))]))), costUsd: 0, model: "m" };
+  };
+  const r = await translateCard({ name: "Panel", description: "Un panel.", schema, sourceLang: "es", targetLang: "en" }, chat);
+  const out = r.schema.rootComponent.files["index.tsx"];
+  const text = typeof out === "string" ? out : out.content;
+  assert.match(text, /field\(raw, "EMOCION"\)/, "the code still reads EMOCION");
+  assert.match(text, /<b>Emotion<\/b>/, "the label a player reads is translated");
+  assert.match(r.schema.entries[0].content, /^EMOCION: \[current emotion\]$/m, "the prompt keeps the label the code reads");
+});

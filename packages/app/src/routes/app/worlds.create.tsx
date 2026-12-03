@@ -14,7 +14,7 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { WORLD_TEMPLATES, type WorldTemplate, defaultOpening } from "@/lib/world-templates";
 import { parseImportedFileFlexible } from "@/lib/import-world";
 import type { WorldDefinition } from "@yumina/engine";
-import { loadWorldFromBundle } from "@/edition/slots";
+import { askPackSettingsOnArrival, loadWorldFromBundle } from "@/edition/slots";
 import { ApplyChangesDialog } from "@/features/world-changes/apply-changes-dialog";
 import { findImportTargets, type ApplyTarget } from "@/features/world-changes/apply-world-changes";
 import { useCreatePageStore } from "@/stores/create-page";
@@ -29,9 +29,12 @@ import { requestQuietTour } from "@/lib/studio-entry";
 import { useUnsavedChangesGuard } from "@/features/editor/use-unsaved-changes-guard";
 import { UnsavedChangesDialog } from "@/features/editor/unsaved-changes-dialog";
 import { navigateBackSafely } from "@/lib/safe-back";
-import { getGenerateHref, getLandingRoute } from "@/edition/routes";
+import { getGenerateHref, getLandingRoute, HOSTED_ROUTES } from "@/edition/routes";
 import { useFeature } from "@/edition/edition";
 import { FieldError } from "@/components/ui/field-error";
+import { markFreshCard, markFreshDraft } from "@/features/studio/lib/idea-note";
+import { gameNoteText, loadGameOptions, withGame, type GameOption } from "@/edition/slots";
+import { GRAPH_LAYOUT_VERSION } from "@/features/studio/panels/blueprint/layout-version";
 
 
 const EditorShell = lazyRouteComponent(
@@ -88,6 +91,15 @@ const CREATE_OPTIONS = [
     accent: "#72E6C8",
   },
   {
+    // A character for a game that runs Yumina: picks the game on 游戏接入, then comes back here.
+    id: "game-character",
+    template: null,
+    titleKey: "templates.gameCharacter",
+    descKey: "templates.gameCharacterDesc",
+    artwork: "/create/game-character.webp",
+    accent: "#9BE36D",
+  },
+  {
     id: "image-generation",
     template: null,
     titleKey: "templates.imageGeneration",
@@ -102,7 +114,9 @@ function TemplatePicker({
   onImport,
   onBack,
   importError,
+  forGame,
 }: {
+  forGame?: string;
   onSelect: (template: WorldTemplate | null) => void | Promise<void>;
   onImport: () => void;
   onBack: () => void;
@@ -113,8 +127,12 @@ function TemplatePicker({
   // The image-generation card leads to a hosted-only route; drop it without the feature.
   const imageGeneration = useFeature("imageGeneration");
   // AI 生成 leads the page as its own large card (the way into /app/generate), not one card among the rest.
-  const createOptions = CREATE_OPTIONS.filter((option) => option.id !== "image-generation");
-  const aiOption = imageGeneration ? CREATE_OPTIONS.find((option) => option.id === "image-generation")! : null;
+  // Writing for a game: only the starting points that make a card.
+  const createOptions = CREATE_OPTIONS.filter((option) => forGame
+    ? option.template !== null || option.id === "blank"
+    // The game-character card is not shown: a card for a game is started from that game's page (?game=).
+    : option.id !== "image-generation" && option.id !== "game-character");
+  const aiOption = imageGeneration && !forGame ? CREATE_OPTIONS.find((option) => option.id === "image-generation")! : null;
 
   const handleClick = (option: (typeof CREATE_OPTIONS)[number]) => {
     if (option.id === "image-generation") {
@@ -124,6 +142,8 @@ function TemplatePicker({
       onSelect(null);
     } else if (option.id === "import") {
       onImport();
+    } else if (option.id === "game-character") {
+      void navigate({ to: HOSTED_ROUTES.mods });
     } else {
       const tpl = WORLD_TEMPLATES.find((t) => t.id === option.template);
       if (tpl) onSelect(tpl);
@@ -189,6 +209,11 @@ function TemplatePicker({
         </div>
 
         {importError ? <FieldError message={importError} /> : null}
+        {forGame ? (
+          <div className="mt-4 rounded-xl border border-[#9BE36D]/30 bg-[#9BE36D]/10 px-4 py-3 text-sm text-white/85">
+            {t("create.forGame", { game: forGame })}
+          </div>
+        ) : null}
 
         {aiOption && (
           // AI 生成 leads as one wide card in the same language as the cards under it: a real clip made on Yumina
@@ -329,6 +354,8 @@ function TemplatePicker({
 }
 
 function WorldCreatePage() {
+  const search = Route.useSearch();
+  const forGame = useRef(search.game ? { id: search.game, name: search.gameName ?? search.game } : null);
   const [picked, setPicked] = useState(false);
   const [quickCreate, setQuickCreate] = useState(false);
   /** An advanced card on its way to the canvas: the save it needs first is a
@@ -444,6 +471,9 @@ function WorldCreatePage() {
       // the first Ctrl+Z must not take the whole template away.
       useEditorStore.getState().clearHistory();
       if (mode !== "advanced") return;
+      // A card started here (not an imported one) gets the idea note, also when it opens in the List
+      // editor first and reaches the canvas from there.
+      if (!importing) markFreshDraft(useEditorStore.getState().worldDraft.id);
       if (!shouldOpenVisual({ mode: "advanced", last: isAuthenticated ? getEditorSurface() : null,
         allowed: await fetchBlueprintAccess(), guest: false, phone: isPhoneScreen() })) return;
       // Signed out, the same card is shown on the canvas here, read-only (the
@@ -460,6 +490,8 @@ function WorldCreatePage() {
       // first-visit welcome would cover it, and its first lesson talks about
       // a greeting we wrote (it stays one click away under 帮助).
       if (fromTemplate || importing) requestQuietTour();
+      // A card started here (not an imported one) opens with the idea note.
+      if (!importing) markFreshCard(id);
       await router.navigate({ to: "/app/studio/$worldId", params: { worldId: id } });
     } finally {
       setEnteringStudio(false);
@@ -481,6 +513,27 @@ function WorldCreatePage() {
     const uiLang = i18n.language?.split("-")[0];
     if (uiLang) {
       store.setLanguage(uiLang);
+    }
+    if (forGame.current) {
+      const { id, name } = forGame.current;
+      store.setField("game", { id, name, inputs: [], outputs: [] });
+      // A note on the canvas says what the game gives the character and how to use it.
+      const [options] = await Promise.all([
+        Promise.race([loadGameOptions(), new Promise<GameOption[]>((r) => setTimeout(() => r([]), 4000))]),
+        i18n.loadNamespaces("developer"),
+      ]);
+      const game = options.find((o) => o.summary.gameId === id);
+      if (game) {
+        const draft = useEditorStore.getState().worldDraft;
+        const next = withGame(draft, draft.game ?? null, game.summary, name);
+        store.setField("variables", next.variables);
+        store.setField("game", next.game);
+        const text = gameNoteText(game.summary, name);
+        store.setGraphLayout({
+          version: GRAPH_LAYOUT_VERSION, nodes: {},
+          notes: [{ id: `note-game-${Date.now().toString(36)}`, x: 1080, y: 0, w: 340, h: Math.min(520, 60 + text.split("\n").length * 18), text, color: "green" }],
+        });
+      }
     }
     // Guests retain their existing local preview and sign-in entry points.
     // Signed-in advanced creators always enter Studio, including after retry.
@@ -625,6 +678,8 @@ function WorldCreatePage() {
       try {
         const world = await loadWorldFromBundle(fromBundle);
         if (!world) return;
+        // a pack with a settings form asks for it on arrival (its name, look, voice…)
+        if (world.installedBundles?.some((b) => b.settings?.length)) askPackSettingsOnArrival();
         await importAsNewWorld(world, null);
       } catch {
         feedback.error(i18n.t("bundlesSection.installFailed", { ns: "editor" }));
@@ -636,6 +691,7 @@ function WorldCreatePage() {
     return (
       <>
         <TemplatePicker
+          forGame={forGame.current?.name}
           onSelect={handleSelect}
           onBack={() => {
             navigateBackSafely(router.history, getLandingRoute());
@@ -721,10 +777,14 @@ function WorldCreatePage() {
   );
 }
 
+/** `?game=` (with `gameName`): the card starts as a character for that game (from 游戏接入). */
 export const Route = createFileRoute("/app/worlds/create")({
-  validateSearch: (search: Record<string, unknown>): { fromBundle?: string } => ({
-    fromBundle: typeof search.fromBundle === "string" && search.fromBundle ? search.fromBundle : undefined,
-  }),
+  validateSearch: (search: Record<string, unknown>): { fromBundle?: string; game?: string; gameName?: string } => {
+    const fromBundle = typeof search.fromBundle === "string" && search.fromBundle ? search.fromBundle : undefined;
+    const game = typeof search.game === "string" && /^(?:steam:\d{1,12}|[a-z0-9][a-z0-9-]{1,63})$/.test(search.game) ? search.game : undefined;
+    const gameName = typeof search.gameName === "string" ? search.gameName.slice(0, 80) : undefined;
+    return { ...(fromBundle ? { fromBundle } : {}), ...(game ? { game, ...(gameName ? { gameName } : {}) } : {}) };
+  },
   component: WorldCreatePage,
 });
 

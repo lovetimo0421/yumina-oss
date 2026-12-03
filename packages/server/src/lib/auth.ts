@@ -32,6 +32,7 @@ import {
 } from "./deleted-identity.js";
 import { isDeletedIdentityRegistrationBlocked } from "./deleted-identity-policy.js";
 import { sendRedditConversion } from "./reddit-capi.js";
+import { rememberRedditMatchKeys } from "./reddit-returned.js";
 import { sendTikTokEvent, tikTokCookieKeys } from "./tiktok-events-api.js";
 import { invalidateSessionUser } from "./session-user-cache.js";
 import { applySignupInviteContentAccess } from "./invite-content-access.js";
@@ -60,6 +61,13 @@ function reportSignupConversion(user: { id: string; email?: string | null }, ctx
       conversionId: user.id,
       email: user.email ?? null,
       externalId: user.id,
+      clickId: cid ? decodeURIComponent(cid) : null,
+      rdtUuid: ruuid ? decodeURIComponent(ruuid) : null,
+      ipAddress,
+      userAgent,
+    });
+    // Kept for the "Returned" conversion a day or two later (lib/reddit-returned.ts).
+    void rememberRedditMatchKeys(user.id, {
       clickId: cid ? decodeURIComponent(cid) : null,
       rdtUuid: ruuid ? decodeURIComponent(ruuid) : null,
       ipAddress,
@@ -437,6 +445,10 @@ export const auth = betterAuth({
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
       validAudiences: [...MCP_PATHS.map((p) => mcpResourceUrl(p)), aiGatewayResourceUrl()],
+      // Card MCP checks live consent on every request (routes/agent-api.ts), so
+      // give MCP sessions a 7-day access window alongside offline_access refresh
+      // tokens while keeping first-party gateway tokens short-lived (15m).
+      accessTokenExpiresIn: 60 * 60 * 24 * 7,
       // A token that can spend mushies is short-lived; the app refreshes it
       // (refresh tokens rotate; a reused one revokes the app's whole family).
       scopeExpirations: Object.fromEntries(FIRST_PARTY_APP_SCOPES.map((scope) => [scope, APP_ACCESS_TOKEN_LIFETIME])),

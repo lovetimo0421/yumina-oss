@@ -22,6 +22,8 @@ import {
 } from "@/lib/story-return";
 import { navigateBackSafely } from "@/lib/safe-back";
 import { LibraryHeaderDecor } from "@/components/halloween-decor";
+import { ThanksgivingLibraryDecor } from "@/components/thanksgiving-decor";
+import { ThanksgivingExtra } from "@/edition/slots";
 
 export function LibraryPage() {
   const { t } = useTranslation("library");
@@ -234,10 +236,12 @@ export function LibraryPage() {
       {/* Header */}
       <div className="library-header-shell library-page-header relative border-b border-white/10 !pb-0">
         <LibraryHeaderDecor />
+        <ThanksgivingLibraryDecor />
         <div className="library-header-top flex w-full flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
-            <h1 className="library-page-title text-4xl font-black text-foreground drop-shadow-lg">
+            <h1 className="library-page-title inline-flex items-center gap-3 text-4xl font-black text-foreground drop-shadow-lg">
               {t("page.title")}
+              <ThanksgivingExtra spot="library" size={26} />
             </h1>
           </div>
         </div>

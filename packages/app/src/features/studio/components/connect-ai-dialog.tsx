@@ -1,18 +1,28 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, ExternalLink, Loader2, Trash2, Unplug } from "lucide-react";
+import { Check, ClipboardPaste, Copy, ExternalLink, Loader2, MoreHorizontal, Trash2, Unplug } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/stores/editor";
 import { AiAppLogo, appForClient, type AiApp } from "./ai-app-logos";
+import { claudeLink, cursorLink, kiroLink, serverUrlConfig, vscodeLink } from "./connect-ai-links";
 
-const apiBase = import.meta.env.VITE_API_URL || "";
+// `?.`: the dialog's test loads it outside Vite, where there is no import.meta.env.
+const apiBase = import.meta.env?.VITE_API_URL || "";
 
 type AppId = AiApp;
-const APPS: AppId[] = ["claude", "chatgpt", "cursor", "claudeCode", "codex", "deepseek"];
+// The most used first. Six tabs and "More" fill the dialog's width on a computer, so the rest wait behind it.
+const APPS: AppId[] = [
+  "claude", "chatgpt", "antigravity", "cursor", "vscode", "claudeCode",
+  "codex", "geminiCli", "grok", "kiro", "windsurf", "perplexity", "lechat", "deepseek",
+];
+const FIRST_TABS = 6;
 
 interface ConnectedAi { clientId: string; name: string; connectedAt: string | null; lastUsedAt: string | null; lastCallAt?: string | null; lastTool?: string | null }
 interface TokenInfo { id: string; name: string; prefix: string; createdAt: string | null; lastUsedAt: string | null; expiresAt: string | null }
+
+const tabClass = "flex h-[78px] min-w-[66px] flex-1 shrink-0 sm:min-w-0 flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border-[1.5px] px-1 text-xs sm:whitespace-normal sm:px-0.5 sm:text-center sm:text-[11px] sm:leading-[1.15] sm:tracking-[-0.01em] transition-colors";
+const tabIdle = "border-transparent bg-foreground/[0.03] font-semibold text-foreground/70 hover:bg-foreground/[0.07] hover:text-foreground";
 
 /** Whether a signed-in AI is this app. DeepSeek never signs in (it carries an account token). */
 const isApp = (app: AppId, clientName: string) => app !== "deepseek" && appForClient(clientName) === app;
@@ -41,13 +51,13 @@ const dshPatch = (mcpUrl: string, token: string) => [
 const DSH_COMMAND = "npx @deepseek-ai/dsh web --patch yumina.yml";
 
 /**
- * Connect your own AI (Claude, ChatGPT, Cursor, Claude Code, Codex) to
- * Yumina. The AI is given one address; it signs the creator in (OAuth) and
- * can then work on their cards and make things. Each app is three steps (add,
- * sign in, send a message) whose dots light up from what the server sees: a
- * new or matching signed-in AI, then its first call. Claude and Cursor add
- * Yumina with one link. DeepSeek cannot sign in, so it runs on an account
- * token made here.
+ * Connect your own AI (Claude, ChatGPT, Antigravity, Cursor, VS Code and the
+ * rest in APPS) to Yumina. The AI is given one address; it signs the creator
+ * in (OAuth) and can then work on their cards and make things. Each app is
+ * three steps (add, sign in, send a message) whose dots light up from what the
+ * server sees: a new or matching signed-in AI, then its first call. Claude,
+ * Cursor, VS Code and Kiro add Yumina with one link. DeepSeek cannot sign in,
+ * so it runs on an account token made here.
  */
 export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | null; open: boolean; onClose: () => void }) {
   const { t } = useTranslation("editor");
@@ -57,6 +67,7 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
   const [showToken, setShowToken] = useState(false);
   const [showSwitch, setShowSwitch] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [allTabs, setAllTabs] = useState(false);
   const cardName = useEditorStore((s) => s.worldDraft?.name ?? "");
   const origin = apiBase || window.location.origin;
   const mcpUrl = `${origin}/mcp`;
@@ -162,14 +173,28 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
   );
   const whenAsked = (button: string) => clicks(t("studio.connectAi.say.whenAsked"), [button]);
   const allow = t("studio.connectAi.ui.allow");
-  const oneClick = (href: string, logo: AppId, newTab: boolean) => (
+  // `open`: the link only opens the app's page, the creator adds Yumina there.
+  const oneClick = (href: string, logo: AppId, newTab: boolean, open = false) => (
     <a href={href} target={newTab ? "_blank" : undefined} rel="noopener noreferrer" data-connect-ai-one-click={logo}
       className="inline-flex h-10 w-fit items-center gap-2 rounded-lg bg-primary px-4 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90">
       <AiAppLogo app={logo} size={17} mono />
-      {t("studio.connectAi.addTo", { app: t(`studio.connectAi.apps.${logo}`) })}
+      {t(open ? "studio.connectAi.openApp" : "studio.connectAi.addTo", { app: t(`studio.connectAi.apps.${logo}`) })}
       {newTab && <ExternalLink className="h-3.5 w-3.5" />}
     </a>
   );
+  // The boxes the other app's form asks for, with what goes in each.
+  const fields = (rows: readonly (readonly [string, string])[]) => (
+    <div className="flex flex-col gap-1.5">
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex items-center gap-2.5 text-[13px]">
+          <span className="w-12 shrink-0 text-foreground/70">{k}</span>
+          <span className="min-w-0 truncate rounded-md border border-border bg-black/25 px-2 py-0.5 font-mono text-[12.5px]">{v}</span>
+          {v === mcpUrl && copyIcon("url", mcpUrl, "h-7 w-7")}
+        </div>
+      ))}
+    </div>
+  );
+  const urlFields = [[t("studio.connectAi.fieldName"), "yumina"], ["URL", mcpUrl]] as const;
   const address = (
     <div className="flex items-center gap-2 text-xs text-foreground/70">
       <span>{t("studio.connectAi.address")}</span>
@@ -188,38 +213,59 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
     </div>
   );
 
-  const claudeLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Yumina&connectorUrl=${encodeURIComponent(mcpUrl)}`;
-  const cursorLink = `cursor://anysphere.cursor-deeplink/mcp/install?name=yumina&config=${encodeURIComponent(btoa(JSON.stringify({ url: mcpUrl })))}`;
   const stage = (k: "add" | "auth" | "try" | "token" | "start") => t(`studio.connectAi.stage.${k}`);
+  const inApp = (id: AppId) => t("studio.connectAi.say.inApp", { app: t(`studio.connectAi.apps.${id}`) });
+  const inBrowser = clicks(t("studio.connectAi.say.inBrowser"), [allow]);
 
   const steps: { title: string; body: ReactNode }[] = (() => {
     switch (app) {
       case "claude": return [
-        { title: stage("add"), body: <>{oneClick(claudeLink, "claude", true)}{clicks(t("studio.connectAi.say.thenClick"), ["Continue", "Add"])}{address}</> },
+        { title: stage("add"), body: <>
+          {oneClick(claudeLink(mcpUrl), "claude", true)}{clicks(t("studio.connectAi.say.thenClick"), ["Continue", "Add"])}{address}
+          <div className="text-[12.5px] text-foreground/70">{t("studio.connectAi.claudeDesktop")}</div>
+        </> },
         { title: stage("auth"), body: clicks(null, ["Connect", allow]) },
         { title: stage("try"), body: <>{bubble}{whenAsked("Always allow")}</> },
       ];
       case "chatgpt": return [
         { title: stage("add"), body: <>
           {clicks(null, [t("studio.connectAi.ui.settings"), "Plugins", "Add", "Add MCP server"])}
-          <div className="flex flex-col gap-1.5">
-            {([[t("studio.connectAi.fieldName"), "yumina"], [t("studio.connectAi.fieldType"), "Streamable HTTP"], ["URL", mcpUrl]] as const).map(([k, v]) => (
-              <div key={k} className="flex items-center gap-2.5 text-[13px]">
-                <span className="w-12 shrink-0 text-foreground/70">{k}</span>
-                <span className="min-w-0 truncate rounded-md border border-border bg-black/25 px-2 py-0.5 font-mono text-[12.5px]">{v}</span>
-                {v === mcpUrl && copyIcon("url", mcpUrl, "h-7 w-7")}
-              </div>
-            ))}
-          </div>
+          {fields([[t("studio.connectAi.fieldName"), "yumina"], [t("studio.connectAi.fieldType"), "Streamable HTTP"], ["URL", mcpUrl]])}
           {clicks(t("studio.connectAi.say.filled"), ["Save"])}
         </> },
         { title: stage("auth"), body: clicks(null, [t("studio.connectAi.ui.signIn"), allow]) },
         { title: stage("try"), body: <>{bubble}{whenAsked("Allow")}</> },
       ];
+      // Antigravity's sign-in ends on its own page with a code, and only finishes once that code is
+      // pasted back into Antigravity. Without it the sign-in hangs: 53 tries in prod stopped there.
+      case "antigravity": return [
+        { title: stage("add"), body: <>
+          {code("ag", `agy mcp add yumina ${mcpUrl}`)}
+          {clicks(t("studio.connectAi.say.orAddTo"), ["~/.gemini/config/mcp_config.json"])}
+          {code("ag-json", serverUrlConfig(mcpUrl), false)}
+        </> },
+        { title: stage("auth"), body: <>
+          {clicks(null, ["Authenticate", allow])}
+          <div className="flex gap-2.5 rounded-lg border border-amber-400/45 bg-amber-400/10 px-3 py-2.5" data-connect-ai-paste-code>
+            <ClipboardPaste className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="text-[13px] font-bold text-amber-200">{t("studio.connectAi.pasteCode.title")}</div>
+              <div className="text-[12.5px] leading-relaxed text-foreground/80">{t("studio.connectAi.pasteCode.body")}</div>
+              {clicks(null, ["Enter authorization code", "Submit"])}
+            </div>
+          </div>
+        </> },
+        { title: stage("try"), body: <>{bubble}{whenAsked(allow)}</> },
+      ];
       case "cursor": return [
-        { title: stage("add"), body: <>{oneClick(cursorLink, "cursor", false)}{address}</> },
+        { title: stage("add"), body: <>{oneClick(cursorLink(mcpUrl), "cursor", false)}{address}</> },
         { title: stage("auth"), body: clicks(null, [t("studio.connectAi.ui.signIn"), allow]) },
         { title: stage("try"), body: <>{clicks(t("studio.connectAi.say.press"), ["Ctrl+L / ⌘L"])}{bubble}{whenAsked("Run")}</> },
+      ];
+      case "vscode": return [
+        { title: stage("add"), body: <>{oneClick(vscodeLink(mcpUrl), "vscode", false)}{clicks(t("studio.connectAi.say.thenClick"), ["Install"])}{address}</> },
+        { title: stage("auth"), body: clicks(null, [t("studio.connectAi.ui.signIn"), allow]) },
+        { title: stage("try"), body: <>{clicks(t("studio.connectAi.say.press"), ["Ctrl+Alt+I / ⌃⌘I", "Agent"])}{bubble}{whenAsked(allow)}</> },
       ];
       case "claudeCode": return [
         { title: stage("add"), body: code("cc", `claude mcp add --transport http yumina ${mcpUrl}`) },
@@ -237,6 +283,51 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
         </> },
         { title: stage("auth"), body: <>{code("cx-login", "codex mcp login yumina")}{clicks(t("studio.connectAi.say.inBrowser"), [allow])}</> },
         { title: stage("try"), body: <>{code("cx-run", "codex")}{bubble}{whenAsked(allow)}</> },
+      ];
+      case "geminiCli": return [
+        { title: stage("add"), body: code("gm", `gemini mcp add --transport http yumina ${mcpUrl}`) },
+        { title: stage("auth"), body: <>{code("gm-run", "gemini")}{clicks(inApp("geminiCli"), ["/mcp auth yumina"])}{inBrowser}</> },
+        { title: stage("try"), body: <>{bubble}{whenAsked(allow)}</> },
+      ];
+      // grok.com has no add link: the button opens its Connectors page.
+      case "grok": return [
+        { title: stage("add"), body: <>
+          {oneClick("https://grok.com/connectors", "grok", true, true)}{clicks(t("studio.connectAi.say.thenClick"), ["New Connector", "Custom"])}{address}
+        </> },
+        { title: stage("auth"), body: clicks(null, [t("studio.connectAi.ui.signIn"), allow]) },
+        { title: stage("try"), body: bubble },
+      ];
+      case "kiro": return [
+        { title: stage("add"), body: <>{oneClick(kiroLink(mcpUrl), "kiro", true)}{address}</> },
+        { title: stage("auth"), body: inBrowser },
+        { title: stage("try"), body: <>{bubble}{whenAsked(allow)}</> },
+      ];
+      case "windsurf": return [
+        { title: stage("add"), body: <>
+          {clicks(t("studio.connectAi.say.addTo"), ["~/.codeium/windsurf/mcp_config.json"])}
+          {code("ws-json", serverUrlConfig(mcpUrl), false)}
+          {clicks(t("studio.connectAi.say.filled"), ["Customize", "MCPs"])}
+        </> },
+        { title: stage("auth"), body: clicks(null, ["yumina", "Authenticate", allow]) },
+        { title: stage("try"), body: <>{bubble}{whenAsked(allow)}</> },
+      ];
+      case "perplexity": return [
+        { title: stage("add"), body: <>
+          {clicks(null, ["Plugins", "Add custom", "Add MCP connector", "Remote"])}
+          {fields(urlFields)}
+          {clicks(t("studio.connectAi.say.tickThen"), ["Add"])}
+        </> },
+        { title: stage("auth"), body: clicks(null, ["yumina", allow]) },
+        { title: stage("try"), body: bubble },
+      ];
+      case "lechat": return [
+        { title: stage("add"), body: <>
+          {clicks(null, ["Connectors", "+ Add Connector", "Custom MCP Connector"])}
+          {fields(urlFields)}
+          {clicks(t("studio.connectAi.say.filled"), ["Connect"])}
+        </> },
+        { title: stage("auth"), body: inBrowser },
+        { title: stage("try"), body: <>{clicks(t("studio.connectAi.say.inChat"), ["Tools", "yumina"])}{bubble}</> },
       ];
       case "deepseek": return [
         { title: stage("token"), body: dsToken ? (
@@ -265,23 +356,31 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("studio.connectAi.title")}</DialogTitle>
         </DialogHeader>
 
+        {/* After "More", a computer wraps the tabs onto a second row (a mouse cannot swipe a row
+            sideways); a phone keeps one row and swipes. */}
         <div role="tablist" aria-label={t("studio.connectAi.title")}
-          className="-mx-0.5 flex gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {APPS.map((id) => (
+          // A computer gets seven equal columns: the first six and More on one row,
+          // all fourteen on two. Long names and wider system fonts pushed More half
+          // out of a free-sized row (11/30). A phone keeps one row to swipe.
+          className="-mx-0.5 flex gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:none] sm:grid sm:grid-cols-7 sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+          {(allTabs ? APPS : APPS.slice(0, FIRST_TABS)).map((id) => (
             <button key={id} type="button" role="tab" aria-selected={app === id} onClick={() => setPicked(id)} data-connect-ai-app={id}
-              className={cn(
-                "flex h-[78px] min-w-[66px] flex-1 shrink-0 flex-col items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-[1.5px] px-1 text-xs transition-colors",
-                app === id ? "border-primary bg-primary/10 font-bold text-foreground" : "border-border bg-foreground/[0.03] font-semibold text-foreground/70 hover:border-foreground/25 hover:text-foreground",
-              )}>
+              className={cn(tabClass, app === id ? "studio-dlg-lit border-primary bg-primary/10 font-bold text-foreground" : tabIdle)}>
               <AiAppLogo app={id} size={28} />
-              <span>{t(`studio.connectAi.apps.${id}`)}</span>
+              <span className="max-w-full truncate sm:line-clamp-2 sm:whitespace-normal sm:break-words" title={t(`studio.connectAi.apps.${id}`)}>{t(`studio.connectAi.apps.${id}`)}</span>
             </button>
           ))}
+          {!allTabs && (
+            <button type="button" onClick={() => setAllTabs(true)} data-connect-ai-more className={cn(tabClass, tabIdle)}>
+              <MoreHorizontal className="h-7 w-7" />
+              <span className="max-w-full truncate">{t("studio.connectAi.more")}</span>
+            </button>
+          )}
         </div>
 
         <ol className="flex flex-col">
@@ -329,7 +428,7 @@ export function ConnectAiDialog({ worldId, open, onClose }: { worldId: string | 
           })}
         </ol>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           {others.length > 0 && <span className="text-xs text-foreground/70">{t("studio.connectAi.connectedTitle")}</span>}
           {others.map((ai) => (
             <span key={ai.key} className="flex items-center gap-1.5 rounded-full border border-border bg-foreground/[0.04] py-0.5 pl-2.5 pr-0.5 text-xs"

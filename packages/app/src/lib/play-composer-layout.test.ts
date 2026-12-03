@@ -43,7 +43,7 @@ test("tight toolbars never hide the mushie balance", () => {
   // balance tag, so phones and narrow custom-UI composers lost it entirely.
   assert.doesNotMatch(messageInputSource, /pillHidesBalance|showBalance=\{|PromptsToolbarButton/);
   assert.doesNotMatch(toolMenuSource, /hideBalance/);
-  assert.match(messageInputSource, /<ModelTrigger onClick=\{openModelPicker\} compactBalance=\{isTight\} \/>/);
+  assert.match(messageInputSource, /<ModelTrigger onClick=\{openModelPicker\} compactBalance=\{isTight\}[^>]*\/>/);
   assert.match(messageInputSource, /<ComposerToolMenu onOpenModelPicker=\{openModelPicker\} compactBalance=\{isTight\} \/>/);
   assert.match(toolMenuSource, /\{balance != null && <BalanceTag /);
 });

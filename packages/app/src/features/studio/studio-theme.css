@@ -33,8 +33,8 @@
   --dv-tabs-container-scrollbar-color: rgba(255, 255, 255, 0.1) !important;
 
   /* ── Drag & drop ──────────────────────────────────── */
-  --dv-drag-over-background-color: rgba(201, 162, 94, 0.1) !important;
-  --dv-drag-over-border-color: var(--color-gold) !important;
+  --dv-drag-over-background-color: rgba(255, 255, 255, 0.06) !important;
+  --dv-drag-over-border-color: rgba(255, 255, 255, 0.3) !important;
 
   /* ── Focus / outlines ─────────────────────────────── */
   --dv-paneview-active-outline-color: var(--color-gold) !important;
@@ -81,11 +81,15 @@
   flex-shrink: 0;
 }
 
-.dockview-theme-yumina .dv-default-tab.dv-activegroup-visiblepanel-tab {
+/* Two tools sharing a panel: the one showing is a grey pill, the same in
+   whichever panel has focus. A gold underline that moved to the last panel
+   clicked made two headings at the same level look like two kinds. */
+.dockview-theme-yumina .dv-default-tab.dv-activegroup-visiblepanel-tab,
+.dockview-theme-yumina .dv-default-tab.dv-inactivegroup-visiblepanel-tab {
   font-weight: 600 !important;
-  border-bottom: 2px solid var(--color-gold) !important;
-  border-radius: 8px 8px 0 0 !important;
-  background-color: rgba(255,255,255,0.03) !important;
+  color: #E6E4DD !important;
+  border-radius: 8px !important;
+  background-color: rgba(255,255,255,0.06) !important;
 }
 
 .dockview-theme-yumina .dv-default-tab:hover:not(.dv-activegroup-visiblepanel-tab) {
@@ -177,10 +181,14 @@
 .studio-canvas:not(.bp-wires-shown) .react-flow__node .react-flow__handle {
   opacity: 0;
 }
-.studio-canvas .react-flow__node:hover .react-flow__handle,
-.studio-canvas .react-flow__node.selected .react-flow__handle,
+/* Only the row under the pointer shows its dots (11/23: a whole block of
+   grey and purple dots on hover read as noise; 「why are some of the dots
+   gray and some purple?」). A wire being drawn, and the wires view, show
+   them all. */
+.studio-canvas .react-flow__node .group\/row:hover .react-flow__handle,
 .studio-canvas .react-flow__handle.connectingfrom,
-.studio-canvas .react-flow__handle.connectingto {
+.studio-canvas .react-flow__handle.connectingto,
+.studio-canvas.bp-connecting .react-flow__handle {
   opacity: 1;
 }
 
@@ -192,4 +200,19 @@
    step back. Only opacity moves — the layout must not shift under the zoom. */
 .bp-block-focus .react-flow__node[data-id^="block:"] {
   transition: opacity 260ms ease;
+}
+
+/* Touch: a row is picked up by holding it (use-smooth-wheel-zoom.ts), so a
+   held finger must not select its text or raise the browser's callout. */
+@media (pointer: coarse) {
+  .studio-canvas .react-flow [draggable="true"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* iOS will not type into a field whose ancestor turned selection off. */
+  .studio-canvas .react-flow [draggable="true"] :is(input, textarea, [contenteditable="true"]) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }

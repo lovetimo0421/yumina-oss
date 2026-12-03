@@ -13,7 +13,7 @@
  */
 
 import type { RootComponent, UiDoc, UiElement, UiPage, WorldDefinition, Variable } from "@yumina/engine";
-import { compileUiDoc, uiDocDrawsChat, uiDocSchema, validateUiDoc, buildUiTheme, getUiThemePreset, UI_THEMES, UI_CHAT_STARTED, PromptBuilder, syncMessageRulesEntry, UI_RULES_ENTRY_ID, UI_LOOKS, applyUiLook, currentUiLook, getUiLook, uiLookPartOf, fitTextBox, pushBelowGrown, textStyleAffectsHeight, readableThemeTokens, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions } from "@yumina/engine";
+import { configurePlaySettings, compileUiDoc, uiDocDrawsChat, uiDocSchema, validateUiDoc, buildUiTheme, getUiThemePreset, UI_THEMES, UI_CHAT_STARTED, PromptBuilder, syncMessageRulesEntry, adoptStockChatDesign, UI_RULES_ENTRY_ID, UI_LOOKS, applyUiLook, currentUiLook, getUiLook, uiLookPartOf, fitTextBox, pushBelowGrown, textStyleAffectsHeight, readableThemeTokens, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions } from "@yumina/engine";
 import crypto from "crypto";
 import { validateTsx, formatTsxIssue } from "./tsx-validate.js";
 import { assertNoInlineDataUris } from "../asset-validation.js";
@@ -120,7 +120,7 @@ function ensureUiDoc(draft: WorldDefinition): { note?: string; error?: string } 
       files[baseFile] = files["index.tsx"]!;
     }
     delete files["index.tsx"];
-    draft.uiDoc = { version: 1, entryPageId: page.id, pages: [page], base: { file: baseFile } };
+    draft.uiDoc = { version: 1, playSettings: { mode: "shared" }, entryPageId: page.id, pages: [page], base: { file: baseFile } };
     draft.rootComponent = { ...rc, files };
     return { note: `created the interface document; the existing hand-written frontend is kept as its base layer "${baseFile}"` };
   }
@@ -129,7 +129,7 @@ function ensureUiDoc(draft: WorldDefinition): { note?: string; error?: string } 
     delete files["index.tsx"];
     draft.rootComponent = { ...rc, files };
   }
-  draft.uiDoc = { version: 1, entryPageId: page.id, pages: [page], surface: "chat" };
+  draft.uiDoc = { version: 1, playSettings: { mode: "shared" }, entryPageId: page.id, pages: [page], surface: "chat" };
   return { note: "created the interface document over the platform chat (surface: chat)" };
 }
 
@@ -342,7 +342,7 @@ export interface UiDocOp {
   [key: string]: unknown;
 }
 
-const OPS = ["add_page", "update_page", "rename_page", "remove_page", "set_entry_page", "add_part", "update_part", "remove_part", "reorder", "move_part", "set_theme", "apply_look", "detach_to_code"] as const;
+const OPS = ["add_page", "update_page", "rename_page", "remove_page", "set_entry_page", "set_play_settings", "add_part", "update_part", "remove_part", "reorder", "move_part", "set_theme", "set_chat", "apply_look", "detach_to_code"] as const;
 
 function findPage(doc: UiDoc, ref: unknown): UiPage {
   if (ref === undefined || ref === null || ref === "") {
@@ -472,9 +472,17 @@ export function applyUiDocOps(draft: WorldDefinition, rawOps: unknown): UiDocEdi
           const page = findPage(doc, o.page ?? o.id);
           if (doc.pages.length === 1) throw new Error(`${at}: cannot remove the only page`);
           doc.pages = doc.pages.filter((p) => p !== page);
+          if (doc.playSettings?.pageId === page.id) doc.playSettings = { mode: "shared" };
           if (doc.entryPageId === page.id) doc.entryPageId = doc.pages[0]!.id;
           for (const id of page.elements.map((e) => e.id)) touched.delete(id);
           notes.push(`page "${page.id}" removed (${page.elements.length} parts with it)`);
+          break;
+        }
+        case "set_play_settings": {
+          if (o.mode !== "shared" && o.mode !== "custom") throw new Error("Settings mode must be shared or custom");
+          const page = o.page == null ? undefined : findPage(doc, o.page).id;
+          Object.assign(doc, configurePlaySettings(doc, o.mode, page, typeof o.name === "string" ? o.name : "Settings"));
+          notes.push("Play settings: " + o.mode);
           break;
         }
         case "set_entry_page": {
@@ -649,6 +657,24 @@ export function applyUiDocOps(draft: WorldDefinition, rawOps: unknown): UiDocEdi
           }
           break;
         }
+        case "set_chat": {
+          // The platform chat underneath has no part to update_part, so its
+          // message style and 特殊写法 rules are set here. A card that draws
+          // its own chat keeps them on that part, where they actually draw.
+          if (doc.surface !== "chat" || doc.base || uiDocDrawsChat(doc)) {
+            throw new Error(`${at}: this card does not show the platform chat underneath (${doc.base ? "it has a hand-written base frontend" : "it places its own chat/messages part"}) — set messageStyle/rules on its chat or messages part with update_part instead`);
+          }
+          const next: Json = isObj(doc.chat) ? (clone(doc.chat) as Json) : {};
+          for (const key of ["messageStyle", "rules"] as const) {
+            if (o[key] === undefined) continue;
+            if (o[key] === null || (Array.isArray(o[key]) && (o[key] as unknown[]).length === 0)) delete next[key];
+            else next[key] = o[key];
+          }
+          if (Object.keys(next).length) doc.chat = next as UiDoc["chat"];
+          else delete doc.chat;
+          notes.push("platform chat design updated");
+          break;
+        }
         default:
           throw new Error(`${label}: unknown op "${String(o.op)}". Ops: ${OPS.join(", ")}`);
       }
@@ -664,6 +690,13 @@ export function applyUiDocOps(draft: WorldDefinition, rawOps: unknown): UiDocEdi
   if (doc.surface === "chat" && uiDocDrawsChat(doc)) {
     delete doc.surface;
     notes.push("the document now draws its own chat, so the platform chat underneath (surface: chat) was removed");
+  }
+  // Its design goes with it, onto the chat that replaced it.
+  if (doc.chat && uiDocDrawsChat(doc)) {
+    const adopted = adoptStockChatDesign(doc);
+    doc.pages = adopted.pages;
+    delete doc.chat;
+    notes.push("the platform chat's message style/rules moved onto the new chat part (kept its own if it already had one)");
   }
 
   // Schema: only errors this call introduced (a doc the editor saved with an
@@ -821,11 +854,16 @@ export function executeReadUiDoc(world: WorldDefinition, args: { page?: unknown;
       ? "this card's hand-written frontend will be kept as the document's base layer (parts overlay it)."
       : "the platform chat stays underneath (surface: chat) and parts overlay it."}`);
   } else {
+    lines.push(`PLAY SETTINGS: ${doc.playSettings?.mode ?? "shared"}${doc.playSettings?.pageId ? ` (page: ${doc.playSettings.pageId})` : ""}`);
     lines.push(`INTERFACE DOCUMENT — entry page: ${doc.entryPageId}${doc.surface ? `; underneath: platform chat` : ""}${doc.base ? `; base layer: ${doc.base.file}${doc.base.groups?.length ? " (knobs: set_ui_knobs)" : ""}` : ""}`);
     const theme = doc.theme;
     if (theme) {
       const p = theme.preset;
       lines.push(`THEME: ${p ? `preset ${p.id} accent ${p.accent} font ${p.font} radius ${p.radius}; ` : ""}${Object.keys(theme.tokens ?? {}).length} tokens${theme.fonts?.length ? `; fonts ${theme.fonts.map((f) => f.family).join(", ")}` : ""}${theme.css ? `; css ${theme.css.length} chars` : ""}`);
+    }
+    if (doc.chat) {
+      // Summarised the way a chat part's design is, since it is the same shape.
+      lines.push(`PLATFORM CHAT DESIGN (set_chat): ${partSummary({ id: "chat", type: "chat", x: 0, y: 0, w: 0, h: 0, ...doc.chat } as UiElement) || "empty"}`);
     }
     const onlyPage = typeof args.page === "string" && args.page ? args.page : null;
     for (const page of doc.pages) {

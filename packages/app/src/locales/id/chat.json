@@ -1,5 +1,10 @@
 {
   "cardImages": {
+    "more": {
+      "title": "Lanjut menggambar?",
+      "body": "Cerita ini sudah menggambar {{count}} gambar di save ini hari ini. Lanjut menggambar? Setiap gambar tetap memakai mushies seperti biasa.",
+      "confirm": "Lanjut menggambar"
+    },
     "ask": {
       "title": "Izinkan cerita ini menggambar?",
       "body": "Cerita ini ingin menggambar untukmu. Setiap gambar berharga {{price}} mushies. Kalau kamu setuju, cerita ini bisa menggambar untukmu seterusnya tanpa bertanya lagi.",
@@ -408,6 +413,7 @@
     "MODEL_NOT_ALLOWED": "Model ini membutuhkan paket yang lebih tinggi. Ganti ke model gratis atau upgrade.",
     "MODEL_SWITCHED_FALLBACK": "Model itu tidak termasuk dalam paketmu — sudah diganti ke {{model}} dan pesanmu dikirim ulang.",
     "REPETITIVE_REPLY": "Model terjebak dalam pengulangan. Balasan dibuang dan mushies Yumina tidak dipotong. Buat ulang atau coba model lain.",
+    "NOT_LATEST": "Hanya balasan terbaru yang bisa dibuat ulang",
     "RATE_LIMITED": "Terlalu banyak pesan — tunggu sebentar sebelum mengirim lagi.",
     "CONCURRENT_LIMIT": "Balasan masih dibuat. Tunggu sampai selesai.",
     "SUSPENDED": "Akunmu ditangguhkan dari fitur generate. Hubungi dukungan jika kamu merasa ini keliru.",
@@ -516,6 +522,12 @@
       "title": "Aktifkan pembacaan suara?",
       "body": "Cerita ini ingin berbicara langsung denganmu. Pembacaan suara membacakan dialog dengan suara AI dan memakai mushies per karakter. Kamu bisa mematikannya kapan saja di Pengaturan › Tampilan / Bahasa.",
       "confirm": "Aktifkan"
+    },
+    "liveAsk": {
+      "title": "Dengarkan suara {{name}}?",
+      "body": "Pembacaan suara memakai mushies per karakter.",
+      "no": "Tidak",
+      "yes": "Dengarkan"
     }
   },
   "worldDisplayUnavailable": "Antarmuka dunia ini gagal dimuat. Hubungi dukungan.",
@@ -686,5 +698,29 @@
       "shortRewind": "Pemain memundurkan: memutar film dari awal"
     }
   },
-  "memoryModelNeedsPlan": "{{model}} butuh paket {{plan}}. Pilih model lain untuk memori, atau upgrade."
+  "memoryModelNeedsPlan": "{{model}} butuh paket {{plan}}. Pilih model lain untuk memori, atau upgrade.",
+  "liveCamera": {
+    "cardAsks": {
+      "title": "Biarkan cerita ini mengikuti wajahmu?",
+      "body": "Gambar kameramu tetap di perangkat ini. Cerita hanya menerima gerakan kepala dan wajahmu selama kamera menyala.",
+      "confirm": "Nyalakan kamera"
+    },
+    "on": "Kamera menyala",
+    "stop": "Hentikan",
+    "failed": "Kamera gagal dinyalakan"
+  },
+  "care": {
+    "cardTitle": "Hei, kamu baik-baik aja?",
+    "card": "Pesan barusan kedengarannya tentang dirimu. Kalau belakangan ini lagi berat, kamu bisa ngobrol sama seseorang, gratis.",
+    "seeHotlines": "Ngobrol sama seseorang",
+    "justStory": "Cuma cerita kok",
+    "title": "Kamu nggak harus menanggungnya sendirian",
+    "subtitle": "Gratis dan rahasia. Mulai aja dengan “aku lagi nggak baik-baik aja.”",
+    "text": "SMS",
+    "otherCountry": "Negara lain",
+    "findLine": "Cari layanan gratis di dekatmu",
+    "notHere": "Sedang di tempat lain?",
+    "elsewhere": "Negara lain",
+    "emergency": "Kalau kamu dalam bahaya sekarang, langsung hubungi nomor darurat setempat."
+  }
 }

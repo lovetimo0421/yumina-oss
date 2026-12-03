@@ -129,6 +129,7 @@ async function migrate() {
     ["minimax/minimax-m3",                     0.30,  1.20,  null,   null, null, "free", 1.1],
     ["google/gemini-3.5-flash-lite",           0.30,  2.50,  null,   null, null, "free", 1.1],
     ["thinkingmachines/inkling-small",         0.45,  1.20,  null,   null, null, "free", 1.1],
+    ["thinkingmachines/inkling-2-mini",        0.075, 0.30,  null,   null, null, "free", 1.2],
     ["mistralai/mistral-large-2512",           0.50,  1.50,  null,   null, null, "free", 1.1],
     ["google/gemini-3.7-flash",                0.75,  3.75,  null,   null, null, "free", 1.1],
     ["openai/gpt-5.4-mini",                    0.75,  4.50,  null,   null, null, "go",   1.2],

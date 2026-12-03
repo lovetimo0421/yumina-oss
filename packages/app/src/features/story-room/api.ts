@@ -91,6 +91,8 @@ export type RoundInfo = {
   windowMs: number;
   failedCode?: string | null;
   need?: { have: number; need: number } | null;
+  /** An untimed room: dueAt is the safety net that sends the round if someone stays silent. */
+  fallback?: boolean;
 };
 
 /** What a player joining mid-story reads first. */
@@ -223,6 +225,8 @@ export const storyRoomApi = {
   withdrawAction: (code: string, actionId: string) =>
     call<unknown>(`/${enc(code)}/actions/${enc(actionId)}`, { method: "DELETE" }),
   setReady: (code: string, ready: boolean) => call<unknown>(`/${enc(code)}/ready`, { method: "POST", body: { ready } }),
+  /** 人不够也开始 (host): the room stops waiting for the card's minimum. */
+  start: (code: string) => call<Room>(`/${enc(code)}/start`, { method: "POST", body: {} }),
   /** 让 AI 接: the server sends the round now. */
   sendNow: (code: string) => call<{ started: boolean }>(`/${enc(code)}/turn`, { method: "POST", body: {} }),
   typing: (code: string) => call<unknown>(`/${enc(code)}/typing`, { method: "POST", body: {} }),

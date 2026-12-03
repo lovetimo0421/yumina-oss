@@ -247,6 +247,12 @@ export class SandboxBridge {
     this.send({ type: 'voice-playback-frame', frame });
   }
 
+  /** The player's face from the host's camera tracker (api.camera): drive numbers only, never a picture. */
+  sendFaceFrame(frame: Record<string, number> | null, state: string): void {
+    if (!this.ready || !this.iframe?.contentWindow) return;
+    this.send({ type: 'face-frame', frame, state });
+  }
+
   /** Put a draft this tab typed before a reload back into the composer. */
   restoreComposerDraft(text: string): void {
     this.send({ type: "restore-composer-draft", text });
@@ -293,6 +299,10 @@ export class SandboxBridge {
 
   /** Ask the sandbox to open the session-memory panel (play-controls bar
    *  fallback for worlds whose custom UI has no Memory pill). */
+  openPlaySettings(id?: string): void {
+    this.send({ type: "open-play-settings", id });
+  }
+
   openMemoryPanel(): void {
     this.send({ type: "open-memory-panel" });
   }

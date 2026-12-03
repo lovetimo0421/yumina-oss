@@ -48,7 +48,7 @@ export function TemplateBlanksChip({ className }: { className?: string }) {
       )}
     >
       <ListTodo className="h-3.5 w-3.5 shrink-0" />
-      {label}
+      <span data-bar-label="">{label}</span>
     </button>
   );
 }

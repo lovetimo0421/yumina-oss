@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { listLorasResult } from "../lib/studio-tools/loras.js";
 import { createHash } from "node:crypto";
 import { describeSources, listSources, loadSourceText, readSource, searchSource } from "../lib/studio-sources.js";
@@ -5,11 +6,16 @@ import { BIBLE_SUFFIX, DigestStopped, countReadParts, estimateDigest, runDigest,
 import { usageObservation } from "../lib/usage-observation.js";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { eq, and, asc, desc, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { eq, and, asc, desc, gt, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { worlds, agentRuns, worldSnapshots, worldFolderBindings, userAssets, assetFolders, user } from "../db/schema.js";
 import { attachedPictureKeys, libraryAssetForAttachment } from "../lib/rig/picture.js";
-import { existingRigJob, liveCharactersFor, liveCharactersForUser, RIG_HOLD_MUSHIES, RIG_MINUTES, RIG_TYPICAL_MUSHIES, RigSubmissionError, submitRigJob, watchRigJob } from "../lib/rig/jobs.js";
+import { existingRigJob, liveCharactersFor, liveCharactersForUser, planRigEdit, rigFirstFreeFor, RigSubmissionError, submitRigEdit, submitRigJob, watchRigJob, type RigParams } from "../lib/rig/jobs.js";
+import { parseRigMake, rigApprovedChoice, rigApprovedEdit, rigQuote, rigRefusalAdvice } from "../lib/rig/make-input.js";
+import { EDIT_LIVE_CHARACTER_NAME, LIVE_CHARACTER_PARTS_NAME } from "../lib/rig/edit-tools.js";
+import { rigEditOpsSchema } from "../lib/rig/edit.js";
+import { rigFocus, rigPartMapFor, rigPartMapView } from "../lib/rig/edit-service.js";
+import { rigRootIdOf } from "../lib/rig/characters.js";
 import { canEdit, getWorldAccess } from "../lib/world-collaborators.js";
 import { recordUsageLog } from "../lib/usage-log.js";
 import { isShutdownAbort, registerStream } from "../lib/stream-registry.js";
@@ -20,7 +26,8 @@ import { calculateCost, deductCredits, deductCreditsUpToBalance, ensureWallet, S
 import { resolveEffectivePlanWithEventEntitlements } from "../lib/event-plan-entitlements.js";
 import { guardGeneration } from "../lib/credit-guard.js";
 import { getModelPrice, getOpenRouterListPrice } from "../lib/model-price-cache.js";
-import { runPlaytest, summarizePlaytest } from "../lib/studio-tools/playtest-runner.js";
+import { resolvePlaytestModel, runPlaytest, summarizePlaytest } from "../lib/studio-tools/playtest-runner.js";
+import { PLAY_STALL_STOP_NOTICE, clearPlayStall, createPlayStallState, playBlocked, playStallShouldStop, recordPlay } from "../lib/studio-tools/play-stall.js";
 import { estimateAgentJob, estimateStudioPromptTokens, estimateStudioSystemTokens, estimateStudioTurnFloorCredits, planStudioCreditBudget } from "../lib/studio-credit-budget.js";
 import { studioCreditRecoveryEnabled, getAvailableCredits, reserveStudioCredits, renewStudioCreditReservation, releaseStudioCreditReservation } from "../lib/credit-reservations.js";
 import { settleStudioCreditReservation } from "../lib/credit-service.js";
@@ -39,21 +46,33 @@ import { buildToolResultMessages } from "../lib/studio-tools/tool-results.js";
 import { STUDIO_TOOLS, READ_TOOL_NAMES, WRITE_TOOL_NAMES, CONTROL_TOOL_NAMES, WEB_TOOL_NAMES, withCustomImageTool } from "../lib/studio-tools/tools.js";
 import { describeWebAccess, runWebSearch, webSearchCredits, webSearchEnabled, webSearchResult, webToolsEnabled, WebSearchError, WEB_SEARCH_QUOTE_CREDITS } from "../lib/studio-web-search.js";
 import { readWebPage, webPageAllowed } from "../lib/studio-web-fetch.js";
+import { describeTutorialSamples } from "../lib/tutorial-samples.js";
 import { PLAN_TOOL_NAME, describePlan, latestPlan, normalizePlan, type PlanStep } from "../lib/studio-tools/plan.js";
 import { MAX_STEER_CHARS, clearSteers, queueSteer, takeSteers, type Steer } from "../lib/studio-steer.js";
 import { STUDIO_MODEL_IDS, SMART_IMAGE_MODEL, YUMINA_MODELS, type ImageBatchProposal } from "@yumina/shared";
-import { isSmartGenerationEnabled, smartImageEstimates, submitSmartGeneration, SmartSubmissionError } from "../lib/generation/smart.js";
+import { isSmartGenerationEnabled, smartImageEstimates } from "../lib/generation/smart.js";
 import { GET_MEDIA_JOB_NAME, LIST_MEDIA_TOOLS_NAME, RUN_MEDIA_TOOL_NAME, listMediaToolsResult } from "../lib/studio-tools/media-tool-defs.js";
 import { TRANSLATE_CARD_TOOL_NAME } from "../lib/studio-tools/translate-card-def.js";
 import { runTranslateCardTool } from "../lib/card-translate-job.js";
-import { mediaJobResult, mediaToolMessages, normalizeMediaToolArgs, waitForMediaTool } from "../lib/studio-tools/media-tool-proposal.js";
+import { mediaJobResult } from "../lib/studio-tools/media-tool-proposal.js";
 import { runSetCover } from "../lib/outside-ai-cover.js";
 import { listVoicesForAssistant } from "../lib/tts/assistant-voices.js";
 import { publishWorldEvent } from "../lib/world-events.js";
-import { estimateMediaTool, MediaToolError, mediaToolAvailable, submitMediaTool } from "../lib/generation/media-tools.js";
-import { mediaTool } from "@yumina/shared";
-import { ALL_PLATFORM_STYLE_SLUGS, IMAGE_TOOL_NAME, customProposalPrice, customSubmissionFor, imageToolMessages, normalizeImageProposal, waitForGeneratedImage } from "../lib/studio-tools/image-proposal.js";
-import { CustomSubmissionError, customSubmissionSchema, isCustomGenerationEnabled, readyPlatformStyles, submitCustomGeneration } from "../lib/generation/custom.js";
+import { estimateMediaTool, MediaToolError, mediaToolAvailable } from "../lib/generation/media-tools.js";
+import { MEDIA_TOOL_IDS } from "@yumina/shared";
+import { IMAGE_TOOL_NAME } from "../lib/studio-tools/image-proposal.js";
+import { PAID_PROPOSAL_TOOLS, declinedMessages, followPaidJob, paidProposalKind, paidToolMessages, parkedPlacement, proposalRequestId, startFailedMessages } from "../lib/studio-tools/paid-proposals.js";
+import { DESIGN_VOICE_TOOL_NAME, STUDIO_VOICE_TOOL_NAMES } from "../lib/studio-tools/voice-tool-defs.js";
+import { runStudioVoiceTool } from "../lib/studio-tools/voice-tools.js";
+import { liveCharacterVoiceNote, withOwnedLiveVoices } from "../lib/studio-tools/live-character-voice.js";
+import { withInlineAssetsSaved } from "../lib/inline-asset-upload.js";
+import { ownedRigVoice } from "../lib/rig/characters.js";
+import { assistantTextBeforeLastUserMessage, intentCheckEnabled, loadProposalHistory, proposalRefusal, recordProposalDeclined, recordProposalShown } from "../lib/studio-tools/proposal-guard.js";
+import { LIST_GENERATIONS_NAME, VIDEO_TOOL_NAME, describeMissingMedia, offeredMediaTools } from "../lib/studio-tools/media-proposal-defs.js";
+import { assistantVideoModels } from "../lib/generation/video-proposal.js";
+import { runStudioOp } from "../lib/mcp/studio-ops.js";
+import { mediaGenerationRateLimit } from "../middleware/rate-limit.js";
+import { isCustomGenerationEnabled, readyPlatformStyles } from "../lib/generation/custom.js";
 import { IMAGE_BATCH_TOOL_NAME, normalizeImageBatchProposal, editImageBatchProposal, estimateImageBatch, readPersistedImageBatchProposal } from "../lib/studio-tools/image-batch-proposal.js";
 import { createImageBatch, getImageBatch, listImageBatchesForRun, retryImageBatch, resumeImageBatch, isImageBatchEnabled, ImageBatchError } from "../lib/generation/image-batches.js";
 import { getImageBatchBindingState } from "../lib/generation/image-batch-bindings.js";
@@ -76,8 +95,8 @@ import {
   readRepeatNudge,
   readWanderNudge,
 } from "../lib/studio-tools/read-progress.js";
-import { assetViewTurn, screenshotParts, harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, withToolNote } from "../lib/studio-tools/harness-notes.js";
-import { MAX_VIEWS_PER_RUN, expandAssetRefs, lookLabel, lookParts, modelSeesImages, viewAssets, type AssetLook } from "../lib/studio-tools/asset-vision.js";
+import { assetViewTurn, screenshotParts, harnessTurn, isGoAhead, isHarnessTurn, offersToAct, outputBudgetGuidance, replyAnnouncesAction, stepNoteLanguageNote, stepNoteLanguageSlip, withToolNote } from "../lib/studio-tools/harness-notes.js";
+import { MAX_VIEWS_PER_RUN, detachOldViews, expandAssetRefs, lookLabel, lookParts, modelSeesImages, viewAssets, type AssetLook } from "../lib/studio-tools/asset-vision.js";
 import { runScreenshot } from "../lib/outside-ai-screenshot.js";
 import { putObject } from "../lib/s3.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
@@ -432,6 +451,17 @@ export async function generatedImageFolder(userId: string, worldId: string): Pro
 
 // ── POST /api/studio/:worldId/agent/start — Begin server-side agent run ──
 
+/** The keys a client may set on a run's context. The same column holds what the server wrote there (a quote the
+ *  creator can Start, an image batch offer), which later runs read back as the server's own: anything else a request
+ *  sends is dropped, so a client can never plant one. */
+const CLIENT_CONTEXT_KEYS = ["activePanel", "selectedElementId", "selectedElementType", "focusIds", "playtestModel",
+  "jobApproved", "approvedRunId", "mode", "buildProposal", "web"] as const;
+export function clientAgentContext<T extends object>(context: T | undefined): Partial<T> {
+  if (!context || typeof context !== "object") return {};
+  const raw = context as Record<string, unknown>;
+  return Object.fromEntries(CLIENT_CONTEXT_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]])) as Partial<T>;
+}
+
 agentRoutes.post("/:worldId/agent/start", async (c) => {
   const currentUser = c.get("user");
   const worldId = c.req.param("worldId");
@@ -448,6 +478,8 @@ agentRoutes.post("/:worldId/agent/start", async (c) => {
       playtestModel?: string;
       /** The creator pressed Start on a proposed job. */
       jobApproved?: boolean;
+      /** The run whose proposal they pressed Start on. */
+      approvedRunId?: string;
       /** New requests discuss first unless the creator explicitly chooses Build. */
       mode?: "build" | "advise";
       buildProposal?: StudioBuildProposal;
@@ -465,7 +497,7 @@ agentRoutes.post("/:worldId/agent/start", async (c) => {
   if (body.context?.buildProposal !== undefined && !isStudioBuildProposal(body.context.buildProposal)) {
     return c.json({ error: "Invalid build proposal" }, 400);
   }
-  body.context = { ...body.context, mode: body.context?.mode === "build" || body.context?.jobApproved === true ? "build" : "advise" };
+  body.context = { ...clientAgentContext(body.context), mode: body.context?.mode === "build" || body.context?.jobApproved === true ? "build" : "advise" };
 
   // Verify the user may edit this world (creator or editor collaborator)
   const editable = await editableWorld(currentUser.id, worldId);
@@ -643,42 +675,39 @@ agentRoutes.post("/:worldId/agent/start", async (c) => {
   });
 });
 
-// Resume the stored step only after an explicit user action. The model and
-// generated arguments come from the owned run, never from the request body.
-agentRoutes.post("/:worldId/agent/resume-credits", async (c) => {
-  if (!studioCreditRecoveryEnabled()) return c.json({ error: "Credit recovery is not enabled" }, 404);
-  const currentUser = c.get("user");
-  const worldId = c.req.param("worldId");
-  const body = await c.req.json<{ runId?: string }>();
-  if (!body.runId) return c.json({ error: "runId is required" }, 400);
-  const scope = { worldId, userId: currentUser.id, runId: body.runId };
+/** Everything a resume needs, checked the same way for a Continue click and
+ *  for the server's own restart resume. The model and generated arguments come
+ *  from the owned run, never from a request body. */
+async function prepareCreditResume(owner: { id: string; isSuspended?: boolean | null }, worldId: string, runId: string): Promise<
+  | { ok: true; params: AgentLoopParams; runId: string }
+  | { ok: false; status: number; body: Record<string, unknown> }
+> {
+  const scope = { worldId, userId: owner.id, runId };
   const [run] = await db.select().from(agentRuns).where(and(
-    eq(agentRuns.id, scope.runId), eq(agentRuns.worldId, worldId), eq(agentRuns.userId, currentUser.id),
+    eq(agentRuns.id, scope.runId), eq(agentRuns.worldId, worldId), eq(agentRuns.userId, owner.id),
   ));
-  if (!run) return c.json({ error: "Run not found" }, 404);
+  if (!run) return { ok: false, status: 404, body: { error: "Run not found" } };
   const storedCheckpoint = readStudioCreditCheckpoint(run.creditCheckpoint);
   if (storedCheckpoint?.phase === "generated" && storedCheckpoint.generated.billingUnavailable) {
-    return c.json({ error: "Generation is saved, but its usage could not be confirmed", code: "BILLING_DETAILS_MISSING" }, 409);
+    return { ok: false, status: 409, body: { error: "Generation is saved, but its usage could not be confirmed", code: "BILLING_DETAILS_MISSING" } };
   }
-  const resolved = await resolveProviderForModel(currentUser.id, run.model, { allowNonPriced: STUDIO_MODEL_IDS.has(run.model) });
+  const resolved = await resolveProviderForModel(owner.id, run.model, { allowNonPriced: STUDIO_MODEL_IDS.has(run.model) });
   if (!resolved || resolved.isByok || !STUDIO_MODEL_IDS.has(run.model)) {
-    return c.json({ error: "The original official provider is unavailable", code: "PROVIDER_CHANGED" }, 409);
+    return { ok: false, status: 409, body: { error: "The original official provider is unavailable", code: "PROVIDER_CHANGED" } };
   }
-  const guard = await guardGeneration(currentUser.id, run.model, {
-    isByok: false, isSuspended: !!currentUser.isSuspended, skipConcurrency: true, skipModelValidation: true,
+  const guard = await guardGeneration(owner.id, run.model, {
+    isByok: false, isSuspended: !!owner.isSuspended, skipConcurrency: true, skipModelValidation: true,
   });
   // A generated step can already be paid (crash after settlement). Its replay
   // must reach idempotent settlement even when the remaining wallet is zero.
   if (!guard.ok && !(storedCheckpoint?.phase === "generated" && guard.body.code === "NO_CREDITS")) {
-    return c.json(guard.body, guard.status as 400);
+    return { ok: false, status: guard.status, body: guard.body as Record<string, unknown> };
   }
   const claimed = await claimStudioCreditResume(scope);
-  if (!claimed.ok && claimed.code === "ACTIVE_RUN") return c.json(await activeRunBody(claimed.activeUserId), 409);
-  if (!claimed.ok) return c.json({ error: claimed.code, code: claimed.code }, claimed.code === "NOT_FOUND" ? 404 : 409);
+  if (!claimed.ok && claimed.code === "ACTIVE_RUN") return { ok: false, status: 409, body: await activeRunBody(claimed.activeUserId) };
+  if (!claimed.ok) return { ok: false, status: claimed.code === "NOT_FOUND" ? 404 : 409, body: { error: claimed.code, code: claimed.code } };
   const claimedRun = claimed.run;
-  c.header("X-Accel-Buffering", "no");
-  c.header("X-Agent-Run-Id", claimedRun.id);
-  return streamAgentLoop(c, {
+  return { ok: true, runId: claimedRun.id, params: {
     ...scope, conversationId: claimedRun.conversationId ?? claimedRun.id,
     world: migrateWorldDefinition(claimed.workingSchema as unknown as WorldDefinition),
     messages: claimed.checkpoint.messages, model: claimedRun.model, provider: resolved.provider,
@@ -687,8 +716,115 @@ agentRoutes.post("/:worldId/agent/resume-credits", async (c) => {
     unlimited: guard.ok ? guard.ctx.planConfig.unlimited : false,
     creditResume: { checkpoint: claimed.checkpoint, claimId: claimed.claimId },
     committedTurns: claimedRun.committedTurns,
-  });
+  } };
+}
+
+// Resume the stored step after the creator presses Continue.
+agentRoutes.post("/:worldId/agent/resume-credits", async (c) => {
+  if (!studioCreditRecoveryEnabled()) return c.json({ error: "Credit recovery is not enabled" }, 404);
+  const currentUser = c.get("user");
+  const worldId = c.req.param("worldId");
+  const body = await c.req.json<{ runId?: string }>();
+  if (!body.runId) return c.json({ error: "runId is required" }, 400);
+  const prepared = await prepareCreditResume(currentUser, worldId, body.runId);
+  if (!prepared.ok) return c.json(prepared.body, prepared.status as 400);
+  c.header("X-Accel-Buffering", "no");
+  c.header("X-Agent-Run-Id", prepared.runId);
+  return streamAgentLoop(c, prepared.params);
 });
+
+/** A workbench call at or under this price runs without a card once the creator
+ *  has run the same tool in this task: 14 sound effects at 3-8 mushies each
+ *  were 14 clicks for a creator who had already said spending was fine. */
+export const SMALL_MEDIA_MUSHIES = 50;
+
+/** How many times one task is resumed by the server before it waits for a click. */
+const AUTO_RESUME_LIMIT = 6;
+/** A restart pause older than this is left for the creator (a job runs two hours at most). */
+const AUTO_RESUME_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+/** Whether the creator has run this workbench tool at a small price in this task. */
+async function mediaGroupApproved(runId: string, userId: string, tool: string): Promise<boolean> {
+  const [row] = await db.select({ context: agentRuns.context, restricted: sql<boolean>`coalesce(${user.isBanned}, false) or coalesce(${user.isSuspended}, false)` })
+    .from(agentRuns).innerJoin(user, eq(user.id, agentRuns.userId))
+    .where(and(eq(agentRuns.id, runId), eq(agentRuns.userId, userId))).limit(1);
+  if (!row || row.restricted) return false;
+  const approved = (row.context as Record<string, unknown> | null)?.mediaGroupApproved;
+  return !!approved && typeof approved === "object" && (approved as Record<string, unknown>)[tool] === true;
+}
+
+/** A task the creator started with 开始: a job, or a build sheet they confirmed. */
+function creatorStartedTask(context: unknown): boolean {
+  if (!context || typeof context !== "object") return false;
+  const ctx = context as Record<string, unknown>;
+  return ctx.jobApproved === true || (ctx.mode === "build" && isStudioBuildProposal(ctx.buildProposal));
+}
+
+/**
+ * A deploy stops every running task (SIGTERM pauses it with SERVER_RESTART).
+ * A task the creator started with 开始 has already been agreed to, so the
+ * server picks it up again by itself; a chat turn still waits for Continue.
+ * On 2026-11-22/23 one creator's long build was stopped by deploys five times
+ * in one night and sat idle until they came back to click.
+ * Runs headless: the creator's open chat sees the run moving on its next
+ * status check and re-attaches, as after a dropped connection.
+ */
+export async function resumeRestartedJobs(): Promise<number> {
+  if (!studioCreditRecoveryEnabled()) return 0;
+  const since = new Date(Date.now() - AUTO_RESUME_WINDOW_MS);
+  const candidates = await db.select({ id: agentRuns.id, worldId: agentRuns.worldId, userId: agentRuns.userId, context: agentRuns.context })
+    .from(agentRuns)
+    .where(and(
+      eq(agentRuns.status, "awaiting_credits"),
+      sql`${agentRuns.creditCheckpoint}->>'reason' = 'SERVER_RESTART'`,
+      gt(agentRuns.updatedAt, since),
+      sql`coalesce((${agentRuns.context}->>'autoResumes')::int, 0) < ${AUTO_RESUME_LIMIT}`,
+    ))
+    .limit(50);
+  let resumed = 0;
+  for (const run of candidates) {
+    if (!creatorStartedTask(run.context)) continue;
+    const [owner] = await db.select({ id: user.id, isSuspended: user.isSuspended }).from(user).where(eq(user.id, run.userId)).limit(1);
+    if (!owner) continue;
+    const prepared = await prepareCreditResume(owner, run.worldId, run.id).catch((error) => {
+      console.warn(`[Agent] Auto-resume ${run.id} could not start:`, error instanceof Error ? error.message : error);
+      return null;
+    });
+    // Every try counts, so a task that dies on every start stops coming back;
+    // but not losing the race to another replica, which sweeps the same rows.
+    const lostRace = prepared && !prepared.ok && (prepared.body.code === "NOT_PAUSED" || prepared.body.code === "ACTIVE_RUN");
+    if (!lostRace) {
+      await db.update(agentRuns)
+        .set({ context: sql`jsonb_set(coalesce(${agentRuns.context}, '{}'::jsonb), '{autoResumes}', to_jsonb(coalesce((${agentRuns.context}->>'autoResumes')::int, 0) + 1))` })
+        .where(eq(agentRuns.id, run.id));
+    }
+    if (!prepared?.ok) continue;
+    resumed++;
+    console.log(`[Agent] Auto-resuming run ${run.id} after a server restart`);
+    const headless = new Hono();
+    headless.post("/", (c) => streamAgentLoop(c, prepared.params));
+    // Read the stream to its end; nobody is on the other side of it.
+    void Promise.resolve(headless.request("/", { method: "POST" })).then((res) => res.text()).catch((error) => {
+      console.warn(`[Agent] Auto-resumed run ${run.id} ended with an error:`, error instanceof Error ? error.message : error);
+    });
+  }
+  return resumed;
+}
+
+let autoResumeTimer: ReturnType<typeof setInterval> | null = null;
+/** Once shortly after boot, then every minute: a replica that started before
+ *  the old one finished draining still finds the tasks it paused. */
+export function startStudioAutoResume(): void {
+  if (autoResumeTimer) return;
+  const tick = () => { void resumeRestartedJobs().catch((error) => console.warn("[Agent] Auto-resume sweep failed:", error)); };
+  setTimeout(tick, 20_000).unref?.();
+  autoResumeTimer = setInterval(tick, 60_000);
+  autoResumeTimer.unref?.();
+}
+export function stopStudioAutoResume(): void {
+  if (autoResumeTimer) clearInterval(autoResumeTimer);
+  autoResumeTimer = null;
+}
 
 /**
  * The 409 for "an assistant run is already working": whose it is, so the
@@ -813,7 +949,10 @@ agentRoutes.post("/:worldId/agent/approve", async (c) => {
     }
 
     // Execute write tools — per-tool error handling (one bad tool doesn't block others)
-    const parsedApproval = toolCallsToSchemaChanges(pendingToolCalls, world);
+    // a live character put on an entry brings her voice (lib/studio-tools/live-character-voice.ts)
+    // inline files in the approved writes go into the approver's library first (lib/inline-asset-upload.ts)
+    const filedApproval = await withInlineAssetsSaved(pendingToolCalls, { userId: currentUser.id, worldId, cardName: world.name });
+    const parsedApproval = toolCallsToSchemaChanges(await withOwnedLiveVoices(currentUser.id, filedApproval), world);
     writeResults = [];
     for (const parsed of parsedApproval) {
       const tc = pendingToolCalls.find((t) => t.id === parsed.toolCallId);
@@ -966,37 +1105,45 @@ agentRoutes.post("/:worldId/agent/approve", async (c) => {
   });
 });
 
-// ── POST /api/studio/:worldId/agent/generate-image — the creator answers a generate_image card ──
+// ── POST /api/studio/:worldId/agent/media-proposal — the creator answers a paid proposal card ──
 //
-// Mirrors /agent/approve: claim the paused run, turn the creator's click into the
-// tool result the model is waiting for, re-enter the loop. On confirm the job is
-// created here on the creator's behalf (their wallet, the card's bound folder)
-// and the loop's prelude follows it until the picture lands.
+// One handler for every paid kind (a picture, a clip, a workbench tool run; see
+// lib/studio-tools/paid-proposals.ts). Mirrors /agent/approve: claim the paused
+// run, turn the creator's click into the tool result the model is waiting for,
+// re-enter the loop. On yes the job is created here on the creator's behalf
+// (their wallet, the card's bound folder) through that template's own Atelier
+// submitter, and the loop's prelude follows it until it lands. On no, nothing is
+// created and the proposal is remembered as declined for this conversation.
+//
+// /agent/generate-image and /agent/run-media-tool are the same handler, each
+// held to its own kind (clients from before the one route still call them).
+// Body: { runId, approved } plus the card's edits: `prompt` (a picture, a clip),
+// `aspectRatio`/`batchSize` (a picture), `inputs` (a tool).
 
-agentRoutes.post("/:worldId/agent/generate-image", async (c) => {
+export interface PaidProposalAnswerOptions {
+  /** Answer only this tool's card (the two older routes). */
+  only?: string;
+  /** The assistant's model provider for the resumed run. Tests pass a scripted one. */
+  resolveProvider?: (userId: string, model: string) => Promise<{ provider: LLMProvider; isByok: boolean; apiKeyTier: ApiKeyTier } | null>;
+  followOptions?: { timeoutMs?: number; pollMs?: number };
+}
+
+export async function answerPaidProposal(c: Context<AppEnv>, options: PaidProposalAnswerOptions = {}) {
   const currentUser = c.get("user");
-  const worldId = c.req.param("worldId");
-  const body = await c.req.json<{
-    runId: string;
-    approved: boolean;
-    prompt?: string;
-    aspectRatio?: string;
-    batchSize?: number;
-  }>();
+  const worldId = c.req.param("worldId")!;
+  const body = await c.req.json<{ runId: string; approved: boolean } & Record<string, unknown>>().catch(() => null);
+  if (!body || typeof body.runId !== "string" || typeof body.approved !== "boolean") {
+    return c.json({ error: "Invalid confirmation", code: "INVALID_PROPOSAL" }, 400);
+  }
 
   const transitionApproval = (executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => executor
     .update(agentRuns)
     .set({ status: "running", updatedAt: new Date() })
-    .where(
-      and(
-        eq(agentRuns.id, body.runId),
-        eq(agentRuns.userId, currentUser.id),
-        eq(agentRuns.worldId, worldId),
-        eq(agentRuns.status, "awaiting_approval"),
-      )
-    )
+    .where(and(eq(agentRuns.id, body.runId), eq(agentRuns.userId, currentUser.id), eq(agentRuns.worldId, worldId),
+      eq(agentRuns.status, "awaiting_approval")))
     .returning();
   const approval = studioCreditRecoveryEnabled() ? await db.transaction(async tx => {
+    // The creator or an editor collaborator.
     const lockable = await editableWorld(currentUser.id, worldId, tx);
     if (!lockable) return { run: undefined, blocked: false };
     const [ownedWorld] = await tx.select({ id: worlds.id }).from(worlds).where(lockable).for("update");
@@ -1013,228 +1160,45 @@ agentRoutes.post("/:worldId/agent/generate-image", async (c) => {
   if (approval.blocked) return c.json(await activeRunBody(("activeUserId" in approval ? approval.activeUserId : undefined) ?? currentUser.id), 409);
   const run = approval.run;
   if (!run) return c.json({ error: "Agent run not found or not awaiting confirmation" }, 404);
-
-  const pending = (run.pendingToolCalls ?? []) as unknown as ToolCall[];
-  const call = pending[0];
-  if (pending.length !== 1 || !call || call.function.name !== IMAGE_TOOL_NAME) {
-    // Give the run back so the ordinary approve route can still handle it.
-    await db.update(agentRuns).set({ status: "awaiting_approval", updatedAt: new Date() }).where(eq(agentRuns.id, body.runId));
-    return c.json({ error: "This run is not waiting for an image confirmation", code: "NOT_IMAGE_PROPOSAL" }, 409);
-  }
-  // The parked arguments were normalized when the run paused, so their mode
-  // (smart or custom) is the one the card showed. Re-read them with every
-  // base model allowed: a mode must never flip between the card and the charge.
-  // A base model that stopped being ready is refused by the submission itself.
-  const storedOptions = { customStyles: ALL_PLATFORM_STYLE_SLUGS };
-  const original = normalizeImageProposal(parseToolArgs(call.function.arguments), storedOptions);
-  const proposal = normalizeImageProposal({
-    ...original,
-    prompt: body.prompt ?? original?.prompt,
-    aspectRatio: body.aspectRatio ?? original?.aspectRatio,
-    batchSize: body.batchSize ?? original?.batchSize,
-  }, storedOptions);
-  if (!proposal) {
-    await db.update(agentRuns).set({ status: "awaiting_approval", updatedAt: new Date() }).where(eq(agentRuns.id, body.runId));
-    return c.json({ error: "A prompt is required", code: "INVALID_PROPOSAL" }, 400);
-  }
-
-  const worldRows = await db
-    .select({ schema: worlds.schema, status: worlds.status })
-    .from(worlds)
-    .where(eq(worlds.id, worldId));
-  if (worldRows.length === 0) return c.json({ error: "World not found" }, 404);
-  const workingSchema = await resolveWorkingSchema(
-    worldId,
-    worldRows[0]!.status,
-    worldRows[0]!.schema as unknown as Record<string, unknown>,
-    currentUser.id,
-  );
-  const world = migrateWorldDefinition(workingSchema as unknown as WorldDefinition);
-
-  const wallet = await ensureWallet(currentUser.id);
-  const effectivePlan = await resolveEffectivePlanWithEventEntitlements(currentUser.id, wallet.plan);
-  const isUnlimited = PLANS[effectivePlan]?.unlimited ?? false;
-
-  const resolved = await resolveProviderForModel(currentUser.id, run.model, { allowNonPriced: STUDIO_MODEL_IDS.has(run.model) });
-  if (!resolved) {
-    await db.update(agentRuns).set({ status: "awaiting_approval", updatedAt: new Date() }).where(eq(agentRuns.id, body.runId));
-    return c.json({ error: "No API key configured for this provider. Add one in Settings." }, 400);
-  }
-
-  const messages = run.messages as unknown as ChatMessage[];
-  const nextIteration = run.iteration + 1;
-  const assistantTurn: ChatMessage = { role: "assistant" as const, content: run.textContent ?? "", tool_calls: [call] };
-
-  const resumeWith = async (extraMessages: ChatMessage[], opts: { prelude?: AgentLoopParams["prelude"]; oneMoreTurn?: boolean }) => {
-    const updatedMessages: ChatMessage[] = [...messages, assistantTurn, ...extraMessages];
-    await db
-      .update(agentRuns)
-      .set({
-        status: "running",
-        messages: updatedMessages as unknown as Array<Record<string, unknown>>,
-        pendingToolCalls: null,
-        readToolResults: null,
-        textContent: null,
-        iteration: nextIteration,
-        updatedAt: new Date(),
-      })
-      .where(eq(agentRuns.id, body.runId));
-    c.header("X-Accel-Buffering", "no");
-    c.header("X-Agent-Run-Id", body.runId);
-    return streamAgentLoop(c, {
-      runId: body.runId,
-      conversationId: run.conversationId ?? run.id,
-      worldId,
-      userId: currentUser.id,
-      world,
-      messages: updatedMessages,
-      model: run.model,
-      provider: resolved.provider,
-      isByok: resolved.isByok,
-      apiKeyTier: resolved.apiKeyTier,
-      context: run.context as { activePanel?: string; selectedElementId?: string; selectedElementType?: string; focusIds?: string[]; jobApproved?: boolean },
-      iteration: nextIteration,
-      maxIterations: opts.oneMoreTurn ? nextIteration + 1 : run.maxIterations,
-      tools: STUDIO_TOOLS,
-      unlimited: isUnlimited,
-      prelude: opts.prelude,
-    });
-  };
-
-  if (!body.approved) {
-    return resumeWith(imageToolMessages(call, { status: "error", result: null,
-      error: "The creator declined generating this image. Do not propose it again unless they ask; continue without it." }), { oneMoreTurn: true });
-  }
-
-  // The card's first bound folder is where its pictures live, when it is the
-  // requester's own; otherwise (a collaborator) their library root.
-  const folderId = await generatedImageFolder(currentUser.id, worldId);
-
-  let jobId: string;
-  if (proposal.mode === "custom") {
-    // 自定义生图: the exact submission the creator's own generation page makes
-    // for this base model, through the same validation, pricing and charge.
-    try {
-      if (currentUser.isBanned || currentUser.isSuspended) {
-        throw new CustomSubmissionError(400, { error: "Account restricted", code: "ACCOUNT_RESTRICTED" });
-      }
-      const input = customSubmissionSchema.parse(customSubmissionFor(proposal, { requestId: crypto.randomUUID(), folderId }));
-      jobId = (await submitCustomGeneration(currentUser.id, input)).job.id;
-    } catch (error) {
-      const code = error instanceof CustomSubmissionError ? error.code : "SUBMIT_FAILED";
-      console.error("[Agent] generate_image custom submission failed:", error);
-      return resumeWith(imageToolMessages(call, { status: "error", result: null,
-        error: `Image generation could not start (${code}). ${code === "SUBMIT_FAILED" || code === "MODEL_NOT_READY" ? "Any charge was refunded." : "Nothing was charged."} Tell the creator${code === "NO_CREDITS" ? " they need more mushies" : ""} and continue without the image.` }), {
-        oneMoreTurn: true,
-        prelude: async ({ send }) => { await send("image_result", JSON.stringify({ runId: body.runId, toolCallId: call.id, jobId: null, status: "failed", errorCode: code })); return []; },
-      });
-    }
-    return resumeWith([], {
-      prelude: ({ send, progress }) => waitForGeneratedImage({ call, jobId, runId: body.runId, folderId, send, progress }),
-    });
-  }
-  try {
-    // The dispatcher's claim tick shares the admission lock; a momentary BUSY
-    // is not worth handing the creator a failure, so give it a few tries.
-    const requestId = crypto.randomUUID();
-    let submitted: Awaited<ReturnType<typeof submitSmartGeneration>> | undefined;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        submitted = await submitSmartGeneration(currentUser.id, {
-          prompt: proposal.prompt,
-          requestId,
-          cloud: { billing: "actual-v1", model: proposal.model as never, aspectRatio: proposal.aspectRatio as never,
-            ...(proposal.resolution ? { resolution: proposal.resolution as never } : {}), batchSize: proposal.batchSize },
-          ...(folderId ? { folderId } : {}),
-        });
-        break;
-      } catch (error) {
-        if (error instanceof SmartSubmissionError && error.code === "GENERATION_BUSY" && attempt < 4) {
-          await new Promise((r) => setTimeout(r, 1000 + attempt * 500));
-          continue;
-        }
-        throw error;
-      }
-    }
-    jobId = submitted.job.id;
-  } catch (error) {
-    const code = error instanceof SmartSubmissionError ? error.code : "SUBMIT_FAILED";
-    console.error("[Agent] generate_image submission failed:", error);
-    return resumeWith(imageToolMessages(call, { status: "error", result: null,
-      error: `Image generation could not start (${code}). Nothing was charged. Tell the creator${code === "NO_CREDITS" || code === "INSUFFICIENT_CREDITS" ? " they need more mushies" : ""} and continue without the image.` }), {
-      oneMoreTurn: true,
-      // The card is already in its "drawing" state; tell it the job never started.
-      prelude: async ({ send }) => { await send("image_result", JSON.stringify({ runId: body.runId, toolCallId: call.id, jobId: null, status: "failed", errorCode: code })); return []; },
-    });
-  }
-
-  return resumeWith([], {
-    prelude: ({ send, progress }) => waitForGeneratedImage({ call, jobId, runId: body.runId, folderId, send, progress }),
-  });
-});
-
-// ── POST /api/studio/:worldId/agent/run-media-tool — the creator answers a run_media_tool card ──
-//
-// The same shape as /agent/generate-image: claim the paused run, turn the click
-// into the tool result, re-enter the loop. On Run the job is created here on the
-// creator's behalf (their wallet, the card's bound folder) through the
-// workbench's own submission, and the loop's prelude follows it until it lands.
-// Body: { runId, approved, inputs? } — `inputs` are the card's edited options,
-// merged over the parked ones and checked again.
-
-agentRoutes.post("/:worldId/agent/run-media-tool", async (c) => {
-  const currentUser = c.get("user");
-  const worldId = c.req.param("worldId");
-  const body = await c.req.json<{ runId: string; approved: boolean; inputs?: Record<string, unknown> }>().catch(() => null);
-  if (!body || typeof body.runId !== "string" || typeof body.approved !== "boolean") {
-    return c.json({ error: "Invalid confirmation", code: "INVALID_PROPOSAL" }, 400);
-  }
-
-  const transitionApproval = (executor: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => executor
-    .update(agentRuns)
-    .set({ status: "running", updatedAt: new Date() })
-    .where(and(eq(agentRuns.id, body.runId), eq(agentRuns.userId, currentUser.id), eq(agentRuns.worldId, worldId),
-      eq(agentRuns.status, "awaiting_approval")))
-    .returning();
-  const approval = studioCreditRecoveryEnabled() ? await db.transaction(async tx => {
-    // The creator or an editor collaborator, as for generate-image above.
-    const lockable = await editableWorld(currentUser.id, worldId, tx);
-    if (!lockable) return { run: undefined, blocked: false };
-    const [ownedWorld] = await tx.select({ id: worlds.id }).from(worlds).where(lockable).for("update");
-    if (!ownedWorld) return { run: undefined, blocked: false };
-    // Per person, like starting a run: a collaborator's assistant doesn't block yours.
-    const [active] = await tx.select({ id: agentRuns.id, userId: agentRuns.userId }).from(agentRuns)
-      .where(and(eq(agentRuns.worldId, worldId), eq(agentRuns.userId, currentUser.id), ne(agentRuns.id, body.runId), eq(agentRuns.status, "running"))).limit(1);
-    if (active) return { run: undefined, blocked: true, activeUserId: active.userId };
-    const [run] = await transitionApproval(tx);
-    return { run, blocked: false };
-  }) : { run: (await transitionApproval(db))[0], blocked: false };
-  if (approval.blocked) return c.json(await activeRunBody(("activeUserId" in approval ? approval.activeUserId : undefined) ?? currentUser.id), 409);
-  const run = approval.run;
-  if (!run) return c.json({ error: "Agent run not found or not awaiting confirmation" }, 404);
+  // The claim above is what makes one card one job: a second answer finds the run no longer waiting.
   const giveBack = () => db.update(agentRuns).set({ status: "awaiting_approval", updatedAt: new Date() }).where(eq(agentRuns.id, body.runId));
 
   const pending = (run.pendingToolCalls ?? []) as unknown as ToolCall[];
   const call = pending[0];
-  if (pending.length !== 1 || !call || call.function.name !== RUN_MEDIA_TOOL_NAME) {
+  const kind = pending.length === 1 && call ? paidProposalKind(call.function.name) : undefined;
+  if (!call || !kind || (options.only && kind.tool !== options.only)) {
+    // Give the run back so the route that owns it can still handle it.
     await giveBack();
-    return c.json({ error: "This run is not waiting for a media tool confirmation", code: "NOT_MEDIA_TOOL_PROPOSAL" }, 409);
+    const code = paidProposalKind(options.only)?.wrongKindCode ?? "NOT_MEDIA_PROPOSAL";
+    return c.json({ error: "This run is not waiting for this confirmation", code }, 409);
   }
-  const parked = parseToolArgs(call.function.arguments) as { tool?: string; inputs?: Record<string, unknown> };
-  const checked = normalizeMediaToolArgs({ tool: parked.tool, inputs: { ...parked.inputs, ...(body.inputs ?? {}) } });
-  if ("error" in checked) {
+  const parked = parseToolArgs(call.function.arguments) as Record<string, unknown>;
+  const mediaKind = kind.kindOf(parked);
+  const revised = await kind.revise(parked, body, { userId: currentUser.id });
+  if (!revised.ok) {
     await giveBack();
-    return c.json({ error: checked.error, code: "INVALID_INPUT" }, 400);
+    return c.json({ error: revised.error, code: revised.code }, 400);
+  }
+  // The Atelier's own hourly limit on paid submissions (its routes carry it as middleware); a no is never limited.
+  if (body.approved) {
+    const limited = await mediaGenerationRateLimit(currentUser);
+    if (limited) {
+      await giveBack();
+      c.header("Retry-After", String(limited.retryAfter));
+      return c.json({ error: limited.error, code: limited.code }, 429);
+    }
   }
 
   const worldRows = await db.select({ schema: worlds.schema, status: worlds.status }).from(worlds).where(eq(worlds.id, worldId));
-  if (worldRows.length === 0) return c.json({ error: "World not found" }, 404);
+  if (worldRows.length === 0) { await giveBack(); return c.json({ error: "World not found" }, 404); }
   const workingSchema = await resolveWorkingSchema(worldId, worldRows[0]!.status, worldRows[0]!.schema as unknown as Record<string, unknown>, currentUser.id);
   const world = migrateWorldDefinition(workingSchema as unknown as WorldDefinition);
   const wallet = await ensureWallet(currentUser.id);
   const effectivePlan = await resolveEffectivePlanWithEventEntitlements(currentUser.id, wallet.plan);
   const isUnlimited = PLANS[effectivePlan]?.unlimited ?? false;
-  const resolved = await resolveProviderForModel(currentUser.id, run.model, { allowNonPriced: STUDIO_MODEL_IDS.has(run.model) });
+  const resolved = options.resolveProvider
+    ? await options.resolveProvider(currentUser.id, run.model)
+    : await resolveProviderForModel(currentUser.id, run.model, { allowNonPriced: STUDIO_MODEL_IDS.has(run.model) });
   if (!resolved) {
     await giveBack();
     return c.json({ error: "No API key configured for this provider. Add one in Settings." }, 400);
@@ -1257,37 +1221,64 @@ agentRoutes.post("/:worldId/agent/run-media-tool", async (c) => {
       context: run.context as { activePanel?: string; selectedElementId?: string; selectedElementType?: string; focusIds?: string[]; jobApproved?: boolean },
       iteration: nextIteration, maxIterations: opts.oneMoreTurn ? nextIteration + 1 : run.maxIterations,
       tools: STUDIO_TOOLS, unlimited: isUnlimited, prelude: opts.prelude,
+      ...(options.followOptions ? { mediaFollow: options.followOptions } : {}),
     });
   };
 
   if (!body.approved) {
-    return resumeWith(mediaToolMessages(call, { status: "error", result: null,
-      error: "The creator declined running this tool. Do not propose it again unless they ask; continue without it." }), { oneMoreTurn: true });
+    // Remembered for the conversation: the same proposal is refused before it reaches a card again.
+    if (typeof parked._sig === "string") await recordProposalDeclined(body.runId, parked._sig).catch((error) => console.error("[Agent] decline not recorded:", error));
+    return resumeWith(declinedMessages(kind, call), { oneMoreTurn: true });
   }
 
-  // The card's first bound folder of the requester's own, as for its pictures
-  // (generate-image above): the result files into the requester's library.
+  // The card's first bound folder is where its results live, when it is the
+  // requester's own; otherwise (a collaborator) their library root.
   const folderId = await generatedImageFolder(currentUser.id, worldId);
   let jobId: string;
   try {
     if (currentUser.isBanned || currentUser.isSuspended) throw new MediaToolError("ACCOUNT_RESTRICTED", 400);
-    // One run per card: a double click or a retried request finds the same job.
-    const requestId = `studio-${createHash("sha256").update(`${body.runId}:${call.id}`).digest("hex").slice(0, 40)}`;
-    jobId = (await submitMediaTool(currentUser.id, checked.tool, { inputs: checked.inputs, folderId, requestId })).job.id;
+    jobId = await kind.submit(currentUser.id, revised.value, { requestId: proposalRequestId(body.runId, call.id), folderId });
+    // Kept on the run, for every kind (a clip nearly always outlives the wait
+    // below, and a deploy can end it): the next run reads what it became from
+    // here (lib/studio-conversations.ts).
+    const ranTool = kind.tool === RUN_MEDIA_TOOL_NAME ? String((revised.value as { tool?: unknown }).tool ?? kind.tool) : kind.tool;
+    await db.update(agentRuns)
+      .set({ context: sql`jsonb_set(coalesce(${agentRuns.context}, '{}'::jsonb), '{mediaJobs}',
+        coalesce(${agentRuns.context}->'mediaJobs', '[]'::jsonb) || ${JSON.stringify([{ jobId, tool: ranTool }])}::jsonb)` })
+      .where(eq(agentRuns.id, body.runId));
+    if (kind.tool === RUN_MEDIA_TOOL_NAME) {
+      const ran = revised.value as { tool: string; inputs: Record<string, string | number | boolean> };
+      // A small one: the rest of this task's runs of the same tool go ahead without a card.
+      const quote = await estimateMediaTool(currentUser.id, ran.tool, ran.inputs).catch(() => null);
+      if (quote && quote.mushies <= SMALL_MEDIA_MUSHIES) {
+        await db.update(agentRuns)
+          .set({ context: sql`jsonb_set(coalesce(${agentRuns.context}, '{}'::jsonb), '{mediaGroupApproved}',
+            coalesce(${agentRuns.context}->'mediaGroupApproved', '{}'::jsonb) || ${JSON.stringify({ [ran.tool]: true })}::jsonb)` })
+          .where(eq(agentRuns.id, body.runId));
+      }
+    }
   } catch (error) {
-    if (!(error instanceof MediaToolError)) console.error("[Agent] run_media_tool submission failed:", error);
-    const code = error instanceof MediaToolError ? error.code : "SUBMIT_FAILED";
-    const refunded = ["CONTENT_FILTERED", "PROVIDER_REJECTED", "SUBMIT_FAILED", "PROVIDER_CREDITS", "PROVIDER_BUSY", "PROVIDER_TIMEOUT"].includes(code);
-    return resumeWith(mediaToolMessages(call, { status: "error", result: null,
-      error: `The tool could not start (${code}). ${refunded ? "The charge was refunded." : "Nothing was charged."} Tell the creator${code === "NO_CREDITS" ? " they need more mushies" : ""} and continue without it.` }), {
+    const restricted = error instanceof MediaToolError && error.code === "ACCOUNT_RESTRICTED";
+    const failed = restricted ? { code: "ACCOUNT_RESTRICTED", refunded: false } : kind.failure(error);
+    if (!restricted) console.error(`[Agent] ${kind.tool} submission failed (${failed.code}):`, error);
+    return resumeWith(startFailedMessages(kind, call, failed), {
       oneMoreTurn: true,
-      prelude: async ({ send }) => { await send("media_tool_result", JSON.stringify({ runId: body.runId, toolCallId: call.id, jobId: null, status: "failed", errorCode: code })); return []; },
+      // The card is already in its "making" state; tell it the job never started.
+      prelude: async ({ send }) => {
+        await send(kind.events.result, JSON.stringify({ runId: body.runId, toolCallId: call.id, jobId: null, status: "failed", errorCode: failed.code, refunded: failed.refunded, kind: mediaKind }));
+        return [];
+      },
     });
   }
   return resumeWith([], {
-    prelude: ({ send, progress }) => waitForMediaTool({ call, jobId, runId: body.runId, folderId, send, progress }),
+    prelude: ({ send, progress }) => followPaidJob({ kind, call, jobId, runId: body.runId, folderId, placement: parkedPlacement(parked), send, progress,
+      ...(kind.tool === VIDEO_TOOL_NAME ? { timeoutMs: 45_000 } : {}), ...options.followOptions }),
   });
-});
+}
+
+agentRoutes.post("/:worldId/agent/media-proposal", (c) => answerPaidProposal(c));
+agentRoutes.post("/:worldId/agent/generate-image", (c) => answerPaidProposal(c, { only: IMAGE_TOOL_NAME }));
+agentRoutes.post("/:worldId/agent/run-media-tool", (c) => answerPaidProposal(c, { only: RUN_MEDIA_TOOL_NAME }));
 
 function batchRouteError(c: Context<AppEnv>, error: unknown) {
   if (error instanceof ImageBatchError) return c.json({ error: error.code, code: error.code }, error.status);
@@ -1725,6 +1716,7 @@ const MIN_RECENT_MESSAGES = 6; // Always keep at least 3 user-assistant pairs
 /** The creator's words a summary keeps verbatim (at most 20% of the budget). */
 const CREATOR_WORDS_KEPT_TOKENS = 20_000;
 /** Told to the model once, when a run's earlier steps are first summarized. */
+const LAST_STEP_NOTE = "This is the last step this request allows. Do not call any tool now: reply to the creator, in their language, with what is done and what is left, so they can tell you to continue.";
 const COMPACTION_NOTE = "Your earlier steps in this request were summarized to fit the context: the summary at the top keeps the creator's words, your checklist and which tools you called, not the results. What you read before is no longer here in full. To see exact content again, grep_world for it or read_entities a line range; do not re-read whole entities you already worked through, and do not redo writes the summary lists.";
 
 /** Real windows from the model catalog. The name rules below were written for
@@ -2086,6 +2078,8 @@ export interface AgentLoopParams {
     focusIds?: string[];
     playtestModel?: string;
     jobApproved?: boolean;
+    /** The run whose proposal the creator pressed Start on (what an approved edit runs). */
+    approvedRunId?: string;
     mode?: "build" | "advise";
     buildProposal?: StudioBuildProposal;
     /** The creator's 联网 switch; absent means on. */
@@ -2102,6 +2096,8 @@ export interface AgentLoopParams {
    *  messages to append (a resumed tool's result). It may take a while and
    *  narrates to the client through `send`; `progress` feeds the stall watchdog. */
   prelude?: (hooks: { send: (event: string, data: string) => Promise<void>; progress: () => void }) => Promise<ChatMessage[]>;
+  /** How long a media job that started inside the loop is followed (tests shorten it). */
+  mediaFollow?: { timeoutMs?: number; pollMs?: number };
 }
 
 /** A stale pause the resume path can rebase is presented as an interrupted,
@@ -2204,6 +2200,18 @@ function extractEntityMeta(
   }
 }
 
+/** The proposal the creator pressed Start on: the one the server saved on that run of theirs (this conversation, the
+ *  last 6 hours), still waiting on them, and saved by that run itself. Null for anything else. */
+async function approvedJobProposal(userId: string, conversationId: string, approvedRunId: unknown): Promise<Record<string, unknown> | null> {
+  if (typeof approvedRunId !== "string" || !/^[0-9a-f-]{36}$/i.test(approvedRunId)) return null;
+  const [run] = await db.select({ context: agentRuns.context }).from(agentRuns)
+    .where(and(eq(agentRuns.id, approvedRunId), eq(agentRuns.userId, userId), eq(agentRuns.conversationId, conversationId),
+      eq(agentRuns.status, "awaiting_user"), sql`${agentRuns.createdAt} > now() - interval '6 hours'`));
+  const proposal = (run?.context as { jobProposal?: unknown } | null | undefined)?.jobProposal;
+  return proposal && typeof proposal === "object" && (proposal as { runId?: unknown }).runId === approvedRunId
+    ? proposal as Record<string, unknown> : null;
+}
+
 export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: AgentLoopParams) {
   return streamSSE(c, async (stream) => {
     let {
@@ -2215,11 +2223,18 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
     // Live characters: only where they are open to this creator (LIVE_CHARACTERS); otherwise the tool and every
     // mention of it stay out of the prompt.
     const liveAllowed = await liveCharactersForUser(userId).catch(() => false);
-    if (!liveAllowed) tools = tools.filter(tool => tool.function.name !== "make_live_character");
+    if (!liveAllowed) tools = tools.filter(tool => !["make_live_character", EDIT_LIVE_CHARACTER_NAME, LIVE_CHARACTER_PARTS_NAME].includes(tool.function.name));
     // 自定义生图 is only advertised where it can run: provider configured and
     // at least one platform base model ready. Otherwise the schema stays smart-only.
     const customImageStyles = isCustomGenerationEnabled() ? await readyPlatformStyles() : [];
     tools = withCustomImageTool(tools, customImageStyles);
+    // Media is offered only where this server can make it: a kind whose template is off is not in
+    // the toolset, so the assistant never proposes what could only fail.
+    tools = offeredMediaTools(tools, {
+      image: isSmartGenerationEnabled() || customImageStyles.length > 0,
+      videoModels: assistantVideoModels(),
+      mediaTools: MEDIA_TOOL_IDS.filter((id) => mediaToolAvailable(id)),
+    });
     // The card's other language versions: named in the prompt, reached only
     // through a tool's `variant` argument (lib/studio-tools/language-variants.ts).
     const languageVariants: LanguageVariants = await listLanguageVariants(params.worldId, userId)
@@ -2230,7 +2245,8 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
     // when the creator switched 联网 off; searching also needs the platform key.
     if (!webToolsEnabled() || context?.web === false) tools = tools.filter(tool => !WEB_TOOL_NAMES.has(tool.function.name));
     else if (!webSearchEnabled()) tools = tools.filter(tool => tool.function.name !== "web_search");
-    const webBlock = tools.some(tool => WEB_TOOL_NAMES.has(tool.function.name)) ? describeWebAccess() : "";
+    // Appended to the world block with it: also which media this server cannot make right now.
+    const webBlock = (tools.some(tool => WEB_TOOL_NAMES.has(tool.function.name)) ? describeWebAccess() : "") + (context?.mode === "advise" ? "" : describeMissingMedia(tools));
     // Per request: enough to look up a whole cast, not enough to crawl a site.
     const webBudget = { searches: 0, pages: 0 };
     const MAX_WEB_SEARCHES = 12, MAX_WEB_PAGES = 24;
@@ -2465,6 +2481,15 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
     const runStartedAt = Date.now();
     let lastProgressAt = Date.now();
     const noteProgress = () => { lastProgressAt = Date.now(); };
+    // A screenshot that plays the game first may take minutes (the shot browser
+    // allows 4, or 10 for an open playthrough). The idle watchdog is about the
+    // model going quiet, not a tool at work: on 2026-11-23 a run was killed
+    // three times on the same "play through Monday" look and never got past it.
+    const whileShooting = async <T,>(work: () => Promise<T>): Promise<T> => {
+      noteProgress();
+      const tick = setInterval(noteProgress, 30_000);
+      try { return await work(); } finally { clearInterval(tick); noteProgress(); }
+    };
 
     let lastSendTime = Date.now();
     const safeSend = async (event: string, data: string) => {
@@ -2681,6 +2706,9 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
     // through a large file isn't mistaken for a loop. Cleared after any write — the
     // world changed, so re-reads from there are legitimate.
     const readProgress = createReadProgressState();
+    // Playtests and screenshot looks that got nowhere in a row (a refusal, a
+    // press the preview browser blocks): warned, then paused, then the run ends.
+    const playStall = createPlayStallState();
     // Write-retry detector: catches exact-duplicate write batches (e.g. model retrying a failing write
     // with identical args). Separate from readProgress because writes mutate state — repetition
     // semantics differ from reads.
@@ -2767,7 +2795,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           world, brief, sources, references,
           language, liveCharacter: liveAllowed,
         });
-        const variantsBlock = `${describeLanguageVariants(languageVariants)}${webBlock}`;
+        const variantsBlock = `${describeLanguageVariants(languageVariants)}${webBlock}${describeTutorialSamples(world.entries)}`;
         cachedSystemPrompt = variantsBlock ? { ...advised, world: `${advised.world ?? ""}${variantsBlock}` } : advised;
         return cachedSystemPrompt;
       }
@@ -2821,7 +2849,11 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
       // The card's source texts, by name only — the assistant looks inside
       // them with search_source / read_source.
       const sourcesBlock = describeSources(await listSources(userId, params.worldId).catch(() => []));
-      const extraWorld = `${sourcesBlock}${webBlock}${describeLanguageVariants(languageVariants)}${briefBlock(brief)}`;
+      // Named, not left to "the latest message": a button's fixed line and a run of English tool results
+      // turned a Chinese creator's step notes English (2026-11-26).
+      const speaks = creatorLanguage(messages.filter((m) => m.role === "user" && !isHarnessTurn(m)), languageVariants.language);
+      const speaksBlock = `\n<creator-language>The creator writes ${speaks}. Every line they see, the short notes between steps and the summary included, is in ${speaks}, whatever language the card, the brief, the skills or the tool results are in.</creator-language>\n`;
+      const extraWorld = `${sourcesBlock}${webBlock}${describeLanguageVariants(languageVariants)}${briefBlock(brief)}${describeTutorialSamples(world.entries)}${speaksBlock}`;
       cachedSystemPrompt = extraWorld ? { ...built, world: `${built.world ?? ""}${extraWorld}` } : built;
       builtPrompt = { parts: cachedSystemPrompt, worldKey: key };
       forceWorldRebuild = false;
@@ -2867,7 +2899,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
         }
 
         // Compress large tool results from earlier iterations to save context
-        const compressedMessages = compressOldToolResults(messages, stablePrompt ? COMPRESS_BATCH : 1);
+        const compressedMessages = detachOldViews(compressOldToolResults(messages, stablePrompt ? COMPRESS_BATCH : 1));
         // Sliding window: keep recent messages raw, summarize older ones (budget varies by model)
         let windowedMessages = buildWindowedMessages(compressedMessages, model);
         // Earlier steps summarized away: their results (what this request made)
@@ -2887,6 +2919,25 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           if (messages.at(-1)?.role === "tool" && windowedMessages.at(-1)?.role === "tool") {
             messages = withToolNote(messages, COMPACTION_NOTE);
             windowedMessages = withToolNote(windowedMessages, COMPACTION_NOTE);
+          }
+        }
+
+        // The run's last step. A run that hits the cap on a tool call used to
+        // end with nothing said: on 2026-11-23 a 50-step request stopped right
+        // after four interface edits, and the creator saw only the bill.
+        if (iteration === maxIterations - 1 && !replayGenerated
+          && messages.at(-1)?.role === "tool" && windowedMessages.at(-1)?.role === "tool") {
+          messages = withToolNote(messages, LAST_STEP_NOTE);
+          windowedMessages = withToolNote(windowedMessages, LAST_STEP_NOTE);
+        }
+
+        // The note the creator just saw between steps came out in English.
+        const lastStep = messages.at(-1)?.role === "tool" ? [...messages].reverse().find((m) => m.role === "assistant") : undefined;
+        if (lastStep && typeof lastStep.content === "string" && !replayGenerated && windowedMessages.at(-1)?.role === "tool") {
+          const language = creatorLanguage(messages.filter((m) => m.role === "user" && !isHarnessTurn(m)), languageVariants.language);
+          if (stepNoteLanguageSlip(lastStep.content, language)) {
+            messages = withToolNote(messages, stepNoteLanguageNote(language));
+            windowedMessages = withToolNote(windowedMessages, stepNoteLanguageNote(language));
           }
         }
 
@@ -3404,7 +3455,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
         // playtest and digest_source turn their companions away, but the
         // checklist is told to ride along with a round's tools: it still shows.
         const planAnswers = new Map<string, { status: "success" | "error"; result: unknown; error?: string }>();
-        if (controlCalls.some((tc) => tc.function.name === "playtest" || tc.function.name === "digest_source" || tc.function.name === "make_live_character")) {
+        if (controlCalls.some((tc) => tc.function.name === "playtest" || tc.function.name === "digest_source" || tc.function.name === "make_live_character" || tc.function.name === EDIT_LIVE_CHARACTER_NAME)) {
           for (const tc of toolCalls.filter((call) => call.function.name === PLAN_TOOL_NAME)) {
             const plan = normalizePlan(parseToolArgs(tc.function.arguments));
             if (plan) await showPlan(plan);
@@ -3459,10 +3510,20 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
             .map((move: string) => move.trim().slice(0, 2000))
             .slice(0, 10);
           const purpose = typeof playArgs.purpose === "string" ? playArgs.purpose.trim().slice(0, 120) : "";
+          // A model the assistant chose (the creator asked for one, or the play model refused), checked before any turn.
+          const chosen = resolvePlaytestModel(playArgs.model);
           let summary: string;
           let failed = false;
+          let stallNote: string | null = null;
+          const blockedPlay = moves.length > 0 && !chosen.error ? playBlocked(playStall) : null;
           if (moves.length === 0) {
             summary = "Give 1-10 moves: what a player would type.";
+            failed = true;
+          } else if (chosen.error) {
+            summary = chosen.error;
+            failed = true;
+          } else if (blockedPlay) {
+            summary = blockedPlay;
             failed = true;
           } else if (context?.jobApproved && playtestsRun >= MAX_JOB_PLAYTESTS) {
             // Each playtest bills the creator real turns; "play, fix, play
@@ -3477,7 +3538,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
               const result = await runPlaytest({
                 userId,
                 worldId: params.worldId,
-                model: context?.playtestModel,
+                model: chosen.model ?? context?.playtestModel,
                 moves,
                 // A game turn is progress: the idle watchdog must not take a
                 // run that is waiting on the card's own model for a stall.
@@ -3488,9 +3549,14 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
               summary = summarizePlaytest(result);
               await safeSend("playtest_progress", JSON.stringify({ runId, sessionId: result.sessionId, purpose,
                 turn: result.turns.length, total: moves.length, done: true }));
+              const refused = result.turns.find((turn) => turn.refusal);
+              const broke = result.turns.find((turn) => turn.error);
+              stallNote = recordPlay(playStall, refused ? { kind: "stuck", reason: `${refused.model ?? result.model ?? "the play model"} refused` }
+                : broke ? { kind: "stuck", reason: `a turn failed: ${(broke.error ?? "").slice(0, 120)}` } : { kind: "progress" });
             } catch (error) {
               summary = `The playtest could not run: ${error instanceof Error ? error.message : String(error)}`;
               failed = true;
+              stallNote = recordPlay(playStall, { kind: "stuck", reason: "a playtest could not run" });
             }
           }
           messages = [
@@ -3501,7 +3567,16 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
                   result: failed ? null : summary, ...(failed ? { error: summary } : {}) }
               : notRunAlone(call, "playtest"))),
           ];
+          if (stallNote) messages = withToolNote(messages, stallNote);
           await commitTextTurn(iteration, textContent, { lane: "step" });
+          if (blockedPlay && playStallShouldStop(playStall)) {
+            // Told to stop playing twice and called again: every further step re-sends the whole conversation.
+            console.warn(`[Agent] Run ${runId}: playtests kept going after they got nowhere — stopping.`);
+            await commitTextTurn(iteration, PLAY_STALL_STOP_NOTICE, { lane: "notice" });
+            await finalizeRun({ status: "completed", messages: messages as unknown as Array<Record<string, unknown>>, textContent: textContent || lastTextContent || PLAY_STALL_STOP_NOTICE, iteration });
+            await safeSend("done", JSON.stringify({ runId, status: "completed" }));
+            return;
+          }
           await finishCreditIteration(messages, iteration + 1);
           iteration++;
           lastTextContent = textContent;
@@ -3537,21 +3612,48 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           const plan = Array.isArray(liveArgs.plan) ? (liveArgs.plan as unknown[]).filter((l): l is string => typeof l === "string").slice(0, 4) : [];
           const [picture] = pictureId ? await db.select({ id: userAssets.id, type: userAssets.type }).from(userAssets)
             .where(and(eq(userAssets.id, pictureId), eq(userAssets.userId, userId))) : [];
+          // the version, the drawn moves and the creator's own expressions; once the creator pressed Start, exactly the
+          // ones they were quoted for this picture on the run whose quote they started, never this call's own
+          let made = parseRigMake(liveArgs);
+          let unquoted: string | null = null;
+          // the creator was quoted it as their free first one: started only while it still is
+          let quotedFree = false;
+          if (context?.jobApproved === true && picture?.type === "image") {
+            const proposal = await approvedJobProposal(userId, params.conversationId, context.approvedRunId);
+            const approved = rigApprovedChoice(proposal?.rig, picture.id);
+            if (approved.ok) made = approved;
+            else unquoted = approved.error;
+            quotedFree = (proposal?.rig as { free?: unknown } | undefined)?.free === true;
+          }
           // Already being made from this picture (an earlier turn whose watch ended), or made and kept: follow or
           // reuse it, with no second quote and no second charge.
-          const existing = picture?.type === "image" && liveAllowed ? await existingRigJob(userId, picture.id) : null;
+          const found = picture?.type === "image" && liveAllowed && made.ok ? await existingRigJob(userId, picture.id) : null;
+          // (the same version: a full one asked for after a light one is a new character)
+          const existing = found && made.ok && !!(found.params as RigParams).lite === made.make.lite ? found : null;
           let summary: string;
           let failed = true;
           if (!liveAllowed) {
             summary = "Live characters are not available right now.";
           } else if (attachError) {
             summary = attachError;
+          } else if (!made.ok) {
+            summary = made.error;
           } else if (!picture || picture.type !== "image") {
             summary = "No such picture: give \"attached\" for the one the creator attached here, or an @asset ref of an image in their library.";
+          } else if (!existing && unquoted) {
+            summary = unquoted;
           } else if (!existing && context?.jobApproved !== true) {
             messages = [...messages, assistantToolCallMessage(textContent, toolCalls, reasoningContent)];
             // mushies is the hold; the quote shows what one usually comes to (the hold quoted alone read 2.5x the real price)
-            const payload = { runId, toolCallId: live.id, plan, minutes: RIG_MINUTES, mushies: RIG_HOLD_MUSHIES, mushiesRange: [...RIG_TYPICAL_MUSHIES] as [number, number], metered: true, byKey: false };
+            const quote = rigQuote(made.make.lite, made.make.custom.length);
+            // the creator's first light one is free (lib/rig/jobs.ts rigFirstFreeFor)
+            const free = made.make.lite && await rigFirstFreeFor(userId);
+            const payload = { runId, toolCallId: live.id, plan, minutes: quote.minutes,
+              ...(free ? { mushies: 0, firstFree: true } : { mushies: quote.holdMushies, mushiesRange: quote.typicalMushies, metered: true }), byKey: false,
+              // what Start runs (read back by the call after it)
+              rig: { pictureAssetId: picture.id, holdMushies: quote.holdMushies, ...(free ? { free: true } : {}), version: made.make.lite ? "lite" : "full", ...(made.make.moves ? { moves: made.make.moves } : {}),
+                ...(made.make.custom.length ? { custom: made.make.custom.map((c) => ({ name: c.name, words: c.prompt })) } : {}),
+                ...(made.make.eyesAsDrawn ? { eyes_as_drawn: true } : {}) } };
             const [savedRun] = await db.select({ context: agentRuns.context }).from(agentRuns).where(eq(agentRuns.id, runId));
             await commitTextTurn(iteration, textContent, { lane: "answer", allowEmpty: true });
             await finalizeRun({
@@ -3567,7 +3669,9 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           } else {
             try {
               // One charge per picture per run, however often it is called.
-              const job = existing ?? await submitRigJob(userId, { pictureAssetId: picture.id, name, requestId: `agent:${runId}:${picture.id}` });
+              const job = existing ?? await submitRigJob(userId, { pictureAssetId: picture.id, name, requestId: `agent:${runId}:${picture.id}`,
+                lite: made.make.lite, ...(quotedFree ? { expectFree: true } : {}), ...(made.make.expressions ? { expressions: made.make.expressions } : {}),
+                ...(made.make.eyesAsDrawn ? { eyesAsDrawn: true } : {}) });
               // The split alone runs past the 3-minute stall watchdog without a step changing: the job is alive
               // as long as its own deadline says, so keep telling the watchdog.
               const keepAlive = setInterval(noteProgress, 20_000);
@@ -3582,12 +3686,13 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
                 ...(ended.status === "succeeded" ? {} : { error: ended.errorMessage ?? "failed" }) }));
               if (ended.status === "succeeded" && ended.assetId) {
                 failed = false;
-                summary = `The live character is ready: @rig:${job.id} (${existing ? "made from this picture earlier; nothing charged this time" : `charged for what it used: ${(ended.params as { billing?: { charge?: number } }).billing?.charge ?? ended.costMushies} mushies`}). It is in the creator's library. To show it, put it on her character entry: write_entry with portraitLive "@rig:${job.id}" (role 'character'). The card's chat then shows her beside the conversation and her face follows each reply by itself, no code. Only a card with its own interface (custom code) shows her with <RigCharacter pack="@rig:${job.id}" /> instead (load_skill('tsx'): ctl for faces and mood, onTouch). @rig names the character, so whatever the creator later adjusts or redraws for it on the generation page (feel, mood, expressions, their own expressions) shows in the card without editing it. Tell the creator in a sentence or two what it can do, and that they can fine-tune it from the live character's card on the AI generation page.`;
+                summary = `The live character is ready: @rig:${job.id} (${existing ? "made from this picture earlier; nothing charged this time" : (ended.params as RigParams).freeTrial ? "the creator's free first live character: nothing charged" : `charged for what it used: ${(ended.params as { billing?: { charge?: number } }).billing?.charge ?? ended.costMushies} mushies`}). It is in the creator's library. To show it, put it on her character entry: write_entry with portraitLive "@rig:${job.id}" (role 'character'). The card's chat then shows her beside the conversation and her face follows each reply by itself, no code. Only a card with its own interface (custom code) shows her with <RigCharacter pack="@rig:${job.id}" /> instead (load_skill('tsx'): ctl for faces and mood, onTouch). @rig names the character, so whatever the creator later adjusts or redraws for it on the generation page (feel, mood, expressions, their own expressions) shows in the card without editing it. Tell the creator in a sentence or two what it can do, and that they can fine-tune it from the live character's card on the AI generation page.`;
+                summary += ` ${liveCharacterVoiceNote(await ownedRigVoice(userId, job.id).catch(() => null))}`;
               } else {
-                summary = `It could not be made (${ended.errorCode ?? "error"}: ${ended.errorMessage ?? "unknown"}). The mushies were refunded. A clearer picture of one character, front-facing, on a plain background works best.`;
+                summary = `It could not be made (${ended.errorCode ?? "error"}: ${ended.errorMessage ?? "unknown"}). ${(ended.params as RigParams).freeTrial ? "Nothing was charged, and the creator's free first one is still unused." : "The mushies were refunded."} A clearer picture of one character, front-facing, on a plain background works best.`;
               }
             } catch (error) {
-              if (error instanceof RigSubmissionError) summary = `Not started: ${error.message} (${error.code}).`;
+              if (error instanceof RigSubmissionError) summary = `Not started: ${error.message} (${error.code}).${rigRefusalAdvice(error.code)}${error.code === "FREE_TRIAL_USED" ? " Nothing was charged. Call make_live_character again without starting it, so the creator sees its price." : ""}`;
               else if (controller.signal.aborted) summary = "The turn ended; the character keeps being made and lands in the creator's library.";
               else throw error;
             }
@@ -3599,6 +3704,102 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
               ? { tool_call_id: call.id, name: call.function.name, status: failed ? "error" as const : "success" as const,
                   result: failed ? null : summary, ...(failed ? { error: summary } : {}) }
               : notRunAlone(call, "make_live_character"))),
+          ];
+          anyToolExecuted = true;
+          await commitTextTurn(iteration, textContent, { lane: "step" });
+          await finishCreditIteration(messages, iteration + 1);
+          iteration++;
+          lastTextContent = textContent;
+          continue;
+        }
+
+        // Changing how a live character moves, in words (lib/rig/edit.ts): quoted first like make_live_character;
+        // Start runs exactly the quoted edits on the quoted version.
+        const liveEdit = controlCalls.find((tc) => tc.function.name === EDIT_LIVE_CHARACTER_NAME);
+        if (liveEdit) {
+          const editArgs = parseToolArgs(liveEdit.function.arguments);
+          const character = typeof editArgs.character === "string" ? editArgs.character : "";
+          const plan = Array.isArray(editArgs.plan) ? (editArgs.plan as unknown[]).filter((l): l is string => typeof l === "string").map((l) => l.trim().slice(0, 200)).filter(Boolean).slice(0, 4) : [];
+          let summary = "";
+          let failed = true;
+          try {
+            if (!liveAllowed) summary = "Live characters are not available right now.";
+            else if (context?.jobApproved !== true) {
+              const ops = rigEditOpsSchema.safeParse(editArgs.edits);
+              if (!ops.success) summary = `Invalid edits: ${ops.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Each edit is one of swing, flap, spring, split, add, remove, with the fields the description gives; 1-8 edits.`;
+              else {
+                const priced = await planRigEdit(userId, character, ops.data);
+                messages = [...messages, assistantToolCallMessage(textContent, toolCalls, reasoningContent)];
+                const rootId = rigRootIdOf(priced.version);
+                const payload = { runId, toolCallId: liveEdit.id, plan, minutes: Math.max(1, priced.minutes), mushies: priced.holdMushies,
+                  ...(priced.typicalMushies ? { mushiesRange: priced.typicalMushies, metered: true } : {}), byKey: false,
+                  // what Start runs (read back by the call after it)
+                  rigEdit: { rootId, versionId: priced.version.id, ops: ops.data, edits: priced.edits, holdMushies: priced.holdMushies, words: plan.join(" ").slice(0, 300) } };
+                const [savedRun] = await db.select({ context: agentRuns.context }).from(agentRuns).where(eq(agentRuns.id, runId));
+                await commitTextTurn(iteration, textContent, { lane: "answer", allowEmpty: true });
+                await finalizeRun({
+                  status: "awaiting_user",
+                  messages: messages as unknown as Array<Record<string, unknown>>,
+                  context: { ...savedRun?.context, jobProposal: payload },
+                  textContent,
+                  iteration,
+                });
+                await safeSend("job_proposal", JSON.stringify(payload));
+                await safeSend("done", JSON.stringify({ runId, status: "awaiting_user" }));
+                return;
+              }
+            } else {
+              // the creator pressed Start on one quote: the proposal saved on that run (in this conversation, of the
+              // last 6 hours), its edits on its version at its price; never this call's own edits
+              const proposal = await approvedJobProposal(userId, params.conversationId, context.approvedRunId);
+              const approved = rigApprovedEdit(proposal?.rigEdit, character);
+              // the quoted edits checked again from their words (the edit schema, its caps, the parts of that version)
+              const again = approved.ok ? await planRigEdit(userId, approved.edit.versionId, approved.edit.ops) : null;
+              if (!approved.ok) {
+                summary = approved.error;
+              } else if (!again || again.version.id !== approved.edit.versionId || again.holdMushies !== approved.edit.holdMushies
+                // (compared as values: jsonb gave the saved ones back with their keys in its own order)
+                || !isDeepStrictEqual(again.edits, approved.edit.edits)) {
+                summary = "Not started: the character or the price changed since the creator's quote. Call edit_live_character without starting it, so they see it again.";
+              } else {
+                const q = approved.edit;
+                // one version per approved quote, however often Start's run calls it
+                const job = await submitRigEdit(userId, again.version.id, again.edits, {
+                  requestId: `agent-edit:${String(proposal!.runId)}:${String(proposal!.toolCallId ?? "")}`.slice(0, 200), words: q.words, quotedHold: q.holdMushies });
+                let ended = job;
+                if (job.status === "queued" || job.status === "running") {
+                  const keepAlive = setInterval(noteProgress, 20_000);
+                  try {
+                    ended = await watchRigJob(job.id, controller.signal, async (p) => {
+                      noteProgress();
+                      await safeSend("rig_progress", JSON.stringify({ runId, ...p }));
+                    });
+                  } finally { clearInterval(keepAlive); }
+                  await safeSend("rig_progress", JSON.stringify({ runId, stage: "finish", done: 0, total: 0, finished: true,
+                    ...(ended.status === "succeeded" ? {} : { error: ended.errorMessage ?? "failed" }) }));
+                }
+                if (ended.status === "succeeded" && ended.assetId) {
+                  failed = false;
+                  const charge = (ended.params as { billing?: { charge?: number } }).billing?.charge ?? ended.costMushies;
+                  const ref = `@rig:${rigRootIdOf(ended)}`;
+                  summary = `Done: ${ref} now moves with the change (a new version, already the one cards show; ${charge ? `charged ${charge} mushies for what it used` : "nothing charged"}). Every card showing ${ref} plays it now, no card edit needed. Tell the creator in a sentence what changed, and that they can switch back to the previous version from the live character's card on the AI generation page.`;
+                } else {
+                  summary = `It could not be made (${ended.errorCode ?? "error"}: ${ended.errorMessage ?? "unknown"}). Anything held was refunded.`;
+                }
+              }
+            }
+          } catch (error) {
+            if (error instanceof RigSubmissionError) summary = `Not done: ${error.message} (${error.code}).`;
+            else if (controller.signal.aborted) summary = "The turn ended; the change keeps being made and lands as a new version.";
+            else throw error;
+          }
+          messages = [
+            ...messages,
+            assistantToolCallMessage(textContent, toolCalls, reasoningContent),
+            ...buildToolResultMessages(toolCalls.map((call) => call.id === liveEdit.id
+              ? { tool_call_id: call.id, name: call.function.name, status: failed ? "error" as const : "success" as const,
+                  result: failed ? null : summary, ...(failed ? { error: summary } : {}) }
+              : notRunAlone(call, EDIT_LIVE_CHARACTER_NAME))),
           ];
           anyToolExecuted = true;
           await commitTextTurn(iteration, textContent, { lane: "step" });
@@ -3743,6 +3944,14 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
             try { proposal = withBatchBindingState(proposal, world as unknown as Record<string, unknown>); }
             catch (failure) { error = `The binding plan is not ready (${failure instanceof ImageBatchError ? failure.code : "INVALID_TARGET"}). Read the current targets and prepare the managed image mapping before proposing the batch.`; }
           }
+          // The biggest picture spend obeys the same card rules as one picture
+          // (lib/studio-tools/proposal-guard.ts): asked for, within the caps.
+          if (!error && proposal) {
+            const history = await loadProposalHistory(runId, params.conversationId);
+            error = proposalRefusal({ paidCallsThisTurn: 1, signature: IMAGE_BATCH_TOOL_NAME, history,
+              previousAssistantText: assistantTextBeforeLastUserMessage(messages), checkIntent: intentCheckEnabled() }) ?? undefined;
+            if (error) captureServerEvent(userId, "studio_assistant_media_refused", { kind: "image_batch", world_id: params.worldId, run_id: runId });
+          }
           if (error || !proposal) {
             messages = [...messages, assistantToolCallMessage(textContent, toolCalls, reasoningContent),
               ...buildToolResultMessages(toolCalls.map(call => ({ tool_call_id: call.id, name: call.function.name,
@@ -3764,56 +3973,84 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
             context: { ...savedRun?.context, imageBatchProposal: payload },
             readToolResults: [], textContent, iteration,
           });
+          // Counted after the context above is written, which would otherwise overwrite it.
+          await recordProposalShown(runId);
           await safeSend("image_batch_proposal", JSON.stringify(payload));
           return;
         }
 
-        // generate_image — a paid action the model may only PROPOSE. The run pauses
-        // in "awaiting_approval" with the call parked in pendingToolCalls; the
-        // creator confirms (or declines) on the card, and /agent/generate-image
-        // resumes the loop with the delivered asset refs as the tool result.
-        const imageCall = controlCalls.find((tc) => tc.function.name === IMAGE_TOOL_NAME);
-        if (imageCall) {
-          const smartAvailable = isSmartGenerationEnabled();
-          // Custom mode is honoured only for base models ready right now; a
-          // custom request without one becomes a smart proposal (and the card
-          // says so), never a job for a checkpoint the workers do not have.
-          const proposal = normalizeImageProposal(parseToolArgs(imageCall.function.arguments),
-            { customStyles: customImageStyles.map(style => style.slug), smartAvailable });
-          const unavailable = proposal?.mode === "smart" && !smartAvailable;
-          if (!proposal || unavailable) {
-            // Not a pause: an ordinary error result, and the model carries on.
-            messages = [
-              ...messages,
-              assistantToolCallMessage(textContent, toolCalls, reasoningContent),
-              ...imageToolMessages(imageCall, { status: "error", result: null, error: unavailable
-                ? "Image generation is not available in this environment. Ask the creator to upload an image instead."
-                : "generate_image needs a non-empty prompt; aspectRatio must be one of the listed values and batchSize 1-4." }),
-            ];
+        // A paid thing (a picture, a clip, a workbench tool run) the model may only PROPOSE. One
+        // mechanism for every kind (lib/studio-tools/paid-proposals.ts): the arguments are checked
+        // and priced, the run pauses in "awaiting_approval" with the call parked, the creator
+        // answers the card, and answerPaidProposal resumes the loop with the result. Whether a
+        // card may be shown at all is the server's decision (lib/studio-tools/proposal-guard.ts).
+        const paidCalls = controlCalls.filter((tc) => PAID_PROPOSAL_TOOLS.has(tc.function.name));
+        if (paidCalls.length > 0) {
+          const paidCall = paidCalls[0]!;
+          const paidKind = paidProposalKind(paidCall.function.name)!;
+          const history = await loadProposalHistory(runId, params.conversationId);
+          const outcome = await paidKind.propose({
+            userId, customStyles: customImageStyles.map(style => style.slug),
+            characterIds: (world.entries ?? []).filter((entry) => entry.role === "character").map((entry) => entry.id),
+          }, parseToolArgs(paidCall.function.arguments));
+          // A small workbench run of a tool the creator already ran in this task goes ahead without
+          // a card (SMALL_MEDIA_MUSHIES). That consent is theirs and stands, so the card rules
+          // below (the caps, asking first) do not apply to it; one thing does: what they said no to
+          // in this conversation is never run for them.
+          if (outcome.ok && paidKind.tool === RUN_MEDIA_TOOL_NAME && Number(outcome.card.estimatedMushies) <= SMALL_MEDIA_MUSHIES
+            && !history.declinedHere.includes(outcome.signature) && !history.declinedBefore.includes(outcome.signature)
+            && await mediaGroupApproved(runId, userId, String(outcome.parked.tool))) {
+            const parkedCall: ToolCall = { ...paidCall, function: { ...paidCall.function, arguments: JSON.stringify(outcome.parked) } };
+            const folderId = await generatedImageFolder(userId, params.worldId);
+            await safeSend("media_tool_started", JSON.stringify({ runId, toolCallId: paidCall.id, textContent, ...outcome.card }));
+            let results: ChatMessage[];
+            try {
+              const ran = await paidKind.revise(outcome.parked, {}, { userId });
+              if (!ran.ok) throw new MediaToolError(ran.code, 400);
+              const jobId = await paidKind.submit(userId, ran.value, { requestId: proposalRequestId(runId, paidCall.id), folderId });
+              await db.update(agentRuns)
+                .set({ context: sql`jsonb_set(coalesce(${agentRuns.context}, '{}'::jsonb), '{mediaJobs}',
+                  coalesce(${agentRuns.context}->'mediaJobs', '[]'::jsonb) || ${JSON.stringify([{ jobId, tool: String(outcome.parked.tool) }])}::jsonb)` })
+                .where(eq(agentRuns.id, runId));
+              results = await followPaidJob({ kind: paidKind, call: parkedCall, jobId, runId, folderId, placement: parkedPlacement(outcome.parked), send: safeSend, progress: noteProgress, ...params.mediaFollow });
+            } catch (error) {
+              if (!(error instanceof MediaToolError)) console.error("[Agent] run_media_tool auto-run failed:", error);
+              const code = error instanceof MediaToolError ? error.code : "SUBMIT_FAILED";
+              await safeSend("media_tool_result", JSON.stringify({ runId, toolCallId: paidCall.id, jobId: null, status: "failed", errorCode: code }));
+              results = paidToolMessages(paidKind, parkedCall, { status: "error", result: null,
+                error: `The tool could not start (${code}). Any charge was refunded. Tell the creator${code === "NO_CREDITS" ? " they need more mushies" : ""} and continue without it.` });
+            }
+            messages = [...messages, assistantToolCallMessage(textContent, [parkedCall], reasoningContent), ...results];
             await commitTextTurn(iteration, textContent, { lane: "step" });
             await finishCreditIteration(messages, iteration + 1);
             iteration++;
             lastTextContent = textContent;
             continue;
           }
-          // Price the model the assistant actually picked, so the confirmation
-          // card quotes what pressing Generate will cost. Custom prices are
-          // exact (the generation route's own formula); smart ones estimates.
-          let unitMushies: number;
-          let estimatedMushies: number;
-          if (proposal.mode === "custom") {
-            ({ unitMushies, estimatedMushies } = customProposalPrice(proposal));
-          } else {
-            const estimates = await smartImageEstimates();
-            unitMushies = estimates[proposal.model] ?? estimates[SMART_IMAGE_MODEL] ?? 0;
-            estimatedMushies = Math.ceil(unitMushies * proposal.batchSize * 10) / 10;
+          const refusal = outcome.ok
+            ? proposalRefusal({ paidCallsThisTurn: paidCalls.length, signature: outcome.signature, history,
+                previousAssistantText: assistantTextBeforeLastUserMessage(messages), checkIntent: intentCheckEnabled() })
+            : paidCalls.length > 1
+              ? proposalRefusal({ paidCallsThisTurn: paidCalls.length, signature: "", history, previousAssistantText: "" })!
+              : outcome.error;
+          if (!outcome.ok || refusal) {
+            // Not a pause: an ordinary error result, and the model carries on.
+            if (outcome.ok) captureServerEvent(userId, "studio_assistant_media_refused", { kind: outcome.kind, world_id: params.worldId, run_id: runId });
+            messages = [...messages, assistantToolCallMessage(textContent, toolCalls, reasoningContent),
+              ...buildToolResultMessages(toolCalls.map((call) => ({ tool_call_id: call.id, name: call.function.name, status: "error" as const, result: null,
+                error: call.id === paidCall.id || PAID_PROPOSAL_TOOLS.has(call.function.name) ? (refusal ?? "Invalid arguments.") : `Not run: call ${paidKind.tool} alone.` }))) as unknown as ChatMessage[]];
+            await commitTextTurn(iteration, textContent, { lane: "step" });
+            await finishCreditIteration(messages, iteration + 1);
+            iteration++;
+            lastTextContent = textContent;
+            continue;
           }
-          // Park the NORMALIZED arguments: the confirm route and a reloaded
-          // card then read the mode and base model this card actually shows.
-          const parkedCall: ToolCall = { ...imageCall, function: { ...imageCall.function, arguments: JSON.stringify(proposal) } };
-          console.log(`[Agent] Iteration ${iteration}: generate_image proposed (${proposal.aspectRatio} ×${proposal.batchSize}, est. ${estimatedMushies}) — awaiting creator.`);
+          // Park the CHECKED arguments: the answer route and a reloaded card then read exactly what this card shows.
+          const parkedCall: ToolCall = { ...paidCall, function: { ...paidCall.function, arguments: JSON.stringify({ ...outcome.parked, _sig: outcome.signature }) } };
+          console.log(`[Agent] Iteration ${iteration}: ${paidKind.tool} proposed (${outcome.kind}, est. ${String(outcome.card.estimatedMushies)}) — awaiting creator.`);
           // The assistant's own words stay a real turn; the card renders beneath them.
           await commitTextTurn(iteration, textContent, { lane: "answer" });
+          await recordProposalShown(runId);
           // Hand off to approval and release the claim in the same transaction.
           await finalizeRun({
             status: "awaiting_approval",
@@ -3823,55 +4060,7 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
             textContent,
             iteration,
           });
-          await safeSend("image_proposal", JSON.stringify({
-            runId, toolCallId: imageCall.id, textContent, ...proposal, unitMushies, estimatedMushies,
-          }));
-          return;
-        }
-
-        // run_media_tool — a workbench tool (fal) the model may only PROPOSE, like
-        // generate_image: the run parks in "awaiting_approval" and the creator
-        // presses Run (or declines) on the card; /agent/run-media-tool resumes.
-        const mediaCall = controlCalls.find((tc) => tc.function.name === RUN_MEDIA_TOOL_NAME);
-        if (mediaCall) {
-          const checked = normalizeMediaToolArgs(parseToolArgs(mediaCall.function.arguments));
-          let quote: Awaited<ReturnType<typeof estimateMediaTool>> | null = null;
-          let problem = "error" in checked ? checked.error
-            : !mediaToolAvailable(checked.tool) ? "That media tool is not available right now. Tell the creator; do not retry." : null;
-          if (!problem && !("error" in checked)) {
-            try { quote = await estimateMediaTool(userId, checked.tool, checked.inputs); }
-            catch (error) {
-              if (!(error instanceof MediaToolError)) throw error;
-              problem = `${error.code}: ${error.message}. Fix the inputs (media are the creator's own @asset refs; see list_assets) or tell the creator.`;
-            }
-          }
-          if (problem || !quote || "error" in checked) {
-            messages = [...messages, assistantToolCallMessage(textContent, toolCalls, reasoningContent),
-              ...buildToolResultMessages(toolCalls.map((call) => ({ tool_call_id: call.id, name: call.function.name, status: "error" as const, result: null,
-                error: call.id === mediaCall.id ? (problem ?? "Invalid inputs.") : "Not run: call run_media_tool alone." })))];
-            await commitTextTurn(iteration, textContent, { lane: "step" });
-            await finishCreditIteration(messages, iteration + 1);
-            iteration++;
-            lastTextContent = textContent;
-            continue;
-          }
-          // Park the checked inputs: the card and the charge read the same ones.
-          const parkedCall: ToolCall = { ...mediaCall, function: { ...mediaCall.function,
-            arguments: JSON.stringify({ tool: checked.tool, inputs: checked.inputs }) } };
-          await commitTextTurn(iteration, textContent, { lane: "answer" });
-          await finalizeRun({
-            status: "awaiting_approval",
-            messages: messages as unknown as Array<Record<string, unknown>>,
-            pendingToolCalls: [parkedCall] as unknown as Array<Record<string, unknown>>,
-            readToolResults: [],
-            textContent,
-            iteration,
-          });
-          const spec = mediaTool(checked.tool)!;
-          await safeSend("media_tool_proposal", JSON.stringify({
-            runId, toolCallId: mediaCall.id, textContent, tool: checked.tool, inputs: checked.inputs, output: spec.output,
-            seconds: spec.seconds, amount: quote.amount, priceUsd: quote.priceUsd, estimatedMushies: quote.mushies,
-          }));
+          await safeSend(paidKind.events.proposal, JSON.stringify({ runId, toolCallId: paidCall.id, textContent, ...outcome.card }));
           return;
         }
 
@@ -3891,6 +4080,14 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
             if (target.kind === "sibling") toolCalls[index] = withVariantKey(tc, target.key);
           }
         }
+        // A picture the assistant writes into code as a data URI goes into the
+        // creator's library, with its ref in the call instead, so the write
+        // lands rather than being refused (lib/inline-asset-upload.ts).
+        const inlineWrites = [...toolCalls.entries()].filter(([, tc]) => WRITE_TOOL_NAMES.has(tc.function.name));
+        if (inlineWrites.some(([, tc]) => tc.function.arguments.includes(";base64,"))) {
+          const filed = await withInlineAssetsSaved(inlineWrites.map(([, tc]) => tc), { userId, worldId: params.worldId, cardName: world.name });
+          inlineWrites.forEach(([index], k) => { toolCalls[index] = filed[k]!; });
+        }
         // Each sibling's working copy, read once per step and advanced by its writes.
         const stepVariantWorlds = new Map<string, VariantWorld>();
         const variantWorld = async (sibling: LanguageSibling) => {
@@ -3905,6 +4102,8 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
         const stepAssetLooks: AssetLook[] = [];
         // Screenshots the assistant took this step ride in the same turn.
         const stepShots: ContentPart[] = [];
+        // What the stall guard has to say after this step's looks (play-stall.ts).
+        const stallNotes: string[] = [];
         const withAssetViews = (list: ChatMessage[]) => (stepAssetLooks.some((look) => look.ok) || stepShots.length > 0
           ? [...list, assetViewTurn([...lookParts(stepAssetLooks.filter((look) => look.ok)), ...stepShots])] : list);
         const writeCalls = toolCalls.filter((tc) => WRITE_TOOL_NAMES.has(tc.function.name));
@@ -3940,10 +4139,32 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
               // The picture goes to the model after this step's results, and to the creator's chat.
               let error: string | undefined;
               let text: unknown = null;
-              if (modelSeesImages(model) === false) error = "This model cannot see pictures, so a screenshot would tell you nothing. Say so, and ask the creator to check the screen.";
-              else if (assetViewsThisRun >= MAX_VIEWS_PER_RUN) error = `You have looked at ${MAX_VIEWS_PER_RUN} pictures in this request already. Work from what you saw.`;
-              else {
-                const shot = await runScreenshot({ userId, worldId: params.worldId, input: args });
+              // A look without the picture (picture: false) reads only the report: the
+              // card's AI lines and the words on screen. Any model can use that, and it
+              // does not count against the pictures of this request.
+              const wordsOnly = args.picture === false;
+              // Moves and presses play the card; a look without them only watches.
+              const plays = (Array.isArray(args.moves) && args.moves.length > 0) || (Array.isArray(args.actions) && args.actions.length > 0);
+              const blockedPlay = plays ? playBlocked(playStall) : null;
+              // Moves use the model the playtest panel chose, as the playtest tool does, unless `model` names another.
+              const shoot = () => whileShooting(() => runScreenshot({ userId, worldId: params.worldId, input: args, playtestModel: context?.playtestModel }));
+              const countLook = (shot: { ok: boolean; stuck?: string; error?: string }) => {
+                if (!plays) return;
+                const note = recordPlay(playStall, !shot.ok ? { kind: "stuck", reason: `a look failed: ${(shot.error ?? "").slice(0, 120)}` }
+                  : shot.stuck ? { kind: "stuck", reason: shot.stuck } : { kind: "progress" });
+                if (note) stallNotes.push(note);
+              };
+              if (blockedPlay) error = blockedPlay;
+              else if (!wordsOnly && modelSeesImages(model) === false) error = "This model cannot see pictures, so a screenshot would tell you nothing. Look with picture: false to read the words on screen instead, or ask the creator to check the screen.";
+              else if (!wordsOnly && assetViewsThisRun >= MAX_VIEWS_PER_RUN) error = `You have looked at ${MAX_VIEWS_PER_RUN} pictures in this request already. Go on with picture: false (the words on screen and what the card's AI said), or work from what you saw.`;
+              else if (wordsOnly) {
+                const shot = await shoot();
+                countLook(shot);
+                if (!shot.ok) error = shot.error ?? "The look could not be taken.";
+                else text = { summary: shot.result };
+              } else {
+                const shot = await shoot();
+                countLook(shot);
                 if (!shot.ok || !shot.image) error = shot.error ?? "The screenshot could not be taken.";
                 else {
                   const key = `studio-chat/${userId}/shot-${crypto.randomUUID()}.png`;
@@ -3959,9 +4180,40 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
                 }
               }
               allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: error ? "error" : "success", result: text, error });
+            } else if (tc.function.name === LIVE_CHARACTER_PARTS_NAME) {
+              // The map's numbers and boxes as words; its picture follows this step's results, like a screenshot.
+              let error: string | undefined;
+              let text: unknown = null;
+              if (!liveAllowed) error = "Live characters are not available right now.";
+              else {
+                try {
+                  const focus = rigFocus(args.focus);
+                  if (focus === null) throw new RigSubmissionError(400, "focus is a box { x0, y0, x1, y1 } inside 0-1, at least 0.03 wide and high.", "BAD_REQUEST");
+                  const { version, map } = await rigPartMapFor(userId, typeof args.character === "string" ? args.character : "", focus);
+                  const view = rigPartMapView(version, map);
+                  const sees = modelSeesImages(model) !== false && assetViewsThisRun < MAX_VIEWS_PER_RUN;
+                  if (sees) {
+                    const key = `studio-chat/${userId}/rigmap-${crypto.randomUUID()}.png`;
+                    await putObject(key, map.png, "image/png");
+                    const url = resolveImageCdn(key);
+                    if (url) { assetViewsThisRun++; stepShots.push(...screenshotParts(`Part map of ${view.character}`, url)); }
+                  }
+                  text = { ...view, ...(sees ? {} : { note: `${view.note} (The picture can't be shown to you: work from the boxes.)` }) };
+                } catch (failure) {
+                  error = failure instanceof RigSubmissionError ? failure.message : "The part map could not be made.";
+                  if (!(failure instanceof RigSubmissionError)) console.error("[rig] part map failed:", failure);
+                }
+              }
+              allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: error ? "error" : "success", result: text, error });
             } else if (tc.function.name === "list_voices") {
               allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: "success",
                 result: await listVoicesForAssistant(userId, args) });
+            } else if (STUDIO_VOICE_TOOL_NAMES.has(tc.function.name)) {
+              // design_voice (paid: the same asked-for rules as pictures) and save_voice (free; can make it a live character's)
+              const r = await runStudioVoiceTool({ userId, runId, conversationId: params.conversationId, name: tc.function.name, args,
+                previousAssistantText: assistantTextBeforeLastUserMessage(messages),
+                designCallsThisStep: readCalls.filter((c) => c.function.name === DESIGN_VOICE_TOOL_NAME).length });
+              allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: r.ok ? "success" : "error", result: r.result ?? null, error: r.error });
             } else if (tc.function.name === "set_cover") {
               // The cover is a field of the card row, not of the draft the write
               // tools edit, so it is set at once; the open editor is told to re-read it.
@@ -3971,6 +4223,11 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
                 result: cover.result ?? null, error: cover.error });
             } else if (tc.function.name === "list_loras") {
               allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: "success", result: await listLorasResult(userId) });
+            } else if (tc.function.name === LIST_GENERATIONS_NAME) {
+              // The creator's own history, as the MCP op of the same name reads it (primary; never a charge).
+              const made = await runStudioOp({ userId, name: LIST_GENERATIONS_NAME, input: args });
+              allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: made.ok ? "success" : "error",
+                result: made.result ?? null, error: made.error });
             } else if (tc.function.name === LIST_MEDIA_TOOLS_NAME) {
               allResults.push({ tool_call_id: tc.id, name: tc.function.name, status: "success", result: listMediaToolsResult() });
             } else if (tc.function.name === TRANSLATE_CARD_TOOL_NAME) {
@@ -4200,6 +4457,15 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
           }
           const readOnlyNote = unresolved.note();
           if (readOnlyNote) messages = withToolNote(messages, readOnlyNote);
+          if (stallNotes.length > 0) messages = withToolNote(messages, stallNotes.join("\n\n"));
+          if (playStallShouldStop(playStall)) {
+            // Told to stop playing twice and called again: every further step re-sends the whole conversation.
+            console.warn(`[Agent] Run ${runId}: looks kept going after they got nowhere — stopping.`);
+            await commitTextTurn(iteration, PLAY_STALL_STOP_NOTICE, { lane: "notice" });
+            await finalizeRun({ status: "completed", messages: messages as unknown as Array<Record<string, unknown>>, textContent: textContent || lastTextContent || PLAY_STALL_STOP_NOTICE, iteration });
+            await safeSend("done", JSON.stringify({ runId, status: "completed" }));
+            return;
+          }
           messages = withAssetViews(messages);
           await finishCreditIteration(messages, iteration + 1);
           iteration++;
@@ -4211,7 +4477,8 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
         // Per-tool error handling: one bad JSON argument does NOT block the others.
         // Writes naming a language variant go to that sibling, below.
         const ownWriteCalls = writeCalls.filter((tc) => !variantTargets.has(tc.id));
-        const parsedCalls = toolCallsToSchemaChanges(ownWriteCalls, world);
+        // a live character the writer owns, put on an entry, brings her voice (lib/studio-tools/live-character-voice.ts)
+        const parsedCalls = toolCallsToSchemaChanges(await withOwnedLiveVoices(userId, ownWriteCalls), world);
         const hasValidChanges = parsedCalls.some((p) => p.change);
         console.log(`[Agent] Parsed ${ownWriteCalls.length} write tools → ${parsedCalls.filter((p) => p.change).length} valid, ${parsedCalls.filter((p) => p.error).length} errors`);
 
@@ -4609,6 +4876,9 @@ export function streamAgentLoop(c: Parameters<typeof streamSSE>[0], params: Agen
 
         // Writes mutate the world — subsequent re-reads are legitimate, so drop the request history.
         clearReadProgress(readProgress);
+        // A change that landed makes the next playtest a new test, not a retry.
+        if (landedCalls.length > 0) clearPlayStall(playStall);
+        else iterationNotes.push(...stallNotes);
 
         // Catch duplicate write batches (model retrying a failing write with identical args).
         // A repeat that landed is idempotent — 10 of 11 runs this used to stop

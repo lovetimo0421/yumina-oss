@@ -46,8 +46,14 @@ export interface BridgeJobPayload {
   min_p?: number;
   frequency_penalty?: number;
   presence_penalty?: number;
-  /** Ollama's `think`: false so thinking models write instead of reasoning (see LocalBridgeProvider). */
+  /** Ollama's `think`: true only when the player turned thinking on for this turn (see LocalBridgeProvider). */
   think?: boolean;
+  /**
+   * The thinking level the player chose, sent only when thinking is on. The
+   * browser knows what the runtime and model accept, so it turns this into the
+   * right shape (Ollama's `think`, LM Studio's `reasoning_effort`) or drops it.
+   */
+  reasoning_effort?: "low" | "medium" | "high";
   /**
    * Context window to run the local model at. The runtime's own default is
    * often far below what we packed (Ollama shipped 32k while our prompt
@@ -66,7 +72,8 @@ export interface BridgeJob {
 
 /** What the browser sends back, one batch at a time. */
 export type BridgeEvent =
-  | { kind: "chunk"; requestId: string; delta: string }
+  /** `reasoning` is the model's thinking from the same batch, kept apart from the story text. */
+  | { kind: "chunk"; requestId: string; delta: string; reasoning?: string }
   | { kind: "done"; requestId: string; stopReason?: string; usage?: { promptTokens: number; completionTokens: number } }
   | { kind: "error"; requestId: string; message: string };
 
@@ -204,6 +211,12 @@ export interface AdvertisedModel {
   id: string;
   name?: string;
   contextLength?: number;
+  /**
+   * The player's tab says this model can think (detected or set by hand).
+   * Only builds that can show local thinking send it, which is what lets the
+   * server turn thinking on without an older tab hanging on a long think.
+   */
+  thinks?: boolean;
 }
 
 const MODELS_TTL_SECONDS = 300;

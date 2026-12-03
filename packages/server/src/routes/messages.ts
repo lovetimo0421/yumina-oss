@@ -64,6 +64,8 @@ import {
   detectPartialTokenLoop,
 } from "../lib/llm/repetition-detector.js";
 import { detectRefusal } from "../lib/llm/refusal-detector.js";
+import { CARE_HINT_MESSAGE, countHotlinesOpened, muteCare, persistCareOnReply, startCareCheck, takeCareHint, type CareLevel } from "../lib/care-check.js";
+import { addThought, loadReasoning, saveReasoning } from "../lib/message-reasoning.js";
 import { replyCutOf, type ReplyCut } from "../lib/llm/stop-reason.js";
 import { getUserApiKey, resolveOpenRouterKeyForUser, resolveProviderForModel } from "../lib/resolve-provider.js";
 import { isForkOrphaned } from "../lib/fork-orphan.js";
@@ -95,6 +97,7 @@ import {
   resolveRequestedMaxContext,
   filterResumableAudioEffects,
   hasImageVariable,
+  CARD_AI,
 } from "@yumina/engine";
 import type { WorldDefinition, UserPrompt, GameEvent, Effect, Variable } from "@yumina/engine";
 import { applyReplyRules } from "@yumina/engine";
@@ -129,7 +132,7 @@ import { dueWorkers, scheduleWorkerRun } from "../lib/worker-station.js";
 import type { MessageContent, ContentPart } from "../lib/llm/types.js";
 import type { AppEnv } from "../lib/types.js";
 import { captureServerEvent } from "../lib/analytics.js";
-import { retrieveLorebookEntries } from "../lib/lorebook-retriever.js";
+import { entryLinkTraceField, retrieveLorebookEntries } from "../lib/lorebook-retriever.js";
 import { applyPersonaMetadata } from "../lib/persona-metadata.js";
 import { loadUserPrompts } from "../lib/user-prompts.js";
 import { appendPersonaSystemMessage, buildPersonaSystemMessage } from "../lib/persona-prompt.js";
@@ -151,7 +154,7 @@ import { storySamplingParams } from "../lib/station-sampling.js";
 import { MidStreamTracker, loadPromptCostCalibration } from "../lib/credit-guard.js";
 import { isZeroCostPlayModel, isZeroCostRates } from "../lib/llm/fallback-models.js";
 import { PLANS } from "../lib/plan-config.js";
-import { getAllModelPrices } from "../lib/model-price-cache.js";
+import { getAllModelPrices, isRetiredModel } from "../lib/model-price-cache.js";
 import { getModelPopularity } from "../lib/model-popularity.js";
 import { getModelCostStats } from "../lib/model-cost-stats.js";
 import type { ModelCostStats } from "@yumina/shared";
@@ -277,8 +280,12 @@ type SwipeWithUsage = {
   tokenCount?: number;
   creditCost?: number;
   creditBalanceAfter?: number;
+  /** The model's thinking was saved for this reply (lib/message-reasoning.ts). */
+  thought?: boolean;
   /** Policy refusal detected on this reply (lib/llm/refusal-detector.ts). */
   refusal?: boolean;
+  /** The player's message before this reply read as a real-life self-harm risk (lib/care-check.ts). */
+  care?: CareLevel;
   /** The reply stopped before the model finished (lib/llm/stop-reason.ts). */
   cut?: ReplyCut;
 };
@@ -826,6 +833,35 @@ messageRoutes.post("/sessions/:sessionId/messages/stop", async (c) => {
   return c.json({ data: { stopped, relayed } });
 });
 
+// ── Self-harm care card (lib/care-check.ts) ──
+// "Just the story": no more checks for this conversation for 24 hours.
+messageRoutes.post("/sessions/:sessionId/care/mute", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("sessionId");
+  const [owned] = await db
+    .select({ id: playSessions.id })
+    .from(playSessions)
+    .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
+    .limit(1);
+  if (!owned) return c.json({ error: "Session not found" }, 404);
+  await muteCare(sessionId);
+  return c.json({ data: { muted: true } });
+});
+
+// The hotline list was opened from a card in the player's own conversation:
+// counted once a day per conversation, and only where a card was shown.
+messageRoutes.post("/sessions/:sessionId/care/hotlines-opened", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("sessionId");
+  const [owned] = await db
+    .select({ id: playSessions.id })
+    .from(playSessions)
+    .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
+    .limit(1);
+  if (!owned) return c.json({ error: "Session not found" }, 404);
+  return c.json({ data: { counted: await countHotlinesOpened(sessionId) } });
+});
+
 /** Room turns this request validated; read back once the handler has answered. */
 const roomTurnRequests = new WeakMap<Request, { roomId: string; turnId: string }>();
 /** A room turn the send rejected before streaming still ends the round for members. */
@@ -1000,6 +1036,9 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   if (!resolved) {
     if (isProtectedWorld) {
       return c.json({ error: "This world requires an official model. The creator has restricted this world to protect its content.", code: "PROTECTED_WORLD" }, 403);
+    }
+    if (await isRetiredModel(model)) {
+      return c.json({ error: "This model is unavailable. Please select another model.", code: "MODEL_UNAVAILABLE" }, 403);
     }
     return c.json({ error: "No API key configured for this provider. Add one in Settings.", code: "NO_API_KEY" }, 400);
   }
@@ -1220,6 +1259,16 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   const historyRows = await applyPromptRegexRules(currentUser.id,
     await loadBoundedRawHistory(sessionId, turnMemory, { activeUserMessageId: userMsg?.id }));
   const currentRunHistory = limitHistoryToCurrentRun(historyRows);
+  // Self-harm care check on a new player message: runs beside the turn and is
+  // never awaited by it; whatever it has decided by the time the reply is saved
+  // rides on that reply, a later answer is written onto it afterwards.
+  const careCheck = insertedUserMessageId && !roomTurn && !characterCreation && !isContinueMode
+    ? startCareCheck({
+      sessionId,
+      playerText: userContent,
+      lastReply: String(historyRows.filter((row) => row.role === "assistant").at(-1)?.content ?? ""),
+    })
+    : null;
 
   // Populate macro context (lastMessage, lastUserMessage, etc.)
   populateMacroContext(stateManager, currentRunHistory, model);
@@ -1285,7 +1334,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   promptTracer.take(contextMessages, "lore");
 
   // 1.5. Auto-inject active persona description into prompt
-  appendPersonaSystemMessage(contextMessages, activePersona);
+  appendPersonaSystemMessage(contextMessages, activePersona, gameState.variables);
   promptTracer.take(contextMessages, "persona");
 
   // 2. Authored format reference — stable while runtime eligibility is unchanged.
@@ -1426,6 +1475,12 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
     contextMessages.push(noteMessage);
     promptTracer.tag(noteMessage, "pending");
   }
+  // After a crisis-level care check: one quiet note so the character answers with care, in character.
+  const careHintMessage = (await takeCareHint(sessionId)) ? { role: "system" as const, content: CARE_HINT_MESSAGE } : null;
+  if (careHintMessage) {
+    contextMessages.push(careHintMessage);
+    promptTracer.tag(careHintMessage, "pending");
+  }
   // 游戏数据: only what the answering AI is wired to read.
 
   // 9. Post-history entries (jailbreak / post-history instructions — after all chat)
@@ -1441,7 +1496,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   }
 
   // Trim only chat history (middle), preserving system prefix + post-history suffix
-  const suffixCount = postHistoryEntries.length + (formatBlock && !formatBlockInPlayerTurn ? 1 : 0) + (liveScene ? 1 : 0) + (noteMessage ? 1 : 0) + (antiRepetitionInstruction ? 1 : 0);
+  const suffixCount = postHistoryEntries.length + (formatBlock && !formatBlockInPlayerTurn ? 1 : 0) + (liveScene ? 1 : 0) + (noteMessage ? 1 : 0) + (careHintMessage ? 1 : 0) + (antiRepetitionInstruction ? 1 : 0);
   // Depth entries and pending context live INSIDE the trim window but are not
   // conversation. Story memory is a budget for what the player said and the
   // AI replied; a world that injects a lot of keyword-triggered lore must not
@@ -1624,6 +1679,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
 
       await outputAttempt.begin();
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
+      let thoughtText = "";
       for await (const chunk of provider.generateStream({
         conversationId: `play:${sessionId}`,
         model,
@@ -1675,6 +1731,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
         }
 
         if (chunk.type === "reasoning") {
+          thoughtText = addThought(thoughtText, chunk.content);
           await sse({
             event: "reasoning",
             data: JSON.stringify({ content: chunk.content }),
@@ -1898,12 +1955,19 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
 
           // AI directives may only touch AI-writable variables (aiAccess
           // "write" + currently active). Behavior/UI writes use other paths.
-          const aiWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects, { judgeRan: continuity.ran });
+          // A reply rule that routes a tagged block into a variable the author
+          // named is the author's write, not the model's: it must land even
+          // where the AI itself may not write (story choices for the card's
+          // buttons). Filtering it like an AI directive emptied every such
+          // variable. A "fields" route lets the block name the variable, so
+          // those stay under the AI's limits.
+          const ruleWrites = effects.filter((e) => replyRules.authorWrites.includes(e));
+          const aiWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !ruleWrites.includes(e)), { judgeRan: continuity.ran });
           if (aiWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${aiWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${aiWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
           const droppedAiWrites = describeDroppedAiWrites(worldDef, stateManager.getSnapshot(), aiWriteFilter.dropped);
-          const changes = stateManager.applyEffects([...aiWriteFilter.kept, ...continuity.effects]);
+          const changes = stateManager.applyEffects([...aiWriteFilter.kept, ...ruleWrites, ...continuity.effects]);
           // A refused write is a model fumbling JSON syntax over a whole list
           // (`[items: set delete 1, delete 0]`). The engine keeps the old value;
           // say so, because the failure is otherwise invisible until a player
@@ -1942,7 +2006,11 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             worldDef.rules ?? [],
             { worldbooks: worldDef.worldbooks },
           );
-          const ruleChanges = systemResult.changes;
+          // A reply rule's value is this turn's answer. Behaviors "when the
+          // player speaks" run after the reply in the same turn, so one that
+          // clears the old choices wiped the new ones too and the card's
+          // buttons never showed (czh123's choices card). The rule's set wins.
+          const ruleChanges = [...systemResult.changes, ...reassertRuleWrites(stateManager, ruleWrites, systemResult.changes)];
           const allChanges = [...seedChanges, ...changes, ...ruleChanges];
           const blockedRuleWrites = stateManager.drainBlockedWrites();
           outputAttempt.recordChanges(changes, ruleChanges);
@@ -2119,6 +2187,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             await outputAttempt.prepareStoryCharge({ model: actualModel, promptTokens: chunk.usage?.promptTokens ?? 0,
               completionTokens: chunk.usage?.completionTokens ?? 0, providerCostUsd: freeRouterFallbackServed ? undefined : chunk.usage?.providerCostUsd });
           }
+          const careAtSave = careCheck?.peek() ?? null;
           const { assistantMsg, closedRunRecords, persistedState, runGeneration } = await db.transaction(async (tx) => {
             // Lock + re-read the session row BEFORE writing. A card's custom UI
             // patches state through PATCH /:id/state while this turn streams
@@ -2189,6 +2258,8 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
                     tokenCount: chunk.usage?.totalTokens,
                     ...(isRefusal && { refusal: true }),
                     ...(cut && { cut }),
+                    ...(thoughtText.trim() !== "" && { thought: true }),
+                    ...(careAtSave && { care: careAtSave }),
                   },
                 ] satisfies SwipeWithUsage[],
                 activeSwipeIndex: 0,
@@ -2244,7 +2315,8 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             nextState: persistedState as unknown as typeof effectiveGameState,
             closedRecords: closedRunRecords,
             turnCount: (finalState as unknown as { turnCount?: number }).turnCount,
-            answeredBy: narratorStation?.id ?? null,
+            // No situation narrated: the card's own AI answered.
+            answeredBy: narratorStation?.id ?? CARD_AI,
           })) {
             scheduleWorkerRun({
               expectedGeneration: runGeneration,
@@ -2396,6 +2468,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             contextTokenLimit: maxContext,
           });
 
+          await saveReasoning(assistantMsg.id, ((assistantMsg.swipes ?? []) as SwipeWithUsage[])[0]?.createdAt ?? "", thoughtText);
           await sse({
             event: "done",
             data: JSON.stringify({
@@ -2427,13 +2500,22 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
               // words said decide — so the canvas can light up a row only if
               // the turn that used it reports back.
               injectedEntryIds: matchedEntries.map((e) => e.id),
+              // What drawn links changed: pulled in, held back, placed ahead.
+              ...entryLinkTraceField(lorebookResult),
               credits: creditsPayload(creditsCost, creditsBalance),
               // Background AIs waiting for the player's answer before they charge.
               ...(await consentNeededForDone(currentUser.id, [outputAttempt.consentNeeded])),
               ...(isRefusal && { refusal: true }),
               ...(cut && { cut }),
+              ...(thoughtText.trim() !== "" && { thought: true }),
+              ...(careAtSave && { care: careAtSave }),
             }),
           });
+          // The care check answered after the reply was saved: write it onto
+          // the reply; the card shows the next time the conversation loads.
+          if (careCheck && !careAtSave && careCheck.peek() !== null) {
+            void careCheck.done.then((level) => (level ? persistCareOnReply(assistantMsg.id, level) : undefined));
+          }
         }
       }
     } catch (err) {
@@ -2541,7 +2623,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
 messageRoutes.patch("/messages/:id", async (c) => {
   const currentUser = c.get("user");
   const messageId = c.req.param("id");
-  const body = await c.req.json<{ content: string; expectedSwipeIndex?: unknown }>();
+  const body = await c.req.json<{ content: string; expectedSwipeIndex?: unknown; playerNote?: unknown }>();
   // The variant the player's edit box was opened on. Absent for old clients
   // and for rows without variants; present, a mismatch is refused rather than
   // writing the text over whichever variant is active now.
@@ -2580,6 +2662,12 @@ messageRoutes.patch("/messages/:id", async (c) => {
   if (expectedSwipeIndex !== undefined && (msg.activeSwipeIndex ?? 0) !== expectedSwipeIndex) {
     return swipeChanged();
   }
+  // 给 AI 的话 edited with the player's line: present (a note, or null to
+  // clear it) only when the edit box changed it. The answer re-rolled after
+  // the save reads it back from this row (lib/player-note.ts).
+  const notePatch = msg.role === "user" && "playerNote" in body
+    ? { playerNote: normalizePlayerNote(body.playerNote) }
+    : {};
 
   let updatedMessage: typeof msg | undefined;
   await runExtensionInvalidation({
@@ -2590,7 +2678,7 @@ messageRoutes.patch("/messages/:id", async (c) => {
   }, undefined, db, async (tx) => {
     // Re-checked in the write itself: a swipe can land between the read above
     // and this update.
-    [updatedMessage] = await tx.update(messages).set({ ...messageContentUpdate(body.content), stateValidation: null })
+    [updatedMessage] = await tx.update(messages).set({ ...messageContentUpdate(body.content), ...notePatch, stateValidation: null })
       .where(messageEditWhere(messageId, expectedSwipeIndex)).returning();
     // Compaction may have marked this row since the ownership read. Collect
     // invalidation from the returned row while the session is still locked.
@@ -2823,7 +2911,10 @@ messageRoutes.post("/card-images", async (c) => {
   const slot = `turn-image:${currentUser.id}`;
   if (!(await acquireConcurrency(slot, env.PER_TURN_IMAGE_MAX_ACTIVE_PER_USER, 300))) return c.json({ data: { ok: false, reason: "busy" } });
   try {
-    if (!(await claimCardImageSessionDaily(sessionId, env.CARD_IMAGE_SESSION_DAILY_CAP))) return c.json({ data: { ok: false, reason: "limit" } });
+    // Past the save's daily allowance a picture needs the player's own "keep
+    // drawing" in the host dialog (continueAfterLimit); a looping card stops here.
+    const daily = await claimCardImageSessionDaily(sessionId, env.CARD_IMAGE_SESSION_DAILY_CAP, { extend: body.continueAfterLimit === true });
+    if (!daily.ok) return c.json({ data: { ok: false, reason: "limit", drawnToday: daily.used } });
     if (!(await claimTurnImageDaily(env.PER_TURN_IMAGE_DAILY_CAP))) return c.json({ data: { ok: false, reason: "unavailable" } });
     const taskKey = `card:${sessionId}`;
     const reserved = await startTurnImageTask(drawId, currentUser.id, taskKey);
@@ -2985,6 +3076,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
   if (!latestMessage || latestMessage.id !== messageId) {
     return c.json({
       error: "Regeneration is only supported for the latest assistant message. Revert first if you want to branch from an older point.",
+      code: "NOT_LATEST",
     }, 400);
   }
 
@@ -3033,6 +3125,9 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
   if (!resolved) {
     if (isProtectedWorld) {
       return c.json({ error: "This world requires an official model. The creator has restricted this world to protect its content.", code: "PROTECTED_WORLD" }, 403);
+    }
+    if (await isRetiredModel(model)) {
+      return c.json({ error: "This model is unavailable. Please select another model.", code: "MODEL_UNAVAILABLE" }, 403);
     }
     return c.json({ error: "No API key configured for this provider. Add one in Settings.", code: "NO_API_KEY" }, 400);
   }
@@ -3216,7 +3311,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
   promptTracer.take(regenContextMessages, "lore");
 
   // 1.5. Auto-inject active persona description into prompt
-  appendPersonaSystemMessage(regenContextMessages, activePersona);
+  appendPersonaSystemMessage(regenContextMessages, activePersona, gameState.variables);
   promptTracer.take(regenContextMessages, "persona");
 
   // 2. Static format reference — behavior rules, directive syntax, audio (cacheable)
@@ -3491,6 +3586,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
       }
       await outputAttempt.begin();
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
+      let thoughtText = "";
       for await (const chunk of regenProvider.generateStream({
         conversationId: `play:${msg.sessionId}`,
         model,
@@ -3535,6 +3631,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
           }
         }
         if (chunk.type === "reasoning") {
+          thoughtText = addThought(thoughtText, chunk.content);
           await sse({
             event: "reasoning",
             data: JSON.stringify({ content: chunk.content }),
@@ -3686,12 +3783,13 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
           const hasVisibleContent = fullContent.trim().length > 0;
 
           // See main send path: AI directives only touch AI-writable vars.
-          const regenWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects, { judgeRan: regenContinuity.ran });
+          const regenRuleWrites = effects.filter((e) => regenReplyRules.authorWrites.includes(e));
+          const regenWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !regenRuleWrites.includes(e)), { judgeRan: regenContinuity.ran });
           if (regenWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${regenWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${regenWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
           const regenDroppedAiWrites = describeDroppedAiWrites(worldDef, stateManager.getSnapshot(), regenWriteFilter.dropped);
-          const changes = stateManager.applyEffects([...regenWriteFilter.kept, ...regenContinuity.effects]);
+          const changes = stateManager.applyEffects([...regenWriteFilter.kept, ...regenRuleWrites, ...regenContinuity.effects]);
           // A refused write is a model fumbling JSON syntax over a whole list
           // (`[items: set delete 1, delete 0]`). The engine keeps the old value;
           // say so, because the failure is otherwise invisible until a player
@@ -3722,7 +3820,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
             worldDef.rules ?? [],
             { worldbooks: worldDef.worldbooks },
           );
-          const ruleChanges = regenSystemResult.changes;
+          const ruleChanges = [...regenSystemResult.changes, ...reassertRuleWrites(stateManager, regenRuleWrites, regenSystemResult.changes)];
           const allChanges = [...changes, ...ruleChanges];
           const blockedRuleWrites = stateManager.drainBlockedWrites();
           outputAttempt.recordChanges(changes, ruleChanges);
@@ -3817,6 +3915,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
             tokenCount: chunk.usage?.totalTokens,
             ...(isRefusal && { refusal: true }),
             ...(cut && { cut }),
+            ...(thoughtText.trim() !== "" && { thought: true }),
           } satisfies SwipeWithUsage;
           const updatedSwipes = [...existingSwipes, newSwipe];
 
@@ -4005,6 +4104,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
             contextTokenLimit: regenMaxContext,
           });
 
+          await saveReasoning(messageId, newSwipe.createdAt, thoughtText);
           await sse({
             event: "done",
             data: JSON.stringify({
@@ -4033,11 +4133,14 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
               notifications: regenSystemResult.notifications.length > 0 ? regenSystemResult.notifications : undefined,
               firedIds: regenSystemResult.firedIds,
               injectedEntryIds: matchedEntries.map((e) => e.id),
+              // What drawn links changed: pulled in, held back, placed ahead.
+              ...entryLinkTraceField(lorebookResult),
               credits: creditsPayload(creditsCost, creditsBalance),
               // Background AIs waiting for the player's answer before they charge.
               ...(await consentNeededForDone(currentUser.id, [outputAttempt.consentNeeded])),
               ...(isRefusal && { refusal: true }),
               ...(cut && { cut }),
+              ...(thoughtText.trim() !== "" && { thought: true }),
             }),
           });
         }
@@ -4182,6 +4285,9 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
   if (!resolved) {
     if (isProtectedWorld) {
       return c.json({ error: "This world requires an official model. The creator has restricted this world to protect its content.", code: "PROTECTED_WORLD" }, 403);
+    }
+    if (await isRetiredModel(model)) {
+      return c.json({ error: "This model is unavailable. Please select another model.", code: "MODEL_UNAVAILABLE" }, 403);
     }
     return c.json({ error: "No API key configured for this provider. Add one in Settings.", code: "NO_API_KEY" }, 400);
   }
@@ -4367,7 +4473,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
   promptTracer.take(contextMessages, "lore");
 
   // 1.5. Auto-inject active persona description into prompt
-  appendPersonaSystemMessage(contextMessages, activePersona);
+  appendPersonaSystemMessage(contextMessages, activePersona, gameState.variables);
   promptTracer.take(contextMessages, "persona");
 
   // 2. Static format reference — behavior rules, directive syntax, audio (cacheable)
@@ -4595,6 +4701,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
     try {
       await outputAttempt.begin();
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
+      let thoughtText = "";
       for await (const chunk of provider.generateStream({
         conversationId: `play:${sessionId}`,
         model,
@@ -4639,6 +4746,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
           }
         }
         if (chunk.type === "reasoning") {
+          thoughtText = addThought(thoughtText, chunk.content);
           await sse({
             event: "reasoning",
             data: JSON.stringify({ content: chunk.content }),
@@ -4789,12 +4897,13 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
           const hasVisibleContent = continuationContent.trim().length > 0;
 
           // See main send path: AI directives only touch AI-writable vars.
-          const contWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects, { judgeRan: contContinuity.ran });
+          const contRuleWrites = effects.filter((e) => contReplyRules.authorWrites.includes(e));
+          const contWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !contRuleWrites.includes(e)), { judgeRan: contContinuity.ran });
           if (contWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${contWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${contWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
           const contDroppedAiWrites = describeDroppedAiWrites(worldDef, stateManager.getSnapshot(), contWriteFilter.dropped);
-          const changes = stateManager.applyEffects([...contWriteFilter.kept, ...contContinuity.effects]);
+          const changes = stateManager.applyEffects([...contWriteFilter.kept, ...contRuleWrites, ...contContinuity.effects]);
           // A refused write is a model fumbling JSON syntax over a whole list
           // (`[items: set delete 1, delete 0]`). The engine keeps the old value;
           // say so, because the failure is otherwise invisible until a player
@@ -4824,7 +4933,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
             worldDef.rules ?? [],
             { worldbooks: worldDef.worldbooks },
           );
-          const ruleChanges = contSystemResult.changes;
+          const ruleChanges = [...contSystemResult.changes, ...reassertRuleWrites(stateManager, contRuleWrites, contSystemResult.changes)];
           const allChanges = [...changes, ...ruleChanges];
           const blockedRuleWrites = stateManager.drainBlockedWrites();
           outputAttempt.recordChanges(changes, ruleChanges);
@@ -4924,6 +5033,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
                         modelFallback: parseModelFallbackRecord(body.modelFallback, model) ?? swipe.modelFallback,
                         ...(isRefusal && { refusal: true }),
                         cut,
+                        ...(thoughtText.trim() !== "" && { thought: true }),
                       }
                     : swipe
                 )
@@ -4942,6 +5052,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
                     tokenCount: chunk.usage?.totalTokens,
                     ...(isRefusal && { refusal: true }),
                     ...(cut && { cut }),
+                    ...(thoughtText.trim() !== "" && { thought: true }),
                   },
                 ];
 
@@ -5133,6 +5244,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
             contextTokenLimit: maxContext,
           });
 
+          await saveReasoning(lastAssistantMsg.id, updatedSwipes[existingSwipes.length > 0 ? activeSwipeIndex : 0]?.createdAt ?? "", thoughtText, true);
           await sse({
             event: "done",
             data: JSON.stringify({
@@ -5152,11 +5264,14 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
               notifications: contSystemResult.notifications.length > 0 ? contSystemResult.notifications : undefined,
               firedIds: contSystemResult.firedIds,
               injectedEntryIds: matchedEntries.map((e) => e.id),
+              // What drawn links changed: pulled in, held back, placed ahead.
+              ...entryLinkTraceField(lorebookResult),
               credits: creditsPayload(creditsCost, creditsBalance),
               // Background AIs waiting for the player's answer before they charge.
               ...(await consentNeededForDone(currentUser.id, [outputAttempt.consentNeeded])),
               ...(isRefusal && { refusal: true }),
               ...(cut && { cut }),
+              ...(thoughtText.trim() !== "" && { thought: true }),
             }),
           });
         }
@@ -5227,6 +5342,26 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
 });
 
 // POST /api/messages/:id/swipe — switch to a specific swipe index or generate new
+// The model's thinking for one reply, opened from the collapsed "Thinking"
+// line under it. Only the player who owns the session can read it.
+messageRoutes.get("/messages/:id/reasoning", async (c) => {
+  const currentUser = c.get("user");
+  const messageId = c.req.param("id");
+  const [row] = await db
+    .select({ swipes: messages.swipes, activeSwipeIndex: messages.activeSwipeIndex, ownerId: playSessions.userId })
+    .from(messages)
+    .innerJoin(playSessions, eq(playSessions.id, messages.sessionId))
+    .where(eq(messages.id, messageId))
+    .limit(1);
+  if (!row || row.ownerId !== currentUser.id) return c.json({ error: "Message not found" }, 404);
+  const swipes = (row.swipes ?? []) as SwipeWithUsage[];
+  const asked = Number(c.req.query("swipe"));
+  const index = Number.isInteger(asked) && asked >= 0 ? asked : row.activeSwipeIndex ?? 0;
+  const swipe = swipes[index];
+  const content = swipe?.thought ? await loadReasoning(messageId, swipe.createdAt ?? "") : null;
+  return c.json({ data: { content } });
+});
+
 messageRoutes.post("/messages/:id/swipe", async (c) => {
   const currentUser = c.get("user");
   const messageId = c.req.param("id");
@@ -5344,6 +5479,7 @@ messageRoutes.post("/messages/:id/swipe", async (c) => {
   if (!latestMessage || latestMessage.id !== messageId) {
     return c.json({
       error: "Swipe is only supported for the latest assistant message. Revert first if you want to branch from an older point.",
+      code: "NOT_LATEST",
     }, 400);
   }
 
@@ -5462,6 +5598,20 @@ const memModelCache = new Map<string, { models: CachedModel[]; expiresAt: number
  *  API key (or its model whitelist) changes — otherwise GET /api/models keeps
  *  returning stale data for up to 5 minutes, even after the user just clicked
  *  Connect and pulled a fresh list from upstream. */
+/** A reply rule's set lands last: a behavior this turn that changed the same
+ *  variable (a "clear on player message") must not undo the reply's own value.
+ *  Only "set" routes; re-applying an append or push would double it. */
+export function reassertRuleWrites(
+  stateManager: { applyEffects: (effects: Effect[]) => Array<{ variableId: string; oldValue: unknown; newValue: unknown }> },
+  ruleWrites: Effect[],
+  reactionChanges: ReadonlyArray<{ variableId: string }>,
+) {
+  if (ruleWrites.length === 0 || reactionChanges.length === 0) return [];
+  const touched = new Set(reactionChanges.map((c) => c.variableId));
+  const again = ruleWrites.filter((e) => e.operation === "set" && touched.has(e.variableId));
+  return again.length > 0 ? stateManager.applyEffects(again) : [];
+}
+
 export async function invalidateModelCacheForUser(userId: string): Promise<void> {
   memModelCache.delete(userId);
   if (redis) {

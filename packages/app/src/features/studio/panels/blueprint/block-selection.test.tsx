@@ -12,7 +12,7 @@ const vite = await createServer({ configFile: false, resolve: { alias: { "@": fi
 const { BlockNode } = await vite.ssrLoadModule("/src/features/studio/panels/blueprint/block-node.tsx") as typeof import("./block-node");
 after(() => vite.close());
 
-const selectionShadow = "shadow-[inset_3px_0_0_#f0c674,inset_0_0_0_1px_rgba(240,198,116,0.5)]";
+const selectionShadow = "shadow-[inset_2px_0_0_rgba(240,198,116,0.9)]";
 const cases = [
   ["state", "variable", "var"], ["behavior", "rule", "rule"],
   ["audio", "audio", "audio"], ["image", "image", "image"],

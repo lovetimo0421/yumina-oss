@@ -16,6 +16,8 @@ import type { VoiceEvent } from "./voice-types";
 export type { VoiceAPI, VoiceEvent } from "./voice-types";
 
 export type MessageButtonColor = "default" | "lighter" | "darker";
+/** Settings → Display font sizes (multipliers live in src/stores/ui.ts). */
+export type PlayFontSize = "small" | "default" | "large" | "x-large" | "xx-large";
 
 export type SandboxMode = "session" | "guest-preview";
 
@@ -128,7 +130,12 @@ export interface LocalBridgeChannelData {
   runtimeLabel: string | null;
   /** Empty whenever the courier is down: a model we can't reach must not be
    *  selectable, only explained. */
-  models: Array<{ id: string; name: string }>;
+  models: Array<{
+    id: string;
+    name: string;
+    /** Whether it thinks and whether low / medium / high differ: detected, or set in AI settings. */
+    thinking?: { kind: "toggle" | "always" | "never"; levels: boolean };
+  }>;
 }
 
 // ── Assembled sandbox state ─────────────────────────────────────────
@@ -176,6 +183,8 @@ export interface SandboxState {
   /** The card's setting: split one reply into a bubble per speaker. */
   speakerBubbles?: boolean;
   /** The card turned 帮我写 off (settings.composeAssist === false). */
+  fullscreenActive?: boolean;
+  supportAvailable?: boolean;
   composeAssistOff?: boolean;
 
   /** Legacy field kept for API shape parity — unused by the single-rootComponent runtime. */
@@ -238,8 +247,13 @@ export interface SandboxState {
    *  the per-message recorded balance so it's consistent across cards/devices. */
   balance: number | null;
   /** Browser-local palette for the built-in reader. Missing means dark. */
+  playFontSize?: PlayFontSize;
   messageButtonColor?: MessageButtonColor;
+  /** Text size picked for this card in the "+" menu; null follows Settings. */
+  worldFontSize?: PlayFontSize | null;
   playColorMode?: "dark" | "light";
+  /** Composer "+" items pinned beside the "+" button (browser-local). */
+  composerPins?: string[];
   /** "Press Enter to send" preference — see UIChannelData.composerSendKey. */
   composerSendKey: "enter" | "mod-enter";
   /** Send-failure counter — see UIChannelData.sendFailureNonce. */
@@ -310,6 +324,8 @@ export interface SessionChannelData {
   /** The card's setting: split one reply into a bubble per speaker. */
   speakerBubbles?: boolean;
   /** The card turned 帮我写 off. */
+  fullscreenActive?: boolean;
+  supportAvailable?: boolean;
   composeAssistOff?: boolean;
 }
 
@@ -361,12 +377,18 @@ export interface UIChannelData {
    *  can't read the host's ui store. */
   composerSendKey: "enter" | "mod-enter";
   /** Browser-local palette for the built-in reader. Missing means dark. */
+  playFontSize?: PlayFontSize;
   messageButtonColor?: MessageButtonColor;
   playColorMode?: "dark" | "light";
+  /** Composer "+" items pinned beside the "+" button (browser-local). */
+  composerPins?: string[];
   /** The user's font-size preference as a multiplier (Settings → Display;
    *  1 = default). Applied to the sandbox document's root font-size so
    *  rem-based text (the injected chat UI, creator Tailwind classes) scales. */
   uiFontScale: number;
+  /** The text size the player picked for this card in the "+" menu, or null
+   *  to follow Settings. uiFontScale already includes it. Browser-local. */
+  worldFontSize?: PlayFontSize | null;
   /** Mirrors the host chat store's sendFailureNonce: bumped on every
    *  terminally-failed send, including toast-only failures that never set
    *  `error`. The composer restores its swallowed text on change. */
@@ -409,8 +431,11 @@ export interface StoryRoomChannelData {
   mine: { id: string; text: string } | null;
   /** Below the card's minimum player count. */
   waiting: { have: number; need: number } | null;
-  /** The server's round clock. `dueAt` (epoch ms) while counting; `failedCode` when the last send failed. */
-  round: { status: "idle" | "counting" | "held" | "writing" | "failed" | "waiting"; dueAt: number | null; windowMs: number; failedCode: string | null };
+  /** Below the minimum, this viewer (the host) may start anyway. */
+  canStartAnyway?: boolean;
+  /** The server's round clock. `dueAt` (epoch ms) while counting; `failedCode` when the last send failed;
+   *  `fallback` when an untimed room's dueAt is the safety net rather than a countdown. */
+  round: { status: "idle" | "counting" | "held" | "writing" | "failed" | "waiting"; dueAt: number | null; windowMs: number; failedCode: string | null; fallback?: boolean };
   /** The round stopped at the host's spending limit: the host may raise it one step (`to`: null = no limit). */
   raiseCap?: { to: number | null } | null;
   meReady: boolean;
@@ -574,6 +599,16 @@ export interface VoicePlaybackFrameMessage {
   frame: VoicePlaybackFrame;
 }
 
+/** The player's face, read by the host from their camera (api.camera, after they agreed): the parameters a live
+ *  character's `drive` takes (head angles, eyes, brows, mouth), about 30 a second. No picture ever comes; null when
+ *  the face is lost or the camera stops. */
+export interface FaceFrameMessage {
+  type: 'face-frame';
+  frame: Record<string, number> | null;
+  /** "tracking" | "lost" | "off" */
+  state?: string;
+}
+
 /** Put a previously saved composer draft back into the chat composer.
  *  Sent once after the sandbox signals ready, when the host has a stored draft
  *  for this session (see src/lib/composer-draft.ts for why the host is the one
@@ -598,6 +633,8 @@ export interface RoomFrameMessage {
  *  parent play-controls bar so worlds whose custom UI never renders the
  *  composer slots (no Memory pill) still have a way into the panel — the
  *  extension's modal is always bundled and mounted host-level when installed. */
+export interface PlaySettingEntry { id: string; label: string }
+
 export interface OpenMemoryPanelMessage {
   type: "open-memory-panel";
 }
@@ -634,8 +671,10 @@ export type ParentMessage =
   | SuspendMediaMessage
   | AudioEventMessage
   | VoicePlaybackFrameMessage
+  | FaceFrameMessage
   | RestoreComposerDraftMessage
   | RoomFrameMessage
+  | { type: "open-play-settings"; id?: string }
   | OpenMemoryPanelMessage
   | OpenChatSearchMessage
   | JumpToMessageMessage;

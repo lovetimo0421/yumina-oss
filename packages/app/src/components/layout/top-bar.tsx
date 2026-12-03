@@ -10,6 +10,7 @@ import {
   LogOut,
   CircleHelp,
   Menu,
+  Gamepad2,
 } from "lucide-react";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
@@ -20,26 +21,30 @@ import {
   ContentLevelSwitcher,
   CreditIndicator,
   DmMessageIcon,
+  EconomyLevelLine,
+  EconomyLevelRing,
   HalloweenTopBarEntry,
+  ThanksgivingTopBarEntry,
   NotificationBell,
   PartnerDashboardLink,
   useHubSearch,
   useIsWorldPreviewOpen,
 } from "@/edition/slots";
 import { useEdition } from "@/edition/edition";
-import { getLandingRoute, getProfileRoute } from "@/edition/routes";
+import { getLandingRoute, getProfileRoute, HOSTED_ROUTES } from "@/edition/routes";
 import { useLibrarySearchStore } from "@/stores/library-search";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { useUiStore } from "@/stores/ui";
 import { useCreatePageStore } from "@/stores/create-page";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarWitchHat } from "@/components/halloween-decor";
+import { AvatarLeaves } from "@/components/thanksgiving-decor";
 import { signOut, clearSessionCache } from "@/lib/auth-client";
 import { getAvatarInitials } from "@/lib/avatar-initials";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import { TopBarSearch } from "./top-bar-search";
 
-export function TopBarAccountControls() {
+export function TopBarAccountControls({ showBalance = true }: { showBalance?: boolean } = {}) {
   const { t } = useTranslation();
   const { isAuthenticated, session } = useAuthGuard();
   const profile = useUserProfileStore((s) => s.profile);
@@ -91,7 +96,9 @@ export function TopBarAccountControls() {
     <div className="topbar-account-controls flex shrink-0 items-center gap-2">
       {/* Hosted-only chrome, each behind its edition feature (hidden, not disabled). */}
       {showAuthenticatedControls && features.referrals && <PartnerDashboardLink />}
-      {features.hub && <ContentLevelSwitcher />}
+      {/* A phone's bar keeps what is checked at a glance: messages and alerts (both show unread counts),
+          balance, you. The content switch is set rarely and is in Settings, so it leaves the bar there. */}
+      {features.hub && <span className="max-md:hidden md:contents"><ContentLevelSwitcher /></span>}
       {showAuthenticatedControls && (
         <>
           {features.dm && <DmMessageIcon />}
@@ -112,8 +119,9 @@ export function TopBarAccountControls() {
 
       {/* Halloween 2026: guests see it too, so they know what signing in gets them. */}
       {features.billing && <HalloweenTopBarEntry />}
+      {features.billing && <ThanksgivingTopBarEntry />}
 
-      {showAuthenticatedControls && features.billing && <CreditIndicator />}
+      {showBalance && showAuthenticatedControls && features.billing && <CreditIndicator />}
 
       <div className="topbar-account-divider mx-1 h-6 w-px bg-white/10" />
 
@@ -125,6 +133,7 @@ export function TopBarAccountControls() {
               className="fixed z-[9999] w-48 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-white/10 bg-card shadow-lg animate-in fade-in slide-in-from-top-2 duration-150"
               style={{ top: menuPos.top, left: menuPos.left }}
             >
+              <EconomyLevelLine name={displayName} />
               {/* Hosted: the social profile. Local: the identity page (avatar, personas,
                   shortcuts). A hosted server without social profiles has neither, so the
                   Settings entry below is the account page. */}
@@ -150,6 +159,19 @@ export function TopBarAccountControls() {
                 <Settings className="h-4 w-4 text-muted-foreground/60" />
                 {t("nav.settings")}
               </button>
+              {/* Games on Yumina: writing characters for them, or bringing Yumina into your own. Hosted only. */}
+              {edition !== "local" && (
+              <button
+                onClick={() => {
+                  setShowMenu(false);
+                  router.navigate({ to: HOSTED_ROUTES.developer });
+                }}
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-foreground/80 transition-colors hover:bg-white/5"
+              >
+                <Gamepad2 className="h-4 w-4 text-muted-foreground/60" />
+                {t("nav.developer")}
+              </button>
+              )}
               {/* Single-user mode has one auto-signed-in local account: nothing to sign out of. */}
               {auth.mode === "multi-user" && (
               <>
@@ -179,6 +201,7 @@ export function TopBarAccountControls() {
             onClick={() => setShowMenu((v) => !v)}
             className="topbar-profile-button flex items-center gap-2 rounded-full border border-white/10 py-1 pl-1 pr-3 transition-colors hover:bg-white/5"
           >
+            <EconomyLevelRing>
             <span className="relative">
               <Avatar className="h-7 w-7">
                 <AvatarImage src={avatarSrc} />
@@ -187,7 +210,9 @@ export function TopBarAccountControls() {
                 </AvatarFallback>
               </Avatar>
               <AvatarWitchHat />
+              <AvatarLeaves />
             </span>
+            </EconomyLevelRing>
             <span className="topbar-profile-label text-xs font-bold text-foreground">
               {displayName}
             </span>
@@ -210,7 +235,7 @@ export function TopBarAccountControls() {
 export function TopBar() {
   const { enabled: discoverPreview } = useDiscoverAccess();
   const { t } = useTranslation();
-  const { query: hubQuery, setQuery: setHubQuery } = useHubSearch();
+  const { query: hubQuery, setQuery: setHubQuery, commit: commitHubQuery } = useHubSearch();
   const libraryQuery = useLibrarySearchStore((s) => s.query);
   const setLibraryQuery = useLibrarySearchStore((s) => s.setQuery);
   const isWorldPreviewOpen = useIsWorldPreviewOpen();
@@ -252,6 +277,7 @@ export function TopBar() {
   }, [location.pathname, hubQuery, setHubQuery]);
 
   const handleSearchConfirm = () => {
+    if (!isLibraryPage) commitHubQuery?.();
     const scroller = document.querySelector<HTMLElement>(
       isLibraryPage ? ".library-page-shell" : ".hub-layout-scroll",
     );
@@ -318,7 +344,7 @@ export function TopBar() {
           </div>
 
           <div className="topbar-end">
-            <TopBarAccountControls />
+            <TopBarAccountControls showBalance={!isGeneratePage} />
           </div>
         </div>
       </div>

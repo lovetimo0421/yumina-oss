@@ -15,11 +15,12 @@ async function mount(kind: string, reduced = false, options: { normalized?: bool
   env.dom.window.HTMLMediaElement.prototype.play = async () => {};
   env.dom.window.HTMLMediaElement.prototype.pause = () => {};
   const assets = loadClientModule<Record<string, unknown>>(new URL("./asset-url.ts", import.meta.url));
-  const { CroppedImage } = loadClientModule<{ CroppedImage: ComponentType<{ src: string; alt: string; width?: number; motion?: boolean }> }>(new URL("./cover-crop.tsx", import.meta.url), {
+  const { CroppedImage, resetCoverPreviewKinds } = loadClientModule<{ CroppedImage: ComponentType<{ src: string; alt: string; width?: number; motion?: boolean }>; resetCoverPreviewKinds: () => void }>(new URL("./cover-crop.tsx", import.meta.url), {
     "./asset-url": assets,
     "./cropping": { defaultCropImageRenderer: { getImageStyle: () => ({ width: "100%", height: "100%" }) } },
     "./utils": { cn: (...values: unknown[]) => values.filter(Boolean).join(" ") },
   });
+  resetCoverPreviewKinds();
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(env.dom.window.document.getElementById("root")!);
   const source = "/cdn/key/" + Buffer.from(options.normalized ? "worlds/one/thumbnail/cover.motion.anim.image" : "worlds/one/image/unmarked.webp").toString("base64url");
@@ -55,7 +56,7 @@ test("the crop dialog can keep motion paused without fetching the video", async 
   } finally { await app.cleanup(); }
 });
 
-test("unmarked animated covers start with a safe still, use video in view and release it offscreen", async () => {
+test("unmarked animated covers start with a safe still, use video in view and pause it offscreen", async () => {
   const app = await mount("video");
   try {
     const poster = app.document.querySelector("img")!;
@@ -67,8 +68,12 @@ test("unmarked animated covers start with a safe still, use video in view and re
     assert.ok(video); assert.match(video.src, /cover-preview\.mp4$/);
     assert.equal(video.muted, true); assert.equal(video.loop, true);
     assert.equal(app.document.querySelectorAll("img").length, 1, "never append the giant animated original");
+    let paused = 0;
+    app.env.dom.window.HTMLMediaElement.prototype.pause = () => { paused += 1; };
     await app.show(false);
-    assert.equal(app.document.querySelector("video"), null);
+    // Kept and paused: taking it down meant downloading and decoding it again on the way back.
+    assert.ok(app.document.querySelector("video"));
+    assert.ok(paused > 0);
   } finally { await app.cleanup(); }
 });
 

@@ -35,3 +35,12 @@ export function canJoinAdultWorld(account: AdultGateUser): { ok: true } | { ok: 
   const reason = adultGateFailure(account);
   return reason ? { ok: false, reason } : { ok: true };
 }
+
+/** An account whose own birth year on file says under 18. No birth year is not
+ *  a known minor (nothing is assumed). Admins keep moderation access. The auth
+ *  middleware folds this into SessionUser.limitedContentOnly, so every route
+ *  that walls Limitless cards off from invite-restricted accounts walls them
+ *  off from known minors too. */
+export function isKnownMinor(account: { birthYear: number | null | undefined; role?: string | null }): boolean {
+  return account.birthYear != null && account.role !== "admin" && getAgeFromBirthYear(account.birthYear) < 18;
+}

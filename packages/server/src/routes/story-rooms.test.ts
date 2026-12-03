@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { creditTransactions, creditWallets, follows, notifications, playSessions, usageLogs, storyRoomActions, storyRoomMembers, storyRooms, user, userBlocks, worlds } from "../db/schema.js";
 import { auth } from "../lib/auth.js";
-import { ROSTER_GUIDE, markRoomTurnSent, resolveRoomTurn, roomWithholdsUnrestrict, touchOnline } from "../lib/story-rooms.js";
+import { OPEN_ROLES_GUIDE, ROSTER_GUIDE, markRoomTurnSent, resolveRoomTurn, roomWithholdsUnrestrict, touchOnline } from "../lib/story-rooms.js";
 import { isRoundRunning, registerStoryRoomRunner, stopStoryRoomRunner } from "../lib/story-room-runner.js";
 import { INTERNAL_ACTOR_HEADER, takeInternalActor } from "../lib/internal-actor.js";
 import { plainExcerpt, storyRoomRoutes, storySoFar } from "./story-rooms.js";
@@ -26,7 +26,7 @@ const ids = {
   limited: `${p}-limited`,
   eve: `${p}-eve`,
 };
-const sessions = { safe: `${p}-s-safe`, adult: `${p}-s-adult`, off: `${p}-s-off`, rules: `${p}-s-rules`, roles: `${p}-s-roles`, auto: `${p}-s-auto`, real: `${p}-s-real`, ui: `${p}-s-ui`, cap: `${p}-s-cap` };
+const sessions = { safe: `${p}-s-safe`, adult: `${p}-s-adult`, off: `${p}-s-off`, rules: `${p}-s-rules`, roles: `${p}-s-roles`, auto: `${p}-s-auto`, real: `${p}-s-real`, ui: `${p}-s-ui`, cap: `${p}-s-cap`, short: `${p}-s-short` };
 const storyOn = { enabled: true, mode: "story", minSeats: 2, maxSeats: 6 };
 const cardRoles = [
   { id: "knight", name: "Knight", note: "Holds the line" },
@@ -72,6 +72,7 @@ before(async () => {
     { id: sessions.auto, userId: ids.host, worldId: safeWorld!.id },
     { id: sessions.real, userId: ids.host, worldId: safeWorld!.id },
     { id: sessions.cap, userId: ids.host, worldId: safeWorld!.id },
+    { id: sessions.short, userId: ids.host, worldId: rolesWorld!.id },
   ]);
   const [uiWorld] = await db.insert(worlds).values({
     creatorId: ids.host, name: "Manor", status: "published",
@@ -619,4 +620,34 @@ test("an untimed room accepts window 0; other windows stay in range", async () =
   assert.equal((await json(await call(`/api/story-rooms/${room.code}`, ids.host, "PATCH", { mergeWindowMs: 0 }))).data.mergeWindowMs, 0);
   assert.equal((await call(`/api/story-rooms/${room.code}`, ids.host, "PATCH", { mergeWindowMs: 5 })).status, 400);
   await call(`/api/story-rooms/${room.code}/close`, ids.host, "POST");
+});
+
+test("人不够也开始: the host starts below the card's minimum; the AI keeps the untaken roles; the card is untouched", async () => {
+  const room = (await json(await call("/api/story-rooms", ids.host, "POST", { sessionId: sessions.short }))).data;
+  const at = (path = "") => `/api/story-rooms/${room.code}${path}`;
+  assert.equal(room.minSeats, 2);
+  assert.equal((await call(at("/role"), ids.host, "POST", { roleId: "mage" })).status, 200);
+  assert.equal((await call(at("/actions"), ids.host, "POST", { text: "I light the lamp." })).status, 201);
+  const waiting = (await json(await call(at(), ids.host))).data;
+  assert.deepEqual([waiting.round.status, waiting.round.need], ["waiting", { have: 1, need: 2 }]);
+  assert.equal((await call(at("/start"), ids.ann, "POST")).status, 403, "only the host, and only from inside");
+  const started = await call(at("/start"), ids.host, "POST");
+  assert.equal(started.status, 200);
+  assert.equal((await json(started)).data.minSeats, 1);
+  // Alone, everyone online has acted: the round goes on its own.
+  await touchOnline(room.id, ids.host);
+  const before = sent.length;
+  await call(at("/ready"), ids.host, "POST", { ready: true });
+  const s = await waitFor(() => sent[before], "the round to be sent");
+  await roundIdle(room.id);
+  assert.equal(s.actor, ids.host, "sent as the host, who pays as before");
+  const roster = [`[Players: Mage (Host)]`, ROSTER_GUIDE, `[${OPEN_ROLES_GUIDE} Knight, Rogue, Bard]`];
+  assert.equal(s.content, [...roster, "[Mage (Host)]: I light the lamp."].join("\n"));
+  assert.equal((await call(at("/start"), ids.host, "POST")).status, 200, "again is harmless");
+  // The card still asks for two: a room opened again waits for them.
+  const [card] = await db.select({ schema: worlds.schema }).from(worlds).innerJoin(playSessions, eq(playSessions.worldId, worlds.id)).where(eq(playSessions.id, sessions.short));
+  assert.equal((card!.schema as any).settings.multiplayer.minSeats, 2);
+  assert.equal((await call(at("/close"), ids.host, "POST")).status, 200);
+  const reopened = (await json(await call("/api/story-rooms", ids.host, "POST", { sessionId: sessions.short }))).data;
+  assert.equal(reopened.minSeats, 2);
 });

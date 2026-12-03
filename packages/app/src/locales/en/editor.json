@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "Play settings",
+    "shared": "Shared panel",
+    "custom": "Custom page",
+    "page": "Settings page",
+    "create": "Create settings page",
+    "preview": "Preview page",
+    "hint": "Use Playtest to try the live controls."
+  },
   "twoTapConfirm": "Tap again to confirm",
   "shell": {
     "namePlaceholder": "Name this card",
     "moreActions": "More actions",
     "importBundle": "Import Bundle",
     "exportBundle": "Export Bundle",
+    "exportCard": "Export card",
     "enterStudio": "Canvas",
     "save": "Save",
     "saveTooltip": "Save (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "Saving…",
     "offline": "Offline",
     "offlineTitle": "Kept on this device. Saves once you are back online.",
-    "autosaveTitle": "Edits save automatically"
+    "autosaveTitle": "Edits save automatically",
+    "listSwitch": "List",
+    "playOwnChat": "Play in a chat of your own"
   },
   "sections": {
     "firstMessage": "First Message",
@@ -1008,12 +1020,12 @@
     "namePlaceholder": "e.g. Low HP Warning",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "What this behavior does...",
-    "whenLabel": "WHEN",
+    "whenLabel": "When",
     "eventHappens": "this event happens:",
     "selectEvent": "Select event...",
     "ifLabel": "IF",
     "theseConditions": "these conditions are met:",
-    "doLabel": "DO",
+    "doLabel": "Do",
     "theseActions": "perform these actions:",
     "addAction": "Add action",
     "selectAction": "Select action...",
@@ -1028,8 +1040,8 @@
     "maxFireCountHint": "Total number of times this behavior can fire",
     "enabled": "Enabled",
     "createFirst": "Create your first behavior",
-    "onlyIf": "ONLY IF",
-    "stopWhen": "STOP WHEN",
+    "onlyIf": "Only if",
+    "stopWhen": "Stop when",
     "stopWhenHint": "Optional",
     "stopConditionsLabel": "Stop conditions",
     "stopWhenNote": "This behavior pauses while any stop condition is met. To stop after a set number of times, use Max fires under Limits & Priority.",
@@ -1247,6 +1259,10 @@
     "messageRendererOverwrite": "Will replace your current message renderer",
     "messageRendererNew": "Will set as your message renderer",
     "unrecognizedFileFormat": "Unrecognized file format",
+    "incompletePack": "This pack file is missing or has the wrong type for: {{fields}}. Nothing was imported.",
+    "wholeCardFile": "This file is a whole card, not a pack. Importing it replaces everything in this card.",
+    "keepThisCard": "Keep this card",
+    "replaceThisCard": "Replace this card",
     "failedParseFile": "Couldn't parse file. Check it's valid JSON.",
     "failedLoadBundleContent": "Couldn't load bundle content",
     "unrecognizedBundleFormat": "Unrecognized bundle format",
@@ -1283,7 +1299,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "Made · works for 90 days",
       "connectedTitle": "Connected AIs",
@@ -1302,7 +1326,15 @@
           "chatgpt": "Settings → Plugins: remove yumina, then add it again with the steps above.",
           "cursor": "Cursor Settings → MCP: remove yumina, then add it again with the steps above.",
           "claudeCode": "Type /mcp, pick yumina → Re-authenticate (or Authenticate), then click Allow in the browser.",
-          "codex": "Run this in a terminal, then click Allow in the browser:"
+          "codex": "Run this in a terminal, then click Allow in the browser:",
+          "antigravity": "In Antigravity's MCP servers, click Authenticate on yumina, click Allow, and paste the new code back.",
+          "vscode": "Run MCP: List Servers, pick yumina, uninstall it, then add it again with the steps above.",
+          "geminiCli": "In gemini, type /mcp auth yumina, then click Allow in the browser.",
+          "grok": "At grok.com/connectors, remove Yumina, then add it again with the steps above.",
+          "kiro": "In Kiro's MCP servers, remove yumina, then add it again with the steps above.",
+          "windsurf": "In Customize → MCPs, remove yumina, then add it again with the steps above.",
+          "perplexity": "In Plugins, remove yumina, then add it again with the steps above.",
+          "lechat": "In Connectors, remove yumina, then add it again with the steps above."
         }
       },
       "stage": {
@@ -1328,7 +1360,12 @@
         "addUnder": "Add under",
         "inBrowser": "In the browser",
         "saveAs": "Save as",
-        "inPage": "In the page"
+        "inPage": "In the page",
+        "inApp": "In {{app}}",
+        "orAddTo": "Or add to",
+        "addTo": "Add to",
+        "tickThen": "Tick the box, then",
+        "inChat": "In the chat"
       },
       "ui": {
         "settings": "Settings",
@@ -1348,9 +1385,24 @@
         "cursor": "No yumina? In Cursor Settings → MCP, check it has a green dot; if not, click it to sign in again.",
         "claudeCode": "No yumina? Type /mcp, pick yumina, sign in again, and resend.",
         "deepseek": "No yumina? Check you ran the command in the folder with yumina.yml, then start it again.",
-        "codex": "No yumina? Quit codex, run codex mcp login yumina, and resend."
+        "codex": "No yumina? Quit codex, run codex mcp login yumina, and resend.",
+        "antigravity": "No yumina? Sign-in only finishes once the code is pasted: after Allow, copy the code from the page, paste it into Antigravity, click Submit, and resend.",
+        "vscode": "No yumina? Check the chat is in Agent mode and yumina is on under Configure Tools, then resend.",
+        "geminiCli": "No yumina? Type /mcp to check it is connected; if not, run /mcp auth yumina and resend.",
+        "grok": "No Yumina? At grok.com/connectors, check Yumina is connected, then resend in a new chat.",
+        "kiro": "No yumina? In Kiro's MCP servers, check yumina is connected, then resend.",
+        "windsurf": "No yumina? In Customize → MCPs, check yumina is on and signed in, then resend.",
+        "perplexity": "No yumina? In Plugins, click the yumina card to sign in and turn it on, then resend.",
+        "lechat": "No yumina? Click Tools under the message box, turn yumina on, and resend."
       },
-      "working": "{{name}} is editing"
+      "working": "{{name}} is editing",
+      "more": "More",
+      "openApp": "Open {{app}}",
+      "claudeDesktop": "It also works in the Claude desktop app.",
+      "pasteCode": {
+        "title": "Then paste the code back into Antigravity",
+        "body": "After Allow, the page shows a code. Copy it and paste it into Antigravity, or sign-in never finishes."
+      }
     },
     "changeLog": {
       "close": "Close",
@@ -1445,7 +1497,9 @@
       "sheetDoing": "Assistant is editing: {{what}}",
       "sheetWorking": "Assistant is working…",
       "sheetReply": "The assistant replied",
-      "sheetHint": "Pull up for the conversation"
+      "sheetHint": "Pull up for the conversation",
+      "canvasBeta": "Canvas · Beta",
+      "phoneEditor": "Phone editor"
     },
     "groups": {
       "story": "Story",
@@ -1570,13 +1624,13 @@
       "emptyTitle": "Build your dream with Yumina Assistant",
       "thinking": "Thinking…",
       "thinkingStep": "Step {{step}}",
-      "recovering": "Still working",
-      "recoveringDetail": "Connection dropped. The result will appear here.",
+      "reconnecting": "Reconnecting…",
+      "reconnected": "Reconnected",
       "disconnectedTitle": "Connection dropped",
-      "disconnectedBody": "The assistant may have finished this in the background. Reconnect before running it again.",
+      "disconnectedBody": "The assistant may have finished in the background. Check for the result before running the task again.",
       "disconnectedDeadTitle": "That task did not finish",
       "disconnectedDeadBody": "There is no result on the server either, and the card was not changed. Safe to send again.",
-      "reconnect": "Reconnect",
+      "checkResult": "Check for result",
       "resend": "Resend",
       "resendCharges": "Resending charges again",
       "stop": "Stop",
@@ -1650,7 +1704,11 @@
         "pausedStorageNote": "Storage is full. Free space in Assets to continue.",
         "pausedUnavailableNote": "Generation is temporarily unavailable. Completed images are saved.",
         "pausedGenericNote": "Temporarily paused. Completed images are saved. Try continuing later.",
-        "budgetNote": "Today's image budget is used up. It picks up again once it resets."
+        "budgetNote": "Today's image budget is used up. It picks up again once it resets.",
+        "board": "Into Ideas",
+        "withReference": "With reference",
+        "go": "Draw {{count}} · {{amount}}",
+        "seeBoard": "See in Ideas"
       },
       "backgroundCompleted": "The assistant is done.",
       "backgroundNeedsAction": "The assistant is waiting for you to confirm.",
@@ -1696,6 +1754,7 @@
       "rateUp": "This helped",
       "rateDown": "This didn't help",
       "turnTypical": "Usually {{low}}–{{high}} mushies a run",
+      "turnTypicalShort": "{{low}}–{{high}} mushies",
       "turnTypicalHint": "Runs on this model in the last two weeks: half cost {{low}} or less, nine in ten {{high}} or less. One reply costs at least ~{{floor}}.",
       "conversationSpend_one": "this chat {{count}} mushie",
       "conversationSpend_other": "this chat {{count}} mushies",
@@ -1720,7 +1779,17 @@
         "label": "Web search",
         "hint": "The assistant can look things up online (about 8 mushies per search; reading pages is free)"
       },
-      "suggestLoreFill": "Write this whole card for me (name, blurb, character and opening). My idea: "
+      "suggestLoreFill": "Write this whole card for me (name, blurb, character and opening). My idea: ",
+      "mediaRetry": "Try that again",
+      "title": "Assistant",
+      "newChat": "New chat",
+      "emptyDesc": "Say what you want — it edits this card directly.",
+      "suggestLore": "Give me one idea and write the whole card",
+      "suggestVariables": "Add an Affection number and show it on the player's screen",
+      "suggestBehaviors": "Make the opening more vivid and end it on something the player can answer",
+      "suggestPolish": "Add two side characters, each with their own agenda",
+      "suggestTranslate": "Translate this whole card into English, name and description too",
+      "suggestReview": "Look this card over and fix the three things that most need it"
     },
     "sidebar": {
       "title": "Sidebar",
@@ -1759,6 +1828,7 @@
       "untitled": "Untitled",
       "restart": "Restart playtest",
       "bootError": "Failed to start playtest session",
+      "notYours": "You can't open this card right now: it may belong to your other account, or you can no longer edit it.",
       "retry": "Retry",
       "viewModeGroup": "Preview device",
       "viewDesktop": "Desktop preview",
@@ -1918,7 +1988,8 @@
         "uiKnobGroups": "style knob groups",
         "uiDoc": "player interface",
         "other": "item",
-        "note": "Note"
+        "note": "Note",
+        "concept": "Board"
       },
       "tool": {
         "write_entry": "Write an entry",
@@ -1960,7 +2031,8 @@
         "web_search": "Search the web",
         "read_web_page": "Read a web page",
         "screenshot_ui": "Look at the screen",
-        "list_loras": "Browse LoRAs"
+        "list_loras": "Browse LoRAs",
+        "sketch_concept": "Sketch a board"
       },
       "field": {
         "name": "Name",
@@ -2036,6 +2108,8 @@
     },
     "job": {
       "askByKey": "About {{minutes}} min · on your own key",
+      "askFree": "Takes seconds · free",
+      "askFirstFree": "About {{minutes}} min · your first one is free",
       "startMessage": "Start",
       "ask": "About {{minutes}} min · {{mushies}} mushies",
       "askRange": "About {{minutes}} min · roughly {{low}}–{{high}} mushies",
@@ -2602,6 +2676,7 @@
         "send-message": "Say a line for the player",
         "set-variable": "Change a variable",
         "switch-greeting": "Switch opening",
+        "open-play-settings": "Play settings",
         "go-page": "Go to page",
         "toast": "Show a notice",
         "run-behavior": "Set off a behavior",
@@ -2980,6 +3055,7 @@
         "inner-thought": "Hidden thoughts",
         "scene-banner": "Scene banner",
         "choice-buttons": "Choice buttons",
+        "choices-block": "Choices block (title|action)",
         "speaker-label": "Speaker labels",
         "special-card": "Special message card",
         "hide-meta": "Hide notes",
@@ -3763,11 +3839,76 @@
         "left": "just left",
         "aiCame": "arrived",
         "aiWent": "left"
+      },
+      "tab": {
+        "values": "Values",
+        "fired": "Fired",
+        "log": "Log",
+        "lore": "Lore"
+      },
+      "turnN": "Turn {{n}}",
+      "firedEmpty": "Send a message to see which behaviors fire",
+      "firedNoChange": "Changed no values",
+      "noVars": "No values yet. Add one on the canvas",
+      "rulesOpen": "Behaviors: {{fired}} of {{n}} fired ›",
+      "lore": {
+        "sent": "Sent · {{n}}",
+        "unsent": "Not sent · {{n}}",
+        "empty": "Send a message to see which lore reached the AI",
+        "none": "No lore yet. Add some on the canvas",
+        "open": "Lore: {{sent}} sent, {{unsent}} not ›",
+        "tag": {
+          "always": "Every turn",
+          "switchedOn": "Switched on",
+          "slot": "Interface",
+          "keyword": "Keyword",
+          "condition": "Condition",
+          "link": "Link",
+          "matched": "Matched",
+          "off": "Off",
+          "playerOnly": "Player only",
+          "situation": "Scenario",
+          "standby": "Standby",
+          "budget": "Over budget"
+        },
+        "said": "Mentioned “{{k}}”",
+        "via": "“{{k}}” is in “{{via}}”",
+        "with": "Sent along with “{{name}}”",
+        "closed": "“{{name}}” isn't open",
+        "own": "Kept for “{{name}}”'s own AI",
+        "standby": "Waits for a behavior to switch it on",
+        "waits": "Waits for “{{name}}” to be sent",
+        "nobody": "Nobody said: {{k}}",
+        "second": "Mentioned “{{k}}”, but the second keyword set didn't match",
+        "budget": "Matched, but the lore budget ran out",
+        "slotOn": "Its interface switch is on",
+        "slotOff": "Its interface switch is off",
+        "before": "Placed ahead of “{{name}}”"
+      },
+      "condNow": "{{c}} (now {{now}})",
+      "firedSession": "Fired this test · {{n}}",
+      "firedNone": "No behaviors yet. Add one on the canvas",
+      "logEmpty": "Send a message; each turn's changes are logged here",
+      "values": {
+        "set": "Set",
+        "still": "Hasn't moved in this test",
+        "locate": "Find it on the canvas"
       }
     },
     "blanks": {
       "left": "{{count}} to fill",
       "title": "Still to fill: {{items}}"
+    },
+    "listDock": {
+      "title": "List",
+      "pin": "Pin"
+    },
+    "dock": {
+      "maximize": "Maximize",
+      "restore": "Restore"
+    },
+    "glance": {
+      "title": "Preview"
     }
   },
   "quickCreate": {
@@ -4020,6 +4161,8 @@
     "coverRefreshFailed": "Cover uploaded, but the editor could not refresh. Reopen the world before adjusting the crop.",
     "agentMergedConflictsNotice": "Merged — your version kept",
     "mergedSavedToast": "Merged changes from elsewhere and saved",
+    "inlineAssetsSaved_one": "Saved {{count}} embedded image to your assets",
+    "inlineAssetsSaved": "Saved {{count}} embedded images to your assets",
     "saveNow": "Save now"
   },
   "review": {
@@ -4537,8 +4680,10 @@
       "saveFailed": "Couldn't save. Try again.",
       "expired": "This voice expired. Generate again.",
       "unavailable": "AI voice design is unavailable right now",
-      "busy": "Too many requests. Try again shortly."
-    }
+      "busy": "Too many requests. Try again shortly.",
+      "describing": "Writing a description…"
+    },
+    "clone": "Clone a voice"
   },
   "bundleCounts": {
     "entries_one": "{{count}} entry",
@@ -4593,7 +4738,16 @@
     "notes": {
       "fold": "Fold",
       "unstick": "Unstick",
-      "stuckTo": "Stuck to {{count}}"
+      "stuckTo": "Stuck to {{count}}",
+      "asPortrait": "Use as portrait",
+      "asPortraitOf": "Use as {{name}}'s portrait",
+      "asScene": "Add to scene pictures",
+      "asCover": "Use as cover",
+      "drawMore": "More like this",
+      "drawMoreAsk": "Draw a few more like this one, ",
+      "takeOff": "Remove",
+      "prompt": "Prompt",
+      "picture": "Picture"
     },
     "replyRules": {
       "hide": "Hide",
@@ -5142,6 +5296,7 @@
       "historyLimitCard": "Same as the card",
       "triggerQuiet": "After a quiet stretch",
       "afterWho": "After “{{name}}” replies",
+      "afterCard": "After the card's own AI replies",
       "afterPick": "Pick an AI that replies to the player",
       "triggerAfter": "Right after another AI replies",
       "quietSeconds": "Nobody speaks for",
@@ -5280,14 +5435,16 @@
       "varInternalHint": "Hidden from the AI and from the behavior pickers. For values the card keeps for itself.",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "Allow session editing",
-      "allowLiveCanonHint": "When on, players with Lore Shift can change the entries and variables you allow, only in their own playthrough. Your card stays the same.",
+      "allowLiveCanonHint": "When on, players can change the entries and variables you allow from Lore Shift in the + menu, only in their own playthrough. Your card stays the same.",
       "allowLiveCanonAdditions": "Allow new session lore",
       "allowLiveCanonAdditionsHint": "When on, those players can also add entries in their own playthrough, like a new character. Yours take priority over theirs.",
+      "allowLiveCanonAllState": "Let players edit all variables",
+      "allowLiveCanonAllStateHint": "Except the ones marked Engine only. Only in the player's own playthrough.",
       "liveCanonSaveFailed": "Could not save the Lore Shift settings. Try again.",
       "liveCanonEntryEditable": "Players may edit this lore in a session",
-      "liveCanonEntryEditableHint": "Lets players with Lore Shift rewrite this entry's text in their own playthrough. Its delivery settings and your card don't change.",
-      "liveCanonVariableEditable": "Players may edit this value in a session",
-      "liveCanonVariableEditableHint": "Lets players with Lore Shift change this value in their own playthrough, like setting gold to 999. It takes effect next turn.",
+      "liveCanonEntryEditableHint": "Lets players rewrite this entry's text from Lore Shift in their own playthrough. Its delivery settings and your card don't change.",
+      "liveCanonVariableEditable": "Players may edit this variable",
+      "liveCanonVariableEditableHint": "Players can change it from Lore Shift in their own playthrough, like setting gold to 999. It takes effect next turn.",
       "noVariables": "This card has no variables to stop on yet.",
       "reachesPrompt": "When the AI reads it",
       "belonging": "Where it belongs",
@@ -5386,7 +5543,9 @@
       "previewCode": "Plus {{count}} interface code calls that build their own context",
       "summaryCostShort": "Usually under 1 mushie per update",
       "conditionsWiredHint": "Wire a variable to this entry to add one, or click a wire to edit it.",
-      "noSeeded": "Defaults"
+      "noSeeded": "Defaults",
+      "keywordAdd": "Type a word, then Enter",
+      "keywordRemove": "Remove {{word}}"
     },
     "addModule": "Scenario",
     "addVariable": "Variable",
@@ -5398,8 +5557,8 @@
     "focusMode": "Focus mode",
     "exitFocus": "Exit focus mode",
     "logic": {
-      "all": "ALL",
-      "any": "ANY"
+      "all": "All",
+      "any": "Any"
     },
     "legend": {
       "title": "What the lines mean",
@@ -5468,7 +5627,14 @@
       "inspectWire": "Inspect wire",
       "shareAll": "Share with every scenario",
       "onlyIn": "Only in “{{name}}”",
-      "add": "Add"
+      "add": "Add",
+      "alwaysSend": "Always send to the AI",
+      "on": "On",
+      "off": "Off",
+      "alwaysSendGated": "When this goes out is set by its conditions",
+      "addPicture": "Add a picture",
+      "makeHere": "Make a picture here",
+      "addArea": "New area"
     },
     "live": {
       "badge": "Live",
@@ -5504,8 +5670,8 @@
     "wires": {
       "lit": "Wires",
       "all": "Show every line",
-      "litHint": "Wires appear when you point at a row. Click to keep them all on.",
-      "allHint": "All wires shown. Click to go back to showing them on hover."
+      "litHint": "Shows only the links you drew. Click to show every wire.",
+      "allHint": "All wires shown. Click to show only the links you drew."
     },
     "block": {
       "collapse": "Collapse",
@@ -5925,7 +6091,8 @@
       "deliveryFrontend": "Controlled by the interface",
       "deliveryAlways": "Sent every turn",
       "deliveryUnset": "No activation set",
-      "deliveryUnplaced": "Not in play"
+      "deliveryUnplaced": "Not in play",
+      "screenDocked": "Running in Preview"
     },
     "editing": {
       "noExtraConditions": "No extra conditions"
@@ -6181,7 +6348,8 @@
         "bgm": "Music",
         "ambient": "Ambience",
         "sfx": "Sound effect"
-      }
+      },
+      "concept": "Ideas"
     },
     "numberAdd": {
       "affection": "Affection",
@@ -6255,6 +6423,7 @@
       "workerWritesForNobody": "Nothing reads what it writes yet",
       "wakeQuiet": "After {{n}}s of quiet · decides whether to speak",
       "wakeAfter": "Runs right after “{{name}}” replies",
+      "wakeAfterCard": "Runs right after the card's own AI replies",
       "doesInterject": "Steps in with a line · changes values",
       "seesScene": "The live scene · told by the player interface",
       "seesSceneHint": "The card's interface uses setScene to tell the AI what is on screen. It's sent with every call.",
@@ -6551,7 +6720,7 @@
       "openWindow": "Open in a new window",
       "stop": "Stop playing",
       "modTag": "{{game}} · a character in a mod",
-      "modLead": "This card isn't played on the web: when players meet {{npc}} in {{game}}, this card does the talking.",
+      "modLead": "This card isn't played on the web. When players talk to this character in {{game}}, this card answers.",
       "inputs": "What {{game}} tells the AI each turn",
       "role": "The AI plays",
       "outputs": "What the AI hands back to {{game}}",
@@ -6586,7 +6755,7 @@
     },
     "gameIface": {
       "title": "Game interface",
-      "hint": "Turn this on if a game's mod runs this card as a character. Each turn the mod fills From game variables and reads To game ones.",
+      "hint": "Turn on when this card is a character inside a game or a mod. Each turn the game fills the From game variables and reads back the To game ones the AI writes.",
       "builtin": "Run by the {{game}} mod: the game writes {{inputs}} variables and reads {{outputs}} back. The mod defines them, so they can't be changed here.",
       "on": "This card is a character in a game",
       "name": "Game name",
@@ -6596,7 +6765,15 @@
       "sideHint": "From game: {{game}} writes it every turn and the AI only reads it. To game: the AI writes it and {{game}} acts on it.",
       "sideNone": "Neither",
       "builtinShort": "Run by the {{game}} mod · {{inputs}} in · {{outputs}} out",
-      "countsShort": "{{inputs}} from game · {{outputs}} to game"
+      "countsShort": "{{inputs}} from game · {{outputs}} to game",
+      "id": "Game ID",
+      "idHint": "For a Steam game: steam: and the number in its store link (or paste the link). Once published, the card shows up inside that game wherever it is connected to Yumina, and players can pick it there.",
+      "pick": "Game",
+      "pickNone": "Choose a game…",
+      "pickOwn": "{{name}} (yours, in development)",
+      "pickOther": "Another game (type its ID)",
+      "pickedHint": "Each turn the game fills in these values; use them in entries like {{example}}. No need to describe the actions: Yumina tells the character what it may ask for.",
+      "manage": "All games that run Yumina →"
     },
     "codeAi": {
       "voiceWhat": "The player talks to it by microphone. The interface code runs it; it has no settings of its own.",
@@ -6696,7 +6873,238 @@
       "markRules": "Multiplayer · rules {{seats}}",
       "rulesTag": "multiplayer rules",
       "seatAi": "Seat AI"
-    }
+    },
+    "rowMenu": {
+      "revert": "Revert changes",
+      "revertNone": "Unchanged since you opened the card"
+    },
+    "link": {
+      "depends": "Depends on",
+      "loads-with": "Loads with",
+      "before": "Runs before",
+      "reverse": "Reverse",
+      "remove": "Delete link",
+      "section": "Linked entries",
+      "hint": {
+        "depends": "Sent only when the other one is sent",
+        "loads-with": "Sent whenever the other one is sent",
+        "before": "When both are sent, this one comes first"
+      },
+      "says": {
+        "depends": "{{from}} is sent only when {{to}} is",
+        "loads-with": "Whenever {{to}} is sent, {{from}} goes too",
+        "before": "When both are sent, {{from}} comes before {{to}}"
+      },
+      "pick": "Find an entry…",
+      "linkTo": "Link to…",
+      "add": "Link",
+      "count": "Links: {{count}}"
+    },
+    "loreSections": {
+      "addAs": "Choose a section",
+      "refuse": {
+        "fixed": "This one can't move to another section.",
+        "examples": "Example dialogue and other entries can't swap sections.",
+        "gated": "Variables decide when this is sent, so it can't go in “{{section}}”."
+      }
+    },
+    "comments": {
+      "add": "Comment",
+      "placeholder": "Add a comment",
+      "reply": "Reply",
+      "send": "Send",
+      "resolve": "Resolve",
+      "close": "Close"
+    },
+    "ideaNote": {
+      "line1": "The game:",
+      "line2": "Each turn the player:",
+      "line3": "They come back for:",
+      "tab": "Your idea"
+    },
+    "viz": {
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} items",
+      "raw": "Raw data",
+      "remove": "Remove",
+      "add": "Add",
+      "startsAt": "Starts at {{value}}",
+      "aiMost": "AI, at most per turn",
+      "aiByRule": "AI, as its rule says",
+      "dragHint": "Drag sideways to change, click to type",
+      "timesTo_one": "{{count}} time to {{value}}",
+      "timesTo_other": "{{count}} times to {{value}}",
+      "firings_one": "after {{count}} time",
+      "firings_other": "after {{count}} times",
+      "fix": "Fix",
+      "letAiWriteHint": "Let the AI change this value (it is set to read-only now)"
+    },
+    "life": {
+      "title": "Character life",
+      "hint": "The character lives on between chats: remembers what the player said, has days of her own, and reaches out for real reasons.",
+      "on": "Bring the character to life",
+      "character": "Who",
+      "characterHint": "Her name as the story uses it.",
+      "about": "Who she is",
+      "aboutHint": "A few lines. Left empty, the card's description is used.",
+      "aboutPlaceholder": "e.g. An 18-year-old neuroscientist, sharp-tongued, soft underneath.",
+      "routine": "Her days",
+      "routineHint": "Where she is at what hours and what she's working on. Her diary follows this.",
+      "routinePlaceholder": "e.g. Weekdays 10:00–19:00 at the lab; papers in the evening; asleep before 1.",
+      "circle": "People in her life",
+      "circleHint": "Some of her days are a group chat with these people, and the player may come up.",
+      "circleName": "Name",
+      "circleAbout": "What they're like",
+      "circleAdd": "Add a person",
+      "circleRemove": "Remove",
+      "circleNew": "New character {{n}}",
+      "can": "What she can do",
+      "canHint": "The player still has to turn it on. With calls off, a call the player asks for comes as a message.",
+      "canMessage": "Send messages on her own",
+      "canCall": "Call (calls the player asks for, wake-ups)",
+      "canDiary": "Keep a diary while the player is away",
+      "voice": "Calling voice",
+      "voiceHint": "Empty: her character entry's voice, then the narrator's.",
+      "voiceTitle": "{{name}}'s calling voice",
+      "callScreen": "When she calls",
+      "callScreenHint": "With the card's own interface, the card hears the life:call event and answers itself.",
+      "callScreenPlatform": "The platform's call screen",
+      "callScreenCard": "The card's own interface",
+      "does1": "Ten minutes after each chat, {{name}} notes what the player said (in their own words) and what to follow up on.",
+      "does2": "If the player turns it on, {{name}} writes up to 3 diary pages a day while they're away, and reaches out for real reasons: reminders, asking how things went, calls they asked for.",
+      "does3": "All on the player's background model, paid by the player. Diary and reaching out are off until the player turns them on.",
+      "mark": "{{name}} is alive",
+      "markHint": "{{name}} lives on between chats. Click the card frame for settings."
+    },
+    "webGame": {
+      "title": "Web game",
+      "hint": "Upload an HTML5 game as a ZIP (with index.html). Players get the game full-screen instead of the chat. It runs isolated: it can't load anything from the internet or reach the player's account; saves stay on the player's device.",
+      "add": "Upload a game ZIP",
+      "replace": "Replace ZIP",
+      "remove": "Remove",
+      "uploaded": "Game ZIP",
+      "entry": "Start page",
+      "entryHint": "Only needed when the ZIP has no index.html.",
+      "tag": "Web game",
+      "lead": "Players get this game full-screen. Test it here; in a test play the card's AIs and variables are off.",
+      "resetSave": "Reset save",
+      "logs": "Errors from the game"
+    },
+    "concepts": {
+      "zone": "Ideas",
+      "more": "More",
+      "edit": "Change this",
+      "remove": "Delete",
+      "pick": "This one",
+      "picked": "Picked",
+      "pickAsk": "Let's go with \"{{name}}\". ",
+      "editAsk": "Change \"{{title}}\": ",
+      "kind": {
+        "directions": "Directions",
+        "loop": "One turn",
+        "cast": "Who's who",
+        "screen": "The player's screen",
+        "mood": "Mood",
+        "pictures": "Pictures",
+        "sparks": "Thoughts"
+      },
+      "picture": "Add a picture",
+      "removeItem": "Remove",
+      "ph": {
+        "name": "Name",
+        "line": "One line: who the player is, what they do",
+        "factKey": "Label",
+        "factValue": "Value",
+        "step": "A step",
+        "note": "A note",
+        "value": "Value",
+        "link": "Relation",
+        "person": "Name",
+        "personLine": "Who they are",
+        "region": "What goes here",
+        "items": "What's in it, comma-separated",
+        "colorName": "Name",
+        "typeSample": "A line in this card's voice",
+        "word": "Word",
+        "caption": "Caption",
+        "seed": "Your idea",
+        "spark": "Write what comes to mind",
+        "tag": "Angle"
+      },
+      "add": {
+        "fact": "Detail",
+        "direction": "Direction",
+        "step": "Step",
+        "value": "Value",
+        "person": "Person",
+        "region": "Area",
+        "note": "Note",
+        "color": "Colour",
+        "word": "Word",
+        "spark": "Add mine"
+      },
+      "linkTo": "Tap someone to link with \"{{name}}\"",
+      "phone": "Phone",
+      "desktop": "Desktop",
+      "region": {
+        "bar": "Bar",
+        "chat": "Chat",
+        "panel": "Panel",
+        "buttons": "Buttons",
+        "image": "Picture",
+        "list": "List",
+        "map": "Map",
+        "input": "Input"
+      },
+      "area": {
+        "top": "Top",
+        "main": "Middle",
+        "side": "Side",
+        "bottom": "Bottom"
+      },
+      "feel": {
+        "serif": "Serif",
+        "sans": "Sans",
+        "display": "Display",
+        "hand": "Handwritten"
+      },
+      "feelSample": "Aa",
+      "count": "{{count}}",
+      "newBoard": "New board",
+      "undoRemove": "Undo delete",
+      "build": "Build from this",
+      "buildAsk": "Build the first version of this card from the boards in Ideas. The boards and pictures are done; build the card itself.",
+      "putAway": "Put Ideas away",
+      "mine": "Yours",
+      "light": "This one's alive",
+      "follow": "Keep going from these",
+      "followAsk": "Keep going from {{list}}. ",
+      "quote": "\"{{text}}\"",
+      "listSep": ", "
+    },
+    "dock": {
+      "note": "Sticky note",
+      "picture": "Add a picture",
+      "make": "Generate",
+      "area": "Area",
+      "hand": "Move the board",
+      "select": "Select",
+      "makePicture": "Picture",
+      "makeMusic": "Music",
+      "makeSound": "Sound",
+      "makeMore": "Clips, voices, 3D"
+    },
+    "areaPlaceholder": "Name this area",
+    "areaAsk": "Build what is in “{{name}}”",
+    "dropPlace": {
+      "title": "{{place}}?",
+      "body": "It goes into the card there. Cancel to just stick the note there for the AI to read.",
+      "replaceBody": "This replaces the one there now. Cancel to just stick the note there for the AI to read."
+    },
+    "areaDeleteTitle": "Delete the area \"{{name}}\"?",
+    "areaDeleteBody": "Only the outline goes. The notes and pictures inside stay on the board.",
+    "noteDeleteTitle": "Delete this note?",
+    "noteDeleteBody": "What is written and pinned on it goes with it, and Ctrl+Z can't bring it back. The pictures stay in the card's library."
   },
   "modules": {
     "title": "Scenarios",
@@ -6897,7 +7305,9 @@
       "otherCharacter": "Another live character",
       "upload": "Upload",
       "replaceFile": "Replace",
-      "noFile": "No file yet"
+      "noFile": "No file yet",
+      "required": "Required",
+      "tooLong": "The interface fits {{max}} characters; more will spill out"
     },
     "importer": {
       "parts": "What goes in",
@@ -7029,6 +7439,18 @@
         "first": "It becomes this card's first screen",
         "clean": "Nothing clashes with this card"
       }
+    },
+    "samples": {
+      "button_one": "{{count}} example",
+      "button_other": "{{count}} examples",
+      "title": "“{{name}}” still shows its examples",
+      "lead": "These came with the pack as examples and haven't been changed since it went in. Players will see them as they are.",
+      "variable": "Variable",
+      "entry": "Entry",
+      "keep": "Keep as is",
+      "clear": "Clear examples",
+      "ask": "Ask the assistant",
+      "cleared": "Cleared the examples from “{{name}}”"
     }
   },
   "packUpdate": {
@@ -7097,7 +7519,7 @@
     "title": "Illustration LoRA for {{name}}",
     "mine": "My Anima LoRAs",
     "empty": "None yet",
-    "linkPlaceholder": "Civitai link",
+    "linkPlaceholder": "LoRA link",
     "import": "Import",
     "upload": "Upload .safetensors",
     "weight": "Strength",
@@ -7110,9 +7532,9 @@
     "errors": {
       "notAnima": "Only Anima LoRAs are supported",
       "license": "Its author doesn't allow it on generation services",
-      "signIn": "Civitai requires signing in to download this file. Download it and upload it here",
+      "signIn": "This file needs a sign-in to download. Download it and upload it here",
       "url": "Invalid link",
-      "fetch": "Couldn't read Civitai",
+      "fetch": "Couldn't read that link",
       "notSafetensors": "Only .safetensors files can be imported",
       "tooLarge": "File too large",
       "tooMany": "LoRA limit reached",
@@ -7311,7 +7733,9 @@
       "reset": "Reset link",
       "resetDone": "New link made — the old one no longer works",
       "failed": "That didn't work — try again",
-      "stillOn": "The invite link is still on. You can reset it or turn it off below."
+      "stillOn": "The invite link is still on. You can reset it or turn it off below.",
+      "hintEditor": "Anyone signed in who opens it can edit this card.",
+      "hintViewer": "Anyone signed in who opens it can view this card."
     },
     "join": {
       "line": "{{name}} invites you to work on “{{world}}” together",
@@ -7349,6 +7773,46 @@
     "notYourSnapshot": "You can only delete your own restore points",
     "othersAssistantBusy": "{{name}}'s assistant is still working on this card",
     "notYourFolder": "Only the card's author or the folder's owner can unbind it",
-    "heldForReview": "This change goes live with the next submission for review"
+    "heldForReview": "This change goes live with the next submission for review",
+    "empty": "Nobody else yet. Invite a friend, find someone by name, or turn on the invite link below.",
+    "noFriends": "Search for someone by name or @username."
+  },
+  "bundleSync": {
+    "save": "Save as new bundle version",
+    "saveHint": "Only this bundle’s content is saved. Other cards choose when to update.",
+    "diff": "View differences",
+    "noChanges": "No changes",
+    "unchanged": "{{count}} unchanged lines",
+    "refresh": "Check for updates",
+    "note": "Optional release note",
+    "addContent": "Add content from this card",
+    "link": "Link this installation to its source",
+    "choose": "Choose source item",
+    "confirmLink": "I checked these links",
+    "loading": "Loading bundle…",
+    "saving": "Saving…",
+    "saved": "Bundle version saved",
+    "failed": "Could not save bundle. Try again.",
+    "stale": "A newer bundle edit exists. Refresh and review it before saving.",
+    "cardChanged": "This card changed while loading. Review the update again.",
+    "noBaseline": "This installation has no local baseline. I agree to replace its content; local edits may be lost.",
+    "addFiles": "Add interface files",
+    "identityMissing": "Link each item to its source before saving.",
+    "types": {
+      "entries": "Entries",
+      "variables": "Variables",
+      "rules": "Rules",
+      "reactions": "Behaviors",
+      "audioTracks": "Audio",
+      "entryFolders": "Folders",
+      "worldbooks": "Scenarios"
+    }
+  },
+  "phone": {
+    "more": "More settings",
+    "startsAt": "starts at {{value}}",
+    "always": "Always",
+    "never": "Never",
+    "advanced": "Advanced"
   }
 }

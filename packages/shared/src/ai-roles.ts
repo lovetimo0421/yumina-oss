@@ -16,6 +16,17 @@ export type PlayerTextAiRole = (typeof PLAYER_TEXT_AI_ROLES)[number];
 /** What background AIs run on when nobody picked a model: cheap, fast, CJK-aware. */
 export const DEFAULT_BACKGROUND_MODEL = "google/gemini-3.1-flash-lite";
 
+/**
+ * What the memory and summary AIs run on when nobody picked a model. In a blind
+ * check of 20 live chats (2026-11-26: Chinese and English, half adult) Inkling 2
+ * Mini's recaps, memories and episode summaries were preferred 83 of 100 times
+ * over Flash Lite's, left out about half as many key facts, never refused or got
+ * filtered, at about a third of the price. It writes longer, so it is asked to be
+ * brief (BRIEF_SUMMARY_MODELS on the server). Its story writing is weak, so the
+ * other background AIs stay on DEFAULT_BACKGROUND_MODEL.
+ */
+export const DEFAULT_SUMMARY_RUN_MODEL = "thinkingmachines/inkling-2-mini";
+
 /** Stored instead of a model id: use whatever the story AI uses. */
 export const FOLLOW_STORY_MODEL = "@story";
 
@@ -57,9 +68,11 @@ export function resolvePlayerRoleModel(
  * A model id saved on a session counts as the player's choice only when it
  * differs from the platform default. Background jobs used to write the model
  * they ran on back into the session, so the default sitting in a column says
- * nothing about what the player wanted.
+ * nothing about what the player wanted. Pass every default a column may hold:
+ * a default that was replaced is still sitting in the chats it ran in.
  */
-export function sessionModelChoice(saved: string | null | undefined, platformDefault: string): string | null {
+export function sessionModelChoice(saved: string | null | undefined, platformDefault: string | readonly string[]): string | null {
   const value = saved?.trim();
-  return value && value !== platformDefault ? value : null;
+  if (!value) return null;
+  return (typeof platformDefault === "string" ? value === platformDefault : platformDefault.includes(value)) ? null : value;
 }

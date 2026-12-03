@@ -53,6 +53,7 @@ interface Sent {
 interface Report {
   kind: string;
   delta?: string;
+  reasoning?: string;
   message?: string;
 }
 
@@ -108,6 +109,7 @@ async function runTurns(runtimes: unknown[], payloads: unknown[], route: Route):
 
 const chatCalls = (turn: Turn) => turn.calls.filter(([url]) => url.endsWith("/v1/chat/completions")).map(([, body]) => body);
 const text = (turn: Turn) => turn.reports.filter((r) => r.kind === "chunk").map((r) => r.delta).join("");
+const thought = (turn: Turn) => turn.reports.filter((r) => r.kind === "chunk").map((r) => r.reasoning ?? "").join("");
 
 /** Yumina's real prompt shape: several system blocks, one mid-history, a greeting first. */
 const PROMPT = [
@@ -240,6 +242,60 @@ test("thinking that arrives inline is kept out of the story", async () => {
     },
   );
   assert.equal(text(turn), "The door opens.");
+  // Not thrown away: it goes up as thinking, for the same fold hosted models use.
+  assert.equal(thought(turn), "plan the scene");
+});
+
+test("a turn with thinking on asks LM Studio for the level and sends its reasoning apart from the story", async () => {
+  const levelled = { ...QWEN, key: "openai/gpt-oss-20b", capabilities: { reasoning: { allowed_options: ["low", "medium", "high"], default: "medium" } } };
+  const turn = await runTurns(
+    [{ runtime: LMSTUDIO, models: [{ id: levelled.key, loaded: true, contextLength: 32768 }] }],
+    [{ model: levelled.key, messages: [{ role: "user", content: "hi" }], think: true, reasoning_effort: "high" }],
+    (url) => {
+      if (url.endsWith("/api/v1/models")) return Response.json({ models: [levelled] });
+      if (url.endsWith("/v1/chat/completions")) {
+        return sse(
+          delta("", { reasoning_content: "The player says hi. " }),
+          delta("", { reasoning: "Greet them back." }),
+          delta("Hello, [mood: set happy] "),
+          delta("traveller."),
+          finish,
+        );
+      }
+    },
+  );
+  const [body] = chatCalls(turn);
+  assert.equal(body.reasoning_effort, "high");
+  assert.equal(thought(turn), "The player says hi. Greet them back.");
+  // The story (with its state directive) arrives untouched and without the thinking.
+  assert.equal(text(turn), "Hello, [mood: set happy] traveller.");
+  assert.equal(turn.reports.at(-1)?.kind, "done");
+});
+
+test("Ollama's thinking field goes up as thinking, and think follows the turn", async () => {
+  const lines = (...objs: unknown[]) => new Response(objs.map((o) => JSON.stringify(o)).join("\n") + "\n");
+  const turn = await runTurns(
+    [{ runtime: OLLAMA, models: [{ id: "qwen3.5:9b", thinks: true }, { id: "gpt-oss:20b", thinks: true }] }],
+    [
+      { model: "qwen3.5:9b", messages: [{ role: "user", content: "hi" }], think: true, reasoning_effort: "low" },
+      { model: "qwen3.5:9b", messages: [{ role: "user", content: "hi" }], think: false },
+      { model: "gpt-oss:20b", messages: [{ role: "user", content: "hi" }], think: true, reasoning_effort: "high" },
+    ],
+    (url) => {
+      if (url.endsWith("/api/chat")) {
+        return lines(
+          { message: { role: "assistant", content: "", thinking: "Hmm, a greeting." } },
+          { message: { role: "assistant", content: "Hi!" } },
+          { message: { role: "assistant", content: "" }, done: true, done_reason: "stop" },
+        );
+      }
+    },
+  );
+  const thinks = turn.calls.filter(([url]) => url.endsWith("/api/chat")).map(([, body]) => body.think);
+  // On/off for qwen; gpt-oss ignores booleans, so it always gets a level.
+  assert.deepEqual(thinks, [true, false, "high"]);
+  assert.equal(text(turn), "Hi!Hi!Hi!");
+  assert.equal(thought(turn), "Hmm, a greeting.".repeat(3));
 });
 
 test("a reply that was all thinking says so instead of coming back blank", async () => {
@@ -251,8 +307,11 @@ test("a reply that was all thinking says so instead of coming back blank", async
       if (url.endsWith("/v1/chat/completions")) return sse(delta("", { reasoning_content: "Let me think about this at length" }), finish);
     },
   );
-  assert.deepEqual(turn.reports.map((r) => r.kind), ["error"]);
-  assert.match(turn.reports[0]?.message ?? "", /^LM Studio: the model used its whole reply thinking/);
+  // The thinking still reaches the player, then the turn says why there's no story.
+  assert.deepEqual(turn.reports.map((r) => r.kind), ["chunk", "error"]);
+  assert.equal(thought(turn), "Let me think about this at length");
+  assert.equal(text(turn), "");
+  assert.match(turn.reports[1]?.message ?? "", /^LM Studio: the model used its whole reply thinking/);
 });
 
 test("LM Studio's nested error bodies come out readable", () => {

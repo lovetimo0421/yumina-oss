@@ -76,7 +76,7 @@ test("LM Studio lists chat models only, loaded first, with the context they run 
     assert.equal(result.runtime.kind, "lmstudio");
     assert.deepEqual(result.models, [
       // Loaded: the window the player loaded it at.
-      { id: "qwen/qwen3.8-27b", name: "Qwen3.8 27B", loaded: true, contextLength: 262144, reasoningOptions: ["off", "on"] },
+      { id: "qwen/qwen3.8-27b", name: "Qwen3.8 27B", loaded: true, contextLength: 262144, reasoningOptions: ["off", "on"], reasoningDefault: "on" },
       // Not loaded: the window the bridge will load it at, capped by the model.
       { id: "mistral-7b", loaded: false, contextLength: 8192 },
       { id: "cydonia-22b", loaded: false, contextLength: 32768 },
@@ -138,6 +138,32 @@ test("Ollama and LM Studio running together are both served", async () => {
     // The one with a model already loaded leads; both are there.
     assert.deepEqual(result.runtimes.map((r) => r.runtime.kind), ["lmstudio", "ollama"]);
     assert.deepEqual(result.models.map((m) => m.id), ["qwen/qwen3.8-27b", "qwen3.5:9b"]);
+  });
+});
+
+test("Ollama says which models think, asked once per download", async () => {
+  const shows: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "http://127.0.0.1:11434/api/tags") {
+      return Response.json({ models: [{ model: "qwen3.5:9b", digest: "a" }, { model: "llama3.1:8b", digest: "b" }, { model: "old:1b", digest: "c" }] });
+    }
+    if (url === "http://127.0.0.1:11434/api/show") {
+      const { model } = JSON.parse(String(init?.body)) as { model: string };
+      shows.push(model);
+      if (model === "old:1b") return Response.json({ details: {} }); // an Ollama from before capabilities
+      return Response.json({ capabilities: model.startsWith("qwen") ? ["completion", "tools", "thinking"] : ["completion"] });
+    }
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  await withBrowser({ "loopback-network": "granted" }, fetchImpl, async () => {
+    const first = await detectLocalRuntime();
+    assert.equal(first.status, "ready");
+    if (first.status !== "ready") return;
+    assert.deepEqual(first.models, [{ id: "qwen3.5:9b", thinks: true }, { id: "llama3.1:8b", thinks: false }, { id: "old:1b" }]);
+    await detectLocalRuntime();
+    // The two that answered are remembered; the one that couldn't say is asked again.
+    assert.deepEqual(shows, ["qwen3.5:9b", "llama3.1:8b", "old:1b", "old:1b"]);
   });
 });
 

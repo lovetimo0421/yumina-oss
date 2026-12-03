@@ -5,6 +5,7 @@ import { compileUiDoc, worldDefinitionSchema } from "@yumina/engine";
 import { executeApplyChanges, toolCallsToSchemaChanges } from "./tool-executor.js";
 import { compileUiDocInto, executeReadUiDoc } from "./ui-doc-tools.js";
 import { READ_TOOL_NAMES, WRITE_TOOL_NAMES } from "./tools.js";
+import { outsideCorePrompt } from "./system-prompt.js";
 import { getSkillContent } from "../studio-skills/index.js";
 
 function toolCall(name: string, args: Record<string, unknown>) {
@@ -67,6 +68,19 @@ function edit(world: WorldDefinition, ops: unknown[]) {
 
 /** What the editor's save does to any card that has a uiDoc. */
 const editorSave = (w: WorldDefinition) => compileUiDocInto(w.uiDoc!, w.rootComponent);
+
+test("Studio configures Play settings and retains the custom page when returning to shared", () => {
+  assert.match(outsideCorePrompt(), /add or reuse one Settings button directly on the gameplay screen/);
+  assert.match(getSkillContent("play-settings") ?? "", /onClick=\{\(\) => api\.openPlaySettings\(\)\}/);
+  assert.match(getSkillContent("tsx") ?? "", /Only add a separate shortcut when explicitly requested/);
+  assert.match(getSkillContent("play-settings") ?? "", /api\.openModelPicker\(\)/);
+  const { world: custom } = edit(makeWorld(), [{ op: "set_play_settings", mode: "custom" }]);
+  const page = custom.uiDoc!.playSettings!.pageId;
+  assert.ok(page && custom.uiDoc!.pages.some(p => p.id === page));
+  const { world: shared } = edit(custom, [{ op: "set_play_settings", mode: "shared" }]);
+  assert.deepEqual(shared.uiDoc!.playSettings, { mode: "shared", pageId: page });
+  assert.deepEqual(shared.uiDoc!.pages, custom.uiDoc!.pages);
+});
 
 // ── Registration ──
 
@@ -171,6 +185,26 @@ test("a plain-chat card that gets its own chat part drops the platform chat unde
   const code = result.world.rootComponent!.files["index.tsx"]!;
   assert.equal(code.match(/<Chat\b/g)?.length, 1, "one chat, the part's own");
   assert.equal(editorSave(result.world), result.world.rootComponent);
+});
+
+test("set_chat gives the platform chat a <choices> block rule, teaches the AI, and moves onto a chat part added later", () => {
+  const rule = { id: "choices", name: "选项", match: { kind: "wrap", open: "<choices>", close: "</choices>" }, show: "choices", options: { block: true } };
+  const first = edit(makeDocWorld(), [{ op: "set_chat", rules: [rule] }]);
+  assert.equal(first.success, true, first.summary);
+  assert.deepEqual(first.world.uiDoc!.chat?.rules?.[0]?.match, rule.match);
+  assert.match(first.world.rootComponent!.files["index.tsx"]!, /<Chat appearance="reader" design=\{\{"style":\{\},"rules":\[\{"id":"choices"/);
+  assert.match(first.world.entries.find((e) => e.id === "ui-message-rules")?.content ?? "", /<choices>/);
+  assert.match(executeReadUiDoc(first.world, {}).summary as string, /PLATFORM CHAT DESIGN \(set_chat\): rules: choices="选项" <choices>…<\/choices>→choices/);
+
+  const moved = edit(first.world, [{ op: "add_part", part: { type: "chat", id: "own-chat", x: 0, y: 60, w: 375, h: 752 } }]);
+  assert.equal(moved.success, true, moved.summary);
+  assert.equal(moved.world.uiDoc!.chat, undefined);
+  const part = moved.world.uiDoc!.pages[0]!.elements.find((e) => e.id === "own-chat") as { rules?: unknown[] };
+  assert.deepEqual(part.rules, [rule]);
+
+  const refused = edit(moved.world, [{ op: "set_chat", rules: [rule] }]);
+  assert.equal(refused.success, false);
+  assert.match(refused.summary, /update_part/);
 });
 
 test("a hand-written frontend is kept as the base layer when a document is created", () => {

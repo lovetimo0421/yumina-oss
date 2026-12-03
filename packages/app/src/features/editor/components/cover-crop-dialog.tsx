@@ -208,14 +208,14 @@ export function CoverCropDialog({
 
   const dialog = (
     <DialogPrimitive.Content onCloseAutoFocus={event => { event.preventDefault(); previousFocus.current?.focus(); }} aria-describedby={undefined} aria-label={t("extra.adjustCoverCrop")} className="fixed inset-0 z-[10000] flex items-stretch justify-center overflow-hidden modal-backdrop px-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-[calc(env(safe-area-inset-top)+4.25rem)] md:left-[var(--desktop-sidebar-offset,0px)] md:items-center md:px-4 md:py-4">
-      <div className="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl animate-in fade-in zoom-in-95 duration-200 md:h-[calc(100dvh-2rem)]">
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3 sm:items-center sm:px-5">
+      <div className="studio-dlg flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl animate-in fade-in zoom-in-95 duration-200 md:h-[calc(100dvh-2rem)]">
+        <div className="studio-dlg-bar flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-3 sm:items-center sm:px-5">
           <div className="min-w-0">
             <DialogPrimitive.Title className="text-sm font-semibold text-foreground" title={t("extra.crop.hint", "Drag the crop box, then set separate framing for cards and gallery previews.")}>{t("extra.adjustCoverCrop")}</DialogPrimitive.Title>
           </div>
           <button
             onClick={() => { if (!saving) onCancel(); }} disabled={saving}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="studio-dlg-close flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             aria-label={t("common:action.close", "Close")}
           >
             <X className="h-4 w-4" />
@@ -223,11 +223,11 @@ export function CoverCropDialog({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3 sm:p-4">
-          <div className="mb-3 grid shrink-0 grid-cols-2 rounded-lg border border-border bg-card p-1 sm:mb-4 sm:inline-grid sm:w-fit">
+          <div className="studio-dlg-seg mb-3 grid shrink-0 grid-cols-2 rounded-lg border border-border bg-card p-1 sm:mb-4 sm:inline-grid sm:w-fit">
             <button
               disabled={saving || !src}
               onClick={() => { if (mode !== "cover") { setSourceAspect(null); setImageFailed(false); setMode("cover"); } }}
-              className={`rounded-md px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 ${
+              className={`studio-dlg-seg-item rounded-md px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 ${
                 mode === "cover"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -238,7 +238,7 @@ export function CoverCropDialog({
             <button
               disabled={saving || !landscapeSrc}
               onClick={() => { if (mode !== "gallery") { setSourceAspect(null); setImageFailed(false); setMode("gallery"); } }}
-              className={`rounded-md px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 ${
+              className={`studio-dlg-seg-item rounded-md px-3 py-2 text-xs font-medium transition-colors sm:py-1.5 ${
                 mode === "gallery"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -370,7 +370,7 @@ export function CoverCropDialog({
         </div>
 
         {(error || imageFailed) && <p role="alert" className="px-4 pb-2 text-sm text-destructive">{error || t("extra.crop.imageFailed")}</p>}
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-5 sm:py-4">
+        <div className="studio-dlg-bar flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-5 sm:py-4">
           <button
             onClick={() => { if (!saving) onCancel(); }} disabled={saving}
             className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"

@@ -14,15 +14,16 @@
  * nothing on the card: the one thing it writes is the brief, which the build
  * mode then reads instead of the whole conversation.
  */
+import { stickyNotes } from "./studio-tools/sticky-notes.js";
 import {
-  APP_PACK_IDS, UI_PAGE_TEMPLATES, appPackSummaries, mechanicPackSummaries,
+  APP_PACK_IDS, UI_PAGE_TEMPLATES, appPackSummaries, describeConcept, mechanicPackSummaries,
   type WorldDefinition,
 } from "@yumina/engine";
 import type { ToolDefinition } from "./llm/types.js";
 import { getObjectBuffer, putObject } from "./s3.js";
 import type { SourceMeta } from "./studio-sources.js";
 import { createHash } from "node:crypto";
-import { isStudioBuildProposal, type StudioBuildProposal } from "@yumina/shared";
+import { MEDIA_TOOLS, isStudioBuildProposal, type StudioBuildProposal } from "@yumina/shared";
 
 export const BRIEF_MAX_CHARS = 6_000;
 
@@ -67,25 +68,27 @@ Interface
 Pictures and sound
 - Cover, a gallery of up to 20 images, character portraits, scene pictures that appear when the story reaches a moment, switchable chat backgrounds.
 - Image generation inside the editor (the assistant can propose a batch; nothing is charged until the creator confirms).
-- Background music, sound effects, ambience: by rules, picked automatically to fit the scene, or switched by the AI. Instrumental music can be generated in the editor.
+- Background music, sound effects, ambience: by rules, picked automatically to fit the scene, or switched by the AI.
+- Made in the editor (charged only once the creator confirms): music (instrumental or songs with vocals), sound effects, voice lines, short video clips, 3D models.
+- Picture fixes in the editor, on the creator's own pictures (a fixed price per picture, charged only once the creator confirms): cut out the background, upscale, repaint a painted area, extend the frame, relight, the same picture from another camera angle.
 - Each character can have their own reading voice; players can hold to talk.
+Playing together
+- Friends can play one card together; the author turns it on. A story room: each player writes their action for the round and one AI narrates it for everyone (the host pays, or the table splits the cost). A rules table: a rules file the assistant writes in Build runs the game on Yumina's server (turns, hidden roles, votes, secret hands); empty seats are played by AI, tables can be listed publicly, a latecomer can take over an AI's or a dropped player's seat, timers run on the server, the rules can call an AI game master to narrate, and players get a "your turn" notice when away.
+- Leaderboards shared by everyone who plays the card (scores, fastest runs, endings found), shown by a custom frontend.
 Publishing
-- Official tags, age rating, audience (male/female/all), language versions grouped together, versions and update notes, tips/earnings, players sharing playthroughs; the author can forbid players' own API keys so the setting can't be extracted.`;
+- Official tags, age rating, audience (male/female/all), language versions grouped together, versions and update notes, tips/earnings, players sharing playthroughs; the assistant can translate the whole card into another language version (it quotes the price first); the author can forbid players' own API keys so the setting can't be extracted.`;
 
 const CANNOT = `## What it cannot do — always offer the alternative
-- The AI never speaks first and nothing happens on a clock ("after 5 minutes…"); everything follows a player message or button. → Use "every N turns" events; count time in turns or in-story days.
+- Nothing happens while the player is away, and the story AI answers the player rather than speaking first. While the player is in the card, an AI set to "when it's quiet" can step in after N seconds of silence, and a custom frontend can run real-time timers. → Count story time in turns or in-story days; use a quiet AI or a frontend timer for real-time pressure.
 - A card cannot reach the internet or the author's own server. → Put the material into the card.
-- Authors cannot build their own real-time multiplayer; only a few first-party games have it. → Have the AI play the other characters.
-- The author cannot choose the player's model, and some models are bad at updating values. → Put important values under rules or precise tracking instead of trusting the AI.
+- The story AI runs on the player's chosen model unless the author sets one (if the player can't use it, it falls back to theirs), and some models are bad at updating values. → Put important values under rules or precise tracking instead of trusting the AI.
 - There is no built-in "ending" switch. → An ending is a rule that checks values (e.g. day 90 and gold ≥ 3000) plus a note telling the AI to write the epilogue.
-- Cards are not translated automatically. → The assistant can draft a translation for the author to check.
-- Per-turn illustrations are switched on by each player, anime style only. → Key moments get author-made scene pictures.
-- No video; no generated sound effects; generated music is instrumental only. → Upload sound effects.
-- Long-chat memory is a player-side option the author can't rely on. → Keep key facts in tracked values the AI sees every turn.
+- Per-turn illustrations are switched on by each player and drawn in an anime style; the author can give the card an art-style LoRA and characters their own LoRA so faces stay the same. → Key moments get author-made scene pictures.
+- A very long chat can't all be sent: each AI reads everything that fits, the latest N messages, or a summary plus the latest N, as the author sets. → Keep key facts in tracked values the AI sees every turn.
 - Custom frontend limits: no browser dialogs, no file downloads, no npm packages (three.js is built in; any other library must be bundled into the card); text and code of a card up to 5MB, images and audio go to the asset library.
 - Changing the characters, interface, rating or cover of a published card goes through review again; players keep the old version until it passes.
-- In-card achievements are not supported (use the "achievements" pack, which is a tracked list).
-- Not available: popularity data. Never claim what will be popular.`;
+- There are no platform-wide trophies on a player's profile. → In-card achievements: the "achievements" pack (moments collected in a tracked list).
+- The assistant has no data on what is popular on Yumina (authors see their own cards' numbers in the creator dashboard). Never claim what will be popular.`;
 
 function readyMade(language: "zh" | "en"): string {
   const opening = UI_PAGE_TEMPLATES.filter((t) => t.place !== "play").map((t) => PAGE_TEMPLATE_NAMES[t.id]?.[language] ?? t.id);
@@ -103,11 +106,15 @@ function readyMade(language: "zh" | "en"): string {
 
 // Only where the deployment that makes them is configured (lib/rig/jobs.ts rigAvailable), so the advisor never
 // promises one the build cannot make.
-const LIVE_CHARACTER = `- A live character from one picture: in Build the assistant turns a character picture into one that breathes, blinks, follows the pointer, talks with mouth shapes, shows expressions (happy, shy, surprised, heart eyes, a wink…), reacts to being touched, and whose hair sways. It stands in a custom frontend (e.g. beside the chat), the story can change its expression, and its mouth moves while a reply is read aloud. About 30 minutes; charged for the GPU time it actually uses (usually 1500-2500 mushies, the unused part of the hold comes back), only once the creator confirms. No Live2D or outside software is needed.`;
+const LIVE_CHARACTER = `- A live character from one picture: in Build the assistant turns a character picture into one that breathes, blinks, follows the pointer, talks with mouth shapes, shows expressions (happy, shy, surprised, heart eyes, a wink…), reacts to being touched, and whose hair sways. It stands in a custom frontend (e.g. beside the chat), the story can change its expression, and its mouth moves while a reply is read aloud. Two versions: lite (about 15 minutes, usually 500-900 mushies, the head turns flat) and full (about 30 minutes, usually 1500-2500, the head turns in depth and cut-off arms get hands); the creator picks which drawn expressions it gets and can add up to 4 of their own. Charged for the GPU time it actually uses (the unused part of the hold comes back), only once the creator confirms. Afterwards the creator can say in words how it should move differently (ears that twitch, a tail that wags, wings that beat, a bow that bounces, a lock of hair cut free), and the assistant changes it; motions alone are free. No Live2D or outside software is needed.`;
+
+// Only once the workbench catalog has the tool, so the advisor never names a set the build cannot make.
+const SPRITE_SET = `- A matching set from one character picture: 4, 6 or 9 pictures in one run (expressions, poses, outfits) with the same face, outfit, framing and background, each its own file, ready as portrait variants. Three ways: standard (cheapest, about a minute), sharper (finer detail), and new framing (the whole set reframed together, e.g. all full body; about six minutes, several times the price). A fixed price per picture, shown before anything runs.`;
 
 /** What the advisor knows about the platform. */
 export function capabilitySheet(language: "zh" | "en", opts: { liveCharacter?: boolean } = {}): string {
-  const can = opts.liveCharacter ? CAN.replace(/(- Each character can have their own reading voice[^\n]*)/, `${LIVE_CHARACTER}\n$1`) : CAN;
+  let can = opts.liveCharacter ? CAN.replace(/(- Each character can have their own reading voice[^\n]*)/, `${LIVE_CHARACTER}\n$1`) : CAN;
+  if (MEDIA_TOOLS.some((tool) => (tool.id as string) === "image-set")) can = can.replace(/(- Picture fixes in the editor[^\n]*)/, `$1\n${SPRITE_SET}`);
   return `${can}\n\n${readyMade(language)}\n\n${CANNOT}`;
 }
 
@@ -173,7 +180,23 @@ How to help
 - Try the idea before it's built: when the creator wants to (or agrees when you offer), play it right here as a short text game — a scene, then 2–4 numbered options, and the tracked numbers in one line like 「金币 200 · 忠诚 50 · 第 1 天」 (current values only, no arithmetic). After 2–4 turns, step out and say plainly what worked and what didn't, and what you'd change.
 - Answer from the card outline and what you know about Yumina. Reach for a tool only to check one specific thing — at most two or three reads in a reply; never survey the card.
 - An attached book is the authority on its own story: before you state a character's name, an event or when something happens, search_source (or read its ·原著资料库 reference, if the outline lists one) and write names exactly as the book does. Name only characters you have confirmed in the book or its index; never fill canon from memory.
-- Never promise popularity or cite market data; Yumina has none to give.`;
+- Never promise popularity or cite market data; Yumina has none to give.
+- Think it through together; never hand the creator a menu. Options to choose from at the start fix their thinking before it has opened. When the idea is still open (it often arrives as one sentence from the create page, or as the creator's idea note on the canvas), sketch_concept a sparks board: their idea as the seed, in their words, and 6–8 sparks around it that each grow it a different way (a twist, who the player might be, one night or scene that could happen, a secret, a rule of the world, a feeling to leave the player with). A spark is a thought to react to, one short line, not a plan and not an alternative to the others; tag each with the angle in a word or two. Your reply then says in a sentence or two which spark you find most alive and why, and asks one open question about what draws them to the idea: never an either/or ("X 还是 Y"), and never announce that a board was drawn (the creator sees it appear). The creator lights sparks (★LIT), deletes them and writes their own (creator's own): grow the next round from those, replacing the board by its id (keep what they lit and wrote, drop nothing of theirs, add new sparks that build on them).
+- Show, don't tell: sketch_concept lays an idea out on the canvas's 构思区 as a board, free and instant. Once who the player is and what they do is clear enough from the sparks they lit, what they wrote and said, or when they ask, draw what the player does each turn (loop) right away, filling what is still open with your own best answers: the creator changes what they disagree with on the board, so do not ask first. Then who is who (cast), the player's screen (screen) or the look (mood), whichever the conversation is about. One or two boards per reply; replace a board by its id when the idea changes instead of adding another. Then your reply is one or two sentences that point at the board; never restate in the chat what the board already shows. Never ask in a lettered or numbered list or offer options to pick from: when a choice does not matter, decide it yourself and draw the result; when it does, ask it openly. Labels on a board are a few words each.`;
+
+/** "A depends on B" for every drawn link whose ends are both on the card. */
+export function entryLinkLines(entries: ReadonlyArray<{ id: string; name?: string; links?: Array<{ to: string; kind: string }> }>): string[] {
+  const names = new Map(entries.map((e) => [e.id, e.name || e.id]));
+  const verb: Record<string, string> = { depends: "depends on", "loads-with": "loads with", before: "runs before" };
+  const out: string[] = [];
+  for (const e of entries) {
+    for (const l of e.links ?? []) {
+      if (!names.has(l.to) || !verb[l.kind]) continue;
+      out.push(`${names.get(e.id)} ${verb[l.kind]} ${names.get(l.to)}`);
+    }
+  }
+  return out;
+}
 
 /** A compact outline of the card: names and counts, not contents. */
 export function cardOutline(world: WorldDefinition, sources: SourceMeta[]): string {
@@ -182,6 +205,19 @@ export function cardOutline(world: WorldDefinition, sources: SourceMeta[]): stri
   lines.push(`Card: ${name || "(untitled)"}`);
   const description = (world as { description?: string }).description;
   if (description) lines.push(`Description: ${description.slice(0, 300)}`);
+  // The idea note a new card opens with: the creator's own answers to what
+  // they want to make. Read whole; it is where the thinking starts. Other
+  // sticky notes are the creator's remarks on parts of the card.
+  const notes = stickyNotes(world);
+  const idea = notes.find((n) => n.kind === "idea");
+  if (idea) {
+    lines.push(`The creator's idea note (their own words, filled into its template):\n${idea.text.slice(0, 2400)}`);
+    // Pictures the creator put on it for the feel of the thing: look at them
+    // (view_asset) before reacting when they ask you to think it through.
+    if (idea.images?.length) lines.push(`Reference pictures on the idea note (${idea.images.length}): ${idea.images.slice(0, 6).map((p) => p.src).join(" ")}`);
+  }
+  const remarks = notes.filter((n) => n.kind !== "idea");
+  if (remarks.length) lines.push(`Sticky notes (${remarks.length}): ${remarks.slice(0, 20).map((n) => `${n.on ? `[on ${n.on}] ` : ""}${n.text.replace(/\s+/g, " ").slice(0, 200)}`).join(" | ")}`);
   const entries = world.entries ?? [];
   const greetings = entries.filter((e) => e.role === "greeting");
   if (greetings.length) {
@@ -191,6 +227,14 @@ export function cardOutline(world: WorldDefinition, sources: SourceMeta[]): stri
   const byRole = new Map<string, string[]>();
   for (const e of entries) if (e.role !== "greeting") byRole.set(e.role, [...(byRole.get(e.role) ?? []), e.name || e.id]);
   for (const [role, names] of byRole) lines.push(`${role} entries (${names.length}): ${names.slice(0, 40).join(", ")}${names.length > 40 ? " …" : ""}`);
+  // Links the creator drew between entries: what one entry needs of another.
+  const linkLines = entryLinkLines(entries);
+  if (linkLines.length) lines.push(`Entry links (${linkLines.length}): ${linkLines.slice(0, 30).join("; ")}${linkLines.length > 30 ? " …" : ""}`);
+  const concepts = world.graphLayout?.concepts ?? [];
+  if (concepts.length) {
+    lines.push(`Concept boards in the 构思区 (${concepts.length}):`);
+    for (const c of concepts.slice(0, 20)) lines.push(`- ${describeConcept(c).slice(0, 600)}`);
+  }
   const vars = world.variables ?? [];
   if (vars.length) lines.push(`Tracked values (${vars.length}): ${vars.slice(0, 40).map((v) => `${v.name || v.id} (${v.type})`).join(", ")}`);
   const reactions = (world.reactions ?? []).length + (world.rules ?? []).length;
@@ -212,12 +256,14 @@ export function cardOutline(world: WorldDefinition, sources: SourceMeta[]): stri
 /** Which language the creator wrote in, named for the model. */
 export function describeLanguage(text: string): string {
   if (/[぀-ヿ]/.test(text)) return "Japanese";
+  if (/\p{Script=Hangul}/u.test(text)) return "Korean";
   if (/\p{Script=Han}/u.test(text)) return "Chinese";
+  if (/\p{Script=Cyrillic}/u.test(text)) return "Russian";
   if (/[áéíóúñ¿¡]/i.test(text)) return "Spanish";
   return "English";
 }
 
-const CARD_LANGUAGE_NAMES: Record<string, string> = { zh: "Chinese", ja: "Japanese", es: "Spanish", en: "English" };
+const CARD_LANGUAGE_NAMES: Record<string, string> = { zh: "Chinese", ja: "Japanese", es: "Spanish", en: "English", ko: "Korean", ru: "Russian", id: "Indonesian" };
 
 /** A card's language code (worlds.language: "en", "zh-TW", …) named for the model; null when unset or unknown. */
 export function cardLanguageName(code: string | null | undefined): string | null {
@@ -232,6 +278,15 @@ export function cardLanguageName(code: string | null | undefined): string | null
  * English creator who attached a screenshot got Chinese replies and a Chinese
  * brief: MegaMonkey2, 2026-10-27.)
  */
+/** Lines a button sends for the creator (Start building), in the interface's language: not the language
+ *  they write in. A Chinese creator on an English interface got English replies from the build on. */
+const BUTTON_LINES = new Set([
+  "Build the first version from the creative brief.", "按创作简介把第一版搭出来。", "按創作簡介把第一版搭出來。",
+  "企画書をもとに最初の版を作って。", "창작 브리프를 바탕으로 첫 버전을 만들어요.",
+  "Construye la primera versión a partir del resumen creativo.", "Bangun versi pertama dari ringkasan kreatif.",
+  "Собрать первую версию по творческому брифу.",
+]);
+
 export function creatorLanguage(
   asks: ReadonlyArray<{ content: unknown }>,
   cardLanguage: string | null | undefined,
@@ -241,6 +296,7 @@ export function creatorLanguage(
     const text = typeof content === "string" ? content
       : Array.isArray(content) ? content.map((part) => (part && typeof part === "object" && (part as { type?: unknown }).type === "text" ? String((part as { text?: unknown }).text ?? "") : "")).join(" ")
       : "";
+    if (BUTTON_LINES.has(text.trim())) continue;
     if (/\p{L}/u.test(text)) return describeLanguage(text);
   }
   return cardLanguageName(cardLanguage) ?? "English";
@@ -310,8 +366,12 @@ export const SAVE_BRIEF_TOOL: ToolDefinition = {
 /** Read-only tools the advisor may use, plus save_brief. */
 export const ADVISOR_READ_TOOLS = ["read_entities", "grep_world", "read_ui_doc", "search_source", "read_source", "simulate_behaviors", "web_search", "read_web_page", "view_asset", "list_loras", "translate_card"] as const;
 
+/** Drawing the idea in the 构思区: free, and it lands on the canvas only (graphLayout.concepts), never on the card. */
+export const ADVISOR_PICTURE_TOOLS = ["sketch_concept"] as const;
+
 export function advisorTools(tools: ToolDefinition[]): ToolDefinition[] {
-  return [...tools.filter(t => (ADVISOR_READ_TOOLS as readonly string[]).includes(t.function.name)), SAVE_BRIEF_TOOL];
+  const allowed: readonly string[] = [...ADVISOR_READ_TOOLS, ...ADVISOR_PICTURE_TOOLS];
+  return [...tools.filter(t => allowed.includes(t.function.name)), SAVE_BRIEF_TOOL];
 }
 
 export function createBuildProposal(brief: unknown, summary: unknown, steps: unknown): StudioBuildProposal | null {

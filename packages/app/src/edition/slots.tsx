@@ -35,17 +35,24 @@ import type {
   WorldPublishModalProps,
   WorldReviewsSectionProps,
   WorldPlaythroughsSectionProps,
-  LiveSeaBadgeProps, MediaToolProposalCardProps, NavigateToGenerate, OpenStoryPublish, QuickGenerateProps, MediaToolSheetProps, IllustrationLoraFieldProps } from "./slots.types";
+  LiveSeaBadgeProps, AssistantMediaCardProps, NavigateToGenerate, OpenStoryPublish, QuickGenerateProps, SpotGenerateProps, MediaToolSheetProps, IllustrationLoraFieldProps, EntryLiveCharacterFieldProps, CloneVoiceFormProps } from "./slots.types";
 
 const noop = (): void => {};
 const resolved = (): Promise<void> => Promise.resolve();
 
 // ── Topbar / shell chrome ───────────────────────────────────────────────────
-export function CreditIndicator() { return null; }
+export function CreditIndicator(_props: { quiet?: boolean } = {}) { return null; }
 export function NotificationBell(_props: NotificationBellProps = {}) { return null; }
 export function ContentLevelSwitcher() { return null; }
 export function HalloweenTopBarEntry() { return null; }
+export function ThanksgivingTopBarEntry() { return null; }
+export function EconomyLevelRing({ children }: { children: import("react").ReactNode }) { return children; }
+export function EconomyLevelLine(_props: { name: string }) { return null; }
+export function ThanksgivingExtra(_props: { spot: string; size?: number; className?: string }) { return null; }
+export function CanvasThanksgivingExtra(_props: { anchors: readonly unknown[] }) { return null; }
 export function ShareSeasonStrip(_props: { className?: string }) { return null; }
+export function JamCommunityCard() { return null; }
+export function useJamPreview(): boolean { return false; }
 export function HiddenPumpkin(_props: { spot: string; size?: number; className?: string }) { return null; }
 export function DmMessageIcon(_props: DmMessageIconProps) { return null; }
 export function PartnerDashboardLink() { return null; }
@@ -78,6 +85,7 @@ export const loadWorldFromBundle: LoadWorldFromBundle = () => Promise.resolve(nu
 export function BundleCanvasEmbed(_props: BundleCanvasEmbedProps) { return null; }
 export function GenerationEditorSection() { return null; }
 export function GenerationAtelier(_props: { worldId: string | null }) { return null; }
+export function ClubWorldLock(_props: { access: Extract<import("@yumina/shared").ClubWorldAccess, { allowed: false }>; world: { name: string; cover: string | null }; onClose: () => void }) { return null; }
 export function ShareModuleButton(_props: { book: import("@yumina/engine").Worldbook; className?: string }) { return null; }
 export function ImportBundleModal(_props: ImportBundleModalProps) { return null; }
 export function WorldPublishModal(_props: WorldPublishModalProps) { return null; }
@@ -129,13 +137,40 @@ export function useAchievementMomentActive(): boolean { return false; }
 export function useStartDm(): (targetUserId: string) => Promise<void> { return resolved; }
 
 // ── Hosted picture features: nothing to show or do in the local edition ──
-export function MediaToolProposalCard(_props: MediaToolProposalCardProps) { return null; }
+export function AssistantMediaCard(_props: AssistantMediaCardProps) { return null; }
 export function PlazaPlayerBar() { return null; }
 export function StoryPublishHost() { return null; }
 export const openStoryPublish: OpenStoryPublish = () => Promise.resolve(false);
 export const navigateToGenerate: NavigateToGenerate = () => {};
 export function QuickGenerate(_props: QuickGenerateProps) { return null; }
+export function SpotGenerate(_props: SpotGenerateProps) { return null; }
 export function MediaToolSheet(_props: MediaToolSheetProps) { return null; }
 export function toolsFor(_mediaKind: "image" | "video" | "audio"): MediaTool[] { return []; }
 export function IllustrationLoraField(_props: IllustrationLoraFieldProps) { return null; }
 export function useIllustrationLorasOffered(): boolean { return false; }
+
+// ── Games that run Yumina characters ────────────────────────────────────────
+// No game directory here: a card still declares its game by hand (name, id, variables).
+export interface GameOption {
+  summary: { gameId: string; gameName?: string; inputs: { id: string; description: string }[]; outputs: { id: string; description: string }[]; actions: { id: string; description: string }[] };
+  name: string;
+  live: boolean;
+}
+export function loadGameOptions(): Promise<GameOption[]> { return Promise.resolve([]); }
+export function withGame(
+  world: Pick<import("@yumina/engine").WorldDefinition, "variables">,
+  game: import("@yumina/engine").WorldGame | null,
+  summary: GameOption["summary"],
+  name: string,
+) {
+  return { variables: world.variables, game: { ...(game ?? { inputs: [], outputs: [] }), id: summary.gameId, name } as import("@yumina/engine").WorldGame };
+}
+export function gameNoteText(_game: GameOption["summary"], _name: string): string { return ""; }
+export function GameSummaryView(_props: { summary: GameOption["summary"]; detailed?: boolean }) { return null; }
+/** Live characters and cloned voices are made on the hosted generation page: nothing to pick or record here. */
+export function EntryLiveCharacterField(_props: EntryLiveCharacterFieldProps) { return null; }
+export function CloneVoiceForm(_props: CloneVoiceFormProps) { return null; }
+export const HAS_VOICE_CLONE = false;
+export function askPackSettingsOnArrival(): void {}
+/** Nothing is sold in the local edition, so there is no purchase to thank for. */
+export function CelebrationHost() { return null; }

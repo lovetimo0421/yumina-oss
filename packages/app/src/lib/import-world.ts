@@ -11,6 +11,7 @@ import {
   DEFAULT_TAVERN_LABELS,
   type TavernImportLabels,
 } from "./convert-tavern-card";
+import { isCaiCharacter, convertCaiCharacter } from "./convert-cai-character";
 import i18n from "@/lib/i18n";
 import { IMPORT_ORIGIN_KEY } from "./import-origin";
 import {
@@ -22,7 +23,7 @@ import {
   ST_V3_KEYWORD,
 } from "./png-metadata";
 
-type ImportFormat = "yumina" | "ui-package" | "bundle" | "tavern-card" | "tavern-worldbook" | "unknown";
+type ImportFormat = "yumina" | "ui-package" | "bundle" | "cai-character" | "tavern-card" | "tavern-worldbook" | "unknown";
 
 interface ParseImportOptions {
   sourceHint?: "auto" | "yumina";
@@ -38,9 +39,10 @@ interface ParseImportOptions {
  */
 export async function tavernLabelsFor(json: unknown): Promise<Partial<TavernImportLabels>> {
   const format = detectFormat(json);
-  if (format !== "tavern-card" && format !== "tavern-worldbook") return {};
+  if (format !== "tavern-card" && format !== "tavern-worldbook" && format !== "cai-character") return {};
   try {
-    const language = guessTavernLanguage(json, i18n.language);
+    // A Character.AI record carries ids and file names; read the language off the character's own words.
+    const language = guessTavernLanguage(format === "cai-character" ? convertCaiCharacter(json).card : json, i18n.language);
     await i18n.reloadResources([language], ["editor"]);
     const t = i18n.getFixedT(language, "editor");
     const out: Partial<TavernImportLabels> = {};
@@ -178,6 +180,13 @@ export function detectFormat(json: unknown): ImportFormat {
     return "yumina";
   }
 
+  // Character.AI characters from the community exporters. Before the
+  // SillyTavern checks: CAI Tools' hybrid file also carries V1 card keys, and
+  // read as a plain card its definition and tagline would land in the wrong places.
+  if (isCaiCharacter(json)) {
+    return "cai-character";
+  }
+
   // SillyTavern formats — check after Yumina formats. Standalone worldbooks
   // are structurally more specific and must win over the loose V1 card
   // fallback (name + description), because real world_info exports can carry
@@ -198,10 +207,60 @@ export function isYuminaBundleJson(json: unknown): json is YuminaBundle {
   return isYuminaBundleLike(json as Record<string, unknown>);
 }
 
+/** The fields a pack file must carry, with the shape isYuminaBundleJson checks, named when one is missing or wrong. */
+export function missingBundleFields(json: Record<string, unknown>): string[] {
+  const text = ["bundleVersion", "name", "createdAt"].filter((key) => typeof json[key] !== "string");
+  const lists = ["tags", "entries", "variables", "rules"].filter((key) => !Array.isArray(json[key]));
+  return [...text, ...lists];
+}
+
 export function isWorldLikeImportJson(json: unknown): boolean {
   const unwrapped = extractImportPayload(json);
   const format = detectFormat(unwrapped);
   return format === "yumina";
+}
+
+/** A chat export (CAI Tools' Oobabooga chat, a SillyTavern-style chat array), not a character. */
+function isChatLog(json: unknown): boolean {
+  if (!json || typeof json !== "object") return false;
+  const obj = json as Record<string, unknown>;
+  return Array.isArray(obj.data) && Array.isArray(obj.data_visible)
+    || (Array.isArray(obj.data) && obj.data.length > 0 && obj.data.every((turn) => Array.isArray(turn) && turn.length === 2));
+}
+
+const AVATAR_TIMEOUT_MS = 10_000;
+
+/**
+ * A Character.AI avatar fetched for the cover. Character.AI's image host
+ * allows any origin. Formats the cover upload does not name (AVIF) are drawn
+ * onto a canvas and saved as PNG. Any failure is no cover, never a failed import.
+ */
+async function fetchCaiAvatar(url: string): Promise<Blob | null> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), AVATAR_TIMEOUT_MS);
+    const res = await fetch(url, { signal: ctrl.signal, credentials: "omit" }).finally(() => clearTimeout(timer));
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob.type.startsWith("image/") || blob.size === 0) return null;
+    if (/^image\/(png|jpeg|webp|gif)$/.test(blob.type)) return blob;
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  } catch {
+    return null;
+  }
+}
+
+/** The cover a JSON import brings along: only Character.AI records name one. */
+async function coverForJson(json: unknown): Promise<Blob | null> {
+  if (detectFormat(json) !== "cai-character") return null;
+  const { avatarUrl } = convertCaiCharacter(json);
+  return avatarUrl ? fetchCaiAvatar(avatarUrl) : null;
 }
 
 export function parseImportedJson(
@@ -211,6 +270,17 @@ export function parseImportedJson(
   // Check for SillyTavern formats on the raw json BEFORE unwrapping,
   // since extractImportPayload won't know how to unwrap ST structures.
   const rawFormat = detectFormat(json);
+  if (rawFormat === "cai-character") {
+    const { card, tagline } = convertCaiCharacter(json);
+    const world = convertTavernCard(card, options.tavernLabels);
+    if (tagline) world.description = tagline;
+    return world;
+  }
+  if (isChatLog(json)) {
+    throw new Error(
+      "This file is a chat log. Yumina imports the character, not chats: export the character card instead."
+    );
+  }
   if (rawFormat === "tavern-card") {
     return convertTavernCard(json as Parameters<typeof convertTavernCard>[0], options.tavernLabels);
   }
@@ -340,7 +410,8 @@ export async function parseImportedFile(
     );
   }
 
-  return { world: parseImportedJson(json, { tavernLabels: await tavernLabelsFor(json), ...options }), coverImage: null };
+  const world = parseImportedJson(json, { tavernLabels: await tavernLabelsFor(json), ...options });
+  return { world, coverImage: await coverForJson(json) };
 }
 
 /**
@@ -396,5 +467,5 @@ export async function parseImportedFileFlexible(
   // Read before parsing: the parse strips the stamp off the card it returns.
   const originWorldId = readImportOrigin(json);
   const world = parseImportedJson(json, { tavernLabels: await tavernLabelsFor(json), ...options });
-  return { kind: "world", world, coverImage, originWorldId };
+  return { kind: "world", world, coverImage: coverImage ?? await coverForJson(json), originWorldId };
 }

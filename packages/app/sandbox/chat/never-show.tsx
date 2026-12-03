@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { canNeverShow } from "@yumina/shared";
 import { EyeOff, Image as ImageIcon } from "lucide-react";
 import { useYumina } from "../sandbox-context";
 import { makeChatT } from "./i18n";
@@ -46,7 +47,8 @@ export function NeverShowSelection() {
   }, [api.readOnly]);
 
   if (!pick) return null;
-  const canHide = pick.text.length <= 200 && !pick.text.includes("\n");
+  // At least two letters: a lone "2" or "!" would vanish from the whole story, image links included.
+  const canHide = canNeverShow(pick.text);
   const message = pick.messageId ? (api.messages as unknown as SandboxMessage[]).find((m) => m.id === pick.messageId) : undefined;
   const canDraw = !!message && message.role === "assistant" && !!turnImages?.available && api.mode === "session"
     && api.capabilities?.canUseSessionApis !== false && !api.isStreaming && message.turnImage?.status !== "drawing";

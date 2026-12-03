@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
-import { db } from "../db/index.js";
-import { worldAccessTokens } from "../db/schema.js";
+import { db, readOwn } from "../db/index.js";
+import { worldAccessTokens, worlds } from "../db/schema.js";
 
 /**
  * World access tokens: what a creator pastes into Claude Code / Codex / Cursor
@@ -46,13 +46,38 @@ export async function createAccessToken(args: { userId: string; worldId: string 
   return { token, info: info(row!) };
 }
 
+export interface UserAccessTokenInfo extends AccessTokenInfo {
+  worldId: string | null;
+  worldName: string | null;
+}
+
 /** A card's tokens, or with no card the account tokens. */
 export async function listAccessTokens(userId: string, worldId: string | null): Promise<AccessTokenInfo[]> {
   const scope: SQL = worldId ? eq(worldAccessTokens.worldId, worldId) : isNull(worldAccessTokens.worldId);
-  const rows = await db.select().from(worldAccessTokens)
+  const rows = await (await readOwn(userId)).select().from(worldAccessTokens)
     .where(and(eq(worldAccessTokens.userId, userId), scope, isNull(worldAccessTokens.revokedAt)))
     .orderBy(desc(worldAccessTokens.createdAt));
-  return rows.map(info);
+  return rows.filter((r) => !r.createdAt || Date.now() - r.createdAt.getTime() <= LIFETIME_MS).map(info);
+}
+
+/** Every live access token (account-wide and card-scoped) issued by this creator, for Settings → Connected apps. */
+export async function listAllUserAccessTokens(userId: string): Promise<UserAccessTokenInfo[]> {
+  const rows = await (await readOwn(userId))
+    .select({
+      token: worldAccessTokens,
+      worldName: worlds.name,
+    })
+    .from(worldAccessTokens)
+    .leftJoin(worlds, eq(worldAccessTokens.worldId, worlds.id))
+    .where(and(eq(worldAccessTokens.userId, userId), isNull(worldAccessTokens.revokedAt)))
+    .orderBy(desc(worldAccessTokens.createdAt));
+  return rows
+    .filter(({ token: r }) => !r.createdAt || Date.now() - r.createdAt.getTime() <= LIFETIME_MS)
+    .map(({ token: r, worldName }) => ({
+      ...info(r),
+      worldId: r.worldId,
+      worldName: r.worldId ? (worldName ?? null) : null,
+    }));
 }
 
 export async function revokeAccessToken(userId: string, id: string): Promise<boolean> {

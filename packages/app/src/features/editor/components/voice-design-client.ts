@@ -85,8 +85,18 @@ export function requestVoiceDesign(description: string, lang: string, fetchImpl:
   return post<{ candidates: VoiceDesignCandidate[]; credits: number }>("/api/voice-design", { description, lang }, fetchImpl);
 }
 
+/** Words for a voice that fit a character, written from her picture, name and what the card says about her (free; the
+ *  description box starts from them). Null when nothing could be written. */
+export async function describeVoiceFor(about: { picture?: string | null; name?: string; text?: string }, lang: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  if (!about.picture && !about.name?.trim() && !about.text?.trim()) return null;
+  const result = await post<{ description: string }>("/api/voice-design/describe", {
+    ...(about.picture ? { pictureAssetId: about.picture } : {}), ...(about.name ? { name: about.name } : {}), ...(about.text ? { about: about.text.slice(0, 2000) } : {}), lang,
+  }, fetchImpl);
+  return result.ok && typeof result.description === "string" && result.description.trim() ? result.description.trim() : null;
+}
+
 export function saveDesignedVoice(token: string, name: string, fetchImpl: typeof fetch = fetch) {
-  return post<{ id: string; name: string; credits: number }>("/api/voice-design/save", { token, name }, fetchImpl);
+  return post<{ id: string; name: string; label?: string; credits: number }>("/api/voice-design/save", { token, name }, fetchImpl);
 }
 
 /** The author's custom-voice list with a newly saved voice added (or renamed

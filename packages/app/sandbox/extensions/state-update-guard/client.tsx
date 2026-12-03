@@ -83,5 +83,5 @@ function Row({ onSelect }: { onSelect: () => void }) {
 
 export default function register(ctx: ExtensionClientContext) {
   ctx.contribute("chat.composer.toolbar", { id: "state-update-guard:status", priority: 40, Component: Toolbar });
-  ctx.contributeTool({ id: "state-update-guard", priority: 40, Row, Modal: StateGuardModal });
+  ctx.contributeTool({ id: "state-update-guard", label: language => guardLabels(language)[0], priority: 40, Row, Modal: StateGuardModal });
 }

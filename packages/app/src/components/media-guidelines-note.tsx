@@ -1,5 +1,5 @@
-import { useId } from "react";
-import { Info } from "lucide-react";
+import { useId, useState } from "react";
+import { ChevronDown, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import { useFeature } from "@/edition/edition";
@@ -10,11 +10,17 @@ interface MediaGuidelinesNoteProps {
   className?: string;
 }
 
-/** Short guidance at the point of upload, separate from upload errors. */
+/**
+ * The image rules at the point of upload, separate from upload errors. Closed, it is one line that names the
+ * rules; a tap opens them. Shown in full it put about sixty words above every upload button on ten screens, and
+ * the owner asked for the title alone until someone wants to read it (11/30).
+ */
 export function MediaGuidelinesNote({ usage = "public", className }: MediaGuidelinesNoteProps) {
   const { t } = useTranslation("common");
   const titleId = useId();
+  const bodyId = useId();
   const hasHub = useFeature("hub");
+  const [open, setOpen] = useState(false);
 
   if (!hasHub) return null;
 
@@ -22,13 +28,22 @@ export function MediaGuidelinesNote({ usage = "public", className }: MediaGuidel
     <aside
       role="note"
       aria-labelledby={titleId}
-      className={cn("flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-muted-foreground", className)}
+      className={cn("rounded-lg border border-amber-500/20 bg-amber-500/5 text-xs leading-5 text-muted-foreground", className)}
     >
-      <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-      <div className="min-w-0">
-        <p id={titleId} className="font-medium text-foreground">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left"
+      >
+        <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+        <span id={titleId} className="min-w-0 flex-1 font-medium text-foreground">
           {t(`mediaGuidelines.${usage}Title`)}
-        </p>
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform duration-200", open && "rotate-180")} aria-hidden="true" />
+      </button>
+      <div id={bodyId} hidden={!open} className="px-3 pb-3 pl-9">
         <p>{t("mediaGuidelines.effectiveNotice")}</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-4">
           {usage === "profile" ? (

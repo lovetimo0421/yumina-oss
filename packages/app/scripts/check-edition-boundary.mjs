@@ -28,6 +28,7 @@ const SRC = resolve(here, "..", "src");
 export const HOSTED_DIRS = [
   "features/invite-race/",
   "features/halloween/",
+  "features/thanksgiving/",
   "features/admin/",
   "features/community/",
   "features/dm/",
@@ -38,6 +39,7 @@ export const HOSTED_DIRS = [
   "features/notifications/",
   "features/plans/",
   "features/quests/",
+  "features/cosmetics/",
   "features/referrals/",
   "features/creator/",
   "features/krew/",
@@ -51,10 +53,30 @@ export const HOSTED_DIRS = [
   "features/prompt-hub/",
   // the share season promo (hosted event)
   "features/share-season/",
+  // Games that run Yumina characters: the game directory, a game's page and the developer console.
+  "features/developer/",
+  "features/mods/",
+  "features/jam/",
 ];
 
 export const HOSTED_FILES = [
   "routes/app/invite-race",
+  "routes/app/thanksgiving",
+  // Games that run Yumina characters (the game directory, a game's page, the developer console).
+  "routes/app/mods.index",
+  "routes/app/mods.$gameId",
+  "routes/app/mods.$gameId_.pack",
+  "routes/app/developer",
+  "routes/app/jam",
+  // The economy's shop and its old Yume address, and its server calls (features/quests/economy).
+  "routes/app/shop",
+  "routes/app/yume",
+  "lib/economy-api",
+  "lib/yume-api",
+  // Creator clubs' server calls (features/creator/use-club.ts).
+  "lib/club-api",
+  // Cosmetics' server calls (features/cosmetics).
+  "lib/cosmetics-api",
   // Public world and creator addresses (/@user, /@user/name-id) render the hub.
   "routes/$handle",
   "routes/$handle_.$world",
@@ -65,6 +87,9 @@ export const HOSTED_FILES = [
   // the illustration LoRA picker and its model window (hosted LoRA training)
   "features/editor/components/illustration-lora-field",
   "features/editor/components/lora-window",
+  // the live character (动态立绘) picker on a character entry, and her pop-out window for streaming apps
+  "features/editor/components/entry-live-character-field",
+  "routes/live.$assetId",
   "components/review-replies",
   "components/daily-check-in-card",
   "components/daily-supply-row",
@@ -117,6 +142,8 @@ export const HOSTED_FILES = [
   "routes/invite.$code",
   "routes/revenue",
   "routes/creator",
+  // A club's set-up page, in the creator panel (features/creator/club-setup-page).
+  "routes/creator_.club",
   "routes/content",
   "routes/content.$worldId",
   "routes/krew",
@@ -174,6 +201,7 @@ export const HOSTED_ROUTE_PREFIXES = [
   // `/app/profile` itself (profile + profile.index) is core: it renders the
   // ProfileRoot slot. Only the nested hosted pages are listed here.
   "routes/app/profile.achievements",
+  "routes/app/profile.appearance",
   "routes/app/profile.ai",
   "routes/app/profile.followers",
   "routes/app/profile.following",
@@ -186,6 +214,8 @@ export const HOSTED_ROUTE_PREFIXES = [
   "routes/app/quests",
   "routes/app/admin",
   "routes/app/creator",
+  // Creator clubs: a club's page and the payments page.
+  "routes/app/clubs",
   "routes/app/bundles",
   "routes/app/dev.feedback",
   "routes/app/generate",

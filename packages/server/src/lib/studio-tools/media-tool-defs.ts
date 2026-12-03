@@ -22,12 +22,15 @@ export const MEDIA_TOOL_BLURBS: Record<MediaToolId, string> = {
   inpaint: "repaint the white area of a mask over a picture from a prompt",
   expand: "extend a picture outward to another aspect ratio (outpainting)",
   relight: "change a picture's lighting (sunset, neon, moonlight…)",
+  "image-set": "a matching set of 4, 6 or 9 pictures of the character in a picture (an expression sheet, poses, outfits), each its own file, the face and framing kept; prompt lists what each picture is. `tier`: plain (default, cheapest, keeps the picture's framing, ~1 min), clear (same, finer detail), reframe (only when the whole set should change framing together, e.g. all full body; ~6 min, about 3.5× plain)",
+  angles: "the same picture from another camera position: turn around the subject (front, 45°, side, back), look up or down, come closer or step back; keeps the character and place",
   lipsync: "make the face in a 2–10 s video speak an audio clip (a clip under 720p is scaled up); slow, ~12 min",
   talk: "make a still picture of a character speak an audio clip (2–30 s; a short one is padded); a few minutes",
   "video-upscale": "upscale a video 2× (≤20 s, ≤1080p in)",
   "video-sound": "add matching sound/foley to a silent video (≤30 s)",
   "dubbing": "translate the speech in a video (8 s-2 min) into another language, in the speaker's own voice, lips synced",
   "reframe": "change a video's shape (e.g. 16:9 to 9:16, ≤30 s), drawing the missing area instead of cropping",
+  effect: "a 5 s clip of a fixed effect from one picture of a character, no words needed: wings grow, she turns into a figurine in its box, a dragon appears, a zoom out to space… `effect` names it (the ids read as what they do); about 40 s",
   "motion": "make a character picture move like the person in a reference video (3-30 s)",
   "song-mureka": "a song with vocals from lyrics ([verse]/[chorus] tags) and an optional style prompt, best quality (Mureka V9.5)",
   "bgm-mureka": "an instrumental track from a description, about 1–3 min (Mureka V9.5)",
@@ -54,15 +57,16 @@ function inputLine(input: MediaToolInput): string {
 }
 
 /** One compact line per tool: id, what it does, its inputs. */
-export function mediaToolLines(): string {
-  return (MEDIA_TOOLS as readonly MediaTool[]).map((t) =>
+export function mediaToolLines(only?: readonly string[]): string {
+  return (MEDIA_TOOLS as readonly MediaTool[]).filter((t) => !only || only.includes(t.id)).map((t) =>
     `- ${t.id} → ${t.output === "model3d" ? "3D .glb" : t.output}: ${MEDIA_TOOL_BLURBS[t.id as MediaToolId]}. Inputs: ${t.inputs.map(inputLine).join("; ")}`,
   ).join("\n");
 }
 
 const VOICES_LINE = `Voices: ${MEDIA_TOOL_VOICES.map((v) => `${v.id} (${v.gender}, ${v.accent})`).join(", ")}.`;
 
-export function runMediaToolDefinition(mode: "studio" | "outside", perHour?: number): ToolDefinition {
+/** `only`: the tool ids this server can run now (the Studio assistant is offered no others). */
+export function runMediaToolDefinition(mode: "studio" | "outside", perHour?: number, only?: readonly string[]): ToolDefinition {
   const how = mode === "studio"
     ? "It only shows the creator a card with the price; nothing runs or is charged until they press Run, and they may change the options there. Call it alone, with one short sentence saying what you will make and why. The result comes back with @asset refs once it lands (or a jobId for a long one: check it later with get_media_job)."
     : `It runs at once and COSTS the creator mushies at the normal price; at most ${perHour ?? 20} runs an hour. It returns a jobId at once: call get_media_job with it until status is succeeded (then you get @asset refs) or failed (any charge is refunded). Only run a tool the creator asked for or the card clearly needs.`;
@@ -73,11 +77,11 @@ export function runMediaToolDefinition(mode: "studio" | "outside", perHour?: num
       description:
         "Run one of Yumina's media tools on the creator's files (the output lands in their asset library): picture fixes, video, songs, sound effects, voice lines, 3D models. "
         + how + " Media inputs are @asset refs of the creator's own files (find them with list_assets). Prices and limits: list_media_tools.\n"
-        + mediaToolLines() + "\n" + VOICES_LINE,
+        + mediaToolLines(only) + "\n" + VOICES_LINE,
       parameters: {
         type: "object",
         properties: {
-          tool: { type: "string", enum: [...MEDIA_TOOL_IDS] },
+          tool: { type: "string", enum: only ? MEDIA_TOOL_IDS.filter((id) => only.includes(id)) : [...MEDIA_TOOL_IDS] },
           inputs: { type: "object", description: "The tool's inputs by key, as listed above. Media as \"@asset:<id>\"." },
         },
         required: ["tool", "inputs"],

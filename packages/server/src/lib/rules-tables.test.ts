@@ -1,0 +1,155 @@
+import "../test/database-fixture.js";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, before, mock, test } from "node:test";
+import { db } from "../db/index.js";
+import { rulesPublicTables, user, worlds, worldTesters } from "../db/schema.js";
+import { rulesTablesSql } from "../db/rules-tables.js";
+import { userBlocks } from "../db/schema.js";
+import { checkRulesTicket } from "./rules-room.js";
+import { MAX_PUBLIC_TABLES_PER_HOST, listPublicTables, parseRulesTableCode, setTablePublic, signTablesQuery, tableVisibility, type LiveTable } from "./rules-tables.js";
+
+const p = `rt-${crypto.randomUUID().slice(0, 8)}`;
+const ids = { author: `${p}-author`, host: `${p}-host`, ann: `${p}-ann`, tester: `${p}-tester`, rude: `${p}-rude` };
+const card = { pub: "", draft: "", adult: "" };
+const rules = { enabled: true, mode: "rules", rulesFile: "rules.js", minSeats: 2, maxSeats: 4 };
+const schema = (mp: unknown) => ({ id: "w", name: "Werewolf", entries: [], variables: [], settings: { multiplayer: mp }, rootComponent: { files: { "rules.js": "module.exports = {}" } } });
+
+/** What the game server says is open right now. */
+let live: LiveTable[] = [];
+function fakeGameServer() {
+  mock.method(globalThis, "fetch", async (input: string | URL) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/internal/rules-tables");
+    const wanted = (url.searchParams.get("ids") ?? "").split(",");
+    const ts = Number(url.searchParams.get("ts"));
+    assert.equal(url.searchParams.get("sig"), signTablesQuery("dev-secret", ts, wanted), "signed with the ticket key");
+    return new Response(JSON.stringify({ tables: live.filter((t) => wanted.includes(t.roomId)) }), { status: 200 });
+  });
+}
+const table = (code: string, worldId: string, hostId: string, extra: Partial<LiveTable> = {}): LiveTable => ({
+  roomId: `rules:${code}`, worldId, hostId, name: "Werewolf", phase: "lobby", minSeats: 2, maxSeats: 4,
+  seats: [{ id: `p-${hostId}`, ai: false, online: true, user: hostId }], watchers: 0, ...extra,
+});
+
+before(async () => {
+  await db.insert(user).values([
+    { id: ids.author, name: "Author", email: `${ids.author}@test.invalid` },
+    { id: ids.host, name: "Hana", email: `${ids.host}@test.invalid` },
+    { id: ids.ann, name: "Ann", email: `${ids.ann}@test.invalid` },
+    { id: ids.tester, name: "Tess", email: `${ids.tester}@test.invalid` },
+    { id: ids.rude, name: "Rude", email: `${ids.rude}@test.invalid` },
+  ]);
+  const [pub] = await db.insert(worlds).values({ creatorId: ids.author, name: "Werewolf", status: "published", isPublished: true, schema: schema(rules) }).returning();
+  const [draft] = await db.insert(worlds).values({ creatorId: ids.author, name: "Werewolf draft", status: "draft", schema: schema(rules) }).returning();
+  const [adult] = await db.insert(worlds).values({ creatorId: ids.author, name: "Night", status: "published", isPublished: true, ageRating: "18+", schema: schema(rules) }).returning();
+  Object.assign(card, { pub: pub!.id, draft: draft!.id, adult: adult!.id });
+  await db.insert(worldTesters).values({ worldId: card.draft, userId: ids.tester, invitedBy: ids.author });
+});
+afterEach(() => { mock.restoreAll(); live = []; });
+
+test("the SQL file is the boot DDL", () => {
+  const file = readFileSync(new URL("../../scripts/rules-tables.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(file.replace(/^(--.*\n)+/, ""), rulesTablesSql());
+});
+
+test("table codes", () => {
+  assert.equal(parseRulesTableCode("rules:ab12"), "AB12");
+  assert.equal(parseRulesTableCode(" XYZ9 "), "XYZ9");
+  assert.equal(parseRulesTableCode("x"), null);
+  assert.equal(parseRulesTableCode("bad code"), null);
+});
+
+test("a draft's tables seat its creator and testers, nobody else", async () => {
+  assert.equal(await checkRulesTicket(ids.author, card.draft), null);
+  assert.equal(await checkRulesTicket(ids.tester, card.draft), null, "a tester on the list tries the table before release");
+  assert.deepEqual(await checkRulesTicket(ids.ann, card.draft), { error: "world-unavailable", status: 403 });
+  assert.equal(await checkRulesTicket(ids.ann, card.pub), null);
+});
+
+test("only the host lists a table, only on a published card, and it shows to others", async () => {
+  fakeGameServer();
+  live = [table("WOLF1", card.pub, ids.host)];
+  assert.deepEqual(await setTablePublic(ids.ann, card.pub, "WOLF1", true), { ok: false, error: "not-host", status: 403 });
+  assert.deepEqual(await tableVisibility(ids.host, card.pub, "WOLF1"), { listed: false, host: true, canList: true });
+  assert.deepEqual(await setTablePublic(ids.host, card.pub, "WOLF1", true), { ok: true, listed: true });
+
+  const seen = await listPublicTables(ids.ann, card.pub);
+  assert.ok(Array.isArray(seen));
+  assert.equal(seen.length, 1);
+  assert.deepEqual({ ...seen[0], createdAt: "" }, {
+    code: "WOLF1", hostName: "Hana", hostImage: null, phase: "lobby", seated: 1, minSeats: 2, maxSeats: 4,
+    online: 1, ai: 0, watchers: 0, takeable: 0, joinable: true, you: false, createdAt: "",
+  });
+  const hostView = await listPublicTables(ids.host, card.pub);
+  assert.equal(Array.isArray(hostView) && hostView[0]!.you, true);
+
+  live = [table("TEST1", card.draft, ids.author)];
+  assert.deepEqual(await setTablePublic(ids.author, card.draft, "TEST1", true), { ok: false, error: "card-not-published", status: 409 });
+  assert.deepEqual(await listPublicTables(ids.tester, card.draft), [], "a draft never lists tables");
+  await db.delete(rulesPublicTables);
+});
+
+test("a table that ends, closes or fills its seats leaves the list or turns watch-only", async () => {
+  fakeGameServer();
+  live = [table("A1", card.pub, ids.host), table("B1", card.pub, ids.author)];
+  await setTablePublic(ids.host, card.pub, "A1", true);
+  await setTablePublic(ids.author, card.pub, "B1", true);
+  live = [table("A1", card.pub, ids.host, { phase: "play", seats: [{ id: "p-host", ai: false, online: true, user: ids.host }, { id: "ai-1", ai: true, online: false }] })];
+  const seen = await listPublicTables(ids.ann, card.pub);
+  assert.ok(Array.isArray(seen));
+  assert.deepEqual(seen.map((t) => [t.code, t.phase, t.joinable, t.ai]), [["A1", "play", false, 1]]);
+  assert.deepEqual((await db.select().from(rulesPublicTables)).map((r) => r.roomId), ["rules:A1"], "the closed table's listing is gone");
+  live = [table("A1", card.pub, ids.host, { phase: "over" })];
+  assert.deepEqual(await listPublicTables(ids.ann, card.pub), []);
+  assert.equal((await db.select().from(rulesPublicTables)).length, 0);
+});
+
+test("a host lists at most a few tables; closed ones don't count", async () => {
+  fakeGameServer();
+  const codes = ["H1", "H2", "H3"];
+  live = codes.map((c) => table(c, card.pub, ids.host));
+  for (const c of codes.slice(0, MAX_PUBLIC_TABLES_PER_HOST)) assert.equal((await setTablePublic(ids.host, card.pub, c, true)).ok, true);
+  assert.deepEqual(await setTablePublic(ids.host, card.pub, "H3", true), { ok: false, error: "too-many-public-tables", status: 429 });
+  live = live.filter((t) => t.roomId !== "rules:H1");
+  assert.deepEqual(await setTablePublic(ids.host, card.pub, "H3", true), { ok: true, listed: true });
+  assert.deepEqual(await setTablePublic(ids.host, card.pub, "H3", false), { ok: true, listed: false });
+  await db.delete(rulesPublicTables);
+});
+
+test("blocks and the adult gate hide tables", async () => {
+  fakeGameServer();
+  live = [table("R1", card.pub, ids.rude), table("N1", card.adult, ids.host)];
+  await setTablePublic(ids.rude, card.pub, "R1", true);
+  await setTablePublic(ids.host, card.adult, "N1", true);
+  await db.insert(userBlocks).values({ blockerId: ids.ann, blockedId: ids.rude });
+  assert.deepEqual(await listPublicTables(ids.ann, card.pub), [], "a host Ann blocked");
+  assert.deepEqual(await listPublicTables(ids.ann, card.adult), [], "Ann has no birth year on file");
+  await db.delete(rulesPublicTables);
+});
+
+test("when the game server can't be asked, nothing is unlisted", async () => {
+  await db.insert(rulesPublicTables).values({ roomId: "rules:KEEP1", worldId: card.pub, hostId: ids.host });
+  mock.method(globalThis, "fetch", async () => new Response("down", { status: 503 }));
+  assert.deepEqual(await listPublicTables(ids.ann, card.pub), []);
+  assert.equal((await db.select().from(rulesPublicTables)).length, 1);
+  await db.delete(rulesPublicTables);
+});
+
+test("a game in play with a seat to take over is joinable; a table whose host left stays listed under the new host", async () => {
+  fakeGameServer();
+  live = [table("T1", card.pub, ids.host)];
+  await setTablePublic(ids.host, card.pub, "T1", true);
+  live = [table("T1", card.pub, ids.host, { phase: "play", seats: [{ id: "p-host", ai: false, online: true, user: ids.host }, { id: "ai-1", ai: true, online: false, takeable: true }] })];
+  let seen = await listPublicTables(ids.ann, card.pub);
+  assert.ok(Array.isArray(seen));
+  assert.deepEqual(seen.map((t) => [t.code, t.phase, t.takeable, t.joinable]), [["T1", "play", 1, true]]);
+  // The host leaves; the game server hands the table to Ann's seat.
+  live = [table("T1", card.pub, ids.ann, { phase: "play", seats: [{ id: "p-ann", ai: false, online: true, user: ids.ann }, { id: "ai-1", ai: true, online: false }] })];
+  seen = await listPublicTables(ids.tester, card.pub);
+  assert.ok(Array.isArray(seen));
+  assert.deepEqual(seen.map((t) => [t.code, t.joinable]), [["T1", false]], "still listed, watch-only now");
+  assert.equal((await db.select().from(rulesPublicTables))[0]!.hostId, ids.ann, "the listing follows the new host");
+  assert.deepEqual(await setTablePublic(ids.ann, card.pub, "T1", false), { ok: true, listed: false }, "the new host can unlist it");
+  assert.equal((await db.select().from(rulesPublicTables)).length, 0);
+});

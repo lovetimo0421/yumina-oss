@@ -1,5 +1,10 @@
 {
   "cardImages": {
+    "more": {
+      "title": "繼續畫嗎？",
+      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇。",
+      "confirm": "繼續畫"
+    },
     "ask": {
       "title": "讓這張卡為你畫圖？",
       "body": "這張卡想為你畫一張圖，每張 {{price}} 蘑菇幣。",
@@ -381,6 +386,7 @@
     "MODEL_NOT_ALLOWED": "此模型需要更高的方案。請切換到免費模型或升級方案。",
     "MODEL_SWITCHED_FALLBACK": "該模型不在目前方案內，已自動切換到 {{model}} 並重新傳送。",
     "REPETITIVE_REPLY": "模型陷入重複循環。該回覆已丟棄且不會扣除 Yumina 蘑菇幣，請重新生成或更換模型。",
+    "NOT_LATEST": "只能重新生成最新一則回覆",
     "RATE_LIMITED": "傳送訊息太頻繁了，請稍等片刻再試。",
     "CONCURRENT_LIMIT": "上一條訊息還在生成中，請等待完成。",
     "SUSPENDED": "你的賬戶已被暫停生成。如有疑問請聯絡客服。",
@@ -478,7 +484,7 @@
   },
   "tts": {
     "failed": "語音生成失敗，請重試。",
-    "noCredits": "mushies 不足，無法朗讀這條訊息。",
+    "noCredits": "蘑菇幣不足，無法朗讀這條訊息。",
     "rateLimited": "語音請求太頻繁，稍等片刻再試。",
     "nothingToRead": "這條訊息沒有可朗讀的內容。",
     "keyInvalid": "你的 OpenRouter key 被拒絕了，請到設定裡檢查。",
@@ -488,8 +494,14 @@
     "byokNoBalance": "你的 API key 餘額不足",
     "cardAsks": {
       "title": "開啟語音朗讀？",
-      "body": "這個故事想出聲跟你說話。語音朗讀會用 AI 聲音念出台詞，按字數消耗 mushies。隨時可以在 設定 › 顯示 / 語言 裡關掉。",
+      "body": "這個故事想出聲跟你說話。語音朗讀會用 AI 聲音念出台詞，按字數消耗蘑菇幣。隨時可以在 設定 › 顯示 / 語言 裡關掉。",
       "confirm": "開啟"
+    },
+    "liveAsk": {
+      "title": "要聽{{name}}說話嗎？",
+      "body": "朗讀按字數扣蘑菇幣",
+      "no": "不用",
+      "yes": "聽"
     }
   },
   "worldDisplayUnavailable": "無法載入這個世界的介面，請聯絡客服。",
@@ -662,11 +674,40 @@
   },
   "memoryModelNeedsPlan": "{{model}} 需要{{plan}}以上會員。請為記憶換一個模型，或升級會員。",
   "cardImages": {
+    "more": {
+      "title": "繼續畫嗎？",
+      "body": "這個故事今天在這個存檔裡已經畫了 {{count}} 張圖。還要繼續畫嗎？每張照常扣蘑菇。",
+      "confirm": "繼續畫"
+    },
     "ask": {
       "title": "讓這張卡為你畫圖？",
       "body": "這張卡想為你畫一張圖，每張 {{price}} 蘑菇幣。同意後，這張卡以後畫圖不再詢問。",
       "free": "你還有 {{count}} 張免費額度。",
       "confirm": "畫"
     }
+  },
+  "liveCamera": {
+    "cardAsks": {
+      "title": "讓這個故事跟隨你的臉？",
+      "body": "攝影機畫面只留在這台裝置上。故事只取得你頭和臉怎麼動，而且只在攝影機開著的時候。",
+      "confirm": "開啟攝影機"
+    },
+    "on": "攝影機已開",
+    "stop": "停止",
+    "failed": "攝影機無法開啟"
+  },
+  "care": {
+    "cardTitle": "你還好嗎？",
+    "card": "剛才那句，好像是在說你自己。如果最近真的很累，可以找人聊聊，免費的。",
+    "seeHotlines": "找人聊聊",
+    "justStory": "只是劇情啦",
+    "title": "不用一個人扛著",
+    "subtitle": "都是免費、保密的。接通後說一句「最近有點難受」就好。",
+    "text": "傳簡訊",
+    "otherCountry": "其他國家和地區",
+    "findLine": "找找你那邊的免費熱線",
+    "notHere": "不在這裡？",
+    "elsewhere": "其他國家或地區",
+    "emergency": "如果現在有危險，請直接撥打當地的緊急電話。"
   }
 }

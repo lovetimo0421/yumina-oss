@@ -393,7 +393,7 @@
     "deleteTypeConfirm": "Ketik <strong>{{name}}</strong> untuk konfirmasi:",
     "deleteAction": "Hapus",
     "deletePermanently": "Hapus Permanen",
-    "deleteIrreversible": "Tindakan ini tidak bisa dibatalkan.",
+    "deleteIrreversible": "Semua isinya ikut terhapus, termasuk yang dibuat asisten AI dan obrolanmu dengannya. Tindakan ini tidak bisa dibatalkan.",
     "authorDoesNotAllowEditing": "Penulis tidak mengizinkan pengeditan",
     "deleteProjectConsequenceFiles": "Proyek yang bisa diedit beserta data lokalnya akan dihapus permanen.",
     "deletePublishedConsequence": "Pemain yang menyimpan dunia yang dipublikasikan ini akan kehilangan akses.",
@@ -406,6 +406,7 @@
     "editAsMyProject": "Edit sebagai Proyekku",
     "favorite": "Favorit",
     "unfavorite": "Hapus dari Favorit",
+    "more": "Lainnya",
     "update": "UPDATE",
     "lastPlayed": "Terakhir dimainkan {{date}}",
     "neverPlayed": "Belum pernah dimainkan"
@@ -624,21 +625,21 @@
     },
     "models": {
       "title": "Modelku",
-      "hint": "Impor LoRA atau checkpoint dari tautan Civitai, atau dari file .safetensors di pustaka asetmu. Model disinkronkan ke semua region sebelum dipakai. Biasanya butuh beberapa menit.",
+      "hint": "Impor LoRA atau checkpoint dari tautan model, atau dari file .safetensors di pustaka aset kamu. Model disinkronkan ke semua wilayah sebelum dipakai, biasanya beberapa menit.",
       "importCivitai": "Impor",
       "importLibrary": "Impor dari pustaka aset",
       "libraryEmpty": "Belum ada file .safetensors di pustakamu. Upload dulu di sana.",
       "syncing": "Menyinkronkan",
       "failed": "Gagal",
       "importedToast": "Model berhasil diimpor. Menyinkronkan ke server pembuatan",
-      "importingToast": "Mengunduh dari Civitai. Ini bisa butuh beberapa menit",
+      "importingToast": "Mengunduh model. Ini bisa memakan beberapa menit",
       "errorNotSafetensors": "Hanya file .safetensors yang bisa diimpor",
       "errorTooLarge": "File model itu terlalu besar",
-      "errorUrl": "Ini sepertinya bukan tautan model Civitai",
+      "errorUrl": "Itu tidak terlihat seperti tautan model",
       "errorLicense": "Lisensi model ini tidak mengizinkan penggunaan di layanan generasi gambar",
       "errorBase": "Saat ini hanya model keluarga SDXL yang didukung",
       "errorType": "Hanya LoRA dan checkpoint yang bisa diimpor",
-      "errorFetch": "Tidak bisa mengambil model itu dari Civitai",
+      "errorFetch": "Model itu tidak bisa diambil",
       "errorQuota": "Ruang penyimpanan di paketmu tidak cukup",
       "errorImport": "Impor gagal",
       "tabMine": "Milikku",
@@ -866,7 +867,7 @@
       "LORA_NEEDS_SDXL": "Ini LoRA SDXL: pilih model dasar SDXL, atau hapus LoRA-nya",
       "LORA_FAMILY_UNSUPPORTED": "Hanya LoRA Anima dan SDXL (Illustrious, NoobAI, Pony) yang didukung",
       "LORA_NOT_ANIMA": "Hanya LoRA Anima yang didukung",
-      "CIVITAI_SIGN_IN": "Civitai mengharuskan login untuk mengunduh file ini. Unduh dulu, lalu upload di sini",
+      "CIVITAI_SIGN_IN": "File ini perlu masuk akun untuk diunduh. Unduh lalu unggah di sini",
       "CIVITAI_LICENSE": "Pembuatnya tidak mengizinkan penggunaan di layanan pembuatan gambar",
       "NOT_SAFETENSORS": "Hanya file .safetensors yang bisa diimpor"
     },
@@ -908,8 +909,8 @@
         "nanoBanana21": "Terbaru · edit andal",
         "nanoBanana2": "Ada 512",
         "nanoBananaPro": "Kualitas tinggi",
-        "gptImage25Flare": "Halus · cepat",
-        "gptImage25Sunburst": "Terbaik · lambat",
+        "gptImage26Flare": "Halus · cepat",
+        "gptImage26Sunburst": "Terbaik · lambat",
         "gptImage2": "Sebelumnya · lambat",
         "flux2Pro": "Hemat",
         "flux2Max": "Lebih detail",
@@ -1056,7 +1057,6 @@
     },
     "liveChar": {
       "picture": "Gambar karakter",
-      "pictureHint": "Satu karakter menghadap depan, di tengah, setengah badan, bukan gambar lebar. Latar polos dengan warna yang beda dari warna rambut (gelap di belakang rambut terang atau tipis, kalau tidak akan ada tepi pucat). Lengan terlihat, jangan di belakang badan atau di dalam saku, supaya dia bisa melambai dan bergerak.",
       "minutes": "Sekitar {{count}} menit",
       "unavailable": "Sedang tidak tersedia",
       "emptyTitle": "Belum ada karakter",
@@ -1100,7 +1100,16 @@
         "PICTURE_EYES": "Ada yang menutupi mata di gambar ini (pinggiran topi, masker, atau kacamata hitam). Pakai gambar yang matanya terlihat. Tidak ada biaya yang dipotong.",
         "PICTURE_SKETCH": "Ini sepertinya sketsa tanpa warna: pakaiannya berwarna putih kertas, jadi tidak bisa dibedakan dari latar. Pakai gambar berwarna. Tidak ada biaya yang dipotong.",
         "PICTURE_PHOTO": "Ini sepertinya foto orang sungguhan. Karakter hidup dibuat dari karakter gambar; pakai ilustrasi. Tidak ada biaya yang dipotong.",
-        "PICTURE_3D": "Ini sepertinya hasil render 3D. Karakter hidup dibuat dari gambar 2D; pakai ilustrasi 2D. Tidak ada biaya yang dipotong."
+        "PICTURE_3D": "Ini sepertinya hasil render 3D. Karakter hidup dibuat dari gambar 2D; pakai ilustrasi 2D. Tidak ada biaya yang dipotong.",
+        "BAD_EDIT": "Perubahan itu tidak bisa dibuat. Coba katakan dengan cara lain.",
+        "EDIT_CANNOT": "Itu tidak bisa diubah.",
+        "PLAN_FAILED": "Tidak bisa merencanakan perubahan itu. Coba katakan dengan cara lain.",
+        "TOO_MANY_EDITS": "Karakter ini sudah mencapai batas perubahan.",
+        "RATE_LIMITED": "Terlalu cepat. Coba lagi sebentar lagi.",
+        "NOT_READY": "Karakter belum selesai.",
+        "FREE_TRIAL_USED": "Jatah gratis sudah dipakai",
+        "PICTURE_EYES_CLOSED": "Di gambar ini matanya tertutup, padahal karakter hidup butuh mata terbuka. Masukkan gambar ini di Karakter live untuk menggambar mata terbuka dulu. Tidak ada biaya.",
+        "EYES_NOT_FOUND": "Tidak ada mata yang ditemukan di gambar. Coba gambar yang wajahnya jelas. Tidak ada biaya."
       },
       "redraw": "Gambar ulang satu bagian",
       "redrawHint": "Menggambar ulang satu bagian sebagai versi baru; versi ini tetap disimpan",
@@ -1124,12 +1133,13 @@
         "laugh": "Tertawa ditambahkan",
         "heart": "Tambahkan Debar"
       },
-      "redrawIntro": "Hanya menggambar ulang satu bagian, sisanya tetap sama (sekitar {{count}} menit)",
       "versions": {
         "original": "Asli",
         "inUse": "dipakai",
         "use": "Pakai versi ini",
-        "switched": "Kartu sekarang menampilkan versi ini"
+        "switched": "Kartu sekarang menampilkan versi ini",
+        "edited": "Gerakan diubah",
+        "n": "Versi {{n}}"
       },
       "layers": {
         "open": "Layer",
@@ -1194,14 +1204,55 @@
         "draw": "Gambar",
         "remove": "Hapus",
         "ownBusy": "Satu ekspresi sedang digambar.",
-        "ownFull": "Maksimal empat ekspresimu sendiri.",
+        "ownFull": "Maksimal dua belas ekspresimu sendiri.",
         "ownExpired": "Ekspresi baru bisa digambar dalam waktu sehari setelah karakter dibuat.",
         "moves": "Ekspresi dan gerakan",
         "movesHint": "Ketuk untuk menyalakan atau mematikan. Yang dimatikan tidak akan tampil; kalau kartu memintanya, gerakannya diganti yang lebih lembut.",
         "face": "Wajah",
         "body": "Kepala dan lengan",
         "drawOn": "Gambar di",
-        "redrawLabel": "Gambar ulang:"
+        "redrawLabel": "Gambar ulang:",
+        "change": "Ubah cara ia bergerak",
+        "changePh": "mis. buat telinganya bergerak, ekornya bergoyang lebih besar, pita di dadanya memantul",
+        "plan": "Rencanakan",
+        "apply": "Terapkan",
+        "free": "gratis",
+        "applied": "Selesai. Kartu kini menampilkan versi baru.",
+        "op": {
+          "swing": "Ayun",
+          "flap": "Kepak",
+          "spring": "Pantul",
+          "split": "Pisahkan",
+          "add": "Tambah",
+          "remove": "Hapus"
+        },
+        "part": {
+          "frontHair": "poni",
+          "backHair": "rambut belakang",
+          "topwear": "atasan",
+          "bottomwear": "rok / celana",
+          "headwear": "hiasan kepala",
+          "handwear": "lengan baju",
+          "ears": "telinga",
+          "tail": "ekor",
+          "wings": "sayap",
+          "neck": "leher",
+          "neckwear": "hiasan leher",
+          "earwear": "anting",
+          "legwear": "kaus kaki",
+          "footwear": "sepatu",
+          "objects": "barang di tangan",
+          "ornament": "hiasan",
+          "lock": "helai yang menjuntai",
+          "piece": "bagian"
+        },
+        "side": {
+          "left": "kiri",
+          "right": "kanan"
+        },
+        "inUse": "Pakai",
+        "notDrawn": "Belum digambar",
+        "play": "Putar"
       },
       "mood": {
         "calm": "Tenang",
@@ -1212,20 +1263,30 @@
       },
       "make": {
         "moves": "Ekspresi",
-        "addOwn": "Tambah ekspresimu sendiri"
+        "put": "Tambah gambar",
+        "rule": {
+          "one": "Satu karakter",
+          "front": "Menghadap depan, kedua tangan terlihat",
+          "plain": "Setengah atau seluruh badan, latar polos"
+        },
+        "example": "Lihat contoh",
+        "own": "Buat sendiri",
+        "more": "{{count}} lagi",
+        "ownAdd": "Tambah",
+        "freeLite": "Versi ringan pertama gratis",
+        "metered": "Biasanya {{lo}}–{{hi}}, sesuai pemakaian",
+        "go": "Buat"
       },
-      "go": "Buat (bayar sesuai pemakaian)",
-      "metered": "Biasanya {{lo}}–{{hi}} mushies, dihitung sesuai pemakaian; sisa yang ditahan dikembalikan",
+      "firstFree": "Yang pertama gratis",
       "charged": "{{count}} mushies",
       "chargedHint": "Biaya akhir sesuai pemakaian",
       "tier": {
         "label": "Versi",
         "lite": "Ringan",
         "full": "Lengkap",
-        "liteNote": "Kepala menoleh secara datar; tangan yang terpotong bingkai tidak digambar",
-        "fullNote": "AI menggambar kepala yang menoleh lebih dulu, lalu setiap layer disesuaikan dengannya: kepala menoleh dengan kesan kedalaman"
+        "liteWhat": "Kepala menoleh datar",
+        "fullWhat": "Menoleh lebih dalam, tangan terpotong digambar"
       },
-      "liteIntro": "Membuat karakter live (ringan, sekitar {{count}} menit)",
       "feedback": {
         "open": "Laporkan masalah",
         "title": "Laporkan masalah pada karakter live ini",
@@ -1248,7 +1309,109 @@
         "sent": "Oke, terima kasih! Kami akan segera memeriksanya.",
         "failed": "Gagal terkirim. Coba lagi ya."
       },
-      "howTo": "Cara memakainya di kartu"
+      "psd": {
+        "open": "Ekspor PSD",
+        "working": "Mengekspor layer…",
+        "failed": "Gagal mengekspor layer"
+      },
+      "camera": {
+        "open": "Coba dengan kamera",
+        "title": "Wajahmu menggerakkannya",
+        "start": "Nyalakan kamera",
+        "stop": "Matikan kamera",
+        "calibrate": "Lihat lurus",
+        "background": "Latar",
+        "popout": "Buka di jendela",
+        "bg": {
+          "clear": "Transparan",
+          "green": "Hijau",
+          "blue": "Biru",
+          "magenta": "Magenta"
+        },
+        "state": {
+          "loading": "Menyalakan kamera…",
+          "tracking": "Mengikuti wajahmu",
+          "lost": "Wajahmu tidak terlihat"
+        },
+        "error": {
+          "unsupported": "Browser ini tidak bisa memakai kamera di sini",
+          "denied": "Izin kamera tidak diberikan",
+          "nocamera": "Kamera tidak ditemukan",
+          "load": "Pelacak wajah gagal dimuat"
+        }
+      },
+      "video": {
+        "open": "Ekspor video",
+        "title": "Ekspor video",
+        "act": "Gerakan",
+        "idle": "Diam",
+        "length": "Durasi",
+        "seconds": "{{count}} dtk",
+        "size": "Ukuran",
+        "sizes": {
+          "square": "Persegi",
+          "portrait": "Ponsel",
+          "landscape": "Lebar"
+        },
+        "background": "Latar",
+        "bg": {
+          "clear": "Transparan",
+          "light": "Terang",
+          "dark": "Gelap",
+          "blush": "Merah muda",
+          "sky": "Langit",
+          "mint": "Mint"
+        },
+        "markText": "Made with Yumina",
+        "export": "Ekspor",
+        "working": "Merender {{percent}}%",
+        "done": "Video tersimpan",
+        "failed": "Video gagal dibuat"
+      },
+      "live2d": {
+        "open": "Ekspor untuk VTube Studio",
+        "working": "Membuat model Live2D…",
+        "failed": "Gagal membuat model Live2D",
+        "done": "Terunduh · ekstrak ke Live2DModels",
+        "where": "Caranya"
+      },
+      "voice": {
+        "title": "Suaranya",
+        "open": "Suara",
+        "tab": {
+          "design": "Desain AI",
+          "mine": "Suaraku",
+          "clone": "Klon"
+        },
+        "withPlaza": "Termasuk plaza",
+        "later": "Nanti",
+        "swap": "Ganti",
+        "remove": "Lepas suara ini",
+        "listen": "Dengar",
+        "unnamed": "Suaranya",
+        "use": "Pakai ini",
+        "hers": "Dipakai"
+      },
+      "step": {
+        "start": "Lapisan",
+        "draw": "Ekspresi",
+        "finish": "Merakit",
+        "turn": "Menoleh",
+        "fit": "Menyesuaikan"
+      },
+      "making": "Dibuat · sekitar {{count}} menit",
+      "eyes": {
+        "title": "Matanya tertutup",
+        "body": "Karakter hidup berkedip dan menatapmu, jadi butuh mata terbuka dulu. Hanya matanya yang berubah; sisanya tetap seperti aslinya.",
+        "wordsPh": "Seperti apa matanya (opsional, mis. biru, sayu)",
+        "draw": "Gambar mata terbuka",
+        "drawing": "Sedang menggambar, sekitar setengah menit…",
+        "pick": "Pilih matanya",
+        "again": "Gambar dua lagi",
+        "asDrawn": "Matanya sebenarnya terbuka? Lanjut apa adanya",
+        "own": "Pakai gambar mata terbuka milikku"
+      },
+      "yours": "Karaktermu"
     },
     "live": {
       "waiting": "Menunggu GPU",
@@ -1348,7 +1511,7 @@
       "loras": "LoRA",
       "loraPrice": "+2 per item",
       "addLora": "Tambah LoRA Wan",
-      "civitaiPlaceholder": "Tempel tautan Civitai ke LoRA Wan",
+      "civitaiPlaceholder": "Tempel tautan LoRA Wan",
       "civitaiImport": "Impor",
       "loraHint": "Hanya LoRA Wan 2.2 / Wan Video yang bisa dipakai di sini; LoRA gambar SDXL tidak bisa dipakai untuk video.",
       "howText": "Hanya teks",
@@ -1667,7 +1830,16 @@
         "model": "Model",
         "heightM": "Tinggi asli",
         "detail": "Detail",
-        "motions": "Gerakan"
+        "motions": "Gerakan",
+        "turn": "Sudut",
+        "height": "Ketinggian",
+        "distance": "Jarak",
+        "effect": "Efek",
+        "quality": "Kualitas",
+        "length": "Durasi",
+        "size": "Ukuran",
+        "count": "Jumlah gambar",
+        "tier": "Mode"
       },
       "light": {
         "sunset": "Senja",
@@ -1675,7 +1847,16 @@
         "studio": "Studio",
         "neon": "Neon",
         "candle": "Cahaya lilin",
-        "overcast": "Mendung"
+        "overcast": "Mendung",
+        "golden_hour": "Golden hour",
+        "blue_hour": "Blue hour",
+        "moonlight": "Cahaya bulan",
+        "natural": "Alami",
+        "candlelight": "Cahaya lilin",
+        "dramatic": "Dramatis",
+        "soft": "Lembut",
+        "backlight": "Cahaya belakang",
+        "rim_light": "Rim light"
       },
       "mask": {
         "brush": "Kuas",
@@ -1785,6 +1966,15 @@
           "name": "Ubah pencahayaan",
           "desc": "Pencahayaan baru."
         },
+        "image-set": {
+          "name": "Set serasi",
+          "desc": "Satu karakter, satu set sekaligus.",
+          "placeholder": "Isi tiap gambar, mis. enam ekspresi: senang, marah, malu, menangis, terkejut, sombong"
+        },
+        "angles": {
+          "name": "Ganti sudut",
+          "desc": "Gambar yang sama dari sudut lain."
+        },
         "lipsync": {
           "name": "Lip sync",
           "desc": "Buat karakter mengucapkan satu kalimat."
@@ -1859,6 +2049,10 @@
           "name": "Transfer gerakan",
           "desc": "Karaktermu bergerak seperti video referensi.",
           "placeholder": "Ada tambahan? (opsional)"
+        },
+        "effect": {
+          "name": "Efek",
+          "desc": "Satu gambar jadi klip efek."
         }
       },
       "running": "Diproses · sekitar {{seconds}} dtk",
@@ -1914,6 +2108,46 @@
         "vi": "Vietnam",
         "hi": "Hindi",
         "tr": "Turki"
+      },
+      "angles": {
+        "turn": {
+          "front": "Depan",
+          "left-45": "Kiri 45°",
+          "right-45": "Kanan 45°",
+          "left-90": "Sisi kiri",
+          "right-90": "Sisi kanan",
+          "back": "Belakang"
+        },
+        "height": {
+          "low": "Rendah",
+          "eye": "Sejajar mata",
+          "high": "Tinggi",
+          "top": "Dari atas"
+        },
+        "distance": {
+          "wide": "Jauh",
+          "medium": "Sedang",
+          "close": "Dekat"
+        },
+        "size": {
+          "standard": "Standar",
+          "high": "Tinggi"
+        }
+      },
+      "setCount": "{{count}} gambar",
+      "setTier": {
+        "plain": {
+          "name": "Biasa",
+          "hint": "Mengedit gambarmu, framing tetap. Sekitar 1 menit"
+        },
+        "clear": {
+          "name": "Lebih tajam",
+          "hint": "Detail lebih tajam, framing tetap. Sekitar 1 menit"
+        },
+        "reframe": {
+          "name": "Ganti framing",
+          "hint": "Satu set ganti framing bersama (misalnya semua seluruh badan). Sekitar 6 menit"
+        }
       }
     },
     "quick": {
@@ -1983,7 +2217,7 @@
         },
         "expressions": {
           "name": "Set ekspresi lengkap",
-          "prompt": "Karakter yang sama, lembar ekspresi dalam grid 3×3: senang, marah, sedih, terkejut, malu, tenang, bangga, menangis, mengantuk. Kostum sama, latar polos"
+          "prompt": "Karakter yang sama, lembar ekspresi: grid 3×3 berisi sembilan panel sama besar yang dipisah garis putih tipis. Dari kiri ke kanan, atas ke bawah: senang, marah, sedih, terkejut, malu, tenang, bangga, menangis, mengantuk. Kostum sama, framing kepala dan bahu yang sama di setiap panel, latar polos, tanpa tulisan atau label"
         },
         "canvas": {
           "name": "Kanvas kosong baru"
@@ -2121,9 +2355,21 @@
             "name": "Perluas",
             "desc": "Lebarkan gambar ke luar"
           },
+          "angles": {
+            "name": "Ganti sudut",
+            "desc": "Gambar yang sama dari sudut lain."
+          },
+          "image-set": {
+            "name": "Set serasi",
+            "desc": "Satu karakter, satu set sekaligus."
+          },
           "sfx": {
             "name": "Efek suara",
             "desc": "Satu kalimat jadi efek suara"
+          },
+          "effects": {
+            "name": "Efek",
+            "desc": "Satu gambar jadi klip efek."
           }
         },
         "whose": "Untuk karakter yang mana?",
@@ -2155,7 +2401,10 @@
             "clone": "Rekaman sepuluh detik, jadi suaranya sendiri",
             "lipsync": "Beri dialog dalam video",
             "remove-bg": "Potong karakter sekali tap",
-            "expand": "Perluas gambar ke luar"
+            "expand": "Perluas gambar ke luar",
+            "angles": "Gambar yang sama dari sudut lain",
+            "effects": "Satu gambar jadi klip efek",
+            "image-set": "Satu karakter, satu set sekaligus"
           }
         },
         "live": {
@@ -2170,7 +2419,8 @@
         "voice": "Simpan sebagai suara karakter",
         "say": "Buat dia bicara",
         "extend": "Perpanjang",
-        "join": "Gabungkan jadi satu"
+        "join": "Gabungkan jadi satu",
+        "effect": "Efek lain"
       },
       "card": {
         "search": "Cari kartuku",
@@ -2180,7 +2430,12 @@
         "open": "Buka",
         "landed": "Di “{{name}}” · {{slot}}",
         "landedHere": "Ditambahkan · {{slot}}",
-        "look": "Lihat"
+        "look": "Lihat",
+        "hasVoice": "{{name}} sudah punya suara",
+        "keepVoice": "Biarkan",
+        "useHerVoice": "Pakai suaranya",
+        "newName": "Namanya",
+        "create": "Buat"
       },
       "char": {
         "unnamed": "Karakter tanpa nama",
@@ -2245,10 +2500,6 @@
         "try": "Coba satu kalimat",
         "tryPh": "Ketik satu kalimat, tekan Enter",
         "say": "Ucapkan",
-        "toCharacter": "Berikan ke karakter",
-        "noCharacters": "Belum ada karakter",
-        "given": "Diberikan ke @{{name}}",
-        "copyName": "Salin @nama",
         "copied": "Tersalin",
         "rename": "Ganti nama",
         "delete": "Hapus",
@@ -2298,7 +2549,10 @@
         "lastFrame": "Frame terakhir",
         "characterRefs": "Referensi karakter",
         "referenceVideo": "Video referensi",
-        "camera": "Kamera"
+        "camera": "Kamera",
+        "look": "Gaya sinematik",
+        "effect": "Efek",
+        "quality": "Kualitas"
       },
       "newKind": {
         "character": "Karakter baru",
@@ -2356,7 +2610,9 @@
           "bgm": "Musik",
           "ambient": "Suara latar",
           "sfx": "Efek suara"
-        }
+        },
+        "liveNew": "Karakter baru \"{{name}}\"",
+        "liveNewAsk": "Karakter baru"
       },
       "download": "Unduh",
       "hide": "Hapus",
@@ -2458,9 +2714,9 @@
           "community": "Komunitas",
           "link": "Impor"
         },
-        "noMine": "Belum ada LoRA. Pilih dari komunitas atau tempel tautan Civitai",
+        "noMine": "Belum ada LoRA. Pilih dari komunitas atau tempel tautan LoRA",
         "noCommunity": "Belum ada LoRA komunitas",
-        "linkHint": "Tempel tautan model Civitai. Unduh dan sinkronisasi butuh beberapa menit",
+        "linkHint": "Tempel tautan LoRA. Unduh dan sinkronisasi butuh beberapa menit",
         "size": "Ukuran",
         "advanced": "Lanjutan",
         "weight": "Bobot",
@@ -2487,7 +2743,25 @@
         "orbit": "Mengorbit",
         "follow": "Mengikuti",
         "pan": "Pan",
-        "static": "Terkunci"
+        "static": "Terkunci",
+        "zoom-in": "Zoom in",
+        "zoom-out": "Zoom out",
+        "crash-zoom": "Crash zoom",
+        "dolly-zoom": "Dolly zoom",
+        "whip-pan": "Whip pan",
+        "tilt-up": "Tilt ke atas",
+        "tilt-down": "Tilt ke bawah",
+        "truck-left": "Geser kiri",
+        "truck-right": "Geser kanan",
+        "crane-up": "Crane naik",
+        "crane-down": "Crane turun",
+        "aerial-pullback": "Mundur dari udara",
+        "drone-orbit": "Orbit drone",
+        "handheld": "Handheld",
+        "pov": "Sudut pandang pertama",
+        "snorricam": "Snorricam",
+        "rack-focus": "Pindah fokus",
+        "bullet-time": "Bullet time"
       },
       "topUp": "Isi saldo",
       "join": {
@@ -2937,7 +3211,7 @@
         "confirmDelete": "Hapus “{{name}}”? Kartu yang memakainya akan menggambar tanpa LoRA ini.",
         "confirmRemove": "Keluarkan “{{name}}” dari LoRA-mu?",
         "attach": "Pakai di karakter",
-        "draw": "Gambar dengan ini",
+        "draw": "Gambar satu dengan ini",
         "remove": "Keluarkan",
         "pickShots": "Gambar siap dipilih",
         "openTraining": "Buka",
@@ -2956,6 +3230,181 @@
         "before": "Tanpa LoRA",
         "after": "Dengan LoRA",
         "emptyLine": "Tanpa LoRA, karakter yang sama terlihat berbeda di setiap gambar; dengan LoRA, tampilannya tetap sama."
+      },
+      "ask": {
+        "placeholder": "Bilang apa yang mau dibuat",
+        "attach": "Tambah gambar atau audio",
+        "go": "Lanjut",
+        "fileKind": "Di sini hanya bisa menambah gambar dan audio",
+        "uploadFailed": "Gagal menambah file itu. Coba lagi.",
+        "need3dPicture": "Model 3D dibuat dari gambar. Tambahkan satu untuk mulai.",
+        "auto": "Otomatis",
+        "kindLabel": "Yang dibuat: {{kind}}",
+        "other": "Yang lain",
+        "q": {
+          "image_video": "Gambar, atau video?",
+          "image_model3d": "Gambar, atau model 3D?",
+          "video_audio": "Video, atau audio?",
+          "image_audio": "Gambar, atau audio?",
+          "other": "Mau jadi apa?"
+        },
+        "pick": {
+          "image": "Gambar",
+          "video": "Video",
+          "audio": "Audio",
+          "model3d": "Model 3D"
+        }
+      },
+      "look": {
+        "clear": "Hapus",
+        "panel": {
+          "film": "Film",
+          "camera": "Kamera",
+          "light": "Cahaya",
+          "color": "Warna"
+        },
+        "key": {
+          "genre": "Genre",
+          "era": "Era",
+          "body": "Bodi",
+          "lens": "Lensa",
+          "focal": "Panjang fokus",
+          "aperture": "Bukaan",
+          "lighting": "Pencahayaan",
+          "palette": "Palet"
+        },
+        "option": {
+          "genre": {
+            "drama": "Drama",
+            "noir": "Noir",
+            "comedy": "Komedi",
+            "horror": "Horor",
+            "action": "Aksi",
+            "epic": "Epik",
+            "scifi": "Fiksi ilmiah",
+            "western": "Koboi",
+            "romance": "Romansa",
+            "anime": "Film anime"
+          },
+          "era": {
+            "1920s": "1920-an",
+            "1950s": "1950-an",
+            "1970s": "1970-an",
+            "1980s": "1980-an",
+            "1990s": "1990-an",
+            "present": "Masa kini",
+            "future": "Masa depan"
+          },
+          "body": {
+            "digital8k": "Digital 8K",
+            "fullframe": "Digital full-frame",
+            "film70": "Film 70mm",
+            "film16": "Film 16mm",
+            "vhs": "Kamera VHS",
+            "phone": "Ponsel"
+          },
+          "lens": {
+            "anamorphic": "Anamorfik",
+            "vintage": "Vintage",
+            "halation": "Halasi",
+            "sharp": "Tajam",
+            "swirl": "Bokeh pusar",
+            "tiltshift": "Tilt-shift",
+            "macro": "Makro"
+          },
+          "focal": {
+            "14mm": "14 mm",
+            "24mm": "24 mm",
+            "35mm": "35 mm",
+            "50mm": "50 mm",
+            "85mm": "85 mm"
+          },
+          "aperture": {
+            "f1.4": "f/1.4 dangkal",
+            "f4": "f/4 seimbang",
+            "f11": "f/11 fokus dalam"
+          },
+          "lighting": {
+            "window": "Cahaya jendela",
+            "golden": "Jam emas",
+            "backlight": "Cahaya belakang",
+            "silhouette": "Siluet",
+            "lowkey": "Low key",
+            "overhead": "Dari atas",
+            "practical": "Lampu set",
+            "neon": "Neon",
+            "moonlight": "Cahaya bulan"
+          },
+          "palette": {
+            "tealorange": "Teal & oranye",
+            "bleach": "Bleach bypass",
+            "amber": "Amber hangat",
+            "cold": "Biru dingin",
+            "emerald": "Zamrud & emas",
+            "pastel": "Pastel",
+            "neon": "Malam neon",
+            "faded": "Film pudar",
+            "mono": "Hitam putih",
+            "sepia": "Sepia",
+            "crimson": "Merah tua"
+          }
+        }
+      },
+      "effect": {
+        "none": "Tanpa",
+        "all": "Semua {{count}}",
+        "category": {
+          "transform": "Berubah",
+          "toy": "Mainan",
+          "action": "Aksi",
+          "fun": "Lucu",
+          "camera": "Kamera"
+        },
+        "item": {
+          "holy-wings": "Sayap suci",
+          "thunder-god": "Dewa petir",
+          "dragon": "Panggil naga",
+          "liquid-metal": "Logam cair",
+          "robot": "Jadi robot",
+          "mermaid": "Putri duyung",
+          "werewolf": "Manusia serigala",
+          "skeleton": "Teman tengkorak",
+          "succubus": "Panggil sukubus",
+          "long-hair": "Rambut panjang ajaib",
+          "muscle": "Otot membesar",
+          "hero": "Kartu pahlawan gim",
+          "beast": "Panggil makhluk suci",
+          "dust": "Menjadi debu",
+          "street-art": "Sketsa karikatur",
+          "figurine": "Figur",
+          "squeeze-toy": "Mainan remas",
+          "perler": "Gantungan manik",
+          "pixel-world": "Blok piksel",
+          "mini-makeover": "Keramas mini",
+          "wonderpop": "Telur kejutan",
+          "sticker-chef": "Koki stiker",
+          "kiss-me": "Ciuman jauh",
+          "fly": "Terbang",
+          "beam-up": "Tersedot cahaya",
+          "leggy-run": "Lari kaki panjang",
+          "subject-3": "Tarian Subject 3",
+          "suit-swagger": "Pakai jas",
+          "bicep": "Pamer otot",
+          "abs": "Sentuh perut kotak",
+          "tearful-gunman": "Penembak berlinang air mata",
+          "hug": "Pelukan",
+          "punch-face": "Tinju wajah",
+          "arrested": "Ditangkap",
+          "boom": "Ledakan",
+          "huge-cutie": "Raksasa",
+          "shark": "Serangan hiu",
+          "i-quit": "Aku berhenti",
+          "cheat-day": "Ketahuan ngemil",
+          "earth-zoom": "Zoom dari angkasa",
+          "dolly-zoom": "Dolly zoom",
+          "eye-zoom": "Masuk ke mata",
+          "smell-lens": "Mendekat ke lensa"
+        }
       }
     },
     "loraTrain": {
@@ -3022,6 +3471,60 @@
       "fromMine": "Dari gambarku",
       "uploadOne": "Upload",
       "change": "Ganti"
+    },
+    "spot": {
+      "describe": "Jelaskan",
+      "more": "Opsi lainnya",
+      "again": "Coba lagi",
+      "use": {
+        "cover": "Pakai sebagai sampul",
+        "scene": "Tambahkan ke gambar adegan",
+        "sceneReplace": "Pakai gambar ini",
+        "background": "Pakai sebagai latar",
+        "portrait": "Pakai sebagai potret",
+        "board": "Taruh di papan"
+      },
+      "chip": {
+        "place": "Tempatnya",
+        "closeUp": "Close-up",
+        "night": "Malam hari",
+        "indoors": "Di dalam ruangan",
+        "dim": "Lembut dan redup",
+        "fullBody": "Seluruh badan",
+        "smiling": "Tersenyum"
+      }
+    },
+    "assistant": {
+      "make": "Buat",
+      "makePrice": "Buat, {{count}} mushie",
+      "notNow": "Nanti saja",
+      "editWords": "Ubah kata-katanya",
+      "making": "Sedang dibuat",
+      "stillMaking": "Masih dibuat. Nanti muncul di sini.",
+      "elsewhere": "Pakai di tempat lain",
+      "copyRef": "Salin referensi",
+      "notMade": "Tidak jadi dibuat",
+      "refunded": "Mushie kamu sudah dikembalikan.",
+      "refundedAmount": "{{amount}} mushie dikembalikan.",
+      "notCharged": "Tidak ada yang ditagih.",
+      "play": "Putar",
+      "pause": "Jeda",
+      "seek": "Posisi",
+      "recent": "Gambar terbaru",
+      "use": {
+        "portraitOf": "Pakai sebagai potret {{name}}",
+        "movingPortrait": "Pakai sebagai potret bergerak",
+        "movingPortraitOf": "Pakai sebagai potret bergerak {{name}}",
+        "bgm": "Tambahkan sebagai musik",
+        "ambient": "Tambahkan sebagai suara latar",
+        "sfx": "Tambahkan sebagai suara"
+      },
+      "placed": "Sudah dipasang"
+    },
+    "moreLimit": {
+      "title": "Lanjut membuat?",
+      "body": "Kamu sudah membuat banyak dalam satu jam ini. Lanjut? Setiap kali tetap memakai mushie seperti biasa.",
+      "confirm": "Lanjut"
     }
   },
   "media": {

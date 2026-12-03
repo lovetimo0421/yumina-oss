@@ -52,11 +52,19 @@ export function foldSaveIntoLiveText(
   after: unknown,
   actorUserId: string,
   body: unknown,
+  /** The server's own rewrite of what was sent (inline files swapped for
+   *  library refs). Folded in afterwards for every field, the saver's open
+   *  ones included: their text still has what the server replaced. */
+  rewritten?: { before: unknown; after: unknown },
 ): void {
   if (!before || !after || typeof before !== "object" || typeof after !== "object") return;
   const raw = body && typeof body === "object" ? (body as Record<string, unknown>).textSynced : undefined;
   const skip = new Set(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string").slice(0, 500) : []);
+  const rw = rewritten && rewritten.before && rewritten.after && typeof rewritten.before === "object" && typeof rewritten.after === "object"
+    ? rewritten as { before: Record<string, unknown>; after: Record<string, unknown> }
+    : null;
   void injectServerTextWrite(worldId, before as Record<string, unknown>, after as Record<string, unknown>, { actorUserId, skip })
+    .then(() => (rw ? injectServerTextWrite(worldId, rw.before, rw.after, { actorUserId }) : undefined))
     .catch(() => { /* live text only */ });
 }
 

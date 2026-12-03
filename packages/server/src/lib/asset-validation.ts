@@ -13,6 +13,10 @@
  *
  * Threshold of 200 chars lets tiny SVG placeholders through — anything larger
  * is an actual embedded binary that should be an uploaded asset.
+ *
+ * Since 2026-11-30 those write paths first move new inline files into the
+ * saver's library (lib/inline-assets.ts), so a refusal here is only the
+ * backstop for a write that reached the executor without that step.
  */
 
 export const INLINE_DATA_URI_RE = /data:(?:image|audio|video|font)\/[^;,]+;base64,[A-Za-z0-9+/=]{200,}/g;

@@ -25,7 +25,7 @@ const vite = await createServer({
   resolve: { alias: { "@": fileURLToPath(new URL("../../../..", import.meta.url)), "@yumina/engine": fileURLToPath(new URL("../../../../../../engine/src/index.ts", import.meta.url)) } },
   esbuild: { jsx: "automatic" }, server: { middlewareMode: true },
 });
-const { MessageDesignEditor, makePresetRule } = await vite.ssrLoadModule("/src/features/studio/panels/inspector/message-design-editor.tsx") as typeof import("./message-design-editor");
+const { MessageDesignEditor, StockChatDesignEditor, makePresetRule } = await vite.ssrLoadModule("/src/features/studio/panels/inspector/message-design-editor.tsx") as typeof import("./message-design-editor");
 after(async () => {
   await vite.close();
   dom.window.close();
@@ -100,6 +100,30 @@ test("rules are added from presets, reordered, switched off and removed", async 
   await click(byText(m.host, "studio.messages.remove"));
   assert.equal(m.part().rules, undefined, "no rules left: the field leaves the document");
   await m.unmount();
+});
+
+test("the platform chat under a card with no chat part takes the choices block on the document", async () => {
+  let latest: UiDoc = { version: 1, entryPageId: "p1", surface: "chat", pages: [{ id: "p1", name: "Main", height: 812, elements: [] }] };
+  function Host() {
+    const [doc, setDoc] = useState(latest);
+    return createElement(StockChatDesignEditor, { doc, edit: (next: UiDoc) => { latest = next; setDoc(next); } });
+  }
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Host))));
+  if (!byText(host, "studio.messages.add")) await click(byText(host, "studio.messages.fineTune"));
+  await click(byText(host, "studio.messages.add"));
+  await click(byText(host, "studio.messages.rulePresets.choices-block"));
+  const rule = latest.chat?.rules?.[0];
+  assert.deepEqual(rule?.match, { kind: "wrap", open: "<choices>", close: "</choices>" });
+  assert.equal(rule?.show, "choices");
+  assert.equal(rule?.options?.block, true);
+  assert.equal(latest.pages[0]!.elements.length, 0, "no chat part was added for it");
+
+  await click(byText(host, "studio.messages.remove"));
+  assert.equal(latest.chat, undefined, "nothing left: the field leaves the document");
+  await act(async () => root.unmount());
 });
 
 test("preset rules take the creator's words for their marker", () => {

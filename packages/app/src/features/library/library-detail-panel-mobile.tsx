@@ -5,6 +5,7 @@ import { useEdition } from "@/edition/edition";
 import { getUserProfileHref } from "@/edition/routes";
 import { useWorldShareUrl } from "@/edition/slots.state";
 import { useStoryNavigation } from "@/hooks/use-story-navigation";
+import { useUserProfileStore } from "@/stores/user-profile";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -176,7 +177,8 @@ export function LibraryDetailPanelMobile({
   const isOwner = !!userId && selectedItem.creatorId === userId;
   const canEditDirectly = !isOrphanedFork && isOwner;
   const canDelete = isOwner;
-  const canViewCreatorAnalytics = true;
+  const isAdmin = useUserProfileStore((s) => !!userId && s.profile?.id === userId && s.profile.role === "admin");
+  const canViewCreatorAnalytics = isOwner || isAdmin;
 
   const deleteDialog = (
     <ConfirmDialog

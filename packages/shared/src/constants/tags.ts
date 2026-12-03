@@ -51,6 +51,7 @@ export const TAG_VOCABULARY: readonly TagEntry[] = [
   { canonical: "游戏", labels: { zh: "游戏", "zh-Hant": "遊戲", en: "Game", ja: "ゲーム", es: "Juego", ko: "게임", id: "Game", ru: "Игра" }, aliases: ["game", "遊戲", "ゲーム", "juego", "Games"], official: true },
   { canonical: "历史", labels: { zh: "历史", "zh-Hant": "歷史", en: "History", ja: "歴史", es: "Historia", ko: "역사", id: "Sejarah", ru: "История" }, aliases: ["history", "歷史", "歴史", "historia"], official: true },
   { canonical: "名著", labels: { zh: "名著", "zh-Hant": "名著", en: "Classic", ja: "名作", es: "Clásico", ko: "명작", id: "Klasik", ru: "Классика" }, aliases: ["classic", "名作", "clásico"], official: true },
+  { canonical: "联机", labels: { zh: "联机", "zh-Hant": "連線", en: "Multiplayer", ja: "マルチプレイ", es: "Multijugador", ko: "멀티플레이", id: "Multiplayer", ru: "Мультиплеер" }, aliases: ["multiplayer", "多人联机", "連線", "マルチプレイ", "multijugador", "online multiplayer"], official: true },
   // ── free-form vocabulary, ordered by how many published cards carry it ──
   { canonical: "恋爱", labels: { zh: "恋爱", "zh-Hant": "戀愛", en: "Romance", ja: "恋愛", es: "Romance", ko: "연애", id: "Romance", ru: "Романтика" }, aliases: ["Romance", "romance", "戀愛"] },
   { canonical: "动漫", labels: { zh: "动漫", "zh-Hant": "動漫", en: "Anime", ja: "アニメ", es: "Anime", ko: "애니", id: "Anime", ru: "Аниме" }, aliases: ["anime", "Anime"] },
@@ -115,7 +116,7 @@ export const TAG_VOCABULARY: readonly TagEntry[] = [
   // "multiplayer" used to fold in here, which made one word mean two unrelated
   // things: a cast with several characters, and a game two people play together.
   // The PvZ Online cards were tagged 多人 and advertised "Multiple Characters"
-  // for a PvP match. Real multiplayer now has its own entry below.
+  // for a PvP match. Real multiplayer now has its own official tag.
   { canonical: "多人", labels: { zh: "多人", "zh-Hant": "多人", en: "Multiple Characters", ja: "複数人", es: "Múltiples personajes", ko: "다인", id: "Banyak Karakter", ru: "Несколько персонажей" }, aliases: ["Multi-Character", "Multi character", "Multiple Characters", "Multiple"] },
   { canonical: "Dark Fantasy", labels: { zh: "黑暗奇幻", "zh-Hant": "黑暗奇幻", en: "Dark Fantasy", ja: "ダークファンタジー", es: "Fantasía Oscura", ko: "다크 판타지", id: "Dark Fantasy", ru: "Тёмное фэнтези" }, aliases: ["dark fantasy"] },
   { canonical: "Psicología", labels: { zh: "心理", "zh-Hant": "心理", en: "Psychological", ja: "サイコロジカル", es: "Psicología", ko: "심리", id: "Psikologis", ru: "Психологическое" }, aliases: ["psychological", "Psicológico"] },
@@ -314,7 +315,6 @@ export const TAG_VOCABULARY: readonly TagEntry[] = [
   { canonical: "骗子酒馆", labels: { zh: "骗子酒馆", "zh-Hant": "騙子酒館", en: "Liar's Bar", ja: "ライアーズバー", es: "Liar's Bar", ko: "라이어스 바", id: "Liar's Bar", ru: "Liar's Bar" } },
   { canonical: "Banter", labels: { zh: "斗嘴打趣", "zh-Hant": "鬥嘴打趣", en: "Banter", ja: "軽口", es: "Bromas", ko: "티키타카", id: "Banter", ru: "Пикировки" } },
   { canonical: "pvp", labels: { zh: "PvP", "zh-Hant": "PvP", en: "PvP", ja: "PvP", es: "PvP", ko: "PvP", id: "PvP", ru: "PvP" } },
-  { canonical: "联机", labels: { zh: "联机", "zh-Hant": "連線", en: "Multiplayer", ja: "マルチプレイ", es: "Multijugador", ko: "멀티플레이", id: "Multiplayer", ru: "Мультиплеер" }, aliases: ["multiplayer", "多人联机", "連線", "マルチプレイ", "multijugador", "online multiplayer"] },
   // A card can name the work it is set in. Left free-form, an IP tag written in
   // one language shows that language's characters to every other reader: the
   // Japanese PvZ card carried a chip reading 植物大战僵尸.

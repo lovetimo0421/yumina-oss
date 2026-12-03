@@ -49,10 +49,38 @@ export const DEFAULT_LOCAL_CONTEXT = 32_768;
  */
 export const LOCAL_MAX_OUTPUT_TOKENS = 2048;
 
-/** Local windows are small; never reserve more of one than a reply can use. */
-export function clampLocalMaxTokens(maxTokens: number | undefined): number {
-  if (maxTokens === undefined) return LOCAL_MAX_OUTPUT_TOKENS;
-  return Math.min(maxTokens, LOCAL_MAX_OUTPUT_TOKENS);
+/**
+ * Extra room for thinking, by level, on top of the reply's own budget.
+ *
+ * No local runtime takes a thinking budget per request (Ollama's `think` and
+ * LM Studio's `reasoning_effort` are levels, not token counts), so the budget
+ * is the output allowance itself. Without it a thinking model spends the
+ * 2,048 reply tokens reasoning and writes nothing. Kept small because every
+ * token here comes out of a 32K window the prompt also has to fit in.
+ */
+export const LOCAL_THINKING_ALLOWANCE: Readonly<Record<LocalThinkingEffort, number>> = {
+  low: 2048,
+  medium: 4096,
+  high: 6144,
+};
+
+export type LocalThinkingEffort = "low" | "medium" | "high";
+
+/**
+ * The thinking level a local turn runs at, or undefined for "don't think".
+ * Background calls pass no effort at all, so they stay fast and never think.
+ */
+export function localThinkingEffort(effort: string | undefined, disableReasoning?: boolean): LocalThinkingEffort | undefined {
+  if (disableReasoning || !effort || effort === "none") return undefined;
+  if (effort === "minimal") return "low";
+  return effort === "low" || effort === "medium" || effort === "high" ? effort : undefined;
+}
+
+/** Local windows are small; never reserve more of one than a reply (and its thinking) can use. */
+export function clampLocalMaxTokens(maxTokens: number | undefined, effort?: string): number {
+  const reply = maxTokens === undefined ? LOCAL_MAX_OUTPUT_TOKENS : Math.min(maxTokens, LOCAL_MAX_OUTPUT_TOKENS);
+  const thinking = localThinkingEffort(effort);
+  return reply + (thinking ? LOCAL_THINKING_ALLOWANCE[thinking] : 0);
 }
 
 /** Never ask a local runtime for less than this — a card's system prompt alone can fill 4K. */
@@ -192,11 +220,16 @@ export class LocalBridgeProvider implements LLMProvider {
       throw new Error("This provider does not support JSON Schema side completions.");
     }
     const runtimeModel = toRuntimeModelId(params.model);
-    const maxTokens = clampLocalMaxTokens(params.maxTokens);
     // What the player's runtime reported for this model, if anything — a
     // window smaller than 32K is the one we must not ask past.
-    const advertisedWindow = (await getAdvertisedModels(this.userId))
-      .find((m) => m.id === runtimeModel)?.contextLength;
+    const advertised = (await getAdvertisedModels(this.userId)).find((m) => m.id === runtimeModel);
+    const advertisedWindow = advertised?.contextLength;
+    // Think only when the player turned it on for this model AND their tab
+    // says the model can. The second half matters for tabs still running an
+    // older build: they send the account-wide level (default "low") on local
+    // turns too, and would otherwise start every Qwen turn thinking again.
+    const thinking = advertised?.thinks ? localThinkingEffort(params.reasoningEffort, params.disableReasoning) : undefined;
+    const maxTokens = clampLocalMaxTokens(params.maxTokens, thinking);
     const payload: BridgeJobPayload = {
       model: runtimeModel,
       messages: foldTrailingSystemIntoUser(params.messages).map((m) => ({
@@ -212,14 +245,16 @@ export class LocalBridgeProvider implements LLMProvider {
       }),
       max_tokens: maxTokens,
       ...(params.responseFormat && { response_format: params.responseFormat }),
-      // Write, don't think. Qwen 3.5 (the 4b/9b we recommend) reasons first and,
-      // on a roleplay turn, keeps going: measured on a 24 GB card it spent the
-      // whole 2048-token budget thinking (~5,700 chars) and returned no reply at
-      // all; given 8192 it thought 8,000 chars and the player waited 33s for the
-      // first word. With thinking off the same models answer as soon as they're
-      // loaded, and the prose held up. The trade-off: thinking made small models
-      // likelier to emit state directives — a reply that never arrives is worse.
-      think: false,
+      // Write, don't think, unless the player chose thinking for this model.
+      // Qwen 3.5 (the 4b/9b we recommend) reasons first and, on a roleplay
+      // turn, keeps going: measured on a 24 GB card it spent the whole
+      // 2048-token budget thinking (~5,700 chars) and returned no reply at all;
+      // given 8192 it thought 8,000 chars and the player waited 33s for the
+      // first word. So off is the default (the app sends "none" for a local
+      // model until the player picks a level), and a turn that does think gets
+      // LOCAL_THINKING_ALLOWANCE on top of the reply budget.
+      think: thinking !== undefined,
+      ...(thinking && { reasoning_effort: thinking }),
       ...(params.temperature !== undefined && { temperature: params.temperature }),
       ...(params.topP !== undefined && { top_p: params.topP }),
       ...(params.topK !== undefined && params.topK > 0 && { top_k: params.topK }),
@@ -233,8 +268,17 @@ export class LocalBridgeProvider implements LLMProvider {
     try {
       for await (const event of dispatchJob(this.userId, payload, params.signal)) {
         if (event.kind === "chunk") {
-          completionChars += event.delta.length;
-          yield { type: "text", content: event.delta };
+          // Thinking rides as its own chunk type, the same one hosted models
+          // use, so the pipeline shows and saves it apart from the story and
+          // the state parser never reads it. Within a batch it came first.
+          if (event.reasoning) {
+            completionChars += event.reasoning.length;
+            yield { type: "reasoning", content: event.reasoning };
+          }
+          if (event.delta) {
+            completionChars += event.delta.length;
+            yield { type: "text", content: event.delta };
+          }
         } else if (event.kind === "error") {
           yield { type: "error", content: event.message };
           return;

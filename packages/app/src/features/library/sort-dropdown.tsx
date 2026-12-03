@@ -32,7 +32,7 @@ export function SortDropdown({ value, onChange, options }: SortDropdownProps) {
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 text-[13px] font-bold text-foreground transition-colors hover:text-primary"
+        className="relative flex items-center gap-1.5 text-[13px] font-bold text-foreground transition-colors hover:text-primary after:absolute after:inset-x-0 after:content-[''] after:-inset-y-3"
       >
         <span className="text-[12px] font-normal text-muted-foreground">{t("sort.sortBy")}</span>
         {selected?.label ?? "Select"}

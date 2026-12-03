@@ -135,6 +135,7 @@ const uiActionSchema = z.union([
     value: z.union([z.number(), z.string(), z.boolean()]).optional(),
   }),
   z.object({ kind: z.literal("send-message"), text: uiTextSchema }),
+  z.object({ kind: z.literal("open-play-settings") }),
   z.object({ kind: z.literal("go-page"), pageId: z.string().min(1).max(200) }),
   z.object({ kind: z.literal("switch-greeting"), index: z.number().int().min(0).max(99), greetingId: z.string().max(200).optional() }),
   z.object({
@@ -282,6 +283,7 @@ const messageRuleSchema = z.object({
       colors: z.record(z.string().max(60), colorSchema).optional(),
       avatars: z.record(z.string().max(60), z.string().max(500)).optional(),
       applyToUser: z.boolean().optional(),
+      block: z.boolean().optional(),
     })
     .optional(),
   aiHint: z.string().max(600).optional(),
@@ -504,8 +506,11 @@ export const uiDocSchema = z.object({
   version: z.number().int().min(1).max(UI_DOC_VERSION),
   pages: z.array(uiPageSchema).min(1).max(50),
   entryPageId: z.string().min(1).max(200),
+  playSettings: z.object({ mode: z.enum(["shared", "custom"]), pageId: z.string().min(1).max(200).optional() }).optional(),
   theme: uiThemeSchema.optional(),
   surface: z.literal("chat").optional(),
+  // The platform chat's own message design, for a card with no chat part.
+  chat: z.object(messageDesignFields).optional(),
   autoVariables: z.array(z.string().min(1).max(200)).max(500).optional(),
   editorSamples: z
     .record(
@@ -547,6 +552,7 @@ export function validateUiDoc(input: unknown): { ok: true; doc: import("./types.
   const errors: string[] = [];
   const pageIds = new Set(doc.pages.map((p) => p.id));
   if (pageIds.size !== doc.pages.length) errors.push("pages: duplicate page id");
+  if (doc.playSettings?.mode === "custom" && !pageIds.has(doc.playSettings.pageId ?? "")) errors.push("playSettings.pageId: choose an existing settings page");
   if (!pageIds.has(doc.entryPageId)) errors.push(`entryPageId: no page with id "${doc.entryPageId}"`);
 
   // Two families under one name is unambiguously a mistake — one of them can

@@ -1,10 +1,20 @@
 {
+  "playSettings": {
+    "title": "Pengaturan bermain",
+    "shared": "Panel bersama",
+    "custom": "Halaman khusus",
+    "page": "Halaman pengaturan",
+    "create": "Buat halaman pengaturan",
+    "preview": "Pratinjau halaman",
+    "hint": "Coba kontrol langsung dalam uji main."
+  },
   "twoTapConfirm": "Ketuk lagi untuk konfirmasi",
   "shell": {
     "namePlaceholder": "Beri nama kartu ini",
     "moreActions": "Aksi lainnya",
     "importBundle": "Impor Paket Sumber Daya",
     "exportBundle": "Ekspor Paket Sumber Daya",
+    "exportCard": "Ekspor kartu",
     "enterStudio": "Kanvas",
     "save": "Simpan",
     "saveTooltip": "Simpan (Ctrl+S)",
@@ -51,7 +61,9 @@
     "saving": "Menyimpan…",
     "offline": "Offline",
     "offlineTitle": "Disimpan di perangkat ini — akan tersimpan saat kamu kembali online",
-    "autosaveTitle": "Perubahan tersimpan otomatis"
+    "autosaveTitle": "Perubahan tersimpan otomatis",
+    "listSwitch": "Daftar",
+    "playOwnChat": "Main di obrolan sendiri"
   },
   "sections": {
     "firstMessage": "Pesan Pembuka",
@@ -171,7 +183,9 @@
     "false": "false",
     "dragHint": "Seret angka untuk mengubah urutan",
     "greetingName": "Sapaan {{n}}",
-    "macrosPlain": "Tulis {{user}} untuk pemain dan {{char}} untuk karakter; keduanya akan diganti jadi nama saat bermain."
+    "macrosPlain": "Tulis {{user}} untuk pemain dan {{char}} untuk karakter; keduanya akan diganti jadi nama saat bermain.",
+    "description": "Pesan pembuka yang muncul saat pemain memulai sesi baru. Tambahkan beberapa pesan pembuka agar pemain bisa menggesernya.",
+    "noFirstMessageDesc": "Pesan pembuka membangun suasana — memperkenalkan latar, karakter, dan memberi pemain sesuatu untuk ditanggapi."
   },
   "entries": {
     "unnamed": "Tanpa nama",
@@ -283,7 +297,14 @@
       "requiresAll": "Harus semua:",
       "everyTurn": "Setiap giliran",
       "noKeywordsYet": "Belum ada kata kunci",
-      "disabled": "Nonaktif"
+      "disabled": "Nonaktif",
+      "activationTitle": "Pola pemicu UI yang umum",
+      "activationMount": "Render bersyarat: {open && <LoreSlot id=\"x\" />} — terlihat berarti aktif",
+      "activationClick": "Tombol mengubah state yang mengatur ada tidaknya titik pemicu",
+      "activationVariable": "useEffect saat variabel berubah — tampilkan titik pemicu saat nilainya true",
+      "activationTab": "Tab / panel — render titik pemicu hanya di tampilan yang aktif",
+      "activationScroll": "Gulir ke area terlihat — IntersectionObserver lalu pasang",
+      "activationHover": "Hover / tekan lama memunculkan area yang memasang titik pemicu"
     },
     "keywordsEnterHint": "Tekan Enter untuk menambah kata kunci berikutnya (koma , ，、 juga bisa)",
     "enabled": "Aktif",
@@ -379,7 +400,9 @@
     "historyLimitHint": "Hanya N pesan terbaru — giliran yang lebih lama keluar dari prompt tapi tetap ada di transkrip. Lore, memori, dan entri yang disematkan tidak terpengaruh.",
     "historyLimitHintAll": "Semua yang muat di jendela konteks — seluruh percakapan dikirim ke AI, dan giliran terlama baru dibuang kalau anggaran habis.",
     "examplePlainTextHint": "Contoh ini berisi teks di luar baris dialog, jadi diedit sebagai teks biasa agar setiap baris tetap utuh.",
-    "addExampleMessage": "Tambah pesan"
+    "addExampleMessage": "Tambah pesan",
+    "description": "Semua konten yang disisipkan ke prompt — karakter, instruksi sistem, skenario, lore",
+    "noEntriesDesc": "Lorebook menyimpan semua yang dibutuhkan AI — deskripsi karakter, lore dunia, instruksi sistem, dan lainnya."
   },
   "variables": {
     "title": "Variabel",
@@ -523,7 +546,10 @@
         "dynamic": "Menghitung nama variabel saat runtime; periksa secara manual.",
         "id": "Berisi teks ID. Bisa jadi hanya string biasa; periksa secara manual."
       }
-    }
+    },
+    "description": "Tentukan variabel status game untuk melacak statistik pemain, item, dan progres cerita.",
+    "noVariablesDesc": "AI membaca dan memperbarui variabel selama bermain dengan sintaks kurung siku seperti [health: -10].",
+    "alwaysHint": "Selalu aktif (default)."
   },
   "components": {
     "title": "Antarmuka pemain",
@@ -607,7 +633,8 @@
     "builderBannerHint": "Frontend yang sudah ada tetap dipertahankan sebagai lapisan dasar dan bisa dipulihkan kapan saja. Edit kode tetap di sini.",
     "builderBannerCta": "Buka visual builder",
     "noRootComponent": "Dunia ini belum punya UI kustom. Simpan draf untuk membuat ulang UI default.",
-    "entryFileBadge": "entri"
+    "entryFileBadge": "entri",
+    "description": "Komponen TSX kustom untuk pesan dan UI aplikasi layar penuh"
   },
   "appPacks": {
     "title": "Aplikasi dalam cerita",
@@ -724,7 +751,12 @@
     "atTurnPlaceholder": "mis. 5",
     "everyNTurnsPlaceholder": "mis. 10",
     "fallbackPlayTrack": "Putar: {{name}}",
-    "previewFailed": "Tidak bisa memutar trek ini"
+    "previewFailed": "Tidak bisa memutar trek ini",
+    "description": "Musik latar dan efek suara yang dipicu oleh peristiwa, kata kunci, atau variabel",
+    "noTracksDesc": "Tambahkan musik latar dan efek suara yang diputar berdasarkan peristiwa permainan, kata kunci, atau perubahan variabel.",
+    "bgmConfigDesc": "Berlaku untuk setiap sesi bermain di dunia ini.",
+    "noConditionalRulesDesc": "Tambahkan aturan untuk mengganti musik otomatis sesuai kondisi permainan.",
+    "sessionStartHint": "Tidak perlu konfigurasi tambahan."
   },
   "overview": {
     "title": "Pengaturan kartu",
@@ -904,7 +936,8 @@
     "autosaveRun": "{{count}} titik simpan otomatis",
     "aiChanges": "Yang diubah asisten",
     "fullNotYours": "Semua slot versi {{cap}} sudah penuh. Hanya kreator kartu yang bisa menghapus versi orang lain untuk memberi ruang.",
-    "byPerson": "disimpan oleh {{name}}"
+    "byPerson": "disimpan oleh {{name}}",
+    "empty": "Versi disimpan otomatis saat kamu mengedit. Kamu juga bisa membuat versi bernama di atas."
   },
   "assetPicker": {
     "title": "Aset",
@@ -921,7 +954,8 @@
     "linkFailed": "Tidak bisa menambahkan aset ini ke kartu. Coba lagi.",
     "etaSeconds": "sisa ~{{n}} dtk",
     "etaMinutes": "sisa ~{{n}} mnt",
-    "missingFile": "File tidak ditemukan"
+    "missingFile": "File tidak ditemukan",
+    "dropHint": "Aset yang diupload akan dipilih otomatis."
   },
   "conditionEditor": {
     "conditions": "Kondisi",
@@ -992,7 +1026,9 @@
     "replaceWholeCardConfirm": "Ganti kartu ini",
     "startCard": "Baru",
     "startCardHint": "Buat kartu baru dari template ini",
-    "backToCanvas": "Kembali ke kanvas"
+    "backToCanvas": "Kembali ke kanvas",
+    "noLibraryHint": "Pakai \"Ekspor Paket\" di dunia mana pun untuk menyimpan bagian yang bisa dipakai ulang di sini",
+    "manageEmptyHint": "Pasang paket dari Hub atau Pustakamu untuk melihatnya di sini."
   },
   "behaviors": {
     "title": "Perilaku",
@@ -1210,7 +1246,9 @@
       "threshold": "BATAS",
       "action": "AKSI",
       "event": "EVENT"
-    }
+    },
+    "description": "Aturan yang bereaksi terhadap kejadian dalam game.",
+    "noBehaviorsDesc": "Perilaku adalah aturan otomatis \"jika ini, maka itu\" — beri peringatan saat nyawa menipis, naikkan ketegangan tiap 5 giliran, atau mulai pertarungan lewat kata kunci."
   },
   "bundle": {
     "exportBundle": "Simpan sebagai template atau paket",
@@ -1247,6 +1285,10 @@
     "messageRendererOverwrite": "Akan menggantikan perender pesanmu saat ini",
     "messageRendererNew": "Akan dijadikan perender pesanmu",
     "unrecognizedFileFormat": "Format file tidak dikenali",
+    "incompletePack": "File paket ini tidak punya atau salah tipe untuk: {{fields}}. Tidak ada yang diimpor.",
+    "wholeCardFile": "File ini satu kartu utuh, bukan paket. Mengimpornya akan mengganti seluruh isi kartu ini.",
+    "keepThisCard": "Pertahankan kartu ini",
+    "replaceThisCard": "Ganti kartu ini",
     "failedParseFile": "File tidak bisa dibaca — pastikan JSON-nya valid",
     "failedLoadBundleContent": "Tidak bisa memuat isi paket",
     "unrecognizedBundleFormat": "Format paket tidak dikenali",
@@ -1283,7 +1325,15 @@
         "cursor": "Cursor",
         "claudeCode": "Claude Code",
         "deepseek": "DeepSeek",
-        "codex": "Codex"
+        "codex": "Codex",
+        "antigravity": "Antigravity",
+        "vscode": "VS Code",
+        "geminiCli": "Gemini CLI",
+        "grok": "Grok",
+        "kiro": "Kiro",
+        "windsurf": "Windsurf",
+        "perplexity": "Perplexity",
+        "lechat": "Le Chat"
       },
       "deepseekMade": "Dibuat · berlaku 90 hari",
       "connectedTitle": "AI Terhubung",
@@ -1302,7 +1352,15 @@
           "chatgpt": "Settings → Plugins: hapus yumina, lalu tambahkan lagi dengan langkah di atas.",
           "cursor": "Cursor Settings → MCP: hapus yumina, lalu tambahkan lagi dengan langkah di atas.",
           "claudeCode": "Ketik /mcp, pilih yumina → Re-authenticate (atau Authenticate), lalu klik Allow di browser.",
-          "codex": "Jalankan ini di terminal, lalu klik Allow di browser:"
+          "codex": "Jalankan ini di terminal, lalu klik Allow di browser:",
+          "antigravity": "Di server MCP Antigravity, klik Authenticate pada yumina, klik Izinkan, lalu tempel kode yang baru.",
+          "vscode": "Jalankan MCP: List Servers, pilih yumina, uninstall, lalu tambahkan lagi dengan langkah di atas.",
+          "geminiCli": "Di gemini, ketik /mcp auth yumina, lalu klik Izinkan di browser.",
+          "grok": "Di grok.com/connectors, hapus Yumina, lalu tambahkan lagi dengan langkah di atas.",
+          "kiro": "Di server MCP Kiro, hapus yumina, lalu tambahkan lagi dengan langkah di atas.",
+          "windsurf": "Di Customize → MCPs, hapus yumina, lalu tambahkan lagi dengan langkah di atas.",
+          "perplexity": "Di Plugins, hapus yumina, lalu tambahkan lagi dengan langkah di atas.",
+          "lechat": "Di Connectors, hapus yumina, lalu tambahkan lagi dengan langkah di atas."
         }
       },
       "stage": {
@@ -1328,7 +1386,12 @@
         "addUnder": "Tambahkan di",
         "inBrowser": "Di browser",
         "saveAs": "Simpan sebagai",
-        "inPage": "Di dalam halaman"
+        "inPage": "Di dalam halaman",
+        "inApp": "Di {{app}}",
+        "orAddTo": "Atau tambahkan di",
+        "addTo": "Tambahkan di",
+        "tickThen": "Centang kotaknya, lalu klik",
+        "inChat": "Di chat, klik"
       },
       "ui": {
         "settings": "Pengaturan",
@@ -1348,9 +1411,24 @@
         "cursor": "yumina tidak muncul? Di Pengaturan Cursor → MCP, cek apakah ada titik hijau; kalau belum, klik untuk masuk lagi.",
         "claudeCode": "yumina tidak muncul? Ketik /mcp, pilih yumina, masuk lagi, lalu kirim ulang.",
         "deepseek": "yumina tidak muncul? Pastikan kamu menjalankan perintah di folder yang berisi yumina.yml, lalu mulai lagi.",
-        "codex": "yumina tidak muncul? Keluar dari codex, jalankan codex mcp login yumina, lalu kirim ulang."
+        "codex": "yumina tidak muncul? Keluar dari codex, jalankan codex mcp login yumina, lalu kirim ulang.",
+        "antigravity": "yumina tidak muncul? Login baru selesai setelah kode ditempel: setelah Izinkan, salin kode dari halaman, tempel ke Antigravity, klik Submit, lalu kirim ulang.",
+        "vscode": "yumina tidak muncul? Cek chat dalam mode Agent dan yumina aktif di Configure Tools, lalu kirim ulang.",
+        "geminiCli": "yumina tidak muncul? Ketik /mcp untuk cek sudah terhubung; kalau belum, jalankan /mcp auth yumina lalu kirim ulang.",
+        "grok": "Yumina tidak muncul? Di grok.com/connectors, cek Yumina sudah terhubung, lalu kirim ulang di chat baru.",
+        "kiro": "yumina tidak muncul? Di server MCP Kiro, cek yumina sudah terhubung, lalu kirim ulang.",
+        "windsurf": "yumina tidak muncul? Di Customize → MCPs, cek yumina aktif dan sudah login, lalu kirim ulang.",
+        "perplexity": "yumina tidak muncul? Di Plugins, klik kartu yumina untuk login dan mengaktifkannya, lalu kirim ulang.",
+        "lechat": "yumina tidak muncul? Klik Tools di bawah kotak pesan, aktifkan yumina, lalu kirim ulang."
       },
-      "working": "{{name}} sedang mengedit"
+      "working": "{{name}} sedang mengedit",
+      "more": "Lainnya",
+      "openApp": "Buka {{app}}",
+      "claudeDesktop": "Juga bisa dipakai di aplikasi desktop Claude.",
+      "pasteCode": {
+        "title": "Lalu tempel kodenya kembali ke Antigravity",
+        "body": "Setelah Izinkan, halaman menampilkan sebuah kode. Salin lalu tempel ke Antigravity, kalau tidak login tidak akan selesai."
+      }
     },
     "changeLog": {
       "close": "Tutup",
@@ -1445,7 +1523,9 @@
       "sheetDoing": "Asisten sedang mengedit: {{what}}",
       "sheetWorking": "Asisten sedang bekerja…",
       "sheetReply": "Asisten sudah membalas — tarik ke atas untuk membaca",
-      "sheetHint": "Tarik ke atas untuk lihat percakapan"
+      "sheetHint": "Tarik ke atas untuk lihat percakapan",
+      "canvasBeta": "Kanvas · Beta",
+      "phoneEditor": "Editor ponsel"
     },
     "groups": {
       "story": "Cerita",
@@ -1570,13 +1650,13 @@
       "emptyTitle": "Wujudkan impianmu bersama Asisten Yumina",
       "thinking": "Sedang berpikir…",
       "thinkingStep": "Langkah {{step}}",
-      "recovering": "Masih bekerja",
-      "recoveringDetail": "Koneksi terputus. Asisten masih mengedit di latar belakang — hasilnya akan muncul di sini setelah selesai.",
+      "reconnecting": "Menyambungkan kembali…",
+      "reconnected": "Terhubung kembali",
       "disconnectedTitle": "Koneksi terputus",
-      "disconnectedBody": "Asisten mungkin sudah menyelesaikannya di latar belakang. Sambungkan ulang sebelum menjalankannya lagi.",
+      "disconnectedBody": "Asisten mungkin telah selesai di latar belakang. Periksa hasilnya sebelum menjalankan tugas lagi.",
       "disconnectedDeadTitle": "Tugas itu belum selesai",
       "disconnectedDeadBody": "Tidak ada hasil di server juga, dan kartu tidak berubah. Aman untuk dikirim ulang.",
-      "reconnect": "Sambungkan ulang",
+      "checkResult": "Periksa hasil",
       "resend": "Kirim ulang",
       "resendCharges": "Mengirim ulang akan dikenai biaya lagi",
       "stop": "Berhenti",
@@ -1650,7 +1730,11 @@
         "pausedStorageNote": "Penyimpanan penuh. Kosongkan ruang di Aset untuk melanjutkan.",
         "pausedUnavailableNote": "Pembuatan gambar sedang tidak tersedia. Gambar yang sudah selesai tersimpan.",
         "pausedGenericNote": "Dijeda sementara. Gambar yang sudah selesai tersimpan. Coba lanjutkan nanti.",
-        "budgetNote": "Kuota gambar hari ini sudah habis. Akan lanjut lagi setelah direset."
+        "budgetNote": "Kuota gambar hari ini sudah habis. Akan lanjut lagi setelah direset.",
+        "board": "Ke Ide",
+        "withReference": "Dengan referensi",
+        "go": "Gambar {{count}} · {{amount}}",
+        "seeBoard": "Lihat di Ide"
       },
       "backgroundCompleted": "Asisten sudah selesai.",
       "backgroundNeedsAction": "Asisten menunggu konfirmasimu.",
@@ -1696,6 +1780,7 @@
       "rateUp": "Membantu",
       "rateDown": "Tidak membantu",
       "turnTypical": "Biasanya {{low}}–{{high}} mushies per putaran",
+      "turnTypicalShort": "{{low}}–{{high}} mushies",
       "turnTypicalHint": "Putaran dengan model ini dalam dua minggu terakhir: separuhnya berbiaya {{low}} atau kurang, sembilan dari sepuluh berbiaya {{high}} atau kurang. Satu balasan minimal sekitar {{floor}}.",
       "conversationSpend_one": "chat ini {{count}} mushie",
       "conversationSpend_other": "chat ini {{count}} mushies",
@@ -1720,7 +1805,17 @@
         "label": "Pencarian web",
         "hint": "Asisten bisa mencari informasi di internet (sekitar 8 mushies per pencarian; membaca halaman gratis)"
       },
-      "suggestLoreFill": "Tolong tulis seluruh kartu ini untukku (nama, deskripsi singkat, karakter, dan pesan pembuka). Ideku: "
+      "suggestLoreFill": "Tolong tulis seluruh kartu ini untukku (nama, deskripsi singkat, karakter, dan pesan pembuka). Ideku: ",
+      "mediaRetry": "Coba lagi",
+      "title": "Asisten",
+      "newChat": "Obrolan baru",
+      "emptyDesc": "Katakan apa yang kamu mau — asisten langsung mengubah kartu ini.",
+      "suggestLore": "Aku kasih satu ide, tuliskan seluruh kartunya",
+      "suggestVariables": "Tambahkan angka Kasih Sayang dan tampilkan di layar pemain",
+      "suggestBehaviors": "Buat pembukaan lebih hidup dan akhiri dengan sesuatu yang bisa dijawab pemain",
+      "suggestPolish": "Tambahkan dua tokoh pendukung, masing-masing dengan niatnya sendiri",
+      "suggestTranslate": "Terjemahkan seluruh kartu ini ke bahasa Indonesia, termasuk nama dan deskripsinya",
+      "suggestReview": "Periksa kartu ini dan langsung perbaiki tiga hal yang paling perlu"
     },
     "sidebar": {
       "title": "Bilah samping",
@@ -1759,6 +1854,7 @@
       "untitled": "Tanpa judul",
       "restart": "Mulai ulang uji coba",
       "bootError": "Gagal memulai sesi uji coba",
+      "notYours": "Kartu ini tidak bisa dibuka sekarang: mungkin milik akunmu yang lain, atau kamu sudah tidak bisa mengeditnya.",
       "retry": "Coba lagi",
       "viewModeGroup": "Perangkat pratinjau",
       "viewDesktop": "Pratinjau desktop",
@@ -1918,7 +2014,8 @@
         "uiKnobGroups": "grup knob gaya",
         "uiDoc": "antarmuka pemain",
         "other": "item",
-        "note": "Catatan"
+        "note": "Catatan",
+        "concept": "Papan"
       },
       "tool": {
         "write_entry": "Tulis entri",
@@ -1960,7 +2057,8 @@
         "web_search": "Cari di web",
         "read_web_page": "Baca halaman web",
         "screenshot_ui": "Lihat layar",
-        "list_loras": "Telusuri LoRA"
+        "list_loras": "Telusuri LoRA",
+        "sketch_concept": "Buat sketsa papan"
       },
       "field": {
         "name": "Nama",
@@ -2036,6 +2134,8 @@
     },
     "job": {
       "askByKey": "Sekitar {{minutes}} mnt · pakai key milikmu sendiri",
+      "askFree": "Beberapa detik · gratis",
+      "askFirstFree": "Sekitar {{minutes}} mnt · yang pertama gratis",
       "startMessage": "Mulai",
       "ask": "Sekitar {{minutes}} mnt · {{mushies}} mushies",
       "askRange": "Sekitar {{minutes}} mnt · kira-kira {{low}}–{{high}} mushies",
@@ -2602,6 +2702,7 @@
         "send-message": "Ucapkan kalimat untuk pemain",
         "set-variable": "Ubah variabel",
         "switch-greeting": "Ganti pesan pembuka",
+        "open-play-settings": "Pengaturan bermain",
         "go-page": "Buka halaman",
         "toast": "Tampilkan pemberitahuan",
         "run-behavior": "Jalankan perilaku",
@@ -2980,6 +3081,7 @@
         "inner-thought": "Pikiran tersembunyi",
         "scene-banner": "Banner adegan",
         "choice-buttons": "Tombol pilihan",
+        "choices-block": "Blok pilihan (judul|aksi)",
         "speaker-label": "Label pembicara",
         "special-card": "Kartu pesan khusus",
         "hide-meta": "Sembunyikan catatan",
@@ -3069,16 +3171,16 @@
           },
           "samples": [
             {
-              "name": "From the start",
-              "content": "[The plainest way in: the player has just arrived and knows nothing yet. Write the first thing they see and the first words they hear.]"
+              "name": "Dari awal",
+              "content": "[Jalan masuk paling sederhana: pemain baru saja tiba dan belum tahu apa-apa. Tulis hal pertama yang mereka lihat dan kata-kata pertama yang mereka dengar.]"
             },
             {
-              "name": "In the middle",
-              "content": "[Something has already happened: the player opens their eyes halfway through the story. Say what happened, where they are, and what they have on them.]"
+              "name": "Di tengah cerita",
+              "content": "[Sesuatu sudah terjadi: pemain membuka mata di tengah jalan cerita. Jelaskan apa yang terjadi, di mana mereka berada, dan apa yang mereka bawa.]"
             },
             {
-              "name": "Someone else",
-              "content": "[Same world, a different way in: this time the player is someone else. Say who that is and what they set out to do today.]"
+              "name": "Jadi orang lain",
+              "content": "[Dunia yang sama, jalan masuk yang berbeda: kali ini pemain adalah orang lain. Jelaskan siapa dia dan apa yang ingin dia lakukan hari ini.]"
             }
           ]
         },
@@ -3763,11 +3865,76 @@
         "left": "baru keluar",
         "aiCame": "datang",
         "aiWent": "pergi"
+      },
+      "tab": {
+        "values": "Nilai",
+        "fired": "Terpicu",
+        "log": "Log",
+        "lore": "Lore"
+      },
+      "turnN": "Giliran {{n}}",
+      "firedEmpty": "Kirim pesan untuk melihat perilaku mana yang terpicu",
+      "firedNoChange": "Tidak mengubah nilai",
+      "noVars": "Belum ada nilai. Tambahkan di kanvas",
+      "rulesOpen": "Perilaku: {{fired}} dari {{n}} terpicu ›",
+      "lore": {
+        "sent": "Terkirim · {{n}}",
+        "unsent": "Tidak terkirim · {{n}}",
+        "empty": "Kirim pesan untuk melihat lore mana yang sampai ke AI",
+        "none": "Belum ada lore. Tambahkan di kanvas",
+        "open": "Lore: {{sent}} terkirim, {{unsent}} tidak ›",
+        "tag": {
+          "always": "Tiap giliran",
+          "switchedOn": "Dinyalakan",
+          "slot": "Antarmuka",
+          "keyword": "Kata kunci",
+          "condition": "Kondisi",
+          "link": "Tautan",
+          "matched": "Cocok",
+          "off": "Mati",
+          "playerOnly": "Hanya pemain",
+          "situation": "Situasi",
+          "standby": "Siaga",
+          "budget": "Lewat anggaran"
+        },
+        "said": "“{{k}}” disebut",
+        "via": "“{{k}}” ada di “{{via}}”",
+        "with": "Dikirim bersama “{{name}}”",
+        "closed": "“{{name}}” tidak terbuka",
+        "own": "Disimpan untuk AI “{{name}}” sendiri",
+        "standby": "Menunggu perilaku menyalakannya",
+        "waits": "Menunggu “{{name}}” dikirim dulu",
+        "nobody": "Tidak ada yang menyebut: {{k}}",
+        "second": "“{{k}}” disebut, tapi kata kunci kedua tidak cocok",
+        "budget": "Cocok, tapi anggaran lore habis",
+        "slotOn": "Sakelar antarmukanya menyala",
+        "slotOff": "Sakelar antarmukanya mati",
+        "before": "Ditaruh sebelum “{{name}}”"
+      },
+      "condNow": "{{c}} (sekarang {{now}})",
+      "firedSession": "Terpicu di uji ini · {{n}}",
+      "firedNone": "Belum ada perilaku. Tambahkan di kanvas",
+      "logEmpty": "Kirim pesan; perubahan tiap giliran dicatat di sini",
+      "values": {
+        "set": "Ubah",
+        "still": "Belum berubah di uji ini",
+        "locate": "Cari di kanvas"
       }
     },
     "blanks": {
       "left": "{{count}} lagi yang perlu diisi",
       "title": "Masih perlu diisi: {{items}}"
+    },
+    "listDock": {
+      "title": "Daftar",
+      "pin": "Sematkan"
+    },
+    "dock": {
+      "maximize": "Perbesar",
+      "restore": "Pulihkan"
+    },
+    "glance": {
+      "title": "Pratinjau"
     }
   },
   "quickCreate": {
@@ -3930,7 +4097,8 @@
       "defaultBadge": "Default",
       "multiHint": "Pemain akan masuk ke pesan pembuka 1 dan bisa menggeser untuk melihat yang lain — setiap pesan pembuka adalah jalur ceritanya sendiri.",
       "placeholderChat": "Contoh:\n\nKabut pagi belum juga sirna, dan {{user}} tersesat di tepi hutan para elf.\nSebuah denting harpa terdengar dari kejauhan, seolah datang dari abad lain.\n\nSosok berambut perak melangkah keluar dari kabut, jubah hijaunya menyapu lumut yang basah.\nDia berhenti tiga langkah darimu dan berkata:\n\n\"Manusia... ini bukan tempat yang seharusnya kamu datangi.\"",
-      "placeholderWorld": "Contoh:\n\nAlarm sudah meraung selama tiga jam.\n\nLampu ruang kendali pusat berkedip-kedip.\n{{user}} menggenggam linggis, napasnya mengepul jadi uap putih tipis.\nTiga suara terdengar dari saluran komunikasi —\nsuara bariton mekanis, seorang insinyur yang terbatuk-batuk,\ndan sesuatu yang lain, membisikkan satu kata berulang-ulang.\n\n\"...quarantine. quarantine. quarantine.\""
+      "placeholderWorld": "Contoh:\n\nAlarm sudah meraung selama tiga jam.\n\nLampu ruang kendali pusat berkedip-kedip.\n{{user}} menggenggam linggis, napasnya mengepul jadi uap putih tipis.\nTiga suara terdengar dari saluran komunikasi —\nsuara bariton mekanis, seorang insinyur yang terbatuk-batuk,\ndan sesuatu yang lain, membisikkan satu kata berulang-ulang.\n\n\"...quarantine. quarantine. quarantine.\"",
+      "advancedHint": "Mau beda skenario atau variabel awal untuk tiap pesan pembuka? Atur di pesan pembuka pada Kanvas."
     },
     "description": {
       "title": "Tentang",
@@ -4020,6 +4188,7 @@
     "coverRefreshFailed": "Sampul sudah diunggah, tapi editor gagal dimuat ulang. Buka ulang dunia sebelum menyesuaikan potongan gambar.",
     "agentMergedConflictsNotice": "Digabungkan — versimu tetap dipakai",
     "mergedSavedToast": "Perubahan dari tempat lain digabungkan dan disimpan",
+    "inlineAssetsSaved": "{{count}} gambar tersemat disimpan ke aset",
     "saveNow": "Simpan sekarang"
   },
   "review": {
@@ -4061,7 +4230,8 @@
       "reasonIllustration": "Gaya ilustrasi",
       "reasonSeparator": ", ",
       "autoPublishBody": "Perubahanmu sudah disimpan tapi belum tayang. Publikasikan pembaruan ini agar bisa dimainkan pemain tanpa menunggu admin.",
-      "publishBtn": "Publikasikan pembaruan"
+      "publishBtn": "Publikasikan pembaruan",
+      "lockedHint": "Menarik bersifat opsional — ini hanya mengeluarkan pembaruan dari antrean peninjauan."
     },
     "stateControl": {
       "chipInReview": "Sedang ditinjau",
@@ -4074,7 +4244,8 @@
       "publishBtn": "Publikasikan"
     },
     "updateReviewFailed": "Gagal memperbarui peninjauan",
-    "heldToast": "Disimpan sebagai perubahan yang belum dipublikasikan. Buka menu publikasi saat kamu siap mengirimnya."
+    "heldToast": "Disimpan sebagai perubahan yang belum dipublikasikan. Buka menu publikasi saat kamu siap mengirimnya.",
+    "editableHint": "Kamu tetap bisa mengedit dan menyimpan selama proses peninjauan. Pakai \"Perbarui peninjauan\" setelah menyimpan agar peninjau melihat versi terbarumu, atau tarik kembali untuk mengeluarkannya dari antrean."
   },
   "bundleCreator": {
     "entries": "Entri",
@@ -4188,7 +4359,8 @@
       "imageFailed": "Gambar tidak bisa dimuat. Coba buka ulang editor potongan.",
       "placementDesktop": "Slot unggulan · desktop",
       "placementPhone": "Slot unggulan · ponsel",
-      "placementHint": "Pratinjau slot menampilkan pembingkaian umum di desktop dan ponsel; kartu menyesuaikan lebar layar."
+      "placementHint": "Pratinjau slot menampilkan pembingkaian umum di desktop dan ponsel; kartu menyesuaikan lebar layar.",
+      "framingHint": "Sampul akan memenuhi bingkainya. Geser potongan agar objek utama tetap terlihat. Jika komposisinya tidak pas, upload gambar lain untuk format ini."
     }
   },
   "chooseVersion": "Pilih Versi",
@@ -4492,7 +4664,9 @@
     "autoReenable": "Aktifkan lagi",
     "autoBadgeTitle": "Dikirim otomatis saat kondisinya terpenuhi",
     "modeJudgeShort": "Setelah tiap balasan",
-    "modeNarratorShort": "AI cerita menyisipkan"
+    "modeNarratorShort": "AI cerita menyisipkan",
+    "description": "Gambar yang dikirim ke dalam cerita. Tulis satu kalimat kapan gambar itu dikirim, dan AI akan mengikutinya: setiap balasan yang memenuhi kondisi akan menyertakan gambarnya.",
+    "noImagesDesc": "Upload gambar, jelaskan momen yang cocok untuknya, dan AI akan menampilkannya saat cerita sampai di sana."
   },
   "voiceField": {
     "characterLabel": "Suara",
@@ -4537,8 +4711,11 @@
       "saveFailed": "Gagal menyimpan. Coba lagi.",
       "expired": "Suara ini sudah kedaluwarsa. Buat ulang.",
       "unavailable": "Perancang suara AI sedang tidak tersedia",
-      "busy": "Terlalu banyak permintaan. Coba lagi sebentar lagi."
-    }
+      "busy": "Terlalu banyak permintaan. Coba lagi sebentar lagi.",
+      "describing": "Menulis deskripsi…"
+    },
+    "clone": "Klon suara",
+    "cardDesc": "Pembacaan suara dan input suara di kartu ini"
   },
   "bundleCounts": {
     "entries_one": "{{count}} entri",
@@ -4593,7 +4770,16 @@
     "notes": {
       "fold": "Lipat",
       "unstick": "Lepas",
-      "stuckTo": "Menempel di {{count}}"
+      "stuckTo": "Menempel di {{count}}",
+      "asPortrait": "Jadikan potret",
+      "asPortraitOf": "Jadikan potret {{name}}",
+      "asScene": "Tambahkan ke gambar adegan",
+      "asCover": "Jadikan sampul",
+      "drawMore": "Lagi yang seperti ini",
+      "drawMoreAsk": "Gambar beberapa lagi yang mirip dengan ini, ",
+      "takeOff": "Lepas",
+      "prompt": "Prompt",
+      "picture": "Gambar"
     },
     "replyRules": {
       "hide": "Sembunyikan",
@@ -5142,6 +5328,7 @@
       "historyLimitCard": "Sama seperti kartu",
       "triggerQuiet": "Setelah beberapa saat hening",
       "afterWho": "Setelah “{{name}}” membalas",
+      "afterCard": "Setelah AI kartu ini membalas",
       "afterPick": "Pilih AI yang membalas pemain",
       "triggerAfter": "Tepat setelah AI lain membalas",
       "quietSeconds": "Tidak ada yang bicara selama",
@@ -5280,14 +5467,16 @@
       "varInternalHint": "Disembunyikan dari AI dan dari pemilih perilaku. Untuk nilai yang disimpan kartu untuk dirinya sendiri.",
       "liveCanon": "Lore Shift",
       "allowLiveCanon": "Izinkan pengeditan sesi",
-      "allowLiveCanonHint": "Jika aktif, pemain dengan Lore Shift bisa mengubah entri dan variabel yang kamu izinkan, hanya di permainan mereka sendiri. Kartumu tidak berubah.",
+      "allowLiveCanonHint": "Jika aktif, pemain bisa mengubah entri dan variabel yang kamu izinkan lewat Lore Shift di menu +, hanya di permainan mereka sendiri. Kartumu tidak berubah.",
       "allowLiveCanonAdditions": "Izinkan lore baru di sesi",
       "allowLiveCanonAdditionsHint": "Jika aktif, pemain tersebut juga bisa menambah entri di permainan mereka sendiri, misalnya karakter baru. Entrimu punya prioritas lebih tinggi daripada milik mereka.",
+      "allowLiveCanonAllState": "Izinkan edit semua variabel",
+      "allowLiveCanonAllStateHint": "Kecuali yang ditandai Khusus mesin. Hanya di permainan pemain sendiri.",
       "liveCanonSaveFailed": "Gagal menyimpan pengaturan Lore Shift. Coba lagi.",
       "liveCanonEntryEditable": "Pemain boleh mengedit lore ini di sesi",
-      "liveCanonEntryEditableHint": "Memungkinkan pemain dengan Lore Shift menulis ulang teks entri ini di permainan mereka sendiri. Pengaturan pengiriman dan kartumu tidak berubah.",
-      "liveCanonVariableEditable": "Pemain boleh mengedit nilai ini di sesi",
-      "liveCanonVariableEditableHint": "Memungkinkan pemain dengan Lore Shift mengubah nilai ini di permainan mereka sendiri, misalnya mengatur emas jadi 999. Berlaku di giliran berikutnya.",
+      "liveCanonEntryEditableHint": "Pemain bisa menulis ulang isi entri ini lewat Lore Shift di permainan mereka sendiri. Cara pengirimannya dan kartumu tidak berubah.",
+      "liveCanonVariableEditable": "Pemain boleh mengedit variabel ini",
+      "liveCanonVariableEditableHint": "Pemain bisa mengubahnya lewat Lore Shift di permainan mereka sendiri, misalnya emas jadi 999. Berlaku giliran berikutnya.",
       "noVariables": "Kartu ini belum punya variabel untuk dijadikan titik berhenti.",
       "reachesPrompt": "Kapan AI membacanya",
       "belonging": "Milik siapa",
@@ -5386,7 +5575,9 @@
       "previewCode": "Ditambah {{count}} panggilan kode antarmuka yang menyusun konteksnya sendiri",
       "summaryCostShort": "Biasanya kurang dari 1 mushie per pembaruan",
       "conditionsWiredHint": "Hubungkan variabel ke entri ini untuk menambahkan satu, atau klik kabel untuk mengeditnya.",
-      "noSeeded": "Bawaan"
+      "noSeeded": "Bawaan",
+      "keywordAdd": "Ketik kata, lalu Enter",
+      "keywordRemove": "Hapus “{{word}}”"
     },
     "addModule": "Skenario",
     "addVariable": "Variabel",
@@ -5468,7 +5659,14 @@
       "inspectWire": "Periksa kabel",
       "shareAll": "Bagikan ke semua skenario",
       "onlyIn": "Hanya di “{{name}}”",
-      "add": "Tambah"
+      "add": "Tambah",
+      "alwaysSend": "Selalu kirim ke AI",
+      "on": "Aktif",
+      "off": "Mati",
+      "alwaysSendGated": "Kapan dikirim ditentukan oleh kondisinya",
+      "addPicture": "Tambah gambar",
+      "makeHere": "Buat gambar di sini",
+      "addArea": "Area baru"
     },
     "live": {
       "badge": "Langsung",
@@ -5504,8 +5702,8 @@
     "wires": {
       "lit": "Kabel",
       "all": "Tampilkan semua garis",
-      "litHint": "Kabel muncul saat kamu mengarahkan kursor ke satu baris. Klik untuk menampilkan semuanya terus.",
-      "allHint": "Semua kabel ditampilkan. Klik untuk kembali menampilkan saat kursor diarahkan."
+      "litHint": "Hanya menampilkan tautan yang kamu buat. Klik untuk menampilkan semua kabel.",
+      "allHint": "Semua kabel ditampilkan. Klik untuk kembali ke tautan buatanmu saja."
     },
     "block": {
       "collapse": "Ciutkan",
@@ -5925,7 +6123,8 @@
       "deliveryFrontend": "Dikendalikan oleh antarmuka",
       "deliveryAlways": "Dikirim setiap giliran",
       "deliveryUnset": "Aktivasi belum diatur",
-      "deliveryUnplaced": "Tidak dipakai · seret ke dalam untuk menggunakannya"
+      "deliveryUnplaced": "Tidak dipakai · seret ke dalam untuk menggunakannya",
+      "screenDocked": "Berjalan di Pratinjau"
     },
     "editing": {
       "noExtraConditions": "Tanpa kondisi tambahan"
@@ -6181,7 +6380,8 @@
         "bgm": "Musik",
         "ambient": "Suasana",
         "sfx": "Efek suara"
-      }
+      },
+      "concept": "Ide"
     },
     "numberAdd": {
       "affection": "Kasih sayang",
@@ -6255,6 +6455,7 @@
       "workerWritesForNobody": "Belum ada yang membaca tulisannya",
       "wakeQuiet": "Setelah {{n}} dtk hening · memutuskan sendiri mau bicara atau tidak",
       "wakeAfter": "Jalan tepat setelah “{{name}}” membalas",
+      "wakeAfterCard": "Berjalan tepat setelah AI kartu ini membalas",
       "doesInterject": "Menyela dengan satu kalimat · mengubah nilai",
       "seesScene": "Adegan langsung · disampaikan oleh antarmuka pemain",
       "seesSceneHint": "Antarmuka kartu memakai setScene untuk memberi tahu AI apa yang ada di layar. Dikirim di setiap panggilan.",
@@ -6696,7 +6897,238 @@
       "markRules": "Multiplayer · aturan {{seats}}",
       "rulesTag": "aturan multiplayer",
       "seatAi": "AI kursi"
-    }
+    },
+    "rowMenu": {
+      "revert": "Batalkan perubahan",
+      "revertNone": "Belum diubah sejak kartu dibuka"
+    },
+    "link": {
+      "depends": "Bergantung pada",
+      "loads-with": "Dimuat bersama",
+      "before": "Didahulukan",
+      "reverse": "Balik arah",
+      "remove": "Hapus tautan",
+      "section": "Entri tertaut",
+      "hint": {
+        "depends": "Dikirim hanya saat entri lain dikirim",
+        "loads-with": "Ikut dikirim setiap entri lain dikirim",
+        "before": "Jika keduanya dikirim, entri ini lebih dulu"
+      },
+      "says": {
+        "depends": "{{from}} dikirim hanya saat {{to}} dikirim",
+        "loads-with": "Saat {{to}} dikirim, {{from}} ikut dikirim",
+        "before": "Jika keduanya dikirim, {{from}} sebelum {{to}}"
+      },
+      "pick": "Cari entri…",
+      "linkTo": "Tautkan ke…",
+      "add": "Tautan",
+      "count": "Tautan: {{count}}"
+    },
+    "loreSections": {
+      "addAs": "Pilih bagian",
+      "refuse": {
+        "fixed": "Yang ini tidak bisa pindah ke bagian lain.",
+        "examples": "Contoh dialog dan entri lain tidak bisa bertukar bagian.",
+        "gated": "Variabel yang menentukan kapan ini dikirim, jadi tidak bisa masuk ke “{{section}}”."
+      }
+    },
+    "comments": {
+      "add": "Komentar",
+      "placeholder": "Tambahkan komentar",
+      "reply": "Balas",
+      "send": "Kirim",
+      "resolve": "Selesaikan",
+      "close": "Tutup"
+    },
+    "viz": {
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} item",
+      "raw": "Data mentah",
+      "remove": "Hapus",
+      "add": "Tambah",
+      "startsAt": "Mulai dari {{value}}",
+      "aiMost": "AI, maksimal per giliran",
+      "aiByRule": "AI, sesuai aturannya",
+      "dragHint": "Seret ke samping untuk mengubah, klik untuk mengetik",
+      "timesTo_one": "{{count}} kali ke {{value}}",
+      "timesTo_other": "{{count}} kali ke {{value}}",
+      "firings_one": "setelah {{count}} kali",
+      "firings_other": "setelah {{count}} kali",
+      "fix": "Perbaiki",
+      "letAiWriteHint": "Izinkan AI mengubah nilai ini (sekarang hanya-baca)"
+    },
+    "life": {
+      "title": "Kehidupan karakter",
+      "hint": "Karakter tetap hidup di antara obrolan: ingat apa yang dikatakan pemain, punya hari-harinya sendiri, dan menghubungi pemain karena alasan yang nyata.",
+      "on": "Hidupkan karakter",
+      "character": "Siapa",
+      "characterHint": "Namanya seperti yang dipakai dalam cerita.",
+      "about": "Siapa dia",
+      "aboutHint": "Beberapa baris saja. Kalau kosong, deskripsi kartu yang dipakai.",
+      "aboutPlaceholder": "mis. Ilmuwan saraf 18 tahun, bermulut tajam, tapi lembut di dalam.",
+      "routine": "Hari-harinya",
+      "routineHint": "Di mana dia pada jam berapa dan apa yang sedang dikerjakannya. Buku hariannya mengikuti ini.",
+      "routinePlaceholder": "mis. Hari kerja 10.00–19.00 di lab; malam baca makalah; tidur sebelum jam 1.",
+      "circle": "Orang-orang di sekitarnya",
+      "circleHint": "Sebagian harinya berupa obrolan grup dengan orang-orang ini, dan pemain bisa ikut dibicarakan.",
+      "circleName": "Nama",
+      "circleAbout": "Orangnya seperti apa",
+      "circleAdd": "Tambah orang",
+      "circleRemove": "Hapus",
+      "circleNew": "Karakter baru {{n}}",
+      "can": "Apa yang bisa dia lakukan",
+      "canHint": "Pemain tetap harus menyalakannya sendiri. Kalau telepon dimatikan, telepon yang diminta pemain datang sebagai pesan.",
+      "canMessage": "Mengirim pesan duluan",
+      "canCall": "Menelepon (sesuai permintaan pemain, membangunkan)",
+      "canDiary": "Menulis buku harian saat pemain tidak ada",
+      "voice": "Suara saat menelepon",
+      "voiceHint": "Kosong: pakai suara entri karakternya, lalu suara narator.",
+      "voiceTitle": "Suara {{name}} saat menelepon",
+      "callScreen": "Saat dia menelepon",
+      "callScreenHint": "Dengan antarmuka kartu sendiri, kartu menerima event life:call dan menjawabnya sendiri.",
+      "callScreenPlatform": "Layar panggilan platform",
+      "callScreenCard": "Antarmuka kartu sendiri",
+      "does1": "Sepuluh menit setelah tiap obrolan, {{name}} mencatat apa yang dikatakan pemain (dengan kata-kata pemain sendiri) dan apa yang perlu ditindaklanjuti.",
+      "does2": "Kalau pemain menyalakannya, {{name}} menulis hingga 3 halaman buku harian sehari saat pemain tidak ada, dan menghubungi pemain karena alasan nyata: pengingat, menanyakan hasilnya, telepon yang diminta.",
+      "does3": "Semua memakai model latar belakang pemain, dibayar oleh pemain. Buku harian dan menghubungi pemain mati sampai pemain menyalakannya.",
+      "mark": "{{name}} hidup",
+      "markHint": "{{name}} tetap hidup di antara obrolan. Klik bingkai kartu untuk pengaturan."
+    },
+    "webGame": {
+      "title": "Game web",
+      "hint": "Unggah game HTML5 sebagai ZIP (berisi index.html). Pemain mendapat game ini dalam layar penuh, bukan chat. Game berjalan terisolasi: tidak bisa memuat apa pun dari internet atau mengakses akun pemain; simpanan tetap di perangkat pemain.",
+      "add": "Unggah ZIP game",
+      "replace": "Ganti ZIP",
+      "remove": "Hapus",
+      "uploaded": "ZIP game",
+      "entry": "Halaman awal",
+      "entryHint": "Hanya perlu kalau ZIP tidak punya index.html.",
+      "tag": "Game web",
+      "lead": "Pemain mendapat game ini dalam layar penuh. Uji di sini; saat uji coba, AI dan variabel kartu tidak aktif.",
+      "resetSave": "Reset simpanan",
+      "logs": "Error dari game"
+    },
+    "concepts": {
+      "zone": "Ide",
+      "more": "Lainnya",
+      "edit": "Ubah ini",
+      "remove": "Hapus",
+      "pick": "Yang ini",
+      "picked": "Dipilih",
+      "pickAsk": "Kita pakai \"{{name}}\". ",
+      "editAsk": "Ubah \"{{title}}\": ",
+      "kind": {
+        "directions": "Arah",
+        "loop": "Satu giliran",
+        "cast": "Siapa saja",
+        "screen": "Layar pemain",
+        "mood": "Suasana",
+        "pictures": "Gambar",
+        "sparks": "Pikiran"
+      },
+      "picture": "Tambah gambar",
+      "removeItem": "Hapus",
+      "ph": {
+        "name": "Nama",
+        "line": "Satu kalimat: siapa pemainnya, apa yang dia lakukan",
+        "factKey": "Label",
+        "factValue": "Isi",
+        "step": "Satu langkah",
+        "note": "Catatan",
+        "value": "Nilai",
+        "link": "Hubungan",
+        "person": "Nama",
+        "personLine": "Siapa dia",
+        "region": "Apa yang ada di sini",
+        "items": "Isinya, pisahkan dengan koma",
+        "colorName": "Nama",
+        "typeSample": "Satu kalimat dengan gaya kartu ini",
+        "word": "Kata",
+        "caption": "Keterangan",
+        "seed": "Idemu",
+        "spark": "Tulis apa yang terlintas",
+        "tag": "Sudut pandang"
+      },
+      "add": {
+        "fact": "Detail",
+        "direction": "Arah",
+        "step": "Langkah",
+        "value": "Nilai",
+        "person": "Orang",
+        "region": "Area",
+        "note": "Catatan",
+        "color": "Warna",
+        "word": "Kata",
+        "spark": "Tambah punyaku"
+      },
+      "linkTo": "Ketuk seseorang untuk dihubungkan dengan \"{{name}}\"",
+      "phone": "Ponsel",
+      "desktop": "Desktop",
+      "region": {
+        "bar": "Bilah atas",
+        "chat": "Chat",
+        "panel": "Panel",
+        "buttons": "Tombol",
+        "image": "Gambar",
+        "list": "Daftar",
+        "map": "Peta",
+        "input": "Kolom input"
+      },
+      "area": {
+        "top": "Atas",
+        "main": "Tengah",
+        "side": "Samping",
+        "bottom": "Bawah"
+      },
+      "feel": {
+        "serif": "Serif",
+        "sans": "Sans",
+        "display": "Display",
+        "hand": "Tulisan tangan"
+      },
+      "feelSample": "Aa",
+      "count": "{{count}}",
+      "newBoard": "Papan baru",
+      "undoRemove": "Urungkan hapus",
+      "build": "Bangun dari ini",
+      "buildAsk": "Bangun versi pertama kartu ini dari papan-papan di Ide. Papan dan gambarnya sudah jadi; bangun kartunya sendiri.",
+      "putAway": "Simpan Ide",
+      "mine": "Punyamu",
+      "light": "Yang ini menarik",
+      "follow": "Lanjutkan dari ini",
+      "followAsk": "Lanjutkan dari {{list}}. ",
+      "quote": "\"{{text}}\"",
+      "listSep": ", "
+    },
+    "ideaNote": {
+      "line1": "Gamenya:",
+      "line2": "Tiap giliran pemain:",
+      "line3": "Yang bikin balik lagi:",
+      "tab": "Idemu"
+    },
+    "dock": {
+      "note": "Catatan",
+      "picture": "Tambah gambar",
+      "make": "Buat",
+      "area": "Area",
+      "hand": "Geser papan",
+      "select": "Pilih",
+      "makePicture": "Gambar",
+      "makeMusic": "Musik",
+      "makeSound": "Suara",
+      "makeMore": "Klip, suara, 3D"
+    },
+    "areaPlaceholder": "Beri nama area ini",
+    "areaAsk": "Bangun isi “{{name}}”",
+    "dropPlace": {
+      "title": "{{place}}?",
+      "body": "Gambar ini masuk ke kartu di situ. Batalkan untuk hanya menempelkan catatan di situ agar dibaca AI.",
+      "replaceBody": "Ini mengganti yang ada sekarang. Batalkan untuk hanya menempelkan catatan di situ agar dibaca AI."
+    },
+    "areaDeleteTitle": "Hapus area \"{{name}}\"?",
+    "areaDeleteBody": "Hanya garis bingkainya yang hilang. Catatan dan gambar di dalamnya tetap di papan.",
+    "noteDeleteTitle": "Hapus catatan ini?",
+    "noteDeleteBody": "Tulisan dan gambar yang ditempel ikut hilang, dan Ctrl+Z tidak bisa mengembalikannya. Gambarnya tetap ada di pustaka kartu."
   },
   "modules": {
     "title": "Skenario",
@@ -6797,7 +7229,8 @@
     "noPicture": "Belum ada gambar",
     "before": "Asli",
     "after": "Hasil proses",
-    "previewSentence": "Hujan menekan seluruh kota hingga terasa rendah. Ia tidak menoleh ke belakang — hanya memiringkan payung ke arahmu."
+    "previewSentence": "Hujan menekan seluruh kota hingga terasa rendah. Ia tidak menoleh ke belakang — hanya memiringkan payung ke arahmu.",
+    "emptyHint": "Mulai dengan sampul yang sudah ada — tanpa upload, tanpa generate."
   },
   "tavernImport": {
     "personality": "Kepribadian",
@@ -6866,7 +7299,8 @@
       "onCard": "Di kartu ini",
       "rowHint": "Klik untuk melihat isinya, seret ke kanvas untuk memasang",
       "usedIn_one": "di {{count}} kartu",
-      "usedIn_other": "di {{count}} kartu"
+      "usedIn_other": "di {{count}} kartu",
+      "dragHint": "Seret paket sumber daya ke kanvas, atau tekan Pasang"
     },
     "frame": {
       "kind": "Paket sumber daya",
@@ -6897,7 +7331,10 @@
       "otherCharacter": "Karakter live lain",
       "upload": "Upload",
       "replaceFile": "Ganti",
-      "noFile": "Belum ada file"
+      "noFile": "Belum ada file",
+      "required": "Wajib",
+      "tooLong": "Antarmuka muat {{max}} karakter; lebihnya akan meluber",
+      "stepHint": "\"{{name}}\" punya beberapa pengaturan. Kamu bisa mengubahnya nanti dari bingkainya di kanvas."
     },
     "importer": {
       "parts": "Yang masuk",
@@ -6920,7 +7357,8 @@
       "keepBoth": "Pertahankan keduanya",
       "typeDiffers": "Punyamu {{mine}}, punya paket {{theirs}}.",
       "newName": "Nama untuk salinan paket",
-      "sameId": "Sudah ada di kartumu dan dipakai bersama: {{names}}"
+      "sameId": "Sudah ada di kartumu dan dipakai bersama: {{names}}",
+      "mergeHint": "Paket ini memakai \"{{name}}\" milikmu."
     },
     "export": {
       "otherPacksLeftOut_one": "Hanya antarmuka buatanmu sendiri yang disertakan. {{count}} paket sumber daya lain yang terpasang di kartu ini tidak ikut.",
@@ -6969,7 +7407,8 @@
     "adapt": {
       "label": "Minta asisten menyesuaikannya dengan kartu ini",
       "hint": "Tata letak sama, isi milikmu · memakai kredit asistenmu",
-      "prompt": "Aku baru saja memasang antarmuka dari paket \"{{name}}\" ke kartu ini. File-nya ada di {{folder}}. Tolong sesuaikan antarmuka ini dengan kartu ini: pertahankan tata letak, panel, dan fiturnya apa adanya, lalu ganti angka, karakter, tempat, dan teks yang tertulis langsung (hard-coded) dengan variabel dan lore milik kartu ini (baca dulu variabel dan entri yang sudah ada di kartu). Kalau antarmuka butuh sesuatu yang tidak ada di kartu, tanya aku dulu apakah mau menambah variabel atau menghapus panel itu, jangan menebak. Edit hanya file di {{folder}}; jangan sentuh file antarmuka lainnya."
+      "prompt": "Aku baru saja memasang antarmuka dari paket \"{{name}}\" ke kartu ini. File-nya ada di {{folder}}. Tolong sesuaikan antarmuka ini dengan kartu ini: pertahankan tata letak, panel, dan fiturnya apa adanya, lalu ganti angka, karakter, tempat, dan teks yang tertulis langsung (hard-coded) dengan variabel dan lore milik kartu ini (baca dulu variabel dan entri yang sudah ada di kartu). Kalau antarmuka butuh sesuatu yang tidak ada di kartu, tanya aku dulu apakah mau menambah variabel atau menghapus panel itu, jangan menebak. Edit hanya file di {{folder}}; jangan sentuh file antarmuka lainnya.",
+      "hintAfterFit": "Teks yang tertulis di dalam kode juga diganti · memakai kredit asistenmu"
     },
     "fit": {
       "title": "Sesuaikan dengan kartu ini",
@@ -7029,6 +7468,18 @@
         "first": "Jadi layar pertama kartu ini",
         "clean": "Tidak ada yang bentrok dengan kartu ini"
       }
+    },
+    "samples": {
+      "button_one": "{{count}} contoh",
+      "button_other": "{{count}} contoh",
+      "title": "“{{name}}” masih menampilkan contohnya",
+      "lead": "Ini bawaan paket sebagai contoh dan belum diubah sejak dipasang. Pemain akan melihatnya apa adanya.",
+      "variable": "Variabel",
+      "entry": "Entri",
+      "keep": "Biarkan apa adanya",
+      "clear": "Hapus contoh",
+      "ask": "Minta asisten",
+      "cleared": "Contoh dari “{{name}}” sudah dihapus"
     }
   },
   "packUpdate": {
@@ -7097,7 +7548,7 @@
     "title": "LoRA ilustrasi untuk {{name}}",
     "mine": "LoRA Anima-ku",
     "empty": "Belum ada",
-    "linkPlaceholder": "Tautan Civitai",
+    "linkPlaceholder": "Tautan LoRA",
     "import": "Impor",
     "upload": "Upload .safetensors",
     "weight": "Kekuatan",
@@ -7110,9 +7561,9 @@
     "errors": {
       "notAnima": "Hanya LoRA Anima yang didukung",
       "license": "Pembuatnya tidak mengizinkan pemakaiannya di layanan pembuatan gambar",
-      "signIn": "Civitai mewajibkan login untuk mengunduh file ini. Unduh lalu upload di sini",
+      "signIn": "File ini perlu masuk akun untuk diunduh. Unduh lalu unggah di sini",
       "url": "Tautan tidak valid",
-      "fetch": "Gagal membaca Civitai",
+      "fetch": "Tautan itu tidak bisa dibaca",
       "notSafetensors": "Hanya file .safetensors yang bisa diimpor",
       "tooLarge": "File terlalu besar",
       "tooMany": "Batas LoRA tercapai",
@@ -7311,7 +7762,9 @@
       "reset": "Setel ulang tautan",
       "resetDone": "Tautan baru dibuat — yang lama tidak berlaku lagi",
       "failed": "Gagal — coba lagi",
-      "stillOn": "Tautan undangan masih aktif. Kamu bisa menyetel ulang atau mematikannya di bawah."
+      "stillOn": "Tautan undangan masih aktif. Kamu bisa menyetel ulang atau mematikannya di bawah.",
+      "hintEditor": "Siapa pun yang sudah masuk dan membukanya bisa mengedit kartu ini.",
+      "hintViewer": "Siapa pun yang sudah masuk dan membukanya bisa melihat kartu ini."
     },
     "join": {
       "line": "{{name}} mengajakmu mengerjakan “{{world}}” bersama",
@@ -7349,6 +7802,46 @@
     "notYourSnapshot": "Kamu hanya bisa menghapus titik pemulihanmu sendiri",
     "othersAssistantBusy": "Asisten {{name}} masih mengerjakan kartu ini",
     "notYourFolder": "Hanya penulis kartu atau pemilik folder yang bisa melepas tautannya",
-    "heldForReview": "Perubahan ini akan berlaku bersama pengajuan peninjauan berikutnya"
+    "heldForReview": "Perubahan ini akan berlaku bersama pengajuan peninjauan berikutnya",
+    "empty": "Belum ada orang lain. Undang teman, cari seseorang berdasarkan nama, atau nyalakan tautan undangan di bawah.",
+    "noFriends": "Cari seseorang berdasarkan nama atau @username."
+  },
+  "bundleSync": {
+    "save": "Simpan sebagai versi paket baru",
+    "saveHint": "Hanya isi paket ini yang disimpan. Kartu lain memilih sendiri kapan memperbarui.",
+    "diff": "Lihat perbedaan",
+    "noChanges": "Tidak ada perubahan",
+    "unchanged": "{{count}} baris tidak berubah",
+    "refresh": "Cek pembaruan",
+    "note": "Catatan rilis (opsional)",
+    "addContent": "Tambahkan isi dari kartu ini",
+    "link": "Hubungkan pemasangan ini ke sumbernya",
+    "choose": "Pilih item sumber",
+    "confirmLink": "Aku sudah memeriksa tautan ini",
+    "loading": "Memuat paket…",
+    "saving": "Menyimpan…",
+    "saved": "Versi paket disimpan",
+    "failed": "Tidak bisa menyimpan paket. Coba lagi.",
+    "stale": "Ada editan paket yang lebih baru. Muat ulang dan periksa sebelum menyimpan.",
+    "cardChanged": "Kartu ini berubah saat dimuat. Periksa pembaruannya lagi.",
+    "noBaseline": "Pemasangan ini tidak punya acuan lokal. Aku setuju isinya diganti; editan lokal bisa hilang.",
+    "addFiles": "Tambahkan file antarmuka",
+    "identityMissing": "Hubungkan setiap item ke sumbernya sebelum menyimpan.",
+    "types": {
+      "entries": "Entri",
+      "variables": "Variabel",
+      "rules": "Aturan",
+      "reactions": "Perilaku",
+      "audioTracks": "Audio",
+      "entryFolders": "Folder",
+      "worldbooks": "Skenario"
+    }
+  },
+  "phone": {
+    "more": "Pengaturan lainnya",
+    "startsAt": "mulai dari {{value}}",
+    "always": "Selalu",
+    "never": "Tidak pernah",
+    "advanced": "Lanjutan"
   }
 }

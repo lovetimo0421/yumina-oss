@@ -43,8 +43,8 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
   return (
     <div
       className={cn(
-        "mt-2 text-xs",
-        pending && "rounded-xl border border-white/[0.08] bg-white/[0.035] p-2.5",
+        "text-[13px] [&:not(:first-child)]:mt-2.5",
+        pending && "sa-card",
       )}
     >
       {/* Header */}
@@ -52,30 +52,30 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
         className={cn(
-          "group flex w-full min-w-0 items-center gap-1.5 text-left",
-          !pending && "-mx-1.5 rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground",
+          "group flex min-w-0 items-center gap-2 text-left",
+          pending ? "w-full" : "-mx-2 min-h-8 w-[calc(100%+16px)] rounded-full px-2 text-[var(--studio-ink-3)] transition-colors hover:bg-white/[0.05] hover:text-[var(--studio-ink)]",
         )}
       >
         {status === "approved" && (errorCount > 0
-          ? <XCircle className="h-3.5 w-3.5 shrink-0 text-red-400/80" />
-          : <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400/70" />)}
-        {status === "rejected" && <XCircle className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
-        {pending && <Wand2 className="h-3.5 w-3.5 shrink-0 text-primary" />}
-        <span className={cn("shrink-0", pending ? "font-medium text-foreground" : "text-muted-foreground group-hover:text-foreground")}>
+          ? <XCircle className="h-4 w-4 shrink-0 text-[#e58a84]" />
+          : <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--studio-ink-3)]" />)}
+        {status === "rejected" && <XCircle className="h-4 w-4 shrink-0 text-[var(--studio-ink-4)]" />}
+        {pending && <Wand2 className="h-4 w-4 shrink-0 text-[var(--studio-ink-3)]" />}
+        <span className={cn("shrink-0", pending ? "text-[14px] font-semibold text-[var(--studio-ink)]" : "text-[var(--studio-ink-3)] group-hover:text-[var(--studio-ink)]")}>
           {pending
             ? (writeToolCalls.length === 1 ? t("studio.proposal.proposedChange", { count: 1 }) : t("studio.proposal.proposedChanges", { count: writeToolCalls.length }))
             : status === "approved" ? t("studio.proposal.applied") : t("studio.proposal.rejected")}
         </span>
         {/* What it touched, by the names the board uses. */}
-        <span className={cn("min-w-0 truncate", pending ? "text-muted-foreground" : "text-foreground/75 group-hover:text-foreground")}>
+        <span className={cn("min-w-0 truncate", pending ? "text-[var(--studio-ink-2)]" : "text-[var(--studio-ink-2)] group-hover:text-[var(--studio-ink)]")}>
           {names}
         </span>
         {status === "approved" && errorCount > 0 && (
-          <span className="shrink-0 text-red-400/90">{errorCount === 1 ? t("studio.proposal.error", { count: 1 }) : t("studio.proposal.errors", { count: errorCount })}</span>
+          <span className="shrink-0 text-[#e58a84]">{errorCount === 1 ? t("studio.proposal.error", { count: 1 }) : t("studio.proposal.errors", { count: errorCount })}</span>
         )}
         <ChevronRight
           className={cn(
-            "ml-auto h-3 w-3 shrink-0 text-muted-foreground/60 transition-transform duration-150",
+            "ml-auto h-3.5 w-3.5 shrink-0 text-[var(--studio-ink-4)] transition-transform duration-150",
             expanded && "rotate-90"
           )}
         />
@@ -83,7 +83,7 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
 
       {/* Tool call previews */}
       {expanded && (
-        <div className="mt-1.5 space-y-1">
+        <div className={cn("space-y-1.5", pending ? "mt-3" : "mt-1.5")}>
           {writeToolCalls.map((tc, i) => (
             <div key={tc.id || i} className="space-y-0.5">
               <EntityPreview toolCall={tc} applied={status === "approved"} />
@@ -93,7 +93,7 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
                 <button
                   type="button"
                   onClick={() => onInspectChange(tc)}
-                  className="ml-auto flex rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground/80 transition-colors hover:bg-white/[0.05] hover:text-foreground"
+                  className="sa-line ml-auto !flex !min-h-6"
                 >
                   {t("studio.proposal.inspect")}
                 </button>
@@ -105,19 +105,19 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
 
       {/* Approval buttons (only when pending) */}
       {status === "pending" && onApprove && onReject && (
-        <div className="mt-2.5 flex gap-2">
+        <div className="mt-3.5 flex items-center gap-2">
           <button
             onClick={onApprove}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background hover:opacity-90 transition-opacity"
+            className="sa-btn is-main flex-1"
           >
-            <Check className="h-3 w-3" />
+            <Check className="h-3.5 w-3.5" />
             {t("studio.proposal.approve")}
           </button>
           <button
             onClick={onReject}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-white/[0.1] hover:text-foreground transition-colors"
+            className="sa-btn is-bare"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3.5 w-3.5" />
             {t("studio.proposal.reject")}
           </button>
         </div>
@@ -125,12 +125,12 @@ export function ProposalCard({ toolCalls, toolResults, status, onApprove, onReje
 
       {/* Results (after approval, show errors) */}
       {status === "approved" && toolResults && errorCount > 0 && expanded && (
-        <div className="mt-1.5 space-y-1">
+        <div className="mt-2 space-y-1.5">
           {toolResults
             .filter((r) => r.status === "error")
             .map((r, i) => (
-              <div key={i} className="flex items-start gap-1.5 text-[10px] text-red-400">
-                <XCircle className="h-3 w-3 shrink-0 mt-0.5" />
+              <div key={i} className="flex items-start gap-2 text-[12.5px] leading-relaxed text-[#e58a84]">
+                <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   <strong>{toolLabel(r.name, t as unknown as Parameters<typeof toolLabel>[1])}:</strong> {r.error}
                 </span>

@@ -75,7 +75,8 @@ import { edition } from "../edition/index.js";
 import { sanitizeContent } from "../lib/sanitize.js";
 import { createWorldSchema, updateWorldSchema } from "@yumina/shared";
 import { hasPublishableCover, getDiscoverCoverArtIssues, isDefaultWorldName, foreignGamePath } from "@yumina/shared";
-import { scanWorldSchemaForInlineAssets } from "../lib/asset-validation.js";
+import { existingInlineDataUris, inlineAssetFailureMessage, saveInlineAssets } from "../lib/inline-assets.js";
+import { libraryInlineUpload } from "../lib/inline-asset-upload.js";
 import {
   notify,
   notifyMany,
@@ -93,8 +94,9 @@ import { logFeedServe } from "../lib/feed-log.js";
 import { loadFeaturedHeroSlots } from "../lib/editorial.js";
 import { activeFeaturedSlots, readFeaturedCollection } from "../lib/featured-collection-store.js";
 import { featuredScopeSchema, getAgeFromBirthYear, normalizeProfileWorldOrder, normaliseMultiplayer } from "@yumina/shared";
-import { DEFAULT_EDITORIAL_CATEGORIES, resolveEditorialCollection, resolveActiveEditorialHero, editorialHeroCopy, type EditorialSlot } from "@yumina/shared";
+import { DEFAULT_EDITORIAL_CATEGORIES, FEATURED_POOL_RISING, FEATURED_POOL_RISING_LABELS, resolveEditorialCollection, resolveActiveEditorialHero, editorialHeroCopy, type EditorialSlot } from "@yumina/shared";
 import { publishedEditorial, activeEditorialSlots } from "../lib/discover-editorial.js";
+import { risingTabShows, rollingFeaturedRow } from "../lib/featured-pool-store.js";
 import { resolveProfileContentLevel } from "../lib/profile-content-level.js";
 import { resolveHeroWorlds, type HeroSlot } from "../lib/hero-worlds.js";
 import type { AppEnv, SessionUser } from "../lib/types.js";
@@ -127,6 +129,7 @@ import { stampCompiledLater } from "../lib/card-code/stamp.js";
 import { CARD_CODE_HEADER, playerSchema } from "../lib/card-code/source.js";
 import { REMIX_PUBLISH_MESSAGES, remixPublishBlock } from "../lib/remix-publish.js";
 import { createWorldUpdateEditRoutes } from "./world-update-edits.js";
+import { stampCommentAuthors } from "../lib/comment-authors.js";
 import {
   canReadWorldUpdateHistory,
   hasMoreWorldUpdates,
@@ -164,7 +167,7 @@ const MAX_FEED_OFFSET = 600;
 
 function isCleanRecommendedQuery(query: Record<string, string>): boolean {
   return query.feed === "recommended" && !query.q?.trim() && !query.tag && !query.tags
-    && !query.creatorId && query.followedOnly !== "true";
+    && !query.creatorId && !query.game && query.followedOnly !== "true";
 }
 
 // No global auth — browse routes use optionalAuthMiddleware, write routes use authMiddleware
@@ -300,6 +303,7 @@ const hubWorldListSelect = {
   allowCommunityCitations: worlds.allowCommunityCitations,
   allowLiveCanon: worlds.allowLiveCanon,
   allowLiveCanonAdditions: worlds.allowLiveCanonAdditions,
+  allowLiveCanonAllState: worlds.allowLiveCanonAllState,
   blurCover: worlds.blurCover,
   ageRating: worlds.ageRating,
   targetAudience: worlds.targetAudience,
@@ -420,6 +424,7 @@ worldRoutes.get("/", authMiddleware, async (c) => {
       allowCommunityCitations: worlds.allowCommunityCitations,
       allowLiveCanon: worlds.allowLiveCanon,
       allowLiveCanonAdditions: worlds.allowLiveCanonAdditions,
+      allowLiveCanonAllState: worlds.allowLiveCanonAllState,
       blurCover: worlds.blurCover,
       ageRating: worlds.ageRating,
       targetAudience: worlds.targetAudience,
@@ -598,7 +603,7 @@ worldRoutes.get("/hub/interests", async (c, next) => {
       const lang = c.req.query('lang') || null;
       const filters = await buildHubBaseFilters(currentUser ? db : rd, {
         currentUserId: currentUser?.id, lang, feed: 'recommended',
-        preferredLang: resolveHubLanguageScope(lang, c.req.query('includeOtherLanguages') === 'true'),
+        preferredLang: resolveHubLanguageScope(lang, c.req.query('includeOtherLanguages') === 'true', c.req.query('onlyLanguage')),
         contentLevelParam: parseContentLevelParam(c.req.query('contentLevel')),
         nsfwOnly: c.req.query('nsfwOnly') === 'true',
       });
@@ -622,6 +627,7 @@ worldRoutes.get("/hub/tags", optionalAuthMiddleware, async (c) => {
     lang: c.req.query("lang"),
     contentLevel: c.req.query("contentLevel"),
     includeOtherLanguages: c.req.query("includeOtherLanguages") === "true",
+    onlyLanguage: c.req.query("onlyLanguage"),
     nsfwOnly: c.req.query("nsfwOnly") === "true",
     limit: parseInt(c.req.query("limit") || "20"),
   }));
@@ -839,7 +845,7 @@ worldRoutes.get("/hub", async (c, next) => {
   const rd = cursorRequested ? db : await readDb(currentUser?.id);
   const lang = c.req.query("lang") || null;
   const includeOtherLanguages = c.req.query("includeOtherLanguages") === "true";
-  const preferredLang = resolveHubLanguageScope(lang, includeOtherLanguages);
+  const preferredLang = resolveHubLanguageScope(lang, includeOtherLanguages, c.req.query("onlyLanguage"));
   const q = c.req.query("q")?.trim();
   const tag = c.req.query("tag");
   const tagsParam = c.req.query("tags");
@@ -849,6 +855,8 @@ worldRoutes.get("/hub", async (c, next) => {
   const contentLevelParam = parseContentLevelParam(c.req.query("contentLevel"));
   const nsfwOnly = c.req.query("nsfwOnly") === "true";
   const creatorId = c.req.query("creatorId");
+  const gameParam = c.req.query("game");
+  const gameId = gameParam && /^(?:steam:\d{1,12}|[a-z0-9][a-z0-9-]{1,63})$/.test(gameParam) ? gameParam : undefined;
   const followedOnly = c.req.query("followedOnly") === "true";
   const limit = Math.min(Math.max(parseInt(c.req.query("limit") || "50") || 50, 1), 100);
   const offset = Math.max(parseInt(c.req.query("offset") || "0") || 0, 0);
@@ -920,6 +928,7 @@ worldRoutes.get("/hub", async (c, next) => {
     showNsfwParam,
     nsfwOnly,
     creatorId,
+    gameId,
     followedOnly,
     lang,
     feed,
@@ -1010,7 +1019,7 @@ worldRoutes.get("/hub", async (c, next) => {
     // EFFECTIVE contentLevel + nsfwOnly (so a safe-mode user is never served a
     // cached adult feed), and the page window.
     const feedCacheKey =
-      !q && baseFilters.tagList.length === 0 && !creatorId && !baseFilters.followedOnly
+      !q && baseFilters.tagList.length === 0 && !creatorId && !gameId && !baseFilters.followedOnly
         ? await resolveRecommendedFeedCacheKey({
             userId: currentUser?.id,
             preferredLang: baseFilters.preferredLang,
@@ -1307,13 +1316,28 @@ worldRoutes.get("/hub", async (c, next) => {
   }
 });
 
+/** Whether a Featured request is served the all-ages pool: guests, minors, limited accounts, and anyone with Limitless off. */
+async function featuredViewerIsSafe(c: Context<AppEnv>, currentUser: SessionUser | null): Promise<boolean> {
+  const [profile] = currentUser ? await db.select({ preferences: user.preferences, birthYear: user.birthYear })
+    .from(user).where(eq(user.id, currentUser.id)).limit(1) : [];
+  const minor = profile?.birthYear != null && getAgeFromBirthYear(profile.birthYear) < 18;
+  return (minor || currentUser?.limitedContentOnly ? "safe" : resolveProfileContentLevel(!!currentUser,
+    c.req.query("contentLevel") === "safe" ? "safe" : undefined, profile?.preferences)) === "safe";
+}
+
 worldRoutes.get("/featured-categories", async c => {
   c.header("Cache-Control", "private, no-store");
   c.header("Vary", "Cookie");
   if (!c.get("discoverPreviewEnabled")) return c.json({ error: "Not found" }, 404);
   const published = c.get("discoverPreviewEnabled") ? await publishedEditorial(db) : undefined;
   c.header("Cache-Control", "private, no-store");
-  return c.json({ data: (published?.config.categories ?? DEFAULT_EDITORIAL_CATEGORIES).filter(category => !category.hidden) });
+  const categories = (published?.config.categories ?? DEFAULT_EDITORIAL_CATEGORIES).filter(category => !category.hidden);
+  // Rising has no hand-picked lineup, so it is offered only where the pool can fill a row
+  // for this viewer: a player with Limitless on has a different, larger pool.
+  let viewer: SessionUser | null = null;
+  try { viewer = c.get("user"); } catch { /* anonymous */ }
+  const rising = await risingTabShows(normalizeEditorialLanguage(c.req.query("lang")) ?? "en", (await featuredViewerIsSafe(c, viewer)) ? "safe" : "sensitive").catch(() => false);
+  return c.json({ data: rising ? [categories[0]!, { id: FEATURED_POOL_RISING, labels: { ...FEATURED_POOL_RISING_LABELS }, hidden: false }, ...categories.slice(1)] : categories });
 });
 
 // GET /api/worlds/featured — public, returns editorial featured worlds in slot order
@@ -1417,21 +1441,28 @@ worldRoutes.get("/featured", optionalAuthMiddleware, async (c) => {
   // Resolve audience and collection on primary so an admin save or mode change
   // cannot be served from a stale replica. This is a small editorial surface.
   const rd = db;
-  const [profile] = currentUser ? await db.select({ preferences: user.preferences, birthYear: user.birthYear })
-    .from(user).where(eq(user.id, currentUser.id)).limit(1) : [];
-  const minor = profile?.birthYear != null && getAgeFromBirthYear(profile.birthYear) < 18;
-  const effectiveMode = minor || currentUser?.limitedContentOnly ? "safe" : resolveProfileContentLevel(!!currentUser,
-    c.req.query("contentLevel") === "safe" ? "safe" : undefined, profile?.preferences);
-  const safe = effectiveMode === "safe";
+  const safe = await featuredViewerIsSafe(c, currentUser);
   const published = c.get("discoverPreviewEnabled") ? await publishedEditorial(db) : undefined;
   const channel = c.req.query("channel") ?? "all";
   const scope = featuredScopeSchema.safeParse({ channel,
     language: preferredLang ?? "default", contentMode: safe ? "safe" : "sensitive" });
   const category = published?.config.categories.find(c => c.id === channel);
-  if (published ? !category : !scope.success) return c.json({ error: "Invalid Featured category" }, 400);
+  c.header("Cache-Control", "private, no-store");
+  c.header("Vary", "Cookie");
+  const risingTab = !!published && channel === FEATURED_POOL_RISING && !category;
+  if (!risingTab && (published ? !category : !scope.success)) return c.json({ error: "Invalid Featured category" }, 400);
   const collection = published ? resolveEditorialCollection(published.config, channel, preferredLang ?? "default", safe ? "safe" : "sensitive") : undefined;
-  const layout = collection?.layout ?? "mosaic";
-  const slots = published ? (category?.hidden ? [] : activeEditorialSlots(collection?.slots ?? [])) : activeFeaturedSlots((await readFeaturedCollection(db, scope.success ? scope.data : { channel: "all", language: "default", contentMode: "default" })).slots);
+  const picked = published ? (category?.hidden ? [] : activeEditorialSlots(collection?.slots ?? [])) : activeFeaturedSlots((await readFeaturedCollection(db, scope.success ? scope.data : { channel: "all", language: "default", contentMode: "default" })).slots);
+  // Rolling Featured (lib/featured-pool-store.ts): the hand-picked lineup plus the
+  // best of the pool, dealt to this viewer five at a time; Refresh (`turn`) deals
+  // the next five. Where the pool adds nothing, or cannot be read, the hand-picked
+  // lineup shows exactly as the editor arranged it.
+  const rolling = published && (risingTab || (category && !category.hidden))
+    ? await rollingFeaturedRow({ language: preferredLang ?? "en", audience: safe ? "safe" : "sensitive", tab: channel,
+        picks: picked.map(slot => slot.worldId), userId: currentUser?.id, turn: Number(c.req.query("turn")) || 0 }).catch(() => null)
+    : null;
+  const layout = rolling ? "mosaic" : collection?.layout ?? "mosaic";
+  const slots: { worldId: string }[] = rolling ? rolling.worldIds.map(worldId => ({ worldId })) : picked;
   c.header("Cache-Control", "private, no-store");
   c.header("Vary", "Cookie");
   if (slots.length === 0) return c.json({ data: [], layout });
@@ -1504,16 +1535,17 @@ worldRoutes.get("/featured", optionalAuthMiddleware, async (c) => {
   const unique = ordered.filter((row, i, all) => all.findIndex(other => (other.languageGroupId ?? other.id) === (row.languageGroupId ?? row.id)) === i);
   const mediaResolved = await resolveHubMedia(unique, c.get("discoverPreviewEnabled"));
 
-  return c.json({ data: mediaResolved, layout });
+  return c.json({ data: mediaResolved, layout, ...(rolling ? { rolling: { turn: rolling.turn, rows: rolling.rows } } : {}) });
 });
 
-// GET /api/worlds/:id/activity — aggregate engagement shown in a card's details
-// (Library and the Discover preview). Published worlds expose only anonymous
-// totals. Draft/review/unpublished rows stay creator-only, matching the detail
-// route's content-access boundary.
+// GET /api/worlds/:id/activity — private creator/admin player analytics.
 worldRoutes.get("/:id/activity", optionalAuthMiddleware, async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  c.header("CDN-Cache-Control", "no-store");
+  c.header("Vary", "Cookie");
   const worldId = c.req.param("id");
   const currentUser = c.get("user");
+  if (!currentUser) return c.json({ error: "Unauthorized" }, 401);
 
   // Who may see the totals is decided on the primary (one row by key): a card
   // unpublished a moment ago must not keep answering from a lagging replica.
@@ -1528,13 +1560,17 @@ worldRoutes.get("/:id/activity", optionalAuthMiddleware, async (c) => {
   }
   const worldStatus = gate.status ?? (gate.isPublished ? "published" : "draft");
   const isCreator = currentUser?.id === gate.creatorId;
+  if (!isCreator) {
+    const [viewer] = await db.select({ role: user.role }).from(user)
+      .where(eq(user.id, currentUser.id)).limit(1);
+    if (viewer?.role !== "admin") return c.json({ error: "World not found" }, 404);
+  }
   if (worldStatus !== "published" && !isCreator) {
     return c.json({ error: "World not found" }, 404);
   }
 
-  // Every Discover preview opens this, so a published card's totals are read
-  // from the replica (public aggregates; a few seconds stale is fine). The
-  // author's unpublished card, or a row the replica lacks yet, reads primary.
+  // Authorization uses the primary. Published totals can use the replica;
+  // the creator's unpublished card and replica misses use the primary.
   const selectActivity = (rd: DrizzleDB) => rd
     .select({
       creatorId: worlds.creatorId,
@@ -1580,13 +1616,6 @@ worldRoutes.get("/:id/activity", optionalAuthMiddleware, async (c) => {
   if (!world) [world] = await selectActivity(db);
   if (!world) return c.json({ error: "World not found" }, 404);
 
-  c.header(
-    "Cache-Control",
-    currentUser
-      ? "private, no-store"
-      : "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
-  );
-  c.header("Vary", "Cookie");
   return c.json({
     data: {
       totalUniquePlayers: Number(world.totalUniquePlayers ?? 0),
@@ -1669,6 +1698,7 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
         allowCommunityCitations: worlds.allowCommunityCitations,
         allowLiveCanon: worlds.allowLiveCanon,
         allowLiveCanonAdditions: worlds.allowLiveCanonAdditions,
+        allowLiveCanonAllState: worlds.allowLiveCanonAllState,
         blurCover: worlds.blurCover,
         ageRating: worlds.ageRating,
         targetAudience: worlds.targetAudience,
@@ -2029,6 +2059,8 @@ worldRoutes.post("/", authMiddleware, rateLimitMiddleware("content-creation"), a
   cleanWorldLoraBindings(parsed.data.schema);
   // Someone else's LoRA keeps the trigger it has now (its author can't change this card later).
   await snapshotForeignTriggers(worldLoraBindings(parsed.data.schema), currentUser.id);
+  // A new card's comments (an import, a copy) are its maker's to have written.
+  if (parsed.data.schema) parsed.data.schema = stampCommentAuthors(null, parsed.data.schema, { id: currentUser.id, name: currentUser.name, image: currentUser.image ?? null });
   let totalTokens = 0;
   try {
     const entries = ((parsed.data.schema as any)?.entries as Array<{ content?: string }>) ?? [];
@@ -2126,6 +2158,7 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
   }
   if (parsed.data.allowLiveCanon === false) {
     parsed.data.allowLiveCanonAdditions = false;
+    parsed.data.allowLiveCanonAllState = false;
   }
 
   // Consolidated read of the live row — drives the in-review lock, the inline-
@@ -2169,9 +2202,16 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
       return c.json({ error: "Invalid schemaChanges", code: "INVALID_CHANGES" }, 400);
     }
     if (!liveRow) return c.json({ error: "World not found or not authorized" }, 404);
-    const working = liveRow.status === "published"
+    const stored = liveRow.status === "published"
       ? ((await getPendingEdit(worldId))?.schema ?? liveRow.schema)
       : liveRow.schema;
+    // The editor reads a draft's name from the row, not schema.name. Copies
+    // made before 2026-11-23 kept the source's schema.name ("Haru" in a row
+    // named "Haru (1)"), so every rename looked like someone else's edit.
+    const working = liveRow.status !== "published" && liveRow.name && stored && typeof stored === "object"
+      && (stored as Record<string, unknown>).name !== liveRow.name
+      ? { ...(stored as Record<string, unknown>), name: liveRow.name }
+      : stored;
     // An edit to a row someone deleted, or to a value someone else changed
     // since this editor read it, is refused rather than dropped or written
     // over: the editor merges and saves again.
@@ -2201,6 +2241,8 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
   if (liveRow && parsed.data.schema) {
     const stored = liveRow.status === "published" ? ((await getPendingEdit(worldId))?.schema ?? liveRow.schema) : liveRow.schema;
     parsed.data.schema = restoreSealed(stored, parsed.data.schema, currentUser.id);
+    // Who wrote a comment on the board is the server's to say, not the save's.
+    parsed.data.schema = stampCommentAuthors(stored, parsed.data.schema, { id: currentUser.id, name: currentUser.name, image: currentUser.image ?? null });
   }
   // Story-illustration LoRA bindings: trigger words cleaned like looks before they're stored.
   if (parsed.data.schema) {
@@ -2314,35 +2356,36 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
   // in front of the moderator's approval.)
   if (supersededReview && !collaboratorCanPublish) return c.json(updateInReviewBody(), 409);
 
-  // Reject saves that INTRODUCE new inline base64 data URIs. Legacy worlds with
-  // existing bloat can still be edited (renaming, adding variables, etc.) — the
-  // check compares total data-URI instances against the current DB schema and
-  // only rejects if the save would add new ones. Every save is also a chance
-  // for the creator to reduce bloat (replacing a data URI with an @asset: ref
-  // removes from the count, which is allowed).
+  // New inline files (a picture pasted into card code as data:image/...;base64)
+  // go into the saver's library, and the save carries their refs instead
+  // (lib/inline-assets.ts). Only files this save adds more of are moved: data
+  // URIs the card already has stay as they are, so old cards keep loading
+  // exactly as before and a published card isn't held for review over text
+  // nobody touched. These are the saver's uploads like any other, against their
+  // storage and hourly upload budget. A file that can't be stored (too big, a
+  // type the library doesn't take, a full library) refuses the save and says
+  // which and why.
+  let inlineAssetsSaved = 0;
+  let inlineRewrite: { before: unknown; after: unknown } | null = null;
+  // No upload for a card this user cannot edit: the save below would refuse it
+  // anyway, but only after the images had gone into a library and been linked
+  // to someone else's card.
+  if (parsed.data.schema && !liveRow) return c.json({ error: "World not found or not authorized" }, 404);
   if (parsed.data.schema) {
-    const newInline = scanWorldSchemaForInlineAssets(parsed.data.schema);
-    if (newInline.length > 0) {
-      const currentSchema = liveRow?.schema;
-      const currentInline = currentSchema ? scanWorldSchemaForInlineAssets(currentSchema) : [];
-
-      const newCount = newInline.reduce((sum, m) => sum + m.count, 0);
-      const currentCount = currentInline.reduce((sum, m) => sum + m.count, 0);
-
-      if (newCount > currentCount) {
-        const addedCount = newCount - currentCount;
-        const newTotalKb = Math.max(1, Math.round(newInline.reduce((sum, m) => sum + m.totalBytes, 0) / 1024));
-        const details = newInline.slice(0, 5).map((m) => `${m.location}: ${m.count}×${Math.round(m.totalBytes / 1024)}KB`).join("; ");
-        const moreNote = newInline.length > 5 ? ` (+ ${newInline.length - 5} more)` : "";
-        return c.json(
-          {
-            error: "Save rejected: new inline base64 data URIs",
-            message: `This save would add ${addedCount} new inline base64 data URI(s) (total ~${newTotalKb}KB across: ${details}${moreNote}). Yumina uses @asset:{assetId} (CDN-backed) or external https:// URLs — inline data URIs defeat CDN caching and bloat your world on every load. Upload each embedded asset via the Library, then reference it with @asset:{assetId}. (Existing data URIs in your world are still allowed — this check only blocks new ones.)`,
-            issues: newInline,
-          },
-          400
-        );
-      }
+    const existing = existingInlineDataUris(textBefore, liveRow?.schema);
+    const upload = libraryInlineUpload({ userId: currentUser.id, worldId, cardName: parsed.data.name ?? liveRow?.name });
+    const saved = await saveInlineAssets(parsed.data.schema, upload, { existing });
+    if (!saved.ok) {
+      return c.json({
+        error: "Save rejected: an embedded file could not be moved into your library",
+        code: "INLINE_ASSET_FAILED",
+        message: `${inlineAssetFailureMessage(saved.error)} Nothing was saved.`,
+      }, 400);
+    }
+    if (saved.saved > 0) {
+      inlineRewrite = { before: parsed.data.schema, after: saved.value };
+      parsed.data.schema = saved.value;
+      inlineAssetsSaved = saved.saved;
     }
   }
 
@@ -2636,9 +2679,15 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
   const teamView = (schema: unknown) => schema && typeof schema === "object"
     ? redactSchemaFor({ id: worldId, creatorId: ownerId, schema, team: true }, schema, currentUser.id, "edit")
     : schema;
-  foldSaveIntoLiveText(worldId, teamView(textBefore), teamView(textAfter), currentUser.id, body);
+  // The refs that replaced inline files reach the open text too, the saver's
+  // own included: otherwise its editor would send the data URI back next save.
+  // Others' open text gets the stored version (refs), never the data URIs.
+  foldSaveIntoLiveText(worldId, teamView(textBefore), teamView(inlineRewrite?.after ?? textAfter), currentUser.id, body,
+    inlineRewrite ? { before: teamView(inlineRewrite.before), after: teamView(inlineRewrite.after) } : undefined);
   if (updated.updatedAt) {
-    const changesJson = changeSetSave ? JSON.stringify(rawSchemaChanges) : null;
+    // A change set whose inline files were swapped for refs is not what was
+    // stored: other editors fetch the card instead of applying it.
+    const changesJson = changeSetSave && !inlineAssetsSaved ? JSON.stringify(rawSchemaChanges) : null;
     publishWorldEvent(worldId, {
       kind: "saved",
       updatedAt: updated.updatedAt.toISOString(),
@@ -2661,10 +2710,14 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
       ...(u.pendingEdit !== undefined ? { pendingEdit: u.pendingEdit } : {}),
       ...(u.heldForReview !== undefined ? { heldForReview: u.heldForReview } : {}),
       ...(u.supersededReview !== undefined ? { supersededReview: u.supersededReview } : {}),
+      // How many inline files went into the library: the editor fetches the
+      // card to pick up their refs and says so.
+      ...(inlineAssetsSaved ? { inlineAssets: { saved: inlineAssetsSaved } } : {}),
     } });
   }
   // The row holds the real text of entries someone else kept on this copy.
-  return c.json({ data: { ...updated, schema: teamView(updated.schema) as typeof updated.schema, previousUpdatedAt } });
+  return c.json({ data: { ...updated, schema: teamView(updated.schema) as typeof updated.schema, previousUpdatedAt,
+    ...(inlineAssetsSaved ? { inlineAssets: { saved: inlineAssetsSaved } } : {}) } });
 });
 
 // DELETE /api/worlds/:id — delete world (auth required)
@@ -2791,7 +2844,7 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
   const currentUser = c.get("user");
   const worldId = c.req.param("id");
 
-  let body: { status: string; isNsfw?: boolean; allowEdit?: boolean; allowCustomApi?: boolean; allowReviews?: boolean; allowSessionSharing?: boolean; allowCommunityCitations?: boolean; allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean; blurCover?: boolean | null; ageRating?: string; visibility?: string; targetAudience?: string };
+  let body: { status: string; isNsfw?: boolean; allowEdit?: boolean; allowCustomApi?: boolean; allowReviews?: boolean; allowSessionSharing?: boolean; allowCommunityCitations?: boolean; allowLiveCanon?: boolean; allowLiveCanonAdditions?: boolean; allowLiveCanonAllState?: boolean; blurCover?: boolean | null; ageRating?: string; visibility?: string; targetAudience?: string };
   try {
     body = await c.req.json();
   } catch {
@@ -2903,6 +2956,7 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
     const allowCommunityCitations = body.allowCommunityCitations ?? true;
     const allowLiveCanon = body.allowLiveCanon ?? false;
     const allowLiveCanonAdditions = allowLiveCanon && (body.allowLiveCanonAdditions ?? false);
+    const allowLiveCanonAllState = allowLiveCanon && (body.allowLiveCanonAllState ?? false);
     // Cover blur is the creator's choice on a Limitless card (clients that omit
     // it get the legacy default, blurred). A Limited card never blurs: a cover
     // that needs hiding means the card belongs in Limitless (Jason, 11/09).
@@ -3012,6 +3066,7 @@ worldRoutes.post("/:id/status", authMiddleware, rateLimitMiddleware("publishing"
             allowCommunityCitations,
             allowLiveCanon,
             allowLiveCanonAdditions,
+            allowLiveCanonAllState,
             blurCover,
             updatedAt: now,
           })
@@ -3383,7 +3438,8 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
         creatorId: currentUser.id,
         name: `${baseName} (${nextNum})`,
         description: source.description,
-        schema: copySchema,
+        // schema.name follows the row, or the editor's first rename reads as a clash.
+        schema: { ...(copySchema as Record<string, unknown>), name: `${baseName} (${nextNum})` } as typeof copySchema,
         thumbnailUrl: copyMaterial.thumbnailUrl,
         tags: clampWorldTags(source.tags ?? []),
         isPublished: false,
@@ -4135,20 +4191,6 @@ worldRoutes.post("/:id/add-language-variant", authMiddleware, async (c) => {
   if (!VALID_LANGUAGE_CODES.has(body.language)) {
     return c.json({ error: `Invalid language code: "${body.language}"` }, 400);
   }
-  // Same inline-asset guard the PATCH save enforces — a freshly uploaded variant
-  // must not smuggle in base64 data URIs (CDN-defeating bloat).
-  const variantInline = scanWorldSchemaForInlineAssets(body.schema);
-  if (variantInline.length > 0) {
-    return c.json(
-      {
-        error: "Variant schema contains inline base64 data URIs",
-        message: "Upload embedded assets via the Library and reference them with @asset:{assetId} instead of inlining data URIs.",
-        issues: variantInline,
-      },
-      400,
-    );
-  }
-
   // Verify source world
   const [source] = await db
     .select()
@@ -4178,6 +4220,20 @@ worldRoutes.post("/:id/add-language-variant", authMiddleware, async (c) => {
       return c.json({ error: `A variant with language "${body.language}" already exists` }, 400);
     }
   }
+
+  // Inline files in a new language version go into the creator's library like
+  // a PATCH save's (lib/inline-assets.ts). Every one counts as new here: the
+  // version is a fresh row, and its files are filed with the source card.
+  // Checked last, so a refused request uploads nothing.
+  const variantInline = await saveInlineAssets(body.schema, libraryInlineUpload({ userId: currentUser.id, worldId, cardName: body.name ?? source.name }));
+  if (!variantInline.ok) {
+    return c.json({
+      error: "Variant rejected: an embedded file could not be moved into your library",
+      code: "INLINE_ASSET_FAILED",
+      message: `${inlineAssetFailureMessage(variantInline.error)} The version was not created.`,
+    }, 400);
+  }
+  body.schema = variantInline.value;
 
   // Compute tokens
   let totalTokens = 0;

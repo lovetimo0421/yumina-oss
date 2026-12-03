@@ -4,6 +4,7 @@ import {
   Plus,
   Trash2,
   ChevronDown,
+  ChevronRight,
   MessageSquare,
   Clock,
   Play,
@@ -43,6 +44,7 @@ import type {
   AudioTrack,
   TriggerConfig,
 } from "@yumina/engine";
+import { PhoneDeleteAction, PhoneDetailHead, PhoneFoldRow, PhonePrimary } from "../components/phone-chrome";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { resolveWhenPreset, buildWhenForPreset, describeWhenValues } from "../lib/when-preset-logic";
 
@@ -229,6 +231,11 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
   }, [selectedId, reactions]);
 
   const selected = reactions.find((r) => r.id === effectiveSelectedId);
+  // On a phone "Only if" and "Stop when" are one row each until they hold something or are opened.
+  const [phoneOpen, setPhoneOpen] = useState<{ id: string | null; onlyIf: boolean; stop: boolean }>({ id: null, onlyIf: false, stop: false });
+  const phoneOpenHere = selected && phoneOpen.id === selected.id ? phoneOpen : { id: null, onlyIf: false, stop: false };
+  const phoneOnlyIfShut = !!selected && selected.conditions.length === 0 && !phoneOpenHere.onlyIf;
+  const phoneStopShut = !!selected && (selected.stopConditions?.length ?? 0) === 0 && !phoneOpenHere.stop;
   useEditorFocus("reaction", selected?.id, worldDraft);
 
   // Hide engine-managed vars (e.g. random-pick cooldown history) from every
@@ -268,23 +275,25 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
     <div className="@container flex min-h-0 flex-1 flex-col">
       {/* ── Header (full editor only) ── */}
       {!compact && (
-        <div className="shrink-0 border-b border-border bg-card px-6 py-4">
+        <div className="studio-phone-list-only shrink-0 border-b border-border bg-card px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-xl">
               <h1 className="text-[22px] font-bold tracking-tight text-foreground">
                 {t("behaviors.title")}
               </h1>
-              <a href={DOCS_URLS.rulesEngine} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("behaviors.learnMore")}</a>
+              <a href={DOCS_URLS.rulesEngine} target="_blank" rel="noopener noreferrer" className="studio-phone-guide mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("behaviors.learnMore")}</a>
             </div>
             <div className="relative">
+              <PhonePrimary>
               <button
                 onClick={addNew}
                 data-tour="behaviors-add"
-                className="flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+                className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t("behaviors.addBehavior")}
               </button>
+              </PhonePrimary>
             </div>
           </div>
         </div>
@@ -300,7 +309,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
           )}
         >
           {/* Search + compact add button */}
-          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5")}>
+          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5", !compact && reactions.length < 8 && "max-md:hidden")}>
             <div className={cn(compact && "flex items-center gap-2")}>
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/40" />
@@ -314,13 +323,15 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
               </div>
               {compact && (
                 <div className="relative shrink-0">
+                  <PhonePrimary>
                   <button
                     onClick={addNew}
                     data-tour="behaviors-add"
-                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                    className="studio-sec-primary flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
+                  </PhonePrimary>
                 </div>
               )}
             </div>
@@ -347,7 +358,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                   key={reaction.id}
                   onClick={() => setSelectedId(reaction.id)}
                   className={cn(
-                    "flex items-center gap-3 rounded-xl p-3.5 text-left transition-all",
+                    "studio-phone-list-row flex items-center gap-3 rounded-xl p-3.5 text-left transition-all",
                     isActive
                       ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_15px_hsl(var(--primary)/0.08)]"
                       : "border border-transparent hover:bg-accent/50"
@@ -355,7 +366,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 >
                   <div
                     className={cn(
-                      "shrink-0 rounded px-2 py-0.5 text-[10px] font-bold border",
+                      "shrink-0 rounded px-2 py-0.5 text-[10px] font-bold border max-md:hidden",
                       badge.color
                     )}
                   >
@@ -370,7 +381,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                     >
                       {reaction.name || t("behaviors.namePlaceholder")}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="studio-phone-row-meta block truncate text-xs text-muted-foreground">
                       {describeWhen(reaction, t, worldDraft.variables)}
                     </span>
                   </div>
@@ -381,6 +392,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                     {isActive && (
                       <div className="h-1.5 w-1.5 rounded-full bg-primary shadow-[0_0_8px_hsl(var(--primary)/0.8)]" />
                     )}
+                    <ChevronRight className="studio-phone-row-chevron md:hidden" />
                   </div>
                 </button>
               );
@@ -410,19 +422,28 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
           )}
         >
           {selected ? (
+            <>
+            <PhoneDetailHead
+              key={selected.id}
+              title={selected.name || t("behaviors.editBehavior")}
+              onBack={() => setSelectedId(null)}
+              backLabel={t("behaviors.back")}
+              actions={() => <PhoneDeleteAction onConfirm={() => handleDelete(selected.id)} label={t("behaviors.delete")} />}
+            />
             <div className="p-8 lg:p-12">
               {/* Back button — mobile only */}
               <button
                 onClick={() => setSelectedId(null)}
-                className="mb-4 flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground @[640px]:hidden"
+                className="mb-4 flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground max-md:hidden @[640px]:hidden"
               >
                 <ArrowLeft className="h-4 w-4" />
                 {t("behaviors.back")}
               </button>
 
-              <div className="mx-auto max-w-3xl space-y-6" data-tour="behaviors-detail">
+              {/* A phone reads it as a sentence: its name, When, Do; then what narrows it, then the rest. */}
+              <div className="mx-auto max-w-3xl space-y-6 max-md:flex max-md:flex-col max-md:gap-6 max-md:space-y-0 max-md:[&>*]:order-6" data-tour="behaviors-detail">
                 {/* Header */}
-                <div className="mb-8 flex items-center justify-between">
+                <div className="mb-8 flex items-center justify-between max-md:hidden">
                   <h2 className="text-xl font-bold text-foreground">
                     {t("behaviors.editBehavior")}
                   </h2>
@@ -437,7 +458,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* Name */}
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 max-md:!order-1">
                   <label className="text-[13px] font-bold text-foreground">
                     {t("behaviors.nameLabel")}
                   </label>
@@ -491,11 +512,11 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 )}
 
                 {/* ════ WHEN ════ */}
-                <div className="border-t border-border pt-6">
+                <div className="border-t border-border pt-6 max-md:!order-2">
                   <div className="mb-6 flex items-center gap-2">
                     <Zap className="h-5 w-5 text-muted-foreground" />
                     <h3 className="text-base font-bold tracking-wide text-foreground">
-                      {t("behaviors.whenLabel")}
+                      <span className="studio-sec-sentence">{t("behaviors.whenLabel")}</span>
                     </h3>
                   </div>
                   <WhenEditor
@@ -506,12 +527,21 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* ════ ONLY IF ════ */}
-                <div className="border-t border-border pt-8">
+                {phoneOnlyIfShut && (
+                  <PhoneFoldRow
+                    className="max-md:!order-4"
+                    icon={<Search className="h-5 w-5" />}
+                    label={t("behaviors.onlyIf")}
+                    value={t("phone.always")}
+                    onToggle={() => setPhoneOpen({ id: selected.id, onlyIf: true, stop: phoneOpenHere.stop })}
+                  />
+                )}
+                <div className={cn("border-t border-border pt-8 max-md:!order-4", phoneOnlyIfShut && "max-md:hidden")}>
                   <div className="mb-6 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Search className="h-5 w-5 text-muted-foreground" />
                       <h3 className="text-base font-bold tracking-wide text-foreground" title={t("behaviors.onlyIfEmptyHint", "Optional. Leave empty to always fire.")}>
-                        {t("behaviors.onlyIf")}
+                        <span className="studio-sec-sentence">{t("behaviors.onlyIf")}</span>
                       </h3>
                     </div>
                     <div className="flex rounded-lg border border-border bg-card p-1">
@@ -526,7 +556,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >
-                        {t("blueprint.logic.all")}
+                        <span className="studio-sec-sentence">{t("blueprint.logic.all")}</span>
                       </button>
                       <button
                         onClick={() =>
@@ -539,7 +569,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >
-                        {t("blueprint.logic.any")}
+                        <span className="studio-sec-sentence">{t("blueprint.logic.any")}</span>
                       </button>
                     </div>
                   </div>
@@ -555,11 +585,20 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* ════ STOP WHEN ════ */}
-                <div className="border-t border-border pt-8">
+                {phoneStopShut && (
+                  <PhoneFoldRow
+                    className={cn("max-md:!order-5", phoneOnlyIfShut && "-mt-6")}
+                    icon={<Ban className="h-5 w-5" />}
+                    label={t("behaviors.stopWhen")}
+                    value={t("phone.never")}
+                    onToggle={() => setPhoneOpen({ id: selected.id, onlyIf: phoneOpenHere.onlyIf, stop: true })}
+                  />
+                )}
+                <div className={cn("border-t border-border pt-8 max-md:!order-5", phoneStopShut && "max-md:hidden")}>
                   <div className="mb-6 flex items-center gap-2">
                     <Ban className="h-5 w-5 text-muted-foreground" />
                     <h3 className="text-base font-bold tracking-wide text-foreground">
-                      {t("behaviors.stopWhen")}
+                      <span className="studio-sec-sentence">{t("behaviors.stopWhen")}</span>
                     </h3>
                     <InfoTip text={t("behaviors.stopWhenNote")} />
                   </div>
@@ -578,11 +617,11 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* ════ DO ════ */}
-                <div className="border-t border-border pt-8">
+                <div className="border-t border-border pt-8 max-md:!order-3">
                   <div className="mb-6 flex items-center gap-2">
                     <Play className="h-5 w-5 text-muted-foreground" />
                     <h3 className="text-base font-bold tracking-wide text-foreground">
-                      {t("behaviors.doLabel")}
+                      <span className="studio-sec-sentence">{t("behaviors.doLabel")}</span>
                     </h3>
                   </div>
                   <DoEditor
@@ -596,7 +635,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 </div>
 
                 {/* ════ Advanced (Limits & Priority) ════ */}
-                <div className="overflow-hidden rounded-2xl border border-border bg-card">
+                <div className="studio-phone-foldcard overflow-hidden rounded-2xl border border-border bg-card">
                   <button
                     onClick={() => setShowLimits(!showLimits)}
                     className="group flex w-full items-center justify-between p-5 transition-colors hover:bg-accent/50"
@@ -704,6 +743,7 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                 <div className="pb-20" />
               </div>
             </div>
+            </>
           ) : (
             <div className="flex h-full w-full items-center justify-center">
               {/* An empty list already says what goes here and offers the first one

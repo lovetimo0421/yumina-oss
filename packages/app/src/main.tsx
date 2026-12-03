@@ -1,3 +1,4 @@
+import { listenForAppInstall } from "@/stores/app-install";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { rememberShareInvite } from "@/lib/share-invite";
 import { createRoot } from "react-dom/client";
@@ -23,6 +24,7 @@ import { isAnalyticsEnabled } from "@/lib/analytics-enabled";
 import { getLandingRoute } from "@/edition/routes";
 import { OPEN_STUDIO_EVENT } from "@/lib/studio-navigation";
 
+listenForAppInstall();
 rememberArrival();
 rememberShareInvite();
 // Read the landing referrer and utm_source before the router can rewrite the URL.

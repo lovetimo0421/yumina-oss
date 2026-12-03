@@ -1,8 +1,7 @@
-import { blueprintEntranceViewport } from "./blueprint/blueprint-entrance-viewport";
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { QuickGenerate } from "@/edition/slots";
+import { CanvasThanksgivingExtra, QuickGenerate, SpotGenerate } from "@/edition/slots";
 import type { LandedAsset, QuickTarget } from "@/edition/slots.types";
-import { characterPortraits } from "./blueprint/generate-actions";
+import { characterNames, characterPortraits, madeOnTheSpot } from "./blueprint/generate-actions";
 import { createPortal } from "react-dom";
 import { STUDIO_BACK_EVENT } from "../lib/studio-back";
 import { LEARNING_CANCEL_EVENT, LEARNING_CANVAS_EVENT, LEARNING_REVEAL_EVENT, LEARNING_ROOM_EVENT, LEARNING_SHOW_EVENT, LEARNING_STEP_EVENT, LEARNING_TARGET_EVENT } from "../learn/learning-catalog";
@@ -13,8 +12,18 @@ import { aiRoster, hasSeveralAis, renameAiPatch } from "./blueprint/ai-roster";
 import { AiTable } from "./blueprint/ai-table";
 import { AiCallsTable, OPEN_AI_CALLS_EVENT } from "./blueprint/ai-calls-table";
 import type { AiCallRow } from "./blueprint/ai-calls";
+import { IDEA_TEMPLATE_LINES, isIdeaNote, makeIdeaNote, takeFreshCard, takeFreshDraft } from "../lib/idea-note";
+import { makeComment } from "../lib/comment-note";
+import { peekIdea } from "../lib/idea-handoff";
+import { StageTree } from "../stage-tree";
 import { NOTE_SIZE, StickyNoteLayer } from "./blueprint/sticky-note-layer";
+import { BoardDock, type BoardArmed, type BoardTool } from "./blueprint/board-dock";
+import type { PhoneBoardTools } from "../phone-board-tools";
+import { pictureNoteSize } from "./blueprint/picture-note";
+import { horizontalPanLimits, includePortalBounds } from "./blueprint/board-pan-bounds";
+import { AREA_SIZE, AreaLayer, isAreaNote } from "./blueprint/area-layer";
 import { LiveCursors } from "@/features/collab/live-cursors";
+import { ConceptZone } from "./blueprint/concept-zone";
 import { rowFacts, type Translate } from "./blueprint/row-facts";
 import { gameInterfaceOf, gameScreenOf } from "@/features/editor/lib/game-interface";
 import { GameScreenView } from "./blueprint/game-screen";
@@ -24,6 +33,7 @@ import { useStudioSidebarStore } from "@/stores/studio-sidebar";
 import { useTokenizerReady } from "@/hooks/use-tokenizer-ready";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useTranslation } from "react-i18next";
+import { itemCount } from "./blueprint/value-shape";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -33,6 +43,8 @@ import {
   applyNodeChanges,
   applyEdgeChanges,
   useReactFlow,
+  useStoreApi,
+  useViewport,
   useUpdateNodeInternals,
   ViewportPortal,
   MarkerType,
@@ -41,8 +53,13 @@ import {
   type NodeChange,
   type EdgeChange,
   type IsValidConnection,
+  type FinalConnectionState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import "./blueprint/media-drop.css";
+import { useStudioStore } from "@/stores/studio";
+import { ASSISTANT_MEDIA_KINDS, type AssistantMediaKind } from "@yumina/shared";
+import { MEDIA_DRAG_EVENT, MEDIA_DRAG_MIME, applyMediaPlacement, captureMediaPlaced, mediaDragKindMime, mediaDropPlacement, type MediaDragPayload } from "../lib/media-placement";
 import {
   blockId,
   buildBoard,
@@ -63,14 +80,16 @@ import {
   toGraph,
   WORLD_LOGIC_KEYS,
   type Block,
+  type LoreSection,
   type GraphLayout,
+  type ConceptBoard,
   type GraphNode,
   type GraphPatch,
 } from "@yumina/engine";
 import { useAiFocus } from "../lib/ai-focus";
 import { describeFocus } from "../lib/ai-focus-describe";
-import { BLOCK_ROW_LIMIT, resolveBackground, UNPLACED_WORLDBOOK_ID } from "@yumina/engine";
-import type { Worldbook, WorldEntry } from "@yumina/engine";
+import { BLOCK_ROW_LIMIT, resolveBackground, UNPLACED_WORLDBOOK_ID, entryLinkEdgeId, entryLinksOf, hasEntryLinks, parseEntryLinkEdgeId } from "@yumina/engine";
+import type { EntryLinkKind, Worldbook, WorldEntry } from "@yumina/engine";
 import { absoluteImageUrl } from "@/lib/asset-url";
 import {
   AlertTriangle,
@@ -102,7 +121,6 @@ import {
   ChevronsUpDown,
   Palette,
   Plus,
-  Scan,
   Search,
   Spline,
   StickyNote,
@@ -113,17 +131,24 @@ import {
   X,
   Zap,
   Undo2,
+  Redo2,
+  Pin,
   SlidersHorizontal,
   ChevronDown,
   Check,
   Package as PackageIcon,
   Code as CodeIcon,
   Save as SaveIcon,
+  Lightbulb,
   Sparkles,
+  ImagePlus,
+  SquareDashed,
 } from "lucide-react";
 import { BundleCreator, CanvasPackLayer, closePackMarketDrawer, HAS_PACK_MARKET, openPackMarketDrawer, openPackMarketStore, packFrameChrome, usePackDrawerOpen, usePackUpdates } from "@/edition/slots";
 import type { BundleCreatorSelection } from "@/edition/slots.types";
 import { useEditorStore } from "@/stores/editor";
+import { confirmAction } from "@/components/ui/global-confirm-dialog";
+import { placementLabel } from "../lib/placement-label";
 import { feedback } from "@/lib/feedback";
 import { classifyInterface } from "@/features/studio/lib/ui-doc-takeover";
 import { proseSnippet } from "@/features/studio/lib/prose-snippet";
@@ -134,10 +159,9 @@ import { cn } from "@/lib/utils";
 import { resolveImageUrl } from "@/lib/asset-url";
 import { captureHubEvent } from "@/lib/analytics";
 import { addStudioPanelInstance, getActiveStudioGroup } from "../studio-page-catalog";
-import { KIND_STYLE, edgeColor } from "./blueprint/style";
+import { KIND_STYLE, LINK_COLOR, edgeColor } from "./blueprint/style";
 import {
   FRAME_RENAME_EVENT,
-  BLOCK_MINI,
   BlockNode,
   GateNode,
   gateTint,
@@ -148,9 +172,10 @@ import {
 } from "./blueprint/block-node";
 import { AI_RECEIVES_H, BLOCK_W, FRAME_GAP, FRAME_NOTE_H, FRAME_TITLE_H, TILE_ROW_LIMIT, TILE_WRITING_ROW_LIMIT, blockHeight, rowColumns, type BlockChrome, type FrameBox } from "./blueprint/board";
 import { LETTERHEAD_GAP, LETTERHEAD_W, TILE_WIDTHS, letterheadBeside, letterheadRoom, tileBoardLayout } from "./blueprint/tile-board";
+import { sectionMove, endOfSection, hidesEmptySection, LORE_SECTION_LABEL, type SectionMoveRefusal } from "./blueprint/lore-sections";
 import { arrangeSituations, type SituationGroupBox } from "./blueprint/situation-map";
 import { entryReadBy, gameAiRows, gameBookIds, livesSomewhere, placeAis, storyAiIsCalled, type PlaceAis } from "./blueprint/place-ais";
-import { STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
+import { CONCEPT_FOCUS_EVENT, STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
 import { OPEN_CODE_EVENT } from "./blueprint/customization-hints";
 import { frontendFilesStripHeight } from "./blueprint/frontend-files-strip";
 import type { FrontendFileFacts } from "@yumina/engine";
@@ -163,6 +188,9 @@ import { computeContextBudget } from "@/features/editor/lib/context-budget";
 import { LiveFrontendPreview } from "@/features/editor/components/preview/live-frontend-preview";
 import { OpeningPreviewPicker, resolvePreviewOpening } from "./blueprint/opening-preview-picker";
 import { BlueprintFloatingMenu, blueprintMenuAnchor } from "./blueprint/floating-menu";
+import { AlwaysSendSwitch } from "./blueprint/always-send-switch";
+import { entryBaselineFor, entryRevertPatch, noteEntryBaseline } from "./blueprint/entry-baseline";
+import { useListDockStore } from "../lib/list-dock";
 import { setPendingCodeJump } from "@/lib/code-jump";
 import { moduleSceneState } from "@/features/editor/components/preview/scene-state";
 import { measureGaps, overlapping, snapToNeighbours, type Gap, type Rect as SnapRect, type Snap } from "./blueprint/helper-lines";
@@ -186,12 +214,13 @@ import { searchActions, type SearchAction } from "./blueprint/search-actions";
 import { SEAT_AI_KEY, aiLineup, type LineupItem } from "./blueprint/ai-lineup";
 import { StarterNode, type StarterNodeData } from "./blueprint/starter-node";
 import { WireEdge } from "./blueprint/wire-edge";
+import { LinkPicker } from "./blueprint/link-picker";
 import { isDefaultChatInterface } from "./blueprint/starter-state";
 import { withStarterSlots, type CanvasBlock, type TrayItem } from "./blueprint/starter-board";
 import { canvasBlockHostMap, canvasBlockHostsMap, resolveCanvasBlockId, resolveSourceBlockId } from "./blueprint/canvas-block-hosts";
 import { cardReadiness } from "../lib/card-readiness";
 import { useBlueprintDocumentKey } from "./blueprint/use-blueprint-document";
-import { CanvasWritingNode, canvasWritingNodeHeight, PRESETS_GROUP_ID, type CanvasWritingNodeData, type WritingFolder, type WritingGateBar } from "./blueprint/canvas-writing-node";
+import { CanvasWritingNode, canvasWritingNodeHeight, PRESETS_GROUP_ID, OPEN_PLAIN_ROWS, type CanvasWritingNodeData, type WritingFolder, type WritingGateBar } from "./blueprint/canvas-writing-node";
 import { GATE_MIN_ENTRIES, gateGrouping, gateLabel, type GateGrouping, type GateLabel, type GateValue } from "./blueprint/gate-groups";
 import { BlueprintRowEditor, canEditRowInline, renameCanvasRow } from "./blueprint/row-editor";
 import { FLOATING_WIDE, FloatingEditor, type FloatingAnchor } from "./blueprint/floating-editor";
@@ -199,6 +228,7 @@ import { useSmoothWheelZoom } from "./blueprint/use-smooth-wheel-zoom";
 import { glide } from "./blueprint/glide";
 import { PieceSlotNode, PIECE_SLOT_H, type PieceSlotNodeData } from "./blueprint/piece-slot-node";
 import { pieceMoves } from "./blueprint/piece-move";
+import { blueprintEntranceViewport } from "./blueprint/blueprint-entrance-viewport";
 import { useInitialBlueprintFit } from "./blueprint/use-initial-blueprint-fit";
 import { useBlueprintTargetNavigation, waitForMeasuredBlueprintTarget, type BlueprintTargetRequest } from "./blueprint/use-blueprint-target-navigation";
 import { getUnmappedSearchPanel, getWorldSearchNode, indexWorldContent, searchWorldContent } from "../lib/world-search";
@@ -229,7 +259,8 @@ const EDGE_TYPES = { wire: WireEdge };
 // (`pinned`); blocks keep just their collapsed flag. A version-4 table held a
 // coordinate for every block from the last collapse toggle, which read as v5
 // would pin the whole board wherever it happened to be.
-const GRAPH_LAYOUT_VERSION = 5;
+// (The number itself lives in blueprint/layout-version.ts, so a new card can be laid out without this module.)
+import { GRAPH_LAYOUT_VERSION } from "./blueprint/layout-version";
 
 /** The frames the creator dragged, at the coordinate they were dropped. */
 /** A module frame (or the card's fallback strip): the nodes a drag may move
@@ -244,7 +275,9 @@ const isLooseBlockId = (id: string) => id.startsWith("block:loose:");
 function storedLoose(layout: GraphLayout | undefined): Record<string, { x: number; y: number }> {
   if (!layout || layout.version !== GRAPH_LAYOUT_VERSION) return {};
   const out: Record<string, { x: number; y: number }> = {};
-  for (const [id, p] of Object.entries(layout.nodes)) if (p.loose) out[id] = { x: p.x, y: p.y };
+  // A layout saved with only notes in it (a new card's idea note) comes back
+  // without its empty `nodes`.
+  for (const [id, p] of Object.entries(layout.nodes ?? {})) if (p.loose) out[id] = { x: p.x, y: p.y };
   return out;
 }
 
@@ -265,9 +298,24 @@ function storedPinned(): Record<string, { x: number; y: number }> {
  *  ~11px on screen and the faces are still pictures; only the chips have
  *  gone small, and those are what zooming in is for. */
 const MIN_READABLE_ZOOM = 0.3;
-/** A phone's tiles: one width, the narrowest, which a 390px screen shows
- *  at full size with a margin either side. */
-const PHONE_TILE_WIDTHS: readonly number[] = [360];
+/** A phone reads the board larger than a desk does. The blocks are drawn at the
+ *  desk's sizes (12–13px names, 38px rows) because a desk has a pointer and a
+ *  24" screen; a thumb and a 6" screen want 16px names and 48px rows. So the
+ *  phone's one column is laid out narrower and shown at this zoom: 12→15.6px,
+ *  13→16.9px, a 38px row→49px. One set of block heights, two reading sizes. */
+const PHONE_BOARD_ZOOM = 1.3;
+/** A one-line row (a variable, a behaviour, what the AI remembers) on a phone:
+ *  38 × the zoom is the 48px a thumb needs. A desk's is 30 (PLAIN_ROW_H). */
+const PHONE_PLAIN_ROW_H = 38;
+/** The list a block's head opens on a phone: the shell's page for that kind. */
+const PHONE_LIST_PAGE: Partial<Record<string, string>> = { lore: "lorebook", opening: "first-message", state: "variables", behavior: "rules", audio: "audio", image: "scene-images" };
+/** The column's margin either side, in screen pixels. */
+const PHONE_BOARD_MARGIN = 12;
+/** A phone's tiles: one width, the one that fills the screen at the phone's zoom. */
+function phoneTileWidths(viewWidth: number): readonly number[] {
+  const fit = Math.round((Math.min(viewWidth, 767) - PHONE_BOARD_MARGIN * 2) / PHONE_BOARD_ZOOM);
+  return [Math.max(240, Math.min(360, fit))];
+}
 /** A read-only board (a pack in the market's frame, a window narrower than
  *  any Studio) has nowhere to put a tile wider than itself: a row opened in
  *  one came out with its values past the right edge. Its tiles stop at the
@@ -516,6 +564,9 @@ function connectionPatch(conn: Connection): GraphPatch | null {
   if (source.startsWith("entry:") && target === "frontend" && targetHandle?.startsWith("slot:")) return mk("show", targetHandle);
   if ((source.startsWith("reaction:") || source.startsWith("rule:")) && target.startsWith("var:")) return mk("effect", "write");
   if (source.startsWith("reaction:") && target.startsWith("entry:")) return mk("effect", "gate");
+  // Row to row in the lorebook: a link the creator draws. It starts as
+  // "depends" and its bar opens at once to ask which kind it is.
+  if (source.startsWith("entry:") && target.startsWith("entry:")) return mk("link", "link");
   return null;
 }
 
@@ -566,7 +617,7 @@ function parentPatchFor(conn: Connection): GraphPatch | null {
 
 function MenuLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60">{children}</div>
+    <div className="px-3 pb-1 pt-1.5 text-[12px] font-medium text-muted-foreground/70">{children}</div>
   );
 }
 
@@ -596,6 +647,9 @@ function MenuItem({
   description,
   shortcut,
   trailing,
+  disabled,
+  title,
+  desk,
 }: {
   icon: typeof Zap;
   tint?: string;
@@ -606,26 +660,46 @@ function MenuItem({
   /** The key that does the same thing, right-aligned and muted, as Figma's menus show it. */
   shortcut?: string;
   trailing?: React.ReactNode;
+  disabled?: boolean;
+  title?: string;
+  /** Only where there is a board to point at and a keyboard: left off the phone's sheet, where the
+   *  page the menu opens from already is the full editor and wires are not drawn. */
+  desk?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
+      title={title}
+      data-desk-only={desk ? "" : undefined}
       className={cn(
-        "flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors",
+        "flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-xs font-medium transition-colors disabled:opacity-45 disabled:hover:bg-transparent",
         danger ? "text-destructive hover:bg-destructive/10" : "text-foreground hover:bg-accent",
       )}
     >
       <Icon className={cn("h-3.5 w-3.5 shrink-0", tint ?? "text-muted-foreground")} />
       <span className="min-w-0 flex-1"><span className="block">{children}</span>{description && <span className="mt-0.5 block text-[11px] font-normal leading-relaxed text-muted-foreground">{description}</span>}</span>
-      {shortcut && <span className="ml-4 shrink-0 text-[11px] font-normal text-muted-foreground/70">{shortcut}</span>}
+      {shortcut && <span data-menu-shortcut="" className="ml-4 shrink-0 text-[11px] font-normal text-muted-foreground/70">{shortcut}</span>}
       {trailing}
     </button>
   );
 }
 
+/** The kinds of entry the board offers to make, in the order the creator
+ *  reaches for them: the default first, then the keyword kind. */
+const ADD_LORE_SECTIONS: readonly LoreSection[] = ["system-presets", "chat-history", "examples", "post-history"];
+
+/** How far "see the whole board" may zoom in when everything fits with room to spare. */
+const BOARD_FIT_MAX_ZOOM = 1.2;
 /** What the ＋ panel's tiles carry when dragged onto the board. */
 const ADD_DRAG_MIME = "application/yumina-add";
+/** The "Generate" button on a block's header, which the box stands beside. */
+function spotAnchor(blockId: string | undefined): HTMLElement | null {
+  if (!blockId) return null;
+  return document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(blockId)}"] [data-block-tool="generate"]`);
+}
+
 type AddKind = "module" | "ai" | "note" | "generate";
 /** What 添加 → 生成 makes: the things that land on the card by themselves. */
 const ADD_GENERATE_TARGETS = [
@@ -677,11 +751,12 @@ function AddLikeness({ kind }: { kind: AddKind }) {
     );
   }
   return (
-    <div className="relative h-[42px] w-[46px] -rotate-3 rounded-[3px] shadow-[0_6px_12px_rgba(0,0,0,0.45)]" style={{ background: "linear-gradient(170deg,#fff6b8 0%,#ffe98a 100%)" }}>
-      <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full border border-black/20" style={{ background: "#e0b83a" }} />
-      <span className="absolute left-1.5 top-3 h-[3px] w-7 rounded-full bg-[#4a3a10]/25" />
-      <span className="absolute left-1.5 top-5 h-[3px] w-5 rounded-full bg-[#4a3a10]/20" />
-      <span className="absolute bottom-0 right-0 h-2 w-2" style={{ background: "linear-gradient(135deg, transparent 50%, rgba(0,0,0,0.18) 50%)" }} />
+    <div className="relative h-[42px] w-[46px]">
+      <span className="absolute left-0 top-0 h-[7px] w-[18px] rounded-t-[3px] bg-[#d9bd5e]" />
+      <div className="absolute inset-x-0 bottom-0 top-[7px] rounded-[0_3px_3px_3px] bg-[#f2e2a0] shadow-[0_6px_12px_-6px_rgba(0,0,0,0.9)]">
+        <span className="absolute left-1.5 top-2 h-[3px] w-6 rounded-full bg-[#2b2413]/45" />
+        <span className="absolute left-1.5 top-[15px] h-[3px] w-4 rounded-full bg-[#2b2413]/25" />
+      </div>
     </div>
   );
 }
@@ -844,19 +919,44 @@ function rowsInRect(root: HTMLElement, box: { left: number; top: number; right: 
 /** One button: see the whole card. Zooming is the wheel or a pinch, the
  *  way every canvas does it; − / 77% / ＋ were three more things to look at
  *  for what the hand already does. */
-function ZoomCluster({ onFit }: { onFit: () => void }) {
+/** A tool that stands somewhere else on a wide screen (the dock, the corner): drawn there once that place exists. */
+function ToolSlot({ split, host, children }: { split: boolean; host: HTMLElement | null; children: React.ReactNode }) {
+  if (!split) return <>{children}</>;
+  return host ? createPortal(children, host) : null;
+}
+
+function ZoomCluster({ onFit, readOnly, viewSlot }: { onFit: () => void; readOnly?: boolean; viewSlot?: (el: HTMLElement | null) => void }) {
   const { t } = useTranslation("editor");
+  const { zoom } = useViewport();
+  const canUndo = useEditorStore((s) => s.canUndo);
+  const canRedo = useEditorStore((s) => s.canRedo);
+  const step = "flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground disabled:pointer-events-none disabled:opacity-30";
   return (
-    <div data-onboarding="zoom" className="studio-pill absolute bottom-4 left-4 z-10 flex items-center rounded-xl border p-1">
+    // The board's corner, as a whiteboard has it: a step back, a step forward, and how far in you are
+    // (a click on the number shows the whole board).
+    <div data-onboarding="zoom" className="studio-pill absolute bottom-4 left-4 z-10 flex items-center gap-0.5 rounded-2xl border p-1">
+      {!readOnly && (
+        <>
+          <button type="button" onClick={() => useEditorStore.getState().undo()} disabled={!canUndo} data-studio-undo title={t("studio.undo")} aria-label={t("studio.undo")} className={step}>
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => useEditorStore.getState().redo()} disabled={!canRedo} title={t("studio.redo")} aria-label={t("studio.redo")} className={step}>
+            <Redo2 className="h-4 w-4" />
+          </button>
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-white/10" />
+        </>
+      )}
       <button
         type="button"
         onClick={onFit}
         data-learn="fit"
         title={t("blueprint.fitView")}
-        className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="flex h-8 min-w-[52px] items-center justify-center rounded-lg px-2 text-[13px] tabular-nums text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground"
       >
-        <Scan className="h-3.5 w-3.5" />
+        {Math.round(zoom * 100)}%
       </button>
+      {/* How the board is shown (wires, the legend, the locked view): beside how far in you are. */}
+      <span ref={viewSlot} data-corner-view="" className="relative flex items-center empty:hidden" />
     </div>
   );
 }
@@ -906,9 +1006,22 @@ type BlueprintCanvasCoreProps = {
    *  Two live compiles of the same TSX means two shadow roots and the card's
    *  own side effects firing twice, so the interface block yields. */
   previewOwnedElsewhere?: boolean;
+  /** The player's screen runs in the stage's side column: the interface
+   *  block folds to its facts (files, reads, edit) and stays folded, since
+   *  the screen it would show is beside the board already. */
+  previewDocked?: boolean;
   /** Where the board's toolbar goes when the stage has a row for it (the
    *  page tabs). Absent, it floats over the top of the canvas as before. */
   toolbarHost?: HTMLElement | null;
+  /** A wide screen: the tools stand where each belongs (add and resources in the dock, the view by the
+   *  zoom, finding things in the top bar at `toolbarHost`) instead of in one row. */
+  toolbarSplit?: boolean;
+  /** The host can dock the finder's outline as a list beside the board
+   *  (the stage; lib/list-dock): the finder offers a pin. */
+  canPinList?: boolean;
+  /** That list is docked beside the board now: it is the finder, so the
+   *  toolbar's 🔍 steps aside and Ctrl+K goes to the list's own box. */
+  listDocked?: boolean;
   /**
    * The board on a phone. Rows are names only (glance, always), every tile is
    * one phone wide, and nothing is written on the board itself: whatever a
@@ -916,7 +1029,7 @@ type BlueprintCanvasCoreProps = {
    * which opens it on a page of its own. No floating card, no row opening in
    * place: at 390px either one covers the board it was opened from.
    */
-  phone?: { onOpen: (objectId: string) => void };
+  phone?: { onOpen: (objectId: string) => void; tools?: { current: PhoneBoardTools | null } };
   /**
    * Someone else's card (a resource pack in the market): its interface must
    * not compile inside this page, so the host hands in the screen already
@@ -935,7 +1048,11 @@ function BlueprintCanvas({
   focus,
   edgeInsets,
   previewOwnedElsewhere,
+  previewDocked = false,
   toolbarHost,
+  toolbarSplit,
+  canPinList = false,
+  listDocked = false,
   phone,
   sandboxedScreen,
   opensOn,
@@ -969,6 +1086,11 @@ function BlueprintCanvas({
   const entryFolders = worldDraft.entryFolders;
   const presetsTitle = t("blueprint.starter.presetsTitle");
   const serverWorldId = useEditorStore((s) => s.serverWorldId);
+  const loadingWorld = useEditorStore((s) => s.loadingWorld);
+  // What 「撤回改动」 on a row goes back to: the card as it was opened.
+  useEffect(() => {
+    if (serverWorldId && !loadingWorld) noteEntryBaseline(serverWorldId, useEditorStore.getState().worldDraft.entries);
+  }, [serverWorldId, loadingWorld]);
   // A guest's edits are dropped by the store; the board says so up front
   // instead of letting them type into nothing.
   const readOnly = useEditorStore((s) => s.readOnlyInspect || s.guestMode);
@@ -985,6 +1107,7 @@ function BlueprintCanvas({
   const addReaction = useEditorStore((s) => s.addReaction);
   const addEntry = useEditorStore((s) => s.addEntry);
   const rf = useReactFlow();
+  const flowStore = useStoreApi();
 
   // Entries the canvas just created stay materialized for this session — a
   // brand-new entry has nothing wired to it, so the fold rules would swallow
@@ -1074,7 +1197,7 @@ function BlueprintCanvas({
   /** 「换界面」: looks beside the board, the interface block as the preview. */
   const [showSwitcher, setShowSwitcher] = useState(false);
   // Folded, the block would hide the very preview 「换界面」 works through.
-  const screenFolded = screenFoldPref && !learningStage && !showSwitcher;
+  const screenFolded = previewDocked || (screenFoldPref && !learningStage && !showSwitcher);
   /** A stock-chat card with a background is no longer a one-line "ready to
    *  use": the picture IS what the player sees, and the block has to show it
    *  the moment it is uploaded, or the author looks for it and concludes the
@@ -1185,7 +1308,12 @@ function BlueprintCanvas({
       const v = draftById.variables.get(id);
       if (!v) return undefined;
       // The value alone: the row already carries the variable's name, and its
-      // type is what the inspector is for.
+      // type is what the inspector is for. A list says how many things it
+      // holds; its opened row draws them.
+      if (v.type === "json") {
+        const count = itemCount(v.defaultValue);
+        if (count !== null) return String(t("blueprint.viz.items", { count }));
+      }
       return typeof v.defaultValue === "string" ? v.defaultValue : JSON.stringify(v.defaultValue);
     }
     if (g.kind === "rule" && g.id.startsWith("reaction:")) {
@@ -1224,6 +1352,12 @@ function BlueprintCanvas({
   /** A variable row's value chip commits here. Coercion follows the declared
    *  type; an uncoercible edit (letters into a number) is dropped rather than
    *  written, because silently storing NaN is worse than doing nothing. */
+  const allowAiWrite = useCallback((variableId: string) => {
+    const store = useEditorStore.getState();
+    const index = store.worldDraft.variables.findIndex((v) => v.id === variableId);
+    if (index >= 0) store.updateVariableAt(index, { aiAccess: undefined });
+  }, []);
+
   const commitVariableValue = useCallback((variableId: string, raw: string | boolean) => {
     const store = useEditorStore.getState();
     const index = store.worldDraft.variables.findIndex((v) => v.id === variableId);
@@ -1399,6 +1533,8 @@ function BlueprintCanvas({
   const phoneRef = useRef(phone);
   phoneRef.current = phone;
   const isPhone = Boolean(phone);
+  const listDockedRef = useRef(listDocked);
+  listDockedRef.current = listDocked;
   // On a phone, picking something is opening it: the page takes it, and the
   // board keeps nothing selected that would light a row under the page.
   useEffect(() => {
@@ -1423,7 +1559,7 @@ function BlueprintCanvas({
     if (!ownerId) {
       const layout = store.worldDraft.graphLayout ?? { version: 5, nodes: {} };
       const { cardTitle: _old, ...rest } = layout as typeof layout & { cardTitle?: string };
-      store.setGraphLayout(name ? { ...rest, cardTitle: name } : rest);
+      store.setGraphLayout({ ...rest, cardTitle: name || undefined });
       return;
     }
     if (!name) return;
@@ -1490,6 +1626,24 @@ function BlueprintCanvas({
 
   // ── Search ──
   const [query, setQuery] = useState("");
+  /** The search box is also the outline: focused and empty, it lists the
+   *  whole card (it was a column of its own that cost the board a third of
+   *  its width, owner 11/20). */
+  const [finderOpen, setFinderOpen] = useState(false);
+  const finderInputRef = useRef<HTMLInputElement>(null);
+  const closeFinder = useCallback(() => finderInputRef.current?.blur(), []);
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (listDockedRef.current) document.querySelector<HTMLInputElement>("[data-list-dock] [data-stage-tree-search]")?.focus();
+        else finderInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
   // Indexing reads the text of every object on the card, and nobody is
   // searching most of the time — so with no query there is no index, and the
   // memo stops depending on the draft at all. The first keystroke of a search
@@ -1726,6 +1880,22 @@ function BlueprintCanvas({
     return map;
   }, [graph]);
 
+  /** Drawn links per lore entry, both ends: the mark on a row says it has
+   *  links even while no wire is drawn (folded, or the board zoomed out). */
+  const entryLinkCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!hasEntryLinks(worldDraft.entries)) return map;
+    const known = new Set(worldDraft.entries.map((e) => e.id));
+    for (const e of worldDraft.entries) {
+      for (const l of entryLinksOf(e)) {
+        if (!known.has(l.to)) continue;
+        map.set(e.id, (map.get(e.id) ?? 0) + 1);
+        map.set(l.to, (map.get(l.to) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [worldDraft.entries]);
+
   /**
    * How much a row says is decided by how big it is drawn. Zoomed out to see
    * the whole card, a row is its name: at 51% the two lines of text under
@@ -1811,7 +1981,7 @@ function BlueprintCanvas({
   /** 生成 on a media block's header: what is being made, and where it goes
    *  (a new track, scene image or background), made from the card's own
    *  name and blurb. */
-  const [quickGen, setQuickGen] = useState<{ target: QuickTarget; worldId: string } | null>(null);
+  const [quickGen, setQuickGen] = useState<{ target: QuickTarget; worldId: string; blockId?: string; toBoard?: boolean } | null>(null);
   /** Uploads and the cover need the card to exist on the server. */
   const ensureWorldId = useCallback(async () => {
     const store = useEditorStore.getState();
@@ -1872,7 +2042,8 @@ function BlueprintCanvas({
     const generate = (target: QuickTarget) => ({ id: "generate" as const, label: label("generate"), onClick: () => {
       void ensureWorldId().then((worldId) => {
         if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
-        setQuickGen({ target, worldId });
+        // A second press on the button closes the box it opened.
+        setQuickGen((now) => (now?.blockId === block.id && madeOnTheSpot(target) ? null : { target, worldId, blockId: block.id }));
       });
     } });
     switch (block.kind) {
@@ -1913,15 +2084,12 @@ function BlueprintCanvas({
           useEditorStore.getState().updateAudioTrack(track.id, { url, type: target.type, name: t(`audio.trackTypes.${target.type}` as never) as string });
           made.push(`audio:${track.id}`);
         }
-      } else if (target.kind === "scene-image") {
-        store.addSceneImage();
-        const image = (useEditorStore.getState().worldDraft.sceneImages ?? []).at(-1);
-        if (image) {
-          useEditorStore.getState().updateSceneImage(image.id, { url });
-          made.push(`image:${image.id}`);
-        }
-      } else if (target.kind === "background") {
-        store.addBackground(url);
+      } else if (target.kind === "board") {
+        pinMadeRef.current(landed.assetId);
+      } else if (target.kind === "scene-image" || target.kind === "background") {
+        // The same placement the assistant's card and a drop use (lib/media-placement.ts).
+        const placed = applyMediaPlacement({ where: target.kind === "background" ? "background" : "scene" }, landed.assetId);
+        if (placed) made.push(...placed.made);
       }
     } finally {
       useEditorStore.getState().commitBatch();
@@ -1951,14 +2119,30 @@ function BlueprintCanvas({
     if (item === "audio" || item === "image" || item === "background") {
       const target = item === "audio" ? blockId.audio() : item === "image" ? blockId.image() : blockId.background;
       window.setTimeout(() => fitFocusedBlockRef.current(target, 420), 120);
+      // A picture slot comes out with its box already open on it: the slot is
+      // where a picture is made, and "Upload" stays beside it on the header.
+      // (Sound keeps its own window, behind the block's "Add".)
+      if (item !== "audio" && !readOnly) {
+        const quick: QuickTarget = item === "image" ? { kind: "scene-image", sceneImageId: "" } : { kind: "background" };
+        void ensureWorldId().then((worldId) => { if (worldId) setQuickGen({ target: quick, worldId, blockId: target }); });
+      }
     }
-  }, [onDrillPanel]);
+  }, [onDrillPanel, ensureWorldId, readOnly]);
+  /** Add → Generate → a picture: its slot comes into view and the box opens on it, as from the tray. */
+  const openPictureSpot = useCallback((target: QuickTarget, worldId: string) => {
+    const item = target.kind === "scene-image" ? "image" : "background";
+    const id = item === "image" ? blockId.image() : blockId.background;
+    setRevealedSlots((prev) => new Set(prev).add(item));
+    window.setTimeout(() => fitFocusedBlockRef.current(id, 420), 120);
+    setQuickGen({ target, worldId, blockId: id });
+  }, []);
   const trayAddRef = useRef<((item: "state" | "behavior") => void) | null>(null);
   /** The market: as the drawer beside the board when the author folded it
    *  there last time (never on a phone, where nothing is dragged), else the
    *  full page. */
   /** Installs with a newer version out (the 有新版 seam, see pack-canvas-store). */
   const packUpdates = usePackUpdates();
+  /** Installs whose examples the card still shows unchanged (the 示例 button). */
   const packUpdateCount = Object.keys(packUpdates).length;
   const packDrawerOpen = usePackDrawerOpen();
   const openMarketRef = useRef<(use?: "mechanics") => void>(() => {});
@@ -1981,6 +2165,28 @@ function BlueprintCanvas({
   const presetEntryIds = useMemo(() => new Set(presetKey ? presetKey.split(",").map((id) => `entry:${id}`) : []), [presetKey]);
   /** The card's AIs (ai-roster.ts). */
   const roster = useMemo(() => aiRoster(worldDraft, t as Translate), [worldDraft, t]);
+  /** A lore row is in the author's hand (a mouse drag, or a phone's long
+   *  press, which raises the same events): the sections it could go in that
+   *  have nothing yet stand as one-line strips until it is let go. Read off
+   *  the drag's MIME types on its first dragenter, after dragstart has
+   *  finished, so the board changing under it cannot cancel the drag. */
+  const [loreDrag, setLoreDrag] = useState(false);
+  useEffect(() => {
+    if (readOnly) return;
+    const enter = (e: DragEvent) => {
+      const types = Array.from(e.dataTransfer?.types ?? []);
+      if (types.includes("application/yumina-kind-entry") && !types.includes("application/yumina-objects")) setLoreDrag(true);
+    };
+    const end = () => window.setTimeout(() => setLoreDrag(false), 0);
+    window.addEventListener("dragenter", enter, true);
+    window.addEventListener("dragend", end, true);
+    window.addEventListener("drop", end, true);
+    return () => {
+      window.removeEventListener("dragenter", enter, true);
+      window.removeEventListener("dragend", end, true);
+      window.removeEventListener("drop", end, true);
+    };
+  }, [readOnly]);
   const blocks = useMemo(
     () =>
       withStarterSlots(buildBoard(boardGraph, {
@@ -1996,6 +2202,9 @@ function BlueprintCanvas({
         // A tile block shows two columns of eight before it folds; a chip
         // is a fraction of a row, so a chip board shows more.
         rowLimits: { lore: TILE_WRITING_ROW_LIMIT, state: TILE_ROW_LIMIT, behavior: TILE_ROW_LIMIT, opening: TILE_WRITING_ROW_LIMIT },
+        // The lore as the lorebook's own sections, one under another in its
+        // order and under its names: which one a row is in IS its section.
+        loreBy: "section",
       }), !readOnly, storyBoard,
       // Any lesson, basic or advanced, teaches the slots as blocks, so it
       // has no tray: the advanced ones frame no blocks of their own and still
@@ -2011,13 +2220,28 @@ function BlueprintCanvas({
       // A card that opens a game page never mounts its chat: no empty
       // opening or setting to invite writing that would never be read.
       .filter((block) => !(gamePage && !block.ownerId && block.total === 0 && (block.kind === "opening" || block.kind === "lore")))
+      // Only the sections that hold something (owner, 11/24: a new card's one
+      // entry under three empty heads read as odd). A place with no lore at
+      // all keeps 「每次都给 AI」, to start in; the "+" beside a section's ＋
+      // makes any other kind. While a lore row is dragged the empty ones come
+      // back as strips to drop it in.
+      // A section that holds only the platform's narration presets counts as
+      // empty here: the presets stay off the board (writingEntriesFor), so it
+      // was a bare 「放在最后」 head on every new card.
+      .filter((block, _i, all) => {
+        const presetIds = new Set(worldDraft.entries.filter((e) => e.presetId).map((e) => e.id));
+        const presetOnly = (b: Block) => b.kind === "lore" && b.total > 0 && !b.head && b.hiddenCount === 0
+          && b.rows.every((row) => presetIds.has(String(row.g.data.entryId ?? row.g.id.slice(row.g.id.indexOf(":") + 1))));
+        const asSeen = (b: Block) => (presetOnly(b) ? { ...b, total: 0 } : b);
+        return !hidesEmptySection(asSeen(block), all.map(asSeen), loreDrag);
+      })
       // Who answers where: the card and every scenario end on their 「AI」
       // block, always — the card's own AI is one row of it — so the place
       // to add another is always where it would land.
       .concat([placeAisBlock(), ...situationBooks(worldDraft.worldbooks).map((b) => placeAisBlock(b.id))])
       // The card's Context too: the engine draws one for every scenario.
       .concat([{ id: blockId.context(), kind: "context", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block]),
-    [boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage],
+    [boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage, loreDrag],
   );
   /** 「这里的 AI」 of every frame, keyed by owner ("" is the card). */
   const placeAisByOwner = useMemo(() => {
@@ -2067,11 +2291,13 @@ function BlueprintCanvas({
   const gateBlocks = useMemo(() => {
     const out = new Map<string, { grouping: GateGrouping; entries: WorldEntry[]; members: ReadonlySet<string> }>();
     for (const block of blocks) {
-      if (block.kind !== "lore" || block.trigger !== "conditions" || block.head) continue;
+      // A section groups the same way when one variable gates most of it
+      // (gateGrouping decides; a section of plain entries keeps its rows).
+      if (block.kind !== "lore" || (block.trigger !== "conditions" && !block.section) || block.head) continue;
       if (block.rows.length + block.hiddenCount < GATE_MIN_ENTRIES) continue;
       const sourceId = block.sourceBlockId ?? block.id;
       const entries = graph.nodes
-        .filter((n) => n.kind === "entry" && blockIdForNode(n) === sourceId)
+        .filter((n) => n.kind === "entry" && blockIdForNode(n, undefined, block.section ? "section" : "trigger") === sourceId)
         .map((n) => draftById.entries.get(String(n.data.entryId ?? n.id.slice(n.id.indexOf(":") + 1))))
         .filter((e): e is WorldEntry => !!e && !e.presetId);
       const grouping = gateGrouping(entries, worldDraft.variables);
@@ -2085,11 +2311,15 @@ function BlueprintCanvas({
     if (selection?.type !== "node" || !selection.id.startsWith("entry:")) return;
     const id = selection.id.slice("entry:".length);
     const keys: string[] = [];
+    const plain: string[] = [];
     for (const [blockKey, gate] of gateBlocks) {
       const group = gate.grouping.groups.find((g) => g.entryIds.includes(id));
       if (group) keys.push(`${blockKey}|${group.id}`);
+      // A plain row (no condition, above the groups) may be past their fold.
+      else if (gate.members.has(`entry:${id}`)) plain.push(`${blockKey}|${OPEN_PLAIN_ROWS}`);
     }
     if (keys.length) setOpenGateGroups((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys])));
+    if (plain.length) setWholeGroups((prev) => (plain.every((k) => prev.has(k)) ? prev : new Set([...prev, ...plain])));
   }, [selection, gateBlocks]);
   const gateLabelText = useCallback((label: GateLabel, name: string) => {
     const v = (x: GateValue) => (typeof x === "boolean" ? String(t(x ? "blueprint.gateGroups.yes" : "blueprint.gateGroups.no")) : String(x));
@@ -2421,10 +2651,22 @@ function BlueprintCanvas({
    *  "somewhere" — and said it over the blocks too.) */
   const [paneDropHint, setPaneDropHint] = useState<{ x: number; y: number; w: number } | null>(null);
   const paneDragOver = useCallback((e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes("application/yumina-object") || overBoardFurniture(e.target)) return;
+    // Pictures from the desktop pin onto the board where they are let go.
+    const files = e.dataTransfer.types.includes("Files") && !useEditorStore.getState().readOnlyInspect;
+    if ((!e.dataTransfer.types.includes("application/yumina-object") && !files) || overBoardFurniture(e.target)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
+    e.dataTransfer.dropEffect = files ? "copy" : "move";
   }, []);
+  /** Pins pictures on the board as one sheet (set once notes are known, below). */
+  /** Still on the card a slow job started on (an upload, a Make): its result is not dropped on another one. */
+  const sameCard = (worldId: string) => { const st = useEditorStore.getState(); return (st.serverWorldId ?? st.worldDraft.id) === worldId; };
+  const pinPicturesRef = useRef<(files: File[], at: { x: number; y: number }) => Promise<void>>(async () => {});
+  /** A picture made for the board (the dock's Make, a drop from the assistant): pinned loose where it was asked for. */
+  const pinMadeRef = useRef<(assetId: string, at?: { x: number; y: number }, kind?: "image" | "video" | "music" | "sfx" | "voice") => void>(() => {});
+  /** Puts down what the dock picked up (a note, an area) where the board was clicked; false when nothing was held. */
+  const placeArmedRef = useRef<(at: { clientX: number; clientY: number }) => boolean>(() => false);
+  /** Where the board's Make was asked from (a right-click); the middle of the view otherwise. */
+  const boardMakeAtRef = useRef<{ x: number; y: number } | null>(null);
   /** Runs in the capture phase, ahead of the rows (which keep their own
    *  dragover to themselves), so the card follows the pointer everywhere and
    *  goes the moment it is over a block. */
@@ -2507,6 +2749,13 @@ function BlueprintCanvas({
   const paneDrop = useCallback(
     (e: React.DragEvent) => {
       setPaneDropHint(null);
+      const pictures = Array.from(e.dataTransfer.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (pictures.length && !e.dataTransfer.getData("application/yumina-object")) {
+        if (useEditorStore.getState().readOnlyInspect || overBoardFurniture(e.target)) return;
+        e.preventDefault();
+        void pinPicturesRef.current(pictures, rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+        return;
+      }
       const objId = e.dataTransfer.getData("application/yumina-object");
       if (!objId || useEditorStore.getState().readOnlyInspect || overBoardFurniture(e.target)) return;
       e.preventDefault();
@@ -3011,6 +3260,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       expandedIds: openRowIds, editorHeights: editorMeasurements.get(block.id),
       width,
       compactCard: !block.head?.data.coverUrl && !worldDraft.description,
+      ...(isPhone ? { plainRowH: PHONE_PLAIN_ROW_H } : {}),
       defaultChat: defaultChat,
       // The stock chat used to draw as one line. It shows the opening live
       // now, like every other interface: writing the opening and watching
@@ -3029,7 +3279,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       ...(isWritingBlock(block) ? (() => {
         const gate = gateLayoutFor(block);
         const entries = gate?.entries ?? writingEntriesFor(block);
-        return { collapsed: false, starterHeight: canvasWritingNodeHeight({ kind: block.kind === "opening" ? "opening" : "setting", entries, headOnly: phoneHeadOnly(block, gate), rows: gate ? [] : block.head ? [{ g: block.head, slots: block.headSlots }] : block.rows, compact: true, expandedIds: openRowIds, editorHeights: editorMeasurements.get(block.id), columns: block.kind === "opening" ? 1 : rowColumns(entries.length, width), hiddenCount: gate ? 0 : block.hiddenCount, unfolded: !gate && isUnfolded(block), openGroups: gate ? openGroupsOf(block) : undefined, folders: gate?.folders ?? entryFolders, presetsTitle, collapsedFolders: gate?.collapsedFolders ?? collapsedFolders, gateBar: gate?.gateBar }) };
+        return { collapsed: false, starterHeight: canvasWritingNodeHeight({ kind: block.kind === "opening" ? "opening" : "setting", entries, loreSection: !!block.section, shared: block.sharedCount, headOnly: phoneHeadOnly(block, gate), rows: gate ? [] : block.head ? [{ g: block.head, slots: block.headSlots }] : block.rows, compact: true, expandedIds: openRowIds, editorHeights: editorMeasurements.get(block.id), columns: block.kind === "opening" ? 1 : rowColumns(entries.length, width), hiddenCount: gate ? 0 : block.hiddenCount, unfolded: !gate && isUnfolded(block), openGroups: gate ? openGroupsOf(block) : undefined, folders: gate?.folders ?? entryFolders, presetsTitle, collapsedFolders: gate?.collapsedFolders ?? collapsedFolders, gateBar: gate?.gateBar }) };
       })() : {}),
       ...(block.kind === "context" ? { contextRows: contextRowsFor(block).length } : {}),
       ...(block.kind === "ais" ? { aiRows: placeAisByOwner.get(block.ownerId ?? "")?.rows.length ?? 1 } : {}),
@@ -3108,7 +3358,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       viewWidth: view.width,
       worldbooks: situationBooks(useEditorStore.getState().worldDraft.worldbooks),
       headerH: (id) => headerHForRef.current(id),
-      ...(phoneRef.current ? { widths: PHONE_TILE_WIDTHS } : readOnlyRef.current ? { widths: readOnlyTileWidths(view.width) } : {}),
+      ...(phoneRef.current ? { widths: phoneTileWidths(view.width) } : readOnlyRef.current ? { widths: readOnlyTileWidths(view.width) } : {}),
     });
     const pos: Record<string, { x: number; y: number }> = {};
     for (const box of boxes.values()) {
@@ -3208,7 +3458,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       worldbooks: situationBooks(worldDraft.worldbooks),
       onGroups: (groups) => { situationGroupsRef.current = groups; },
       headerH: headerHFor,
-      ...(isPhone ? { widths: PHONE_TILE_WIDTHS } : readOnly ? { widths: readOnlyTileWidths(view.width) } : {}),
+      ...(isPhone ? { widths: phoneTileWidths(view.width) } : readOnly ? { widths: readOnlyTileWidths(view.width) } : {}),
     });
     // The signature carries every block height, so a block that grows for a
     // reason other than its rows — the scene block taking the live preview
@@ -3216,7 +3466,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     // the collapse/expand sets alone, the preview moved into a module whose
     // frame was still the old height and hung out of its bottom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [framesForLayout, frames, blocks, openFrames, collapsedSet, openedTexts, pinnedSig, layoutSig, device, storyBoard, hasPreview, previewGreetingId, worldDraft.worldbooks, headerHFor, isPhone, readOnly]);
+  }, [framesForLayout, frames, blocks, openFrames, collapsedSet, openedTexts, openRowIds, pinnedSig, layoutSig, device, storyBoard, hasPreview, previewGreetingId, worldDraft.worldbooks, headerHFor, isPhone, readOnly]);
   /** Where loose blocks stand: where they were put, unless that is on top of
   *  a frame or of another loose block — then beside the frames, one under
   *  another, so three new settings are three readable blocks, not a pile
@@ -3269,6 +3519,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const prev = prevFrameHeights.current;
     prevFrameHeights.current = new Map(boxes.map((b) => [b.id, b.height]));
     if (prev.size === 0 || useEditorStore.getState().readOnlyInspect) return;
+    // The strips a lore drag brings out are gone again when it ends: room
+    // made for them is not a reason to move a pinned frame for good.
+    if (loreDrag) return;
     const grown = boxes.filter((b) => (prev.get(b.id) ?? b.height) < b.height);
     if (grown.length === 0) return;
     const pinned = storedPinned();
@@ -3297,7 +3550,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const cur: GraphLayout["nodes"] = layout?.version === GRAPH_LAYOUT_VERSION ? { ...layout.nodes } : {};
     for (const [id, at] of Object.entries(moved)) cur[id] = { ...cur[id], x: Math.round(at.x), y: Math.round(at.y), pinned: true };
     setGraphLayout({ version: GRAPH_LAYOUT_VERSION, nodes: cur, notes: layout?.version === GRAPH_LAYOUT_VERSION ? (layout.notes ?? []) : [] });
-  }, [frameBoxes, frames, setGraphLayout]);
+  }, [frameBoxes, frames, setGraphLayout, loreDrag]);
   /** Smart guides and the frames under the one being dragged — live, while
    *  the drag is happening. */
   const [guides, setGuides] = useState<(Snap & { gaps: Gap[]; zoom: number }) | null>(null);
@@ -3315,7 +3568,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
    *  through a ref: the host arrives a render after the fit callbacks do. */
   const topChromeRef = useRef(56);
   // A phone's tools float over the board's top corner: the board starts under them.
-  topChromeRef.current = toolbarHost && !isPhone ? 16 : 56;
+  // (A phone keeps them in its sheets now: nothing floats over the board there.)
+  topChromeRef.current = isPhone ? 12 : toolbarHost ? 16 : 56;
   /** ...and the zoom cluster sits in the bottom-left corner. Auto-fitting into
    *  the whole height parked content underneath it — on a fresh card the
    *  module you had just made landed with its bottom row behind the zoom
@@ -3331,17 +3585,17 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   flowViewportRef.current = rf;
   const updateBoardOverflow = useCallback(() => {
     const flow = flowViewportRef.current;
-    const rect = containerRef.current?.getBoundingClientRect();
+    const pane = containerRef.current;
     // What a lesson keeps off the board is not off screen.
     const nodes = flow.getNodes().filter((n) => !n.hidden);
-    if (!rect || !nodes.length) return;
-    const bounds = flow.getNodesBounds(nodes);
+    if (!pane || !nodes.length) return;
+    const bounds = includePortalBounds(flow.getNodesBounds(nodes), pane);
     const viewport = flow.getViewport();
     const left = bounds.x * viewport.zoom + viewport.x;
     const top = bounds.y * viewport.zoom + viewport.y;
     setBoardOverflows(left < (insetsRef.current?.left ?? 0) || top < topChromeRef.current ||
-      left + bounds.width * viewport.zoom > rect.width - (insetsRef.current?.right ?? 0) ||
-      top + bounds.height * viewport.zoom > rect.height - BOTTOM_CHROME);
+      left + bounds.width * viewport.zoom > pane.clientWidth - (insetsRef.current?.right ?? 0) ||
+      top + bounds.height * viewport.zoom > pane.clientHeight - BOTTOM_CHROME);
   }, []);
   useEffect(() => {
     const frame = requestAnimationFrame(updateBoardOverflow);
@@ -3394,8 +3648,18 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // right. The viewport then centred that phantom, which put the card's
       // own block off the left edge of the screen on every card in the
       // library. React Flow warns about exactly this in the console.
-      const b = flow.getNodesBounds(nodes);
+      let b = flow.getNodesBounds(nodes);
       if (!(b.width > 0) || !(b.height > 0)) return;
+      // The whole board is its loose notes, pictures and areas too: "see everything" left them off screen.
+      if (wholeBoard && !only) {
+        let x1 = b.x, y1 = b.y, x2 = b.x + b.width, y2 = b.y + b.height;
+        for (const n of useEditorStore.getState().worldDraft.graphLayout?.notes ?? []) {
+          if (n.targets?.length || n.on || n.kind === "comment" || (n.x === 0 && n.y === 0)) continue;
+          const size = n.images?.length ? pictureNoteSize(n) : { w: n.w || NOTE_SIZE.w, h: n.h || NOTE_SIZE.h };
+          x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y - (n.kind === "area" ? 36 : 0)); x2 = Math.max(x2, n.x + size.w); y2 = Math.max(y2, n.y + size.h);
+        }
+        b = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+      }
       const left = insetsRef.current?.left ?? 0;
       // `reserve` is room kept free beside or under what is framed — the
       // guide's card stands there during a lesson, next to the block and
@@ -3424,7 +3688,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         ? Math.max(0.35, Math.min(reserve.zoom, (availW - pad * 2) / b.width))
         : Math.max(
           wholeBoard ? 0.12 : storyBoardRef.current ? STORY_BOARD_MIN_ZOOM : MIN_READABLE_ZOOM,
-          Math.min((availW - pad * 2) / b.width, (availH - pad * 2) / b.height, 1),
+          // Up to 120% when there is room: a young card's few blocks stood small in a wide board.
+          Math.min((availW - pad * 2) / b.width, (availH - pad * 2) / b.height, BOARD_FIT_MAX_ZOOM),
         );
       if (dryRun) return zoom;
       lastFitRef.current = { at: performance.now(), args: [duration, wholeBoard, only, false, reserve] };
@@ -3557,21 +3822,39 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     settleGlance(viewport.zoom);
     sleepMapSoon();
   }, [updateBoardOverflow, settleGlance, sleepMapSoon, settleBoard]);
+  const measurePanLimits = (zoom: number) => {
+    const pane = containerRef.current;
+    const flow = flowViewportRef.current;
+    const nodes = flow.getNodes().filter((node) => !node.hidden);
+    if (!pane || !nodes.length) return null;
+    const bounds = includePortalBounds(flow.getNodesBounds(nodes), pane);
+    const left = insetsRef.current?.left ?? 0;
+    const right = pane.clientWidth - (insetsRef.current?.right ?? 0);
+    const horizontal = horizontalPanLimits(bounds, zoom, left, right);
+    return { horizontal, bounds, pane };
+  };
+  // Native board and minimap drags use flow coordinates. Refresh their extent
+  // before each gesture to account for zoom, layout edits and panel resizes.
+  const prepareDragLimits = () => {
+    const zoom = flowViewportRef.current.getViewport().zoom;
+    const limits = measurePanLimits(zoom);
+    if (!limits) return;
+    const { min, max } = limits.horizontal;
+    flowStore.getState().setTranslateExtent([
+      [-max / zoom, -Infinity],
+      [(limits.pane.clientWidth - min) / zoom, Infinity],
+    ]);
+  };
   useSmoothWheelZoom({
-    // A scroll stops when the board's edge reaches the middle of the window,
-    // rather than running on into empty desk.
     clampScroll: (vp) => {
-      const flow = flowViewportRef.current;
-      const rect = containerRef.current?.getBoundingClientRect();
-      const nodes = flow.getNodes().filter((n) => !n.hidden);
-      if (!rect || !nodes.length) return vp;
-      const b = flow.getNodesBounds(nodes);
-      const clamp = (v: number, lo: number, hi: number) => (lo > hi ? v : Math.min(hi, Math.max(lo, v)));
-      const halfW = rect.width / 2, halfH = rect.height / 2;
+      const limits = measurePanLimits(vp.zoom);
+      if (!limits) return vp;
+      const { horizontal, bounds, pane } = limits;
+      const halfH = pane.clientHeight / 2;
       return {
         zoom: vp.zoom,
-        x: clamp(vp.x, halfW - (b.x + b.width) * vp.zoom, halfW - b.x * vp.zoom),
-        y: clamp(vp.y, halfH - (b.y + b.height) * vp.zoom, halfH - b.y * vp.zoom),
+        x: Math.min(horizontal.max, Math.max(horizontal.min, vp.x)),
+        y: Math.min(halfH - bounds.y * vp.zoom, Math.max(halfH - (bounds.y + bounds.height) * vp.zoom, vp.y)),
       };
     },
     container: containerRef,
@@ -3604,7 +3887,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
    *  so the block and the words about it stand on one line down the
    *  middle of the canvas. */
   const frameLesson = useCallback((only: ReadonlySet<string>, duration: number) => {
-    return fitBetweenDocks(duration, true, only, false, LEARNING_GUIDE_BELOW);
+    // A phone reads a lesson's block at the size it reads the board (a desk's 85% was 10px names there).
+    return fitBetweenDocks(duration, true, only, false, phoneRef.current ? { ...LEARNING_GUIDE_BELOW, zoom: PHONE_BOARD_ZOOM } : LEARNING_GUIDE_BELOW);
   }, [fitBetweenDocks]);
 
   // Content growth and inspector resize preserve the canvas viewport.
@@ -3617,10 +3901,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   }, []);
   // Fit the board width with side padding; height stays pannable.
   const fitEntrance = useCallback(() => {
-    // Keep production's native phone canvas at its established reading size.
+    // A phone opens on the top of its one column, at the size a thumb reads (PHONE_BOARD_ZOOM).
     if (phoneRef.current) {
       const first = new Set([blockId.frame(null), blockId.frontend]);
-      return fitBetweenDocks(0, false, first, false, { zoom: 1 });
+      return fitBetweenDocks(0, false, first, false, { zoom: PHONE_BOARD_ZOOM });
     }
     const flow = flowViewportRef.current;
     const rect = containerRef.current?.getBoundingClientRect();
@@ -3867,7 +4151,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     onRowContextMenu: (objId: string, e: React.MouseEvent, ownerId?: string) => void;
     onRowDrop: (dragged: string, target: string) => void;
     onDropOnFolder: (dragged: string, folderId: string) => void;
-  }>({ onAdd: () => {}, addOpening: () => {}, addSetting: () => {}, onRowContextMenu: () => {}, onRowDrop: () => {}, onDropOnFolder: () => {} });
+    onSectionDrop: (dragged: string, section: LoreSection, ownerId: string | undefined) => void;
+    onAddKind: (event: React.MouseEvent, ownerId: string | undefined) => void;
+  }>({ onAdd: () => {}, addOpening: () => {}, addSetting: () => {}, onRowContextMenu: () => {}, onRowDrop: () => {}, onDropOnFolder: () => {}, onSectionDrop: () => {}, onAddKind: () => {} });
 
   // Carry the object and its scope into the full editor; opening only the
   // section used to select whichever item that editor happened to show first.
@@ -3878,8 +4164,18 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const graphByIdRef = useRef(graphById);
   graphByIdRef.current = graphById;
   const drillObjectRef = useRef<(objId: string, how?: { focus?: boolean }) => void>(() => {});
+  // With the Properties panel docked, a row's form is there: a second click
+  // on a picked row no longer opens it on the block.
   const clickRow = useCallback((objId: string) => {
-    if (phoneRef.current) { phoneRef.current.onOpen(objId); return; }
+    if (phoneRef.current) {
+      // One form for one thing: an entry, an opening, a variable or a behaviour opens the same form the
+      // List editor shows for it, on that row. The phone had a second, lesser form of its own.
+      const kind = graphByIdRef.current.get(objId)?.kind;
+      const shared = !isSealedEntry(objId) && (objId.startsWith("entry:") || objId.startsWith("reaction:") || kind === "variable" || kind === "greeting");
+      if (shared) { drillObjectRef.current(objId, { focus: true }); return; }
+      phoneRef.current.onOpen(objId);
+      return;
+    }
     pickedByClickRef.current = objId;
     setMultiSelected(EMPTY_MULTI);
     if (expandTimer.current) { clearTimeout(expandTimer.current); expandTimer.current = null; }
@@ -4046,7 +4342,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         recent: recentIds.has(g.id),
         disabled: g.data.disabled === true,
         readByUi: g.data.readByUi === true,
-        deadRead: g.data.uiReadNeverWritten === true,
+        // A list the interface reads and nothing changes is a catalog (the
+        // books on the shelf), not a bug: only a single value is flagged.
+        deadRead: g.data.uiReadNeverWritten === true && draftById.variables.get(g.id.slice(g.id.indexOf(":") + 1))?.type !== "json",
         count: typeof g.data.count === "number" ? g.data.count : undefined,
         cost: budget.rows.get(g.id),
         links: linkCounts.get(g.id),
@@ -4076,6 +4374,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // greeting read 「Greeting」 on the block and 「Greeting」 again on the
       // row right under it.
       // The game picks these up itself; "on standby" would mean for the chat.
+      // A lore section is called what the full editor calls it.
+      if (block.kind === "lore" && block.section) return t(`entries.sections.${LORE_SECTION_LABEL[block.section]}`);
       if (block.kind === "lore" && (block.trigger ?? "manual") === "manual" && block.ownerId && gameBookIds(worldDraft).has(block.ownerId)) return t("blueprint.blocks.lore.manualGame");
       if (block.kind === "lore") return storyBoard && block.trigger === "always" ? t("blueprint.starter.settingTitle") : t(("blueprint.blocks.lore." + (block.trigger ?? "manual")) as never);
       if (block.kind === "frontend" && defaultChat) return t("blueprint.starter.playerInterface");
@@ -4301,7 +4601,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           // Names only until a row is opened (owner, 11/15: opened with every
           // excerpt showing, the board 「看着太多东西」). Always, not by zoom:
           // switching by zoom re-packed the board under the pointer.
-          kind, entries, readOnly, compact: true, quiet: false, headOnly: phoneHeadOnly(block, gate), ownerId: block.ownerId, shared: block.sharedCount, total: block.total - block.sharedCount,
+          kind, entries, readOnly, compact: true, quiet: false, linkCounts: entryLinkCounts, headOnly: phoneHeadOnly(block, gate), ownerId: block.ownerId, shared: block.sharedCount, total: block.total - block.sharedCount,
           width: laid?.w, flush: !!laid && !block.loose, fillHeight: laid?.h,
           onPieceDrag, onPieceSelect,
           folders: gate?.folders ?? entryFolders, onSelectFolder: selectPieces, presetsTitle,
@@ -4329,7 +4629,17 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           ...(gate ? {} : { unfolded: isUnfolded(block), onFold: () => foldBlockRows(block.id) }),
           ...(gate ? { openGroups: openGroupsOf(block), onOpenGroup: (id: string) => openWholeGroup(block, id) } : {}),
           // Inside an AI, its settings are who it is: only it reads them.
-          title: kind === "setting" && block.ownerId && aiFrameIds.has(blockId.frame(block.ownerId)) ? t("blueprint.aiForm.self") : block.total > 0 ? titleFor(block) : t(`blueprint.starter.${kind}Title`),
+          title: kind === "setting" && block.ownerId && aiFrameIds.has(blockId.frame(block.ownerId)) ? t("blueprint.aiForm.self") : block.total > 0 || block.section ? titleFor(block) : t(`blueprint.starter.${kind}Title`),
+          // One of the lorebook's sections: named for it even empty, and a
+          // row dropped on it becomes that section's kind of entry. A pack's
+          // frame is not a place to put things.
+          ...(block.section ? { loreSection: true } : {}),
+          ...(block.section && !readOnly && !block.loose && !isPackOwner(block.ownerId)
+            ? {
+                onSectionDrop: (dragged: string) => blockActionsRef.current.onSectionDrop(dragged, block.section!, block.ownerId),
+                onAddKind: (event: React.MouseEvent) => blockActionsRef.current.onAddKind(event, block.ownerId),
+              }
+            : {}),
           // Grouped, the rows hand their wires to the block's head (hostsOf):
           // a row inside a shut group has nowhere else to take them.
           rows: gate ? [] : block.head ? [rowView(block.head, block.headSlots)] : block.rows.map(row => rowView(row.g, row.slots, row.shared === true)),
@@ -4439,6 +4749,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         focusIds,
         readOnly,
         glance,
+        ...(isPhone ? { plainRowH: PHONE_PLAIN_ROW_H } : {}),
         ...((block as CanvasBlock).tray ? { tray: { items: (block as CanvasBlock).tray!, onPick: pickTrayItem } } : {}),
         ...(block.kind === "context" ? { context: { rows: contextRowsFor(block) } } : {}),
         ...(block.kind === "ais" && placeAisByOwner.get(block.ownerId ?? "")
@@ -4498,6 +4809,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           : {}),
         onRenameRow: readOnly ? undefined : renameCanvasRow,
         onCommitVariableValue: block.kind === "state" && !readOnly ? commitVariableValue : undefined,
+        onAllowAiWrite: block.kind === "state" && !readOnly ? allowAiWrite : undefined,
         onFocusEdit: readOnly ? undefined : focusEditRef.current,
         onToggleCollapse: () => toggleBlockCollapse(block.id),
         onToggleExpand: () => toggleOpeningText(block.id),
@@ -4595,7 +4907,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         data.frontend = {
           defaultChat,
           thin: (defaultChat && !anyOpeningWritten) || screenFolded,
-          ...(defaultChat && !anyOpeningWritten ? {} : { folded: screenFolded, onToggleFold: toggleScreenFold }),
+          ...(defaultChat && !anyOpeningWritten ? {} : previewDocked ? { folded: true, docked: true } : { folded: screenFolded, onToggleFold: toggleScreenFold }),
           emptyOpening: !previewGreeting?.content.trim(),
           ...(readOnly || !previewGreeting ? {} : { openingId: previewGreeting.id }),
           openingPicker: <OpeningPreviewPicker entries={worldDraft.entries} selectedId={previewGreetingId} onSelect={selectPreviewOpening} />,
@@ -4722,12 +5034,12 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     packUpdates, worldDraft.installedBundles,
     blocks, gates, graph, positions, frameBoxes, collapsedSet, openedTexts, openRowIds, editorMeasurements, measureEditor, toggleOpenRow, selection, multiSelected, focusIds, firedBy,
     gateIndex, displayTitle, previewFor, graphById, draftById, t, readOnly, recentIds, turnMark,
-    budget, linkCounts, liveGating, liveVars, recentChanges, lastTurn, lastWhy, onDrillPanel, toggleBlockCollapse, contextRowsFor, contextScopeFor, placeAisByOwner, aiOpenedIn,
+    budget, linkCounts, entryLinkCounts, liveGating, liveVars, recentChanges, lastTurn, lastWhy, onDrillPanel, toggleBlockCollapse, contextRowsFor, contextScopeFor, placeAisByOwner, aiOpenedIn,
     toggleOpeningText, expandBlockRows, onRowClick, onRowDoubleClick, worldDraft.name, isPhone, phoneHeadOnly,
-    worldDraft.description, previewOwnedElsewhere, sandboxedScreen, glance, phone, pickTrayItem, activationLabelFor, roster, litFrames, lightSources, headerHFor, clickRow, toggleMulti, screenFolded, toggleScreenFold,
+    worldDraft.description, previewOwnedElsewhere, previewDocked, sandboxedScreen, glance, phone, pickTrayItem, activationLabelFor, roster, litFrames, lightSources, headerHFor, clickRow, toggleMulti, screenFolded, toggleScreenFold,
     defaultChat, storyBoard, worldDraft.entries, chromeFor, presetsTitle, collapsedFolders, renamingFolderId, toggleFolder, gateLayoutFor, toggleGateGroup, cardHasBackground, blockTools, isWritingBlock, writingEntriesFor, showRelationships, blueprintDocumentKey, previewGreeting, previewGreetingId, selectPreviewOpening,
     sceneOverrides, sceneFiles, worldDraft.worldbooks, dropLabelFor, looseStored, loosePlaced, unloose, device, toggleDevice,
-    gameScreen, authSession?.user?.name, worldDraft.variables, worldDraft.language, i18n.resolvedLanguage,
+    gameScreen, authSession?.user?.name, authSession?.user?.id, worldDraft.id, worldDraft.variables, worldDraft.language, i18n.resolvedLanguage,
     piece, onPieceDrag, worldDraft.sceneImages, worldDraft.continuity,
     // Read by the build but missing here, so the card frame's readiness and
     // the background strip only caught up when something else rebuilt.
@@ -4736,9 +5048,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     worldDraft.uiDoc?.pages, worldDraft.uiDoc?.entryPageId,
     // What the creator calls the card's own tile.
     worldDraft.graphLayout?.cardTitle,
+    worldDraft.name,
     // 联机: the card frame's chip and the rules file's tag.
     multiplayer, multiplayerMark,
-    worldDraft.name,
   ]);
 
   // A block React Flow never measured stays `visibility: hidden` for good:
@@ -4806,7 +5118,23 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const hoveredRowRef = useRef<string | null>(null);
   const rebuildWiresRef = useRef<() => void>(() => {});
   const hoverTimerRef = useRef<number | null>(null);
+  /** The row under the pointer shows its own two dots and no others: its
+   *  handles sit on the block, not inside the row, so a style rule names
+   *  them by handle id (studio-theme.css hides every dot otherwise). */
+  const rowDotsStyleRef = useRef<HTMLStyleElement | null>(null);
+  useEffect(() => {
+    const el = document.createElement("style");
+    el.setAttribute("data-row-dots", "");
+    document.head.appendChild(el);
+    rowDotsStyleRef.current = el;
+    return () => { el.remove(); rowDotsStyleRef.current = null; };
+  }, []);
   const lightRow = useCallback((id: string | null) => {
+    const dots = rowDotsStyleRef.current;
+    if (dots) {
+      const q = id ? CSS.escape(id) : "";
+      dots.textContent = id ? `.studio-canvas .react-flow__handle[data-handleid="${q}@in"], .studio-canvas .react-flow__handle[data-handleid="${q}@out"] { opacity: 1 !important; }` : "";
+    }
     if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = window.setTimeout(() => {
       hoverTimerRef.current = null;
@@ -4847,13 +5175,16 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // pointed at it: its every wire, animated across the screen, was the
       // first thing a creator saw inside. Wires light for what is pointed at.
       const selectedNode = selection?.type === "node" ? selection.id : null;
-      const lit = hoveredRowRef.current ?? (selectedNode && selectedNode === focusedModule ? null : selectedNode);
+      const picked = selectedNode && selectedNode === focusedModule ? null : selectedNode;
+      const lit = hoveredRowRef.current ?? picked;
       // Pointing at a gate lights everything it governs, not just its own
       // condition wire — that is the question a gate raises.
-      const litMembers =
-        lit && gateIdSet.has(lit)
-          ? new Set(graph.nodes.filter((n) => n.parentId === lit).map((n) => n.id))
+      const membersOf = (id: string | null) =>
+        id && gateIdSet.has(id)
+          ? new Set(graph.nodes.filter((n) => n.parentId === id).map((n) => n.id))
           : null;
+      const litMembers = membersOf(lit);
+      const pickedMembers = picked === lit ? litMembers : membersOf(picked);
 
       const edges: Edge[] = [];
       for (const e of graph.edges) {
@@ -4874,7 +5205,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         // left. On a brand new card that stray diagonal was the only line on
         // screen, and it looked like something had gone wrong.
         if (storyBoard && e.from === "world:root") continue;
-        if (fromHost.host === toHost.host) continue;
+        // A link the creator drew between two entries: always on the board,
+        // on both rows, because it is theirs. Two rows of one list are linked
+        // by an arc down that list's right side (wire-edge).
+        const link = parseEntryLinkEdgeId(e.id);
+        if (fromHost.host === toHost.host && !(link && fromHost.shown && toHost.shown)) continue;
         // What the player interface shows is in its preview already; a wire
         // from every value it reads only crossed the board to say so twice.
         if (e.to === "frontend" || e.from === "frontend") continue;
@@ -4891,9 +5226,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         const recent = recentIds.has(e.id);
         const byTurn = turnMark.get(e.id) === "added";
         const selectedEdge = selection?.type === "edge" && selection.id === e.id;
-        const touched =
-          (lit != null && (e.from === lit || e.to === lit)) ||
-          (litMembers != null && (litMembers.has(e.from) || litMembers.has(e.to)));
+        const touches = (id: string | null, members: Set<string> | null) =>
+          (id != null && (e.from === id || e.to === id)) ||
+          (members != null && (members.has(e.from) || members.has(e.to)));
+        const touched = touches(lit, litMembers);
+        const linkKind = link ? (e.labelKey?.slice("link.".length) ?? "depends") : null;
 
         // Wires are hidden by default because a real card has a hundred of them
         // and drawing every variable read is spaghetti. A wire BETWEEN MODULES is
@@ -4902,7 +5239,12 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         // board of module frames looks like boxes that have nothing to do with
         // each other — which is exactly how the feature read as missing.
         const structural = e.from.startsWith("module:") && e.to.startsWith("module:");
-        if (!structural && !showAllWires && !touched && !selectedEdge && !recent && !byTurn && liveGate !== true)
+        // Every other wire is read off settings made elsewhere (a condition,
+        // an effect, a seed). Passing the pointer over a row no longer draws
+        // them: creators read those as lines they never made. Selecting the
+        // row still does, and so does 显示全部关系线. (AERO, 2026-11-23)
+        const pickedTouch = picked === lit ? touched : touches(picked, pickedMembers);
+        if (!structural && !link && !showAllWires && !pickedTouch && !selectedEdge && !recent && !byTurn && liveGate !== true)
           continue;
 
         // A situation's own wire, or one whose end is inside a shut situation
@@ -4920,7 +5262,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               : rowHandleId(e.to, "in")
             : "block-in";
 
-        const color = edgeColor(e.id);
+        const color = linkKind ? LINK_COLOR[linkKind] ?? LINK_COLOR.depends! : edgeColor(e.id);
         // In "show everything" mode the old dimming still earns its keep: it is
         // the only way to read one object out of a full graph.
         const dimmed = showAllWires && lit != null && !touched;
@@ -4930,7 +5272,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           // frame is suffixed. Both carry the graph id for selection and menus.
           id: pairIndex === 0 ? e.id : `${e.id}~${pairFrame ?? pairIndex}`,
           type: "wire",
-          data: { edgeId: e.id },
+          // A selected link draws its bar where its label was (wire-edge).
+          data: link && linkKind
+            ? { edgeId: e.id, link: { from: link.from, to: link.to, kind: linkKind, selected: selectedEdge && !readOnly } }
+            : { edgeId: e.id },
           source: fromHost.host,
           sourceHandle,
           target: toHost.host,
@@ -4939,7 +5284,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           // a key; one labelled with the creator's own data (an operation, a
           // channel, a value) arrives ready to read.
           label:
-            fromHost.shown && toHost.shown
+            fromHost.shown && toHost.shown && !(link && selectedEdge && !readOnly)
               ? e.labelKey
                 ? t(`blueprint.${e.labelKey}` as never)
                 : e.label
@@ -4947,7 +5292,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           animated: recent || byTurn || touched || liveGate === true,
           // ReactFlow adds the endpoint node's layer for parented edges. Keep
           // the wire and its invisible hit area below the text editor itself.
-          zIndex: writingBlockIds.has(fromHost.host) || writingBlockIds.has(toHost.host) ? -1 : touched || selectedEdge || liveGate === true ? 10 : undefined,
+          // A link the creator drew runs between lore sections, under the
+          // other section's node at -1 — wire and kind bar both hidden. It
+          // rides above the blocks unless a row there is open for writing.
+          zIndex: link && !openRowId ? 2100 : writingBlockIds.has(fromHost.host) || writingBlockIds.has(toHost.host) ? -1 : touched || selectedEdge || liveGate === true ? 10 : undefined,
           markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15, color },
           style: {
             strokeWidth: selectedEdge ? 4 : touched ? 3.4 : liveGate === true ? 3.2 : recent || byTurn ? 3 : 2,
@@ -4981,7 +5329,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     graph, positions, hostsOf, gateIdSet, wireGateIds, selection, showAllWires, focusedModule,
     // `t` belongs here now that a wire's label can be a key: without it the
     // canvas keeps the old language's labels until something else changes.
-    liveGating, recentIds, turnMark, t, writingBlockIds, storyBoard,
+    liveGating, recentIds, turnMark, t, writingBlockIds, storyBoard, readOnly, openRowId,
   ]);
 
   // Dimensions and selection, never position.
@@ -5293,7 +5641,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const tidyBoard = useCallback(() => {
     const layout = useEditorStore.getState().worldDraft.graphLayout;
     const cur: GraphLayout["nodes"] = {};
-    for (const [id, p] of Object.entries(layout?.version === GRAPH_LAYOUT_VERSION ? layout.nodes : {})) {
+    for (const [id, p] of Object.entries(layout?.version === GRAPH_LAYOUT_VERSION ? layout.nodes ?? {} : {})) {
       if (!p.pinned) cur[id] = p;
     }
     setGraphLayout({ version: GRAPH_LAYOUT_VERSION, nodes: cur, notes: currentNotes() });
@@ -5345,9 +5693,85 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       if (!resolved) return;
       const patch = parentPatchFor(resolved) ?? connectionPatch(resolved);
       if (patch) applyGraphPatch(patch);
+      // A new link is selected at once: its bar is where the creator says
+      // what it means.
+      if (resolved.source?.startsWith("entry:") && resolved.target?.startsWith("entry:")) {
+        setSelection({ type: "edge", id: entryLinkEdgeId(resolved.source.slice(6), resolved.target.slice(6)) });
+      }
     },
     [applyGraphPatch, readOnly, resolveConnection],
   );
+
+  // ── 连到…: link without drawing ──
+  // A row's menu, a phone (no drag), or a wire let go on empty board opens
+  // the picker; the link is made with the kind chosen there and selected, so
+  // its bar is up to change or undo it. In the board's own coordinates.
+  const [linkPicker, setLinkPicker] = useState<{ fromId: string; x: number; y: number; at: number } | null>(null);
+  const openLinkPicker = useCallback((fromId: string, x: number, y: number) => {
+    if (readOnly) return;
+    setMenu(null);
+    setLinkPicker({ fromId, x, y, at: Date.now() });
+  }, [readOnly]);
+  const pickLink = useCallback((fromId: string, toId: string, kind: EntryLinkKind) => {
+    setLinkPicker(null);
+    applyGraphPatch({ op: "add-edge", edge: { id: "", from: `entry:${fromId}`, fromPort: "link", to: `entry:${toId}`, toPort: `link:${kind}` } });
+    setSelection({ type: "edge", id: entryLinkEdgeId(fromId, toId) });
+  }, [applyGraphPatch]);
+  useEffect(() => {
+    if (!linkPicker) return;
+    // The click that let go of a wire lands after the picker opened: a
+    // moment's grace, or it would close what it just opened.
+    const close = () => { if (Date.now() - linkPicker.at > 250) setLinkPicker(null); };
+    window.addEventListener("click", close);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [linkPicker]);
+  /** A wire from a lore row let go anywhere but on a dot. On another lore row
+   *  (its name, its text: the dot is small) it links to that row; on empty
+   *  board it asks which entry it goes to. */
+  const onConnectEnd = useCallback((event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    if (readOnly || state.isValid) return;
+    const from = parseRowHandle(state.fromHandle?.id ?? null);
+    if (!from?.objId.startsWith("entry:") || state.fromHandle?.type !== "source") return;
+    const point = "changedTouches" in event ? event.changedTouches[0] : event;
+    const box = containerRef.current?.getBoundingClientRect();
+    if (!point || !box) return;
+    const fromId = from.objId.slice(6);
+    const row = (document.elementFromPoint(point.clientX, point.clientY) as Element | null)
+      ?.closest<HTMLElement>("[data-canvas-writing-object], [data-row-anchor]");
+    const onRow = row?.dataset.canvasWritingObject ?? row?.dataset.rowAnchor;
+    if (onRow?.startsWith("entry:")) {
+      if (onRow.slice(6) !== fromId) pickLink(fromId, onRow.slice(6), "depends");
+      return;
+    }
+    if (state.toNode) return;
+    openLinkPicker(fromId, point.clientX - box.left, point.clientY - box.top);
+  }, [openLinkPicker, pickLink, readOnly]);
+
+  // Another part of the board (a row's link mark, say) asks for one entry's
+  // links. The first of them is selected, which opens its bar.
+  useEffect(() => {
+    const onSelectLinks = (ev: Event) => {
+      const { entryId, otherId } = (ev as CustomEvent<{ entryId?: string; otherId?: string }>).detail ?? {};
+      if (!entryId) return;
+      // One named link (just turned round, say): the board may not have
+      // drawn it yet, so it is selected by id.
+      if (otherId) { setSelection({ type: "edge", id: entryLinkEdgeId(entryId, otherId) }); return; }
+      const edges = graphRef.current.edges.filter((e) => {
+        const link = parseEntryLinkEdgeId(e.id);
+        return link && (link.from === entryId || link.to === entryId);
+      });
+      const own = edges.find((e) => parseEntryLinkEdgeId(e.id)!.from === entryId) ?? edges[0];
+      if (own) setSelection({ type: "edge", id: own.id });
+    };
+    window.addEventListener("yumina:canvas-select-links", onSelectLinks);
+    return () => {
+      window.removeEventListener("yumina:canvas-select-links", onSelectLinks);
+    };
+  }, []);
 
   const onBeforeDelete = useCallback(
     async ({ nodes, edges }: { nodes: BlueprintNode[]; edges: Edge[] }) => {
@@ -5390,6 +5814,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const blockHeadIdRef = useRef<Map<string, string>>(new Map());
   blockHeadIdRef.current = new Map(blocks.filter((b) => b.head).map((b) => [b.id, b.head!.id]));
 
+  const onDrillPanelRef = useRef(onDrillPanel);
+  onDrillPanelRef.current = onDrillPanel;
   const onNodeClick = useCallback((_e: unknown, node: BlueprintNode) => {
     // A row is open and being written in: a click on a block's bare surface
     // (between rows, under the last one, its padding) is not a choice to
@@ -5410,6 +5836,14 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const listBlock = onHead && isBlockId(node.id)
       ? blocksRef.current.find((b) => b.id === node.id && !b.head && (b.kind === "lore" || b.kind === "opening" || b.kind === "state" || b.kind === "behavior" || b.kind === "audio" || b.kind === "image"))
       : undefined;
+    if (listBlock && phoneRef.current) {
+      // A phone writes nothing on the board, so there is nothing to open in place (the rows' editors
+      // are not drawn there, and the room kept for them was a blank gap under the block). The head is
+      // the list's name: it opens that list, the same page the List editor shows.
+      const page = PHONE_LIST_PAGE[listBlock.kind];
+      if (page) onDrillPanelRef.current(page);
+      return;
+    }
     if (listBlock) {
       // A row is being written in: the head's open-all / shut-all is not
       // what a click there means mid-sentence, and it shut the row being
@@ -5454,7 +5888,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const onEdgeClick = useCallback((_e: unknown, edge: Edge) => {
     setSelection({ type: "edge", id: graphEdgeId(edge) });
   }, []);
-  const onPaneClick = useCallback(() => {
+  const onPaneClick = useCallback((event: { clientX: number; clientY: number }) => {
+    if (placeArmedRef.current(event)) return;
     // A block engaged without a selection (the caret in an opening's text)
     // has nothing to clear, so the empty canvas hands the overview back here.
     if (!selectionRef.current) leaveBlockFocusRef.current();
@@ -5574,6 +6009,14 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   // Rows are not flow nodes, so React Flow's own selection box cannot see
   // them. The container catches the press in the capture phase, ahead of the
   // pane's d3-zoom listener, so the gesture draws a box instead of panning.
+  /** How the board is held: the hand moves it, the pointer drags a box (the dock's two tools). */
+  const [boardTool, setBoardTool] = useState<BoardTool>("hand");
+  const boardToolRef = useRef(boardTool);
+  boardToolRef.current = boardTool;
+  /** A note or an area picked up from the dock, put down by the next click on the board. */
+  const [armed, setArmed] = useState<BoardArmed>(null);
+  const armedRef = useRef(armed);
+  armedRef.current = armed;
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const marqueeRef = useRef<typeof marquee>(null);
   /** The last box swept on screen, so "make a pack" can tell whether it took
@@ -5591,7 +6034,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const target = e.target as Element | null;
     // A plain drag on empty canvas moves the board (owner, 10/6); Ctrl / ⌘ /
     // Shift + drag draws the box, from anywhere.
-    if (readOnly || !(e.shiftKey || e.ctrlKey || e.metaKey) || e.button !== 0) return;
+    // With the dock's pointer, a plain drag from empty board draws it too.
+    const pointerBox = boardToolRef.current === "select" && !armedRef.current && !!target?.closest(".react-flow__pane") && !target.closest(".react-flow__node, [data-sticky-note], [data-board-area]");
+    if (readOnly || !(e.shiftKey || e.ctrlKey || e.metaKey || pointerBox) || e.button !== 0) return;
     if (!target?.closest(".react-flow") || target.closest("input, textarea, select, [contenteditable=true], .react-flow__handle, .nowheel")) return;
     const host = containerRef.current;
     if (!host) return;
@@ -5737,7 +6182,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
    * exactly one answer.
    */
   const addInto = useCallback(
-    (kind: "opening" | "lore" | "state" | "behavior", ownerId: string | undefined, opts?: { loose?: boolean; via?: "menu" | "block" }) => {
+    (kind: "opening" | "lore" | "state" | "behavior", ownerId: string | undefined, opts?: { loose?: boolean; via?: "menu" | "block"; section?: LoreSection }) => {
       // An installed pack is not a place to keep things: what is made from
       // its frame is the card's own.
       const bookId = isPackOwner(ownerId) ? undefined : ownerId;
@@ -5778,12 +6223,16 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           return;
         }
         if (kind === "lore") {
-          addEntry("custom", "system-presets");
+          // A section's "+" makes that section's kind of entry, as the full
+          // editor's section "+" does: an example starts as a dialogue.
+          const section = opts?.section ?? "system-presets";
+          if (section === "examples") addEntry("example", "examples", { content: "<START>\n{{user}}: \n{{char}}: " });
+          else addEntry("custom", section);
           const entries = useEditorStore.getState().worldDraft.entries;
           const created = entries[entries.length - 1];
           if (!created) return;
           store.updateEntry(created.id, { name: t("blueprint.defaults.entry"), worldbookId: home });
-          land(`entry:${created.id}`, blockId.lore("manual", bookId));
+          land(`entry:${created.id}`, blockId.loreSection(section, bookId));
           // Pin it: nothing is wired to a fresh entry, so without this it folds
           // into a summary node the moment it is born.
           setPinnedEntryIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
@@ -5831,13 +6280,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     if (mod === UNPLACED_WORLDBOOK_ID) return "outside";
     return { into: mod };
   }, [selection, currentModuleId]);
-  const addFromMenu = useCallback((kind: "lore" | "state" | "behavior") => {
+  const addFromMenu = useCallback((kind: "lore" | "state" | "behavior", section?: LoreSection) => {
     const target = addTarget();
-    if (target === "outside") addInto(kind, undefined, { loose: true });
-    else addInto(kind, target.into);
+    if (target === "outside") addInto(kind, undefined, { loose: true, section });
+    else addInto(kind, target.into, { section });
   }, [addTarget, addInto]);
-  const handleAddEntry = useCallback(() => addFromMenu("lore"), [addFromMenu]);
-
   const handleAddModule = useCallback(() => {
     captureHubEvent("studio_object_added", { world_id: useEditorStore.getState().serverWorldId ?? worldDraft.id, kind: "module", via: "menu" });
     addWorldbook(t("blueprint.defaults.module"));
@@ -5949,7 +6396,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   /** A block's "+" adds the object that block is made of. */
   const addToBlock = useCallback(
     (block: Block, _anchor?: DOMRect) => {
-      if (block.kind === "lore") addInto("lore", block.ownerId, { via: "block" });
+      if (block.kind === "lore") addInto("lore", block.ownerId, { via: "block", section: block.section });
       // A behaviour is said in one sentence first, beside the "+" that asked
       // for it — the same form as 加东西, not an empty four-part editor.
       else if (block.kind === "behavior") addInto("behavior", block.ownerId, { via: "block" });
@@ -6511,8 +6958,13 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   type Menu = { keyboardTrigger?: HTMLElement } & (
     | { kind: "pane"; x: number; y: number; flow: { x: number; y: number }; ownerId?: string; stickOn?: string }
     | { kind: "node"; x: number; y: number; id: string; ownerId?: string }
-    | { kind: "edge"; x: number; y: number; id: string });
+    | { kind: "edge"; x: number; y: number; id: string }
+    /** The kinds of entry a lore section's ▾ offers, made in `ownerId`. */
+    | { kind: "addLore"; x: number; y: number; ownerId?: string });
   const [menu, setMenu] = useState<Menu | null>(null);
+  /** 添加词条's sections, open under it inside the right-click menu. */
+  const [menuLoreOpen, setMenuLoreOpen] = useState(false);
+  useEffect(() => { if (!menu) setMenuLoreOpen(false); }, [menu]);
   /** 移到's list, open under it inside the right-click menu. */
   const [menuMoveOpen, setMenuMoveOpen] = useState(false);
   /** The folder list, open under its item the same way. */
@@ -6628,6 +7080,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     [localPoint, readOnly],
   );
 
+  /** Why a row will not go into a section, said where the author let go. */
+  const refuseSection = useCallback((reason: SectionMoveRefusal, section: LoreSection) => {
+    const name = String(t(`entries.sections.${LORE_SECTION_LABEL[section]}`));
+    feedback.notice(String(t(`blueprint.loreSections.refuse.${reason}`, { section: name })));
+  }, [t]);
   /**
    * Put one entry where another one sits.
    *
@@ -6694,17 +7151,63 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const nodes = graphRef.current.nodes;
     const dragged = nodes.find((n: GraphNode) => n.id === draggedId);
     const target = nodes.find((n: GraphNode) => n.id === targetId);
-    if (dragged && target && dragged.parentId !== target.parentId
-      && (dragged.kind === "entry" || dragged.kind === "variable" || dragged.kind === "rule")) {
-      inOneUndoStep(() => {
+    // Onto a row of another section: the row becomes that section's kind of
+    // entry, then takes its place there. Refused before anything moves.
+    const all = useEditorStore.getState().worldDraft.entries;
+    const moved = draggedId.startsWith("entry:") ? all.find((e) => e.id === draggedId.slice("entry:".length)) : undefined;
+    const anchor = targetId.startsWith("entry:") ? all.find((e) => e.id === targetId.slice("entry:".length)) : undefined;
+    const refile = moved && anchor ? sectionMove(moved, anchor.section ?? "system-presets") : null;
+    if (refile && !refile.ok) {
+      refuseSection(refile.reason, anchor!.section ?? "system-presets");
+      return;
+    }
+    // Re-homed, re-filed and reordered: one drop, one undo step.
+    inOneUndoStep(() => {
+      if (dragged && target && dragged.parentId !== target.parentId
+        && (dragged.kind === "entry" || dragged.kind === "variable" || dragged.kind === "rule")) {
         applyGraphPatch({ op: "set-parent", nodeId: draggedId, parentId: target.parentId });
         setLoose(draggedId, null);
-      });
-      flashRecent([draggedId]);
-    }
-    reorderEntries(draggedId, targetId);
-  }, [applyGraphPatch, setLoose, flashRecent, reorderEntries]);
+        flashRecent([draggedId]);
+      }
+      if (refile?.ok && refile.patch && moved) {
+        useEditorStore.getState().updateEntry(moved.id, refile.patch);
+        flashRecent([draggedId]);
+      }
+      reorderEntries(draggedId, targetId);
+    });
+  }, [applyGraphPatch, setLoose, flashRecent, reorderEntries, refuseSection]);
   blockActionsRef.current.onRowDrop = rowDrop;
+  /** A row dropped on a lore section itself (its header, its empty space, an
+   *  empty section's strip): it becomes that section's kind of entry, last in
+   *  it, and moves into the section's frame if it came from another. */
+  /** A lore section's ▾: which kind of entry to make there. */
+  blockActionsRef.current.onAddKind = (event: React.MouseEvent, ownerId: string | undefined) => {
+    setMenu({ kind: "addLore", ...localPoint(event), ...(ownerId ? { ownerId } : {}) });
+  };
+  blockActionsRef.current.onSectionDrop = (draggedId: string, section: LoreSection, ownerId: string | undefined) => {
+    if (!draggedId.startsWith("entry:")) return;
+    const store = useEditorStore.getState();
+    const entry = store.worldDraft.entries.find((e) => e.id === draggedId.slice("entry:".length));
+    if (!entry) return;
+    const move = sectionMove(entry, section);
+    if (!move.ok) { refuseSection(move.reason, section); return; }
+    const node = graphRef.current.nodes.find((n: GraphNode) => n.id === draggedId);
+    const from = node?.parentId?.startsWith("module:") ? node.parentId.slice("module:".length) : null;
+    const to = ownerId ?? null;
+    if (!move.patch && from === to) return;
+    inOneUndoStep(() => {
+      if (from !== to) {
+        applyGraphPatch({ op: "set-parent", nodeId: draggedId, parentId: to ? `module:${to}` : undefined });
+        setLoose(draggedId, null);
+      }
+      if (move.patch) store.updateEntry(entry.id, { ...move.patch, position: endOfSection(useEditorStore.getState().worldDraft.entries, section, entry.id) });
+    });
+    if (from !== to) {
+      const frameId = blockId.frame(to);
+      setOpenFrames((prev) => (prev.has(frameId) ? prev : new Set(prev).add(frameId)));
+    }
+    flashRecent([draggedId]);
+  };
 
   /**
    * Folders on the board: the classic editor's folders, made and filled here
@@ -6750,12 +7253,17 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   };
 
   // ── Sticky notes: canvas-only annotations (graphLayout.notes) ──
-  const notes = worldDraft.graphLayout?.notes ?? [];
+  const allBoardNotes = worldDraft.graphLayout?.notes ?? [];
+  /** Areas are kept with the notes (one list, merged row by row between people) and drawn by their own layer. */
+  const areas = useMemo(() => allBoardNotes.filter(isAreaNote), [allBoardNotes]);
+  const notes = useMemo(() => allBoardNotes.filter((n) => !isAreaNote(n)), [allBoardNotes]);
   const noteSaveRef = useRef<number | null>(null);
   const writeNotes = useCallback(
-    (next: NonNullable<GraphLayout["notes"]>) => {
+    (incoming: NonNullable<GraphLayout["notes"]>) => {
       if (readOnly) return;
       const cur = useEditorStore.getState().worldDraft.graphLayout;
+      // The note layer writes the notes it was given (no areas): the areas stay as they are.
+      const next = incoming.some(isAreaNote) ? incoming : [...(cur?.notes ?? []).filter(isAreaNote), ...incoming];
       setGraphLayout({ version: GRAPH_LAYOUT_VERSION, nodes: cur?.nodes ?? {}, notes: next });
       // Outside AIs read the saved card: a note reaches them within seconds,
       // not at the next minute-long autosave.
@@ -6767,6 +7275,42 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     },
     [readOnly, setGraphLayout],
   );
+  /** The whole list, areas included (the area layer's own writes; removing the last area must stick). */
+  const writeAllNotes = useCallback((next: NonNullable<GraphLayout["notes"]>) => {
+    if (readOnly) return;
+    const cur = useEditorStore.getState().worldDraft.graphLayout;
+    setGraphLayout({ version: GRAPH_LAYOUT_VERSION, nodes: cur?.nodes ?? {}, notes: next });
+    // Saved as soon as a note is, so outside AIs read which notes an area holds now, not at the next autosave.
+    if (noteSaveRef.current) window.clearTimeout(noteSaveRef.current);
+    noteSaveRef.current = window.setTimeout(() => {
+      const st = useEditorStore.getState();
+      if ((st.isDirty || st.layoutDirty) && !st.saving && st.serverWorldId) void st.saveDraft();
+    }, 2500);
+  }, [readOnly, setGraphLayout]);
+  /** The 构思区: concept boards and where the zone stands. Saved like notes. */
+  const writeLayoutSoon = useCallback((patch: Partial<GraphLayout>) => {
+    if (readOnly) return;
+    const cur = useEditorStore.getState().worldDraft.graphLayout;
+    setGraphLayout({ version: GRAPH_LAYOUT_VERSION, nodes: cur?.nodes ?? {}, notes: cur?.notes ?? [], ...(cur?.cardTitle ? { cardTitle: cur.cardTitle } : {}), ...patch });
+    if (noteSaveRef.current) window.clearTimeout(noteSaveRef.current);
+    noteSaveRef.current = window.setTimeout(() => {
+      const st = useEditorStore.getState();
+      if ((st.isDirty || st.layoutDirty) && !st.saving && st.serverWorldId) void st.saveDraft();
+    }, 2500);
+  }, [readOnly, setGraphLayout]);
+  const writeConcepts = useCallback((next: ConceptBoard[]) => writeLayoutSoon({ concepts: next }), [writeLayoutSoon]);
+  const setConceptZone = useCallback((zone: NonNullable<GraphLayout["conceptZone"]>) => writeLayoutSoon({ conceptZone: zone }), [writeLayoutSoon]);
+  /** 添加 → 构思: an idea to think around, in the 构思区. */
+  const addConceptBoard = useCallback(() => {
+    window.dispatchEvent(new CustomEvent(CONCEPT_FOCUS_EVENT, { detail: { add: "sparks" } }));
+  }, []);
+  /** A picture dropped or picked onto a board: the card's own asset. */
+  const uploadConceptPicture = useCallback(async (file: File) => {
+    const worldId = await ensureWorldId();
+    if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return null; }
+    const asset = await useAssetStore.getState().uploadAsset(worldId, file, "image");
+    return asset ? `@asset:${asset.id}` : null;
+  }, [ensureWorldId, t]);
   const addNote = useCallback(
     (at: { x: number; y: number }) => {
       const id = `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -6788,6 +7332,39 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     [writeNotes],
   );
   addNoteOnRef.current = (target: string) => addNoteOn([target]);
+  const noteViewer = useMemo(
+    () => (authSession?.user ? { id: authSession.user.id, name: authSession.user.name, image: authSession.user.image ?? null } : null),
+    [authSession?.user],
+  );
+  /** A comment pinned beside things on the board, its thread open to write
+   *  in: people on the card talking to each other (lib/comment-note.ts). */
+  const addCommentOn = useCallback(
+    (targets: string[]) => {
+      if (!noteViewer || readOnly) return;
+      const comment = makeComment(targets, noteViewer);
+      const latest = useEditorStore.getState().worldDraft.graphLayout?.notes ?? [];
+      writeNotes([...latest, comment]);
+      setEditingNoteId(comment.id);
+    },
+    [noteViewer, readOnly, writeNotes],
+  );
+  // A card made just now opens with the idea note beside it: a plain sticky
+  // note with a three-line template the assistant reads (lib/idea-note.ts).
+  // An idea written on the create page goes after its first label. Once per
+  // card, never put back.
+  const ideaWorldId = useEditorStore((s) => s.serverWorldId);
+  useEffect(() => {
+    if (readOnly || !ideaWorldId) return;
+    const fresh = takeFreshCard(ideaWorldId) || takeFreshDraft(useEditorStore.getState().worldDraft.id);
+    if (!fresh) return;
+    const latest = useEditorStore.getState().worldDraft.graphLayout?.notes ?? [];
+    if (latest.some(isIdeaNote)) return;
+    const labels = Array.from({ length: IDEA_TEMPLATE_LINES }, (_, i) => String(t(`blueprint.ideaNote.line${i + 1}` as never)));
+    // The note is how the card starts, not an edit: the first Ctrl+Z must not take it away.
+    const hadHistory = useEditorStore.getState().canUndo;
+    writeNotes([...latest, makeIdeaNote(labels, peekIdea())]);
+    if (!hadHistory) useEditorStore.getState().clearHistory();
+  }, [readOnly, ideaWorldId, writeNotes, t]);
   /** The things a note started from here sticks to: the whole selection when
    *  this is part of it, otherwise this one. */
   const noteTargetsFor = useCallback((id: string): string[] => {
@@ -6795,6 +7372,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     return multi.has(id) && multi.size > 1 ? [...multi] : [id];
   }, []);
   /** Where a row that is not drawn (its block folded) has its note instead. */
+  /** What a note's tab calls the thing it is stuck to. */
+  const noteTargetName = useCallback((id: string) => graphRef.current.nodes.find((g) => g.id === id)?.title || undefined, []);
   const noteHostOf = useCallback((id: string): string | null => {
     const host = canvasBlockHostMap(blocksRef.current, graphRef.current).get(id)?.host;
     return host ?? null;
@@ -6811,9 +7390,245 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     addNote(at);
   }, [addNoteOn, addNote, rf]);
 
+  /** Pictures dropped or pasted on the board: uploaded to the card's assets
+   *  and pinned where they landed, one sheet for all of them. */
+  pinPicturesRef.current = async (files, at) => {
+    if (readOnly) return;
+    const worldId = await ensureWorldId();
+    if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
+    const images: Array<{ src: string }> = [];
+    for (const file of files.slice(0, 12)) {
+      const asset = await useAssetStore.getState().uploadAsset(worldId, file, "image");
+      if (asset) images.push({ src: `@asset:${asset.id}` });
+    }
+    // Another card opened while they uploaded: they are in that card's pictures, not pinned on this one.
+    if (!images.length || !sameCard(worldId)) return;
+    const id = `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const latest = useEditorStore.getState().worldDraft.graphLayout?.notes ?? [];
+    // Never exactly 0,0: that is where a sheet the board places itself waits.
+    writeNotes([...latest, { id, x: Math.round(at.x) || 1, y: Math.round(at.y) || 1, w: 0, h: 0, text: "", images }]);
+  };
+  /** The middle of what the creator is looking at, in board coordinates. */
+  const viewCentre = useCallback(() => {
+    const host = containerRef.current?.getBoundingClientRect();
+    return host ? rf.screenToFlowPosition({ x: host.left + host.width / 2 - 100, y: host.top + host.height / 2 - 80 }) : { x: 1, y: 1 };
+  }, [rf]);
+  pinMadeRef.current = (assetId, at, kind) => {
+    if (readOnly) return;
+    const where = at ?? boardMakeAtRef.current ?? viewCentre();
+    boardMakeAtRef.current = null;
+    const id = `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const latest = useEditorStore.getState().worldDraft.graphLayout?.notes ?? [];
+    writeNotes([...latest, { id, x: Math.round(where.x) || 1, y: Math.round(where.y) || 1, w: 0, h: 0, text: "", images: [{ src: `@asset:${assetId}`, ...(kind && kind !== "image" ? { kind } : {}) }] }]);
+  };
+  /** The dock's Make for a track or a sound: the same window a block's Generate opens, its result left on the board. */
+  const openBoardSound = useCallback((type: "bgm" | "sfx") => {
+    if (readOnly) return;
+    void ensureWorldId().then((worldId) => {
+      if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
+      setQuickGen({ target: { kind: "audio", type }, worldId, toBoard: true });
+    });
+  }, [readOnly, ensureWorldId, t]);
+  /**
+   * One picture or sound on a note, let go over a place that takes its kind. Pictures the creator
+   * pasted are references as often as they are finished art, and a cover or a portrait would be
+   * replaced at once, so the creator is asked: yes puts it there, no sticks the note there as before.
+   */
+  const dropNoteOnSpot = useCallback((note: NonNullable<GraphLayout["notes"]>[number], at: { clientX: number; clientY: number }, orElse: () => void) => {
+    const item = note.images?.[0];
+    const assetId = item ? /^@asset:([\w-]+)$/.exec(item.src.trim())?.[1] : undefined;
+    if (!item || !assetId || readOnly) return false;
+    const under = document.elementsFromPoint(at.clientX, at.clientY).find((el) => !el.closest("[data-sticky-note], [data-board-area]")) ?? null;
+    const kind = (item.kind ?? "image") as AssistantMediaKind;
+    const place = mediaDropPlacement(kind, mediaDropAt(under), mediaCharacterIds());
+    if (!place) return false;
+    const draft = useEditorStore.getState().worldDraft;
+    const entry = place.entryId ? draft.entries.find((e) => e.id === place.entryId) : undefined;
+    const replaces = place.where === "cover" ? !!draft.avatar
+      : place.where === "portrait" ? !!entry?.portrait
+      : place.where === "portrait-video" ? !!entry?.portraitVideo?.idle : false;
+    const label = placementLabel(place, entry ? [{ id: entry.id, name: entry.name }] : [], (key, opts) => (t as unknown as (k: string, o: object) => string)(key, { ns: "library", ...opts }));
+    void confirmAction(t(replaces ? "blueprint.dropPlace.replaceBody" : "blueprint.dropPlace.body"), {
+      title: t("blueprint.dropPlace.title", { place: label }),
+      confirmLabel: label,
+      ...(replaces ? { tone: "warning" as const } : {}),
+    }).then((yes) => {
+      if (!yes) { orElse(); return; }
+      const done = applyMediaPlacement(place, assetId);
+      if (!done) { orElse(); return; }
+      if (done.made.length) flashRecent(done.made);
+      captureHubEvent("studio_assistant_media_placed", { world_id: eventWorldId(), kind, where: place.where, by: "drop" });
+    });
+    return true;
+  }, [readOnly, flashRecent, t]);
+  /** The board's Make: the spot box, standing on the dock, for a picture that belongs to no spot yet. */
+  const openBoardMake = useCallback((at?: { x: number; y: number }) => {
+    if (readOnly) return;
+    boardMakeAtRef.current = at ?? null;
+    void ensureWorldId().then((worldId) => {
+      if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
+      captureHubEvent("studio_board_make_open", { world_id: worldId, via: at ? "menu" : "dock" });
+      setQuickGen((now) => (now?.target.kind === "board" && !at ? null : { target: { kind: "board" }, worldId }));
+    });
+  }, [readOnly, ensureWorldId, t]);
+  const boardPictureInput = useRef<HTMLInputElement>(null);
+  /** A new area: where the right-click was, or in the middle of the view; its name is asked for at once. */
+  const addArea = useCallback((at?: { x: number; y: number }) => {
+    if (readOnly) return;
+    let c = at ?? (() => { const v = viewCentre(); return { x: v.x - AREA_SIZE.w / 2 + 100, y: v.y - AREA_SIZE.h / 2 + 80 }; })();
+    // Asked for from the dock, it stands clear of the card: under everything, at the board's left edge.
+    if (!at) {
+      const nodes = rf.getNodes();
+      const b = nodes.length ? rf.getNodesBounds(nodes) : null;
+      const hits = b && c.x < b.x + b.width && c.x + AREA_SIZE.w > b.x && c.y < b.y + b.height && c.y + AREA_SIZE.h > b.y;
+      if (b && hits) {
+        const below = (useEditorStore.getState().worldDraft.graphLayout?.notes ?? [])
+          .filter((n) => !n.targets?.length && !n.on && n.kind !== "comment" && !(n.x === 0 && n.y === 0))
+          .reduce((y, n) => Math.max(y, n.y + (n.images?.length ? pictureNoteSize(n).h : n.h || NOTE_SIZE.h)), b.y + b.height);
+        c = { x: b.x, y: below + 90 };
+        void rf.setCenter(c.x + AREA_SIZE.w / 2, c.y + AREA_SIZE.h / 2, { zoom: rf.getZoom(), duration: 300 });
+      }
+    }
+    const id = `area-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const latest = useEditorStore.getState().worldDraft.graphLayout?.notes ?? [];
+    writeAllNotes([...latest, { id, x: Math.round(c.x), y: Math.round(c.y), ...AREA_SIZE, text: "", kind: "area" }]);
+    setEditingNoteId(id);
+  }, [readOnly, viewCentre, writeAllNotes, rf]);
+  placeArmedRef.current = (at) => {
+    const what = armedRef.current;
+    if (!what || readOnly) return false;
+    setArmed(null);
+    if (what === "note") addNote(rf.screenToFlowPosition({ x: at.clientX - NOTE_SIZE.w / 2, y: at.clientY - NOTE_SIZE.h / 2 }));
+    else { const p = rf.screenToFlowPosition({ x: at.clientX, y: at.clientY }); addArea({ x: p.x - AREA_SIZE.w / 2, y: p.y - AREA_SIZE.h / 2 }); }
+    return true;
+  };
+  // The dock's letters: H hand, V pointer, N note, A area, P picture, M make; Esc puts down what is held.
+  // Not while another page covers the board (it stays mounted under Atelier, Interface, Play) or the
+  // card is running (the dock is not drawn): a letter there armed a note no one could see.
+  useEffect(() => {
+    if (readOnly || isPhone || !active || isLive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const target = e.composedPath?.()[0] ?? e.target;
+      if (isTextEntryTarget(target) || !keyIsForBoard(target)) return;
+      const key = e.key.toLowerCase();
+      if (key === "escape") { if (armedRef.current) { setArmed(null); e.preventDefault(); } return; }
+      if (key === "h") { setArmed(null); setBoardTool("hand"); }
+      else if (key === "v") { setArmed(null); setBoardTool("select"); }
+      else if (key === "n") setArmed("note");
+      else if (key === "a") setArmed("area");
+      else if (key === "p") containerRef.current?.querySelector<HTMLInputElement>("[data-board-picture-input]")?.click();
+      else if (key === "m") openBoardMake();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [readOnly, isPhone, active, isLive, openBoardMake]);
+  // Ctrl+V with a picture on the clipboard, while the pointer is over the board.
+  const pointerOnBoardRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const host = containerRef.current;
+    if (!host || readOnly || !active) return;
+    const move = (e: PointerEvent) => { pointerOnBoardRef.current = { x: e.clientX, y: e.clientY }; };
+    const leave = () => { pointerOnBoardRef.current = null; };
+    const paste = (e: ClipboardEvent) => {
+      const at = pointerOnBoardRef.current;
+      if (!at) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+      const pictures = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (!pictures.length) return;
+      e.preventDefault();
+      void pinPicturesRef.current(pictures, rf.screenToFlowPosition(at));
+    };
+    host.addEventListener("pointermove", move);
+    host.addEventListener("pointerleave", leave);
+    document.addEventListener("paste", paste);
+    return () => {
+      host.removeEventListener("pointermove", move);
+      host.removeEventListener("pointerleave", leave);
+      document.removeEventListener("paste", paste);
+    };
+  }, [readOnly, rf, active]);
+
   /** A ＋ tile dragged out: the panel steps aside (after the browser has
    *  taken its drag picture) so the board under it can take the drop. */
   const closeAddMenuSoon = useCallback(() => { window.setTimeout(() => setAddMenuOpen(false), 0); }, []);
+  // ── A made thing carried over from the assistant's card ──
+  // The places that take its kind (the cover, scene images, the chat background, a character's row, the
+  // sound block) show an edge while it is in the air; a drop puts it there with the same code the card's
+  // own button uses (lib/media-placement.ts). Anything else on the board does not react.
+  const [mediaDrag, setMediaDrag] = useState<AssistantMediaKind | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => setMediaDrag((e as CustomEvent<AssistantMediaKind | null>).detail ?? null);
+    window.addEventListener(MEDIA_DRAG_EVENT, on);
+    return () => window.removeEventListener(MEDIA_DRAG_EVENT, on);
+  }, []);
+  const mediaCharacterIds = () => useEditorStore.getState().worldDraft.entries.filter((e) => e.role === "character").map((e) => e.id);
+  const mediaDropAt = (target: EventTarget | null) => {
+    const el = target as Element | null;
+    return {
+      rowId: el?.closest?.("[data-row-anchor]")?.getAttribute("data-row-anchor") ?? null,
+      blockId: el?.closest?.(".react-flow__node")?.getAttribute("data-id") ?? null,
+    };
+  };
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!mediaDrag || readOnly || !root) return;
+    const ids = mediaCharacterIds();
+    const marked: Element[] = [];
+    for (const node of root.querySelectorAll(".react-flow__node")) {
+      if (mediaDropPlacement(mediaDrag, { blockId: node.getAttribute("data-id") }, ids)) { node.setAttribute("data-media-drop", ""); marked.push(node); }
+    }
+    for (const row of root.querySelectorAll("[data-row-anchor]")) {
+      if (mediaDropPlacement(mediaDrag, { rowId: row.getAttribute("data-row-anchor") }, ids)) { row.setAttribute("data-media-drop", ""); marked.push(row); }
+    }
+    return () => { for (const el of marked) el.removeAttribute("data-media-drop"); };
+  }, [mediaDrag, readOnly]);
+  const mediaDragOver = useCallback((e: React.DragEvent) => {
+    const kind = ASSISTANT_MEDIA_KINDS.find((k) => e.dataTransfer.types.includes(mediaDragKindMime(k)));
+    if (!kind || readOnly) return;
+    e.stopPropagation();
+    const at = mediaDropAt(e.target);
+    const place = mediaDropPlacement(kind, at, mediaCharacterIds());
+    const over = place
+      ? (place.entryId ? (e.target as Element).closest?.("[data-row-anchor]") : (e.target as Element).closest?.(".react-flow__node")) ?? null
+      : null;
+    for (const el of containerRef.current?.querySelectorAll('[data-media-drop="over"]') ?? []) if (el !== over) el.setAttribute("data-media-drop", "");
+    if (!place) {
+      // A picture may also be left loose on the empty board.
+      if (kind !== "model3d" && !at.blockId && !at.rowId && !overBoardFurniture(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; return; }
+      e.dataTransfer.dropEffect = "none";
+      return;
+    }
+    over?.setAttribute("data-media-drop", "over");
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, [readOnly]);
+  const mediaDrop = useCallback((e: React.DragEvent) => {
+    const raw = e.dataTransfer.getData(MEDIA_DRAG_MIME);
+    if (!raw || readOnly) return;
+    e.preventDefault();
+    e.stopPropagation();
+    let payload: MediaDragPayload;
+    try { payload = JSON.parse(raw) as MediaDragPayload; } catch { return; }
+    const dropAt = mediaDropAt(e.target);
+    const place = mediaDropPlacement(payload.kind, dropAt, mediaCharacterIds());
+    if (!place) {
+      if (payload.kind === "model3d" || dropAt.blockId || dropAt.rowId || overBoardFurniture(e.target)) return;
+      pinMadeRef.current(payload.assetId, rf.screenToFlowPosition({ x: e.clientX - 100, y: e.clientY - 60 }), payload.kind);
+      captureHubEvent("studio_assistant_media_placed", { world_id: eventWorldId(), kind: payload.kind, where: "board", by: "drop" });
+      return;
+    }
+    const done = applyMediaPlacement(place, payload.assetId);
+    if (!done) return;
+    if (done.made.length) flashRecent(done.made);
+    captureHubEvent("studio_assistant_media_placed", { world_id: eventWorldId(), kind: payload.kind, where: place.where, by: "drop" });
+    captureMediaPlaced("assistant_drop", payload.kind, place);
+    if (payload.toolCallId) useStudioStore.getState().markMediaCardPlaced(payload.toolCallId, place);
+  }, [readOnly, flashRecent]);
+
   const addDragOver = useCallback((e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes(ADD_DRAG_MIME) || readOnly) return;
     e.stopPropagation();
@@ -7053,11 +7868,15 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const duplicateMulti = useCallback(() => {
     const made: string[] = [];
     inOneUndoStep(() => {
+      const copies: Record<string, string> = {};
       for (const id of multiSelected) {
         if (!isCopyableObject(id)) continue;
         const copy = copyObject(id);
         if (copy) made.push(copy);
+        if (copy?.startsWith("entry:") && id.startsWith("entry:")) copies[id.slice(6)] = copy.slice(6);
       }
+      // Links between the originals follow to the copies.
+      useEditorStore.getState().relinkCopies(copies);
     });
     if (made.length === 0) return;
     flashRecent(made);
@@ -7084,12 +7903,15 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const made: string[] = [];
     // Each copy is a duplicate plus a re-home; the whole paste is one step.
     inOneUndoStep(() => {
+      const copies: Record<string, string> = {};
       for (const objId of held) {
         const copy = copyObject(objId);
         if (!copy) continue;
         applyGraphPatch({ op: "set-parent", nodeId: copy, parentId: owner });
         made.push(copy);
+        if (copy.startsWith("entry:") && objId.startsWith("entry:")) copies[objId.slice(6)] = copy.slice(6);
       }
+      useEditorStore.getState().relinkCopies(copies);
     });
     if (made.length === 0) return true;
     // The board is large and a paste lands wherever its block already is,
@@ -7236,11 +8058,13 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         if (!block || block.head || !listKinds.includes(block.kind)) return null;
         const sourceId = block.sourceBlockId ?? block.id;
         const rows = graph.nodes
-          .filter((n) => blockIdForNode(n) === sourceId)
+          .filter((n) => blockIdForNode(n, undefined, block.section ? "section" : "trigger") === sourceId)
           .map((n) => isSealedEntry(n.id)
             ? { id: n.id, title: String(t("blueprint.sealed.entry")), kind: n.kind, hint: undefined }
             : { id: n.id, title: displayTitle(n), kind: n.kind, hint: previewFor(n) });
-        const title = block.kind === "lore"
+        const title = block.kind === "lore" && block.section
+          ? String(t(`entries.sections.${LORE_SECTION_LABEL[block.section]}`))
+          : block.kind === "lore"
           ? String(t(("blueprint.blocks.lore." + (block.trigger ?? "manual")) as never))
           : String(t(("blueprint.blocks." + block.kind) as never));
         return { type: "block", blockId: block.id, title, rows };
@@ -7249,12 +8073,15 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // opened by the edit action; a second pane describing it adds no value.
       // An entry kept by the original author has nothing here to edit.
       if (!g || g.kind === "event" || g.id === "frontend" || isSealedEntry(g.id)) return null;
-      // Entries keep their form in the row; full editors remain an explicit action.
+      // Entries keep their form in the row (full editors remain an explicit
+      // action).
       if (canEditRowInline(selection.id)) return null;
       return { type: "node", node: g, title: displayTitle(g), kindLabel: t(`blueprint.kinds.${g.kind}` as never), section: resolved?.section };
     }
     const e = graph.edges.find((x) => x.id === selection.id);
     if (!e) return null;
+    // A drawn link is edited on its own bar, on the wire.
+    if (parseEntryLinkEdgeId(e.id)) return null;
     const from = graphById.get(e.from);
     const to = graphById.get(e.to);
     const describe = `${from ? displayTitle(from) : e.from} → ${to ? displayTitle(to) : e.to}${e.label ? `  (${e.label})` : ""}`;
@@ -7285,6 +8112,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     const probe = { sourceHandle: null, targetHandle: null };
     for (const n of graph.nodes as GraphNode[]) {
       if (n.id === objectId || n.kind === "event" || isBlockId(n.id)) continue;
+      // Every entry can link to every other: as a list that is the whole
+      // lorebook. Links are drawn row to row instead.
+      if (objectId.startsWith("entry:") && n.id.startsWith("entry:")) continue;
       if (parentPatchFor({ source: objectId, target: n.id, ...probe }) || connectionPatch({ source: objectId, target: n.id, ...probe })) out.push({ id: n.id, title: n.title, kind: n.kind, direction: "outgoing" });
       if (parentPatchFor({ source: n.id, target: objectId, ...probe }) || connectionPatch({ source: n.id, target: objectId, ...probe })) out.push({ id: n.id, title: n.title, kind: n.kind, direction: "incoming" });
     }
@@ -7317,6 +8147,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     onSelectRelated={ids => selectPieces(ids, false)}
   /> : renderInspector();
   const floatingWide = !!visibleRelationshipId || (!!inspectorTarget && isWholeForm(inspectorTarget));
+  // The docked 清单 marks what is selected here.
+  useEffect(() => {
+    if (active) useListDockStore.getState().setSelectedId(selection?.type === "node" ? selection.id : null);
+  }, [active, selection]);
   const entryDialogShown = inspectorTarget?.type === "node" && !visibleRelationshipId;
 
   // Selecting a row must never bury it under the inspector: nudge the
@@ -7598,6 +8432,59 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const showFinders = !isEmpty && (!smallBoard || teaching || inLesson || !!query || viewMenuOpen || showAllWires || viewLocked || showLegend || showTurnContext);
 
   const placeToolbar = (node: React.ReactNode) => (toolbarHost ? createPortal(node, toolbarHost) : node);
+  // A phone's sheets (＋ and ⋯ in mobile-studio-shell) reach the same handlers the dock, the corner and
+  // the View menu call here. Read when a sheet opens, so a ref and not state.
+  if (phone?.tools) {
+    const viewToggle = (item: "ai-lineup" | "wires" | "lock" | "tidy" | "estimate", on: boolean) => captureHubEvent("studio_view_toggle", { world_id: eventWorldId(), item, on });
+    const genFor = (target: QuickTarget) => () => {
+      void ensureWorldId().then((worldId) => {
+        if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
+        if (madeOnTheSpot(target)) openPictureSpot(target, worldId);
+        else setQuickGen({ target, worldId });
+      });
+    };
+    phone.tools.current = {
+      readOnly: !!readOnly,
+      live: isLive,
+      addNote: addStickyNote,
+      addArea: () => {
+        addArea();
+        // An area is wider than a phone: step back until the whole of it shows, its name box included.
+        window.setTimeout(() => {
+          const area = [...(useEditorStore.getState().worldDraft.graphLayout?.notes ?? [])].reverse().find((n) => n.kind === "area");
+          if (area) void rf.fitBounds({ x: area.x, y: area.y - 48, width: area.w || AREA_SIZE.w, height: (area.h || AREA_SIZE.h) + 48 }, { padding: 0.06, duration: 300 });
+        }, 60);
+      },
+      addPictures: (files) => { void pinPicturesRef.current(files, viewCentre()); },
+      addScenario: handleAddModule,
+      addAi: () => addAiNow(),
+      addIdeas: addConceptBoard,
+      make: (what) => { if (what === "picture") openBoardMake(); else openBoardSound(what === "sfx" ? "sfx" : "bgm"); },
+      generateFor: ADD_GENERATE_TARGETS.map(({ key, target }) => ({ key, label: String(t(`blueprint.addMenu.gen.${key}` as never)), run: genFor(target) })),
+      fit: () => {
+        if (focusTimer.current) clearTimeout(focusTimer.current);
+        cancelObjectCenter.current();
+        overviewViewport.current = null;
+        setFocusedModule(null); setSelection(null);
+        void fitBetweenDocks(250, true);
+      },
+      search: () => finderInputRef.current?.focus(),
+      view: [
+        ...(!isEmpty ? [{ key: "ai-lineup", label: String(t("blueprint.lineup.title")), icon: Bot, on: showAiLineup, run: () => { viewToggle("ai-lineup", !showAiLineup); setShowAiLineup((v) => !v); } }] : []),
+        { key: "wires", label: String(t("blueprint.wires.all")), icon: Spline, on: showAllWires, run: () => { viewToggle("wires", !showAllWires); setShowLegend(!showAllWires); toggleAllWires(); } },
+        ...(!readOnly ? [{ key: "lock", label: String(t("blueprint.view.lock")), icon: viewLocked ? Lock : LockOpen, on: viewLocked, run: () => { viewToggle("lock", !viewLocked); toggleViewLock(); } }] : []),
+        ...(!readOnly && Object.keys(storedPinned()).length > 0 ? [{ key: "tidy", label: String(t("blueprint.view.tidy")), icon: LayoutGrid, run: () => { viewToggle("tidy", true); tidyBoard(); } }] : []),
+        ...(!isEmpty ? [{ key: "estimate", label: String(t("blueprint.turnCtx.estimateTitle", { defaultValue: "Context estimate" })), icon: MessageSquare, on: showTurnContext, run: () => { viewToggle("estimate", !showTurnContext); setShowTurnContext((v) => !v); } }] : []),
+      ],
+    };
+  }
+  const split = !!toolbarSplit && !!toolbarHost && !isPhone;
+  // Add and Packs stand in the dock, which is not drawn while the card runs: then they stay in the bar.
+  const inDock = split && !isLive;
+  /** Where the dock and the corner take their share of the tools (set by them once they are drawn). */
+  const [dockAddHost, setDockAddHost] = useState<HTMLElement | null>(null);
+  const [cornerViewHost, setCornerViewHost] = useState<HTMLElement | null>(null);
+  const dockBtn = "flex h-10 w-10 items-center justify-center rounded-xl text-foreground/65 transition-colors hover:bg-white/[0.07] hover:text-foreground";
   const toolbarBtn =
     "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-accent";
 
@@ -7608,11 +8495,13 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           where it is while the board pans underneath it. */}
       <div
         ref={containerRef}
-        className={cn("studio-canvas relative min-w-0 flex-1", focusedBlock && "bp-block-focus", layoutGliding && "bp-animate-layout", showAllWires && "bp-wires-shown")}
+        data-board-armed={armed ?? undefined}
+        data-board-tool-mode={boardTool}
+        className={cn("studio-canvas relative min-w-0 flex-1", armed ? "[&_.react-flow__pane]:!cursor-copy" : boardTool === "select" && "[&_.react-flow__pane]:!cursor-default", focusedBlock && "bp-block-focus", layoutGliding && "bp-animate-layout", showAllWires && "bp-wires-shown")}
         data-focused-block={focusedBlock ?? undefined}
         onDragOver={paneDragOver}
-        onDragOverCapture={(e) => { aiDragOver(e); addDragOver(e); trackPaneDrop(e); }}
-        onDropCapture={(e) => { aiDrop(e); addDrop(e); }}
+        onDragOverCapture={(e) => { aiDragOver(e); addDragOver(e); mediaDragOver(e); trackPaneDrop(e); }}
+        onDropCapture={(e) => { aiDrop(e); addDrop(e); mediaDrop(e); }}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaneDropHint(null); }}
         onDrop={paneDrop}
         onPointerDownCapture={onCanvasPointerDownCapture}
@@ -7660,6 +8549,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           onEdgeContextMenu={onEdgeContextMenu}
           onPaneContextMenu={onPaneContextMenu}
           onConnect={onConnect}
+          onConnectEnd={onConnectEnd}
           isValidConnection={isValidConnection}
           onBeforeDelete={onBeforeDelete as never}
           onEdgesDelete={onEdgesDelete}
@@ -7673,6 +8563,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           nodeDragThreshold={3}
           // A plain drag moves the board; Ctrl / Shift + drag draws a box.
           panOnDrag={[0, 1]}
+          onPointerDownCapture={prepareDragLimits}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           nodesConnectable={!readOnly}
@@ -7685,6 +8576,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
           proOptions={{ hideAttribution: true }}
         >
           <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="rgba(235,231,222,0.09)" className="!bg-transparent" />
+          {/* Thanksgiving: one of the day's extras may sit beside a block (hosted only). */}
+          {!readOnly && <CanvasThanksgivingExtra anchors={stagedNodes} />}
           {/* Over the board while a mouse drags it (see `liftBoard`); above the blocks
               and wires, under the minimap and the other panels. */}
           <div ref={boardCoverRef} aria-hidden className="absolute inset-0 z-[4] hidden cursor-grabbing" />
@@ -7736,6 +8629,30 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               The viewport layer is pointer-events:none and user-select:none,
               so each note opts back in, and nodrag/nopan/nowheel keep a click,
               a text selection or a scroll inside it from moving the board. */}
+          {/* The 构思区 stays mounted, so the first board the assistant draws comes into view. */}
+          <ViewportPortal>
+            <ConceptZone
+              concepts={worldDraft.graphLayout?.concepts ?? []}
+              zone={worldDraft.graphLayout?.conceptZone}
+              readOnly={readOnly}
+              write={writeConcepts}
+              setZone={setConceptZone}
+              upload={uploadConceptPicture}
+              layoutKey={stagedNodes}
+            />
+          </ViewportPortal>
+          {areas.length > 0 && (
+            <ViewportPortal>
+              <AreaLayer
+                areas={areas}
+                latest={() => useEditorStore.getState().worldDraft.graphLayout?.notes ?? []}
+                write={writeAllNotes}
+                readOnly={readOnly}
+                editingId={editingNoteId}
+                onEdited={() => setEditingNoteId(null)}
+              />
+            </ViewportPortal>
+          )}
           {notes.length > 0 && (
             <ViewportPortal>
               <StickyNoteLayer
@@ -7747,6 +8664,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 multi={multiSelected}
                 hostOf={noteHostOf}
                 layoutKey={stagedNodes}
+                viewer={noteViewer}
+                nameOf={noteTargetName}
+                onDropOnSpot={dropNoteOnSpot}
               />
             </ViewportPortal>
           )}
@@ -7849,12 +8769,13 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               onClose={() => setBundleFromSelection(null)}
             />
           )}
+          {/* Over the corner's steps, once the board is bigger than the screen and while you move around it. */}
           {boardOverflows && (
           <MiniMap
             pannable
             zoomable
-            position="bottom-right"
-            style={{ width: 190, height: 128 }}
+            position="bottom-left"
+            style={{ width: 150, height: 100, margin: "0 0 64px 16px" }}
             // Only while you are moving around (see `mapAwake`). It only
             // exists when the board is bigger than the screen — which is
             // exactly when its corner has board underneath it.
@@ -7864,7 +8785,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               "!rounded-xl !border !border-border/70 overflow-hidden !shadow-[0_10px_30px_rgba(0,0,0,0.5)] transition-opacity duration-200",
               mapAwake ? "opacity-100" : "pointer-events-none opacity-0",
             )}
-            bgColor="rgba(14,15,22,0.92)"
+            bgColor="rgba(20,21,30,0.72)"
             maskColor="rgba(0,0,0,0.62)"
             maskStrokeColor="rgba(240,198,116,0.8)"
             maskStrokeWidth={3}
@@ -7873,7 +8794,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             nodeColor={(n) => {
               const d = n.data as Partial<BlockNodeData & GateNodeData>;
               if (d.tint) return d.tint; // a gate wears its module's colour
-              return d.block ? BLOCK_MINI[d.block.kind] : "#3f3d47";
+              // One quiet grey for the card's blocks: the map says where things are, not what kind they are.
+              return d.block ? "rgba(235,231,222,0.32)" : "#3f3d47";
             }}
             nodeStrokeColor="transparent"
           />
@@ -7912,7 +8834,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               } : {})}
             />
           )}
-          <ZoomCluster onFit={() => {
+          <ZoomCluster readOnly={readOnly} viewSlot={setCornerViewHost} onFit={() => {
             if (focusTimer.current) clearTimeout(focusTimer.current);
             cancelObjectCenter.current();
             overviewViewport.current = null;
@@ -7933,6 +8855,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             phantom twice its size. */}
         {(turnContext || lineup || (showSwitcher && !readOnly)) && (
           <div
+            // A phone has no corner to hang a card in: these rise from the bottom (styles/studio-phone.css).
+            data-phone-board-cards={isPhone ? "" : undefined}
             className="absolute top-14 z-10 flex flex-col items-end gap-2"
             style={{ right: (edgeInsets?.right ?? 0) + 16 }}
           >
@@ -7966,17 +8890,60 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         )}
 
 
-        {quickGen && createPortal(
+        {quickGen && madeOnTheSpot(quickGen.target) && (
+          <SpotGenerate
+            key={quickGen.blockId ?? quickGen.target.kind}
+            target={quickGen.target}
+            worldId={quickGen.worldId}
+            context={{ title: worldDraft.name, text: worldDraft.description }}
+            characters={characterNames(worldDraft.entries)}
+            references={characterPortraits(worldDraft.entries)}
+            anchor={() => (quickGen.target.kind === "board" ? containerRef.current?.querySelector<HTMLElement>("[data-board-dock]") ?? null : spotAnchor(quickGen.blockId))}
+            onLanded={(landed) => { if (sameCard(quickGen.worldId)) landQuick(quickGen.target, landed); }}
+            onClose={() => setQuickGen(null)}
+          />
+        )}
+        {quickGen && !madeOnTheSpot(quickGen.target) && createPortal(
           <QuickGenerate
             target={quickGen.target}
             worldId={quickGen.worldId}
             context={{ title: worldDraft.name, text: worldDraft.description }}
             references={quickGen.target.kind === "audio" ? [] : characterPortraits(worldDraft.entries)}
-            onLanded={(landed) => landQuick(quickGen.target, landed)}
+            onLanded={(landed) => !sameCard(quickGen.worldId) ? undefined : (quickGen.toBoard && quickGen.target.kind === "audio"
+              ? pinMadeRef.current(landed.assetId, undefined, quickGen.target.type === "sfx" ? "sfx" : "music")
+              : landQuick(quickGen.target, landed))}
             onClose={() => setQuickGen(null)}
           />,
           document.body,
         )}
+
+        {/* Not while the card is running: the board is being watched then, and the Live mark stands here. */}
+        {!readOnly && !isPhone && !isLive && (
+          <BoardDock
+            addSlot={setDockAddHost}
+            tool={boardTool}
+            onTool={setBoardTool}
+            armed={armed}
+            onArm={setArmed}
+            onPictures={(files) => { void pinPicturesRef.current(files, viewCentre()); }}
+            onMake={(what) => {
+              if (what === "picture") openBoardMake();
+              else if (what === "atelier") useStudioStore.getState().setStagePage("generation");
+              else openBoardSound(what === "sfx" ? "sfx" : "bgm");
+            }}
+            making={quickGen?.target.kind === "board"}
+          />
+        )}
+        <input
+          ref={boardPictureInput} type="file" accept="image/*" multiple hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            const at = boardMakeAtRef.current ?? viewCentre();
+            boardMakeAtRef.current = null;
+            if (files.length) void pinPicturesRef.current(files, at);
+          }}
+        />
 
         {/* Toolbar. The adds live on the block heads — but an EMPTY station
             renders no block at all, so a blank card had nowhere visible to add
@@ -7990,14 +8957,14 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             // the line that already says which page you are on, instead of a
             // third bar floating over the top of the canvas. No glass of its
             // own there — a blurred parent leaves its menus nothing to blur.
-            toolbarHost ? "relative max-w-full" : "studio-pill absolute left-1/2 top-3 max-w-[calc(100%-24px)] -translate-x-1/2 rounded-xl border p-1 shadow-lg backdrop-blur",
+            toolbarHost ? cn("relative", split ? "shrink-0" : "max-w-full") : "studio-pill absolute left-3 top-3 max-w-[calc(100%-24px)] rounded-2xl border p-1 shadow-lg backdrop-blur",
           )}>
             {!readOnly && (
-            <>
+            <ToolSlot split={inDock} host={dockAddHost}>
             <div className="relative" data-toolbar-menu>
-              <button type="button" data-onboarding="add-content" title={t("blueprint.menu.add")} onClick={() => setAddMenuOpen((v) => !v)} className={cn(toolbarBtn, addMenuOpen && "text-amber-400")}>
-                <Plus className="h-3.5 w-3.5" />
-                <span className="@max-[46rem]:hidden">{t("blueprint.menu.add")}</span>
+              <button type="button" data-onboarding="add-content" title={t("blueprint.menu.add")} aria-label={t("blueprint.menu.add")} onClick={() => setAddMenuOpen((v) => !v)} className={cn(inDock ? dockBtn : toolbarBtn, addMenuOpen && (inDock ? "bg-white/[0.14] text-foreground" : "bg-accent"))}>
+                <Plus className={inDock ? "h-[18px] w-[18px]" : "h-3.5 w-3.5"} />
+                {!inDock && <span className="@max-[46rem]:hidden">{t("blueprint.menu.add")}</span>}
               </button>
               {addMenuOpen && (
                 <>
@@ -8016,7 +8983,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                       as before; a tile dragged onto the board puts it where it
                       is dropped (an AI into the scenario under it, a note on
                       that spot). */}
-                  <div className="absolute left-0 top-full z-20 mt-1.5 grid w-[min(440px,calc(100vw-1.5rem))] grid-cols-4 gap-1.5 studio-pill !bg-[#181a24] rounded-xl border p-1.5 shadow-xl">
+                  <div className={cn("absolute z-20 grid w-[min(440px,calc(100vw-1.5rem))] grid-cols-4 gap-1.5 studio-pill !bg-[#181a24] rounded-xl border p-1.5 shadow-xl", inDock ? "bottom-full left-1/2 mb-3 -translate-x-1/2" : "left-0 top-full mt-1.5")}>
                     <div data-learn="add-module" className="grid">
                       <AddTile kind="module" label={t("blueprint.addMenu.module")} onAdd={() => { handleAddModule(); setAddMenuOpen(false); }} onDragStart={closeAddMenuSoon} />
                     </div>
@@ -8041,7 +9008,8 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                               setAddMenuOpen(false);
                               void ensureWorldId().then((worldId) => {
                                 if (!worldId) { feedback.error(t("overview.saveWorldFirst")); return; }
-                                setQuickGen({ target, worldId });
+                                if (madeOnTheSpot(target)) openPictureSpot(target, worldId);
+                                else setQuickGen({ target, worldId });
                               });
                             }}
                             className="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11.5px] text-foreground/85 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-foreground">
@@ -8050,6 +9018,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                         ))}
                       </div>
                     )}
+                    {/* A concept board (testing, 11/14): not a thing dropped on the board but a sheet in the Ideas area,
+                        so a plain row under the three tiles rather than a fourth tile to drag. */}
+                    <div data-add-concept="" className="col-span-4"><MenuItem icon={Lightbulb} tint="text-[#f0c674]" onClick={() => { addConceptBoard(); setAddMenuOpen(false); }}>
+                      {t("blueprint.addMenu.concept")}
+                    </MenuItem></div>
                   </div>
                 </>
               )}
@@ -8066,28 +9039,26 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 aria-pressed={packDrawerOpen}
                 title={t("packCanvas.toolbar.hint")}
                 onClick={() => (packDrawerOpen ? closePackMarketDrawer() : openMarketRef.current())}
-                className={cn(
-                  "group/packs relative ml-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-semibold transition-[background-color,border-color,box-shadow,color]",
-                  packDrawerOpen
-                    ? "border-[rgba(240,198,116,0.6)] bg-[rgba(240,198,116,0.2)] text-[#ffe2a3] shadow-[0_0_0_1px_rgba(240,198,116,0.15),0_4px_14px_-6px_rgba(240,198,116,0.55)]"
-                    : "border-[rgba(240,198,116,0.32)] bg-gradient-to-b from-[rgba(240,198,116,0.14)] to-[rgba(240,198,116,0.04)] text-[#f5d48a] hover:border-[rgba(240,198,116,0.55)] hover:from-[rgba(240,198,116,0.22)] hover:shadow-[0_4px_14px_-6px_rgba(240,198,116,0.5)]",
-                )}
+                // A tool on the row like the others (owner, 11/19: too many
+                // gold accents); its name stays written out so it is found.
+                aria-label={t("packCanvas.toolbar.label")}
+                className={cn(inDock ? dockBtn : toolbarBtn, "relative", packDrawerOpen ? (inDock ? "bg-white/[0.14] text-foreground" : "bg-accent") : !inDock && "text-foreground/85")}
               >
-                <PackageIcon className="h-3.5 w-3.5 transition-transform group-hover/packs:-rotate-6" />
-                <span className="@max-[30rem]:hidden">{t("packCanvas.toolbar.label")}</span>
+                <PackageIcon className={inDock ? "h-[18px] w-[18px]" : "h-3.5 w-3.5"} />
+                {!inDock && <span className="@max-[30rem]:hidden">{t("packCanvas.toolbar.label")}</span>}
                 {packUpdateCount > 0 && (
                   <span
                     title={t("packCanvas.toolbar.updates", { count: packUpdateCount })}
-                    className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#f0c674] px-1 text-[10px] font-bold leading-none text-[#1a1408]"
+                    className={cn("flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground/85 px-1 text-[11px] font-semibold leading-none text-background", inDock && "absolute -right-0.5 -top-0.5")}
                   >
                     {packUpdateCount}
                   </span>
                 )}
               </button>
             )}
-            </>
+            </ToolSlot>
             )}
-            {!readOnly && (showFinders || (!isEmpty && frames.some((fr) => fr.ownerId && !fr.packId))) && <div className="mx-0.5 h-5 w-px bg-border" />}
+            {!split && !readOnly && (showFinders || (!isEmpty && frames.some((fr) => fr.ownerId && !fr.packId))) && <div className="mx-0.5 h-5 w-px bg-border" />}
             {/* The module directory: a card with twenty modules is a wall of
                 small squares at 31% zoom, and the only ways in were the search
                 box and the minimap. A list of modules, each a click from
@@ -8100,7 +9071,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                   title={t("blueprint.directory.title")}
                   className={cn(
                     "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-accent",
-                    showDirectory ? "text-amber-400" : "text-muted-foreground hover:text-foreground",
+                    showDirectory ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   <Layers className="h-3.5 w-3.5" />
@@ -8108,7 +9079,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                   <span className="rounded bg-white/10 px-1 text-[10px] text-foreground/70">{frames.filter((fr) => fr.ownerId && !fr.packId).length}</span>
                 </button>
                 {showDirectory && (
-                  <div className="absolute left-0 top-full z-30 studio-pill !bg-[#181a24] mt-1 w-64 rounded-xl border p-1">
+                  <div className={cn("absolute top-full z-30 studio-pill !bg-[#181a24] mt-1 w-64 rounded-xl border p-1", split ? "right-0" : "left-0")}>
                     <div className="flex items-center gap-1 px-1 pb-1">
                       <button
                         type="button"
@@ -8165,24 +9136,59 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 )}
               </div>
             )}
-            {showFinders && (
+            {(showFinders || !isEmpty) && (
               <div className="flex items-center gap-1.5">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              {/* Pinned, the outline is the docked 清单 and its box is the search. */}
+              {!listDocked && <div className="relative">
+                <Search className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground", split ? "left-[11px] h-4 w-4" : "left-2.5 h-3.5 w-3.5")} />
                 <input
+                  ref={finderInputRef}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onFocus={() => setFinderOpen(true)}
+                  onBlur={() => setFinderOpen(false)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && queryActions[0] && !searchResults[0]) runSearchAction(queryActions[0]);
-                    else if (e.key === "Enter" && searchResults[0]) jumpTo(searchResults[0].id);
-                    if (e.key === "Escape") setQuery("");
+                    if (e.key === "Enter" && queryActions[0] && !searchResults[0]) { runSearchAction(queryActions[0]); closeFinder(); }
+                    else if (e.key === "Enter" && searchResults[0]) { jumpTo(searchResults[0].id); closeFinder(); }
+                    if (e.key === "Escape") { if (query) setQuery(""); else closeFinder(); }
                   }}
                   data-learn="search"
                   placeholder={t("blueprint.searchPlaceholder")}
-                  className="studio-control w-36 @max-[46rem]:w-24 rounded-lg border py-1.5 pl-8 pr-2.5 text-xs text-foreground transition-[width] placeholder:text-foreground/35 focus:w-52 focus:studio-control-focus focus:outline-none"
+                  aria-label={t("blueprint.searchPlaceholder")}
+                  title={`${t("blueprint.searchPlaceholder")} (Ctrl+K)`}
+                  // An icon until it is used: a box cut to 「Search na」 in a
+                  // narrow row read as broken. Opens to full width on focus.
+                  className={cn(
+                    split
+                      // In the top bar: a round mark that opens leftwards into a soft field, the bar's own
+                      // glass, no gold ring (gold is spent on Make).
+                      ? cn("h-9 rounded-full border border-transparent pl-9 pr-3 text-[13px] text-foreground transition-[width,background-color,border-color] placeholder:text-transparent hover:bg-white/[0.07] focus:w-60 focus:cursor-text focus:border-white/[0.1] focus:bg-[#1b1d27] focus:placeholder:text-foreground/35 focus:outline-none",
+                        query ? "w-60 border-white/[0.1] bg-[#1b1d27]" : "w-9 cursor-pointer bg-transparent")
+                      : cn("rounded-lg border border-transparent py-1.5 pl-8 pr-2.5 text-xs text-foreground transition-[width,background-color] placeholder:text-transparent hover:bg-accent focus:w-64 focus:cursor-text focus:studio-control-focus focus:placeholder:text-foreground/35 focus:outline-none",
+                        query ? "w-64 studio-control" : "w-8 cursor-pointer bg-transparent"),
+                  )}
                 />
+                {finderOpen && !query.trim() && (
+                  // Clicks inside keep the box focused, so the list stays
+                  // open until a row is chosen or focus leaves.
+                  <div data-finder-outline="" onMouseDown={(e) => e.preventDefault()}
+                    className={cn("absolute top-full z-30 flex max-w-[calc(100vw-40px)] flex-col overflow-hidden border studio-pill !bg-[#181a24] pt-1", split ? "right-0 mt-2 h-[min(460px,64vh)] w-72 rounded-2xl" : "left-0 mt-1 h-[min(520px,70vh)] w-80 rounded-xl")}>
+                    {/* 钉住: the same outline, docked on the left (lib/list-dock). */}
+                    {canPinList && !isPhone && (
+                      <div className="flex shrink-0 justify-end px-1.5">
+                        <button type="button" data-finder-pin="" title={t("studio.listDock.pin")}
+                          onClick={() => { captureHubEvent("studio_view_toggle", { world_id: eventWorldId(), item: "list-pin", on: true }); useListDockStore.getState().setPinned(true); closeFinder(); }}
+                          className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground">
+                          <Pin className="h-3 w-3" />
+                          {t("studio.listDock.pin")}
+                        </button>
+                      </div>
+                    )}
+                    <StageTree query="" onPick={closeFinder} />
+                  </div>
+                )}
                 {query.trim() && (
-                  <div className="absolute right-0 top-full mt-1 max-h-[min(420px,65vh)] w-80 max-w-[calc(100vw-40px)] studio-pill overflow-y-auto rounded-xl border py-1">
+                  <div onMouseDown={(e) => e.preventDefault()} className={cn("absolute top-full z-30 max-h-[min(420px,65vh)] max-w-[calc(100vw-40px)] studio-pill overflow-y-auto border py-1", split ? "right-0 mt-2 w-72 rounded-2xl !bg-[#181a24]" : "left-0 mt-1 w-80 rounded-xl")}>
                     {queryActions.map((action) => {
                       const Icon = SEARCH_ACTION_ICON[action];
                       return (
@@ -8190,7 +9196,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                           key={action}
                           type="button"
                           data-search-action={action}
-                          onClick={() => runSearchAction(action)}
+                          onClick={() => { runSearchAction(action); closeFinder(); }}
                           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
                         >
                           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#f0c674]/15 text-[#f0c674]">
@@ -8211,7 +9217,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                         <button
                           key={n.id}
                           type="button"
-                          onClick={() => jumpTo(n.id)}
+                          onClick={() => { jumpTo(n.id); closeFinder(); }}
                           className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
                         >
                           <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded", style.chip)}>
@@ -8231,7 +9237,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                   </div>
                 )}
 
-              </div>
+              </div>}
               {/* Everything about how the board is shown, in one menu: wires,
                   the locked view, the legend, the context estimate and the
                   assistant rail were six buttons in a bar floating over the
@@ -8239,26 +9245,28 @@ ${frontendFacts.sceneEvents.join(" · ")}`
               {/* On a phone the toolbar is a 244px pill at the screen's left
                   edge, so a menu right-aligned to this button ran off-screen;
                   there it hangs from the pill's left edge instead. */}
-              <div className={isPhone ? undefined : "relative"} data-blueprint-popover data-toolbar-menu>
+              <ToolSlot split={split} host={cornerViewHost}>
+              <div className={isPhone ? undefined : "relative max-md:static"} data-blueprint-popover data-toolbar-menu>
                 <button
                   type="button"
                   data-onboarding="connections"
                   title={t("blueprint.view.menu")}
+                  aria-label={t("blueprint.view.menu")}
                   onClick={() => setViewMenuOpen((v) => !v)}
-                  className={cn(toolbarBtn, "text-muted-foreground hover:text-foreground", (viewMenuOpen || showAllWires || viewLocked || showLegend || showTurnContext) && "text-amber-400")}
+                  className={cn(split ? "flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]" : toolbarBtn, "text-muted-foreground hover:text-foreground", (viewMenuOpen || showAllWires || viewLocked || showLegend || showTurnContext) && "text-amber-400")}
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span className="@max-[46rem]:hidden">{t("blueprint.view.menu")}</span>
-                  <ChevronDown className="h-3 w-3 opacity-60" />
+                  <SlidersHorizontal className={split ? "h-4 w-4" : "h-3.5 w-3.5"} />
+                  {!split && <span className="@max-[46rem]:hidden">{t("blueprint.view.menu")}</span>}
+                  {!split && <ChevronDown className="h-3 w-3 opacity-60" />}
                 </button>
                 {/* The legend opens under the menu it came from and shuts on a
                     press anywhere else. It used to hang 56px below the middle
                     of the floating bar; with the bar in the page row that put
                     it over the board's text with no way to close it but the
-                    menu again. `w-max` + nowrap: an absolutely positioned box
-                    otherwise shrinks to one CJK character per line. */}
+                    menu again. On phones, anchor to the whole toolbar so a
+                    right-aligned menu cannot extend beyond the left edge. */}
                 {!isEmpty && showLegend && !viewMenuOpen && (
-                  <div ref={legendRef} className={cn("absolute top-full z-20 mt-1.5 w-max studio-pill !bg-[#181a24] whitespace-nowrap rounded-xl border py-2 pl-3 pr-2", isPhone ? "left-0" : "right-0")}>
+                  <div ref={legendRef} className={cn("absolute z-20 w-max", split ? "bottom-full mb-2" : "top-full mt-1.5", " max-w-[calc(100vw-24px)] max-h-[calc(100dvh-128px)] overflow-y-auto overscroll-contain studio-pill !bg-[#181a24] whitespace-nowrap max-md:whitespace-normal rounded-xl border py-2 pl-3 pr-2", isPhone ? "left-0" : "right-0 max-md:left-0 max-md:right-auto")}>
                     <div className="mb-1 flex items-center gap-3">
                       <span className="flex-1 text-[11px] font-semibold text-foreground/85">{t("blueprint.legend.title")}</span>
                       <button type="button" onClick={() => setShowLegend(false)} aria-label={t("blueprint.legend.close")} className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -8278,7 +9286,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 {viewMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setViewMenuOpen(false)} />
-                    <div className={cn("absolute top-full z-20 mt-1.5 studio-pill !bg-[#181a24] w-[248px] overflow-hidden rounded-xl border py-1", isPhone ? "left-0" : "right-0")}>
+                    <div className={cn("absolute z-20 studio-pill !bg-[#181a24] w-[248px] max-w-[calc(100vw-24px)] max-h-[calc(100dvh-128px)] overflow-y-auto overscroll-contain rounded-xl border py-1", split ? "bottom-full left-0 mb-2" : "top-full mt-1.5", !split && (isPhone ? "left-0" : "right-0 max-md:left-0 max-md:right-auto"))}>
                       {!isEmpty && (
                         <div data-learn="ai-calls"><ViewMenuItem icon={Bot} on={showAiLineup} onClick={() => { captureHubEvent("studio_view_toggle", { world_id: eventWorldId(), item: "ai-lineup", on: !showAiLineup }); setShowAiLineup((v) => !v); setViewMenuOpen(false); }}>
                           {t("blueprint.lineup.title")}
@@ -8313,6 +9321,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                   </>
                 )}
               </div>
+              </ToolSlot>
                           </div>
             )}
           </div>
@@ -8322,7 +9331,9 @@ ${frontendFacts.sceneEvents.join(" · ")}`
             touched stays marked on the canvas until you accept it or take it
             back. Sits above the live badge so a playtest can't bury it. */}
         {turn && (
-          <div className="absolute bottom-16 left-1/2 z-20 flex max-w-[min(680px,calc(100%-32px))] -translate-x-1/2 items-center gap-3 rounded-xl border border-emerald-500/40 bg-[#12131a]/95 px-3 py-2 shadow-[0_18px_60px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+          // A phone: edge to edge. Centred from left:50% it could only grow to half the screen, and the
+          // chips and the undo stacked over each other in a sliver.
+          <div className="absolute bottom-16 left-1/2 z-20 flex max-w-[min(680px,calc(100%-32px))] -translate-x-1/2 items-center gap-3 rounded-xl border border-emerald-500/40 bg-[#12131a]/95 px-3 py-2 shadow-[0_18px_60px_rgba(0,0,0,0.55)] backdrop-blur-xl max-md:left-3 max-md:right-3 max-md:max-w-none max-md:translate-x-0">
             <Wand2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-bold text-foreground">{t("blueprint.turn.title")}</div>
@@ -8426,6 +9437,16 @@ ${frontendFacts.sceneEvents.join(" · ")}`
 
         {active && focusEdit && <FocusEditor objId={focusEdit} onClose={() => setFocusEdit(null)} />}
 
+        {linkPicker && (
+          <BlueprintFloatingMenu onEscape={() => setLinkPicker(null)} x={linkPicker.x + (containerRef.current?.getBoundingClientRect().left ?? 0)} y={linkPicker.y + (containerRef.current?.getBoundingClientRect().top ?? 0)}>
+            <LinkPicker
+              fromId={linkPicker.fromId}
+              className="-my-1 border-0 shadow-none"
+              onClose={() => setLinkPicker(null)}
+              onPick={(toId, kind) => pickLink(linkPicker.fromId, toId, kind)}
+            />
+          </BlueprintFloatingMenu>
+        )}
         {/* Context menus */}
         {menu && (
           <BlueprintFloatingMenu keyboardTrigger={menu.keyboardTrigger} onEscape={() => setMenu(null)} x={menu.x + (containerRef.current?.getBoundingClientRect().left ?? 0)} y={menu.y + (containerRef.current?.getBoundingClientRect().top ?? 0)}>
@@ -8443,9 +9464,21 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 <MenuItem icon={MessageCircle} tint="text-emerald-400" onClick={() => { handleAddGreeting(); setMenu(null); }}>
                   {t("blueprint.addGreeting")}
                 </MenuItem>
-                <MenuItem icon={BookOpen} tint="text-violet-400" onClick={() => { handleAddEntry(); setMenu(null); }}>
+                <MenuItem icon={BookOpen} tint="text-violet-400" onClick={() => setMenuLoreOpen((v) => !v)}
+                  trailing={<ChevronRight className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform", menuLoreOpen && "rotate-90")} />}>
                   {t("blueprint.addEntry")}
                 </MenuItem>
+                {menuLoreOpen && (
+                  <div data-menu-lore-sections className="mx-2 mb-1 rounded-lg border border-border/60 bg-background/40 py-1">
+                    {ADD_LORE_SECTIONS.map((section) => (
+                      <button key={section} type="button" data-menu-lore-section={section}
+                        onClick={() => { addFromMenu("lore", section); setMenu(null); }}
+                        className="flex w-full items-center truncate rounded px-2.5 py-1.5 text-left text-xs text-foreground/85 hover:bg-accent">
+                        {t(`entries.sections.${LORE_SECTION_LABEL[section]}`)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <MenuItem icon={Boxes} tint="text-amber-400" onClick={() => { handleAddModule(); setMenu(null); }}>
                   {t("blueprint.addModule")}
                 </MenuItem>
@@ -8462,28 +9495,75 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 <MenuItem icon={StickyNote} tint="text-amber-400" onClick={() => { if (menu.stickOn) addNoteOn(noteTargetsFor(menu.stickOn)); else addNote(menu.flow); setMenu(null); }}>
                   {t("blueprint.menu.addNote")}
                 </MenuItem>
+                {!menu.stickOn && (
+                  <>
+                    <MenuItem icon={ImagePlus} tint="text-sky-300" onClick={() => { boardMakeAtRef.current = menu.flow; boardPictureInput.current?.click(); setMenu(null); }}>
+                      {t("blueprint.menu.addPicture")}
+                    </MenuItem>
+                    <MenuItem icon={SquareDashed} tint="text-foreground/70" onClick={() => { addArea(menu.flow); setMenu(null); }}>
+                      {t("blueprint.menu.addArea")}
+                    </MenuItem>
+                    <MenuItem icon={Sparkles} tint="text-primary" onClick={() => { openBoardMake(menu.flow); setMenu(null); }}>
+                      {t("blueprint.menu.makeHere")}
+                    </MenuItem>
+                  </>
+                )}
               </>
             )}
             {menu.kind === "node" && (
               <>
+                {/* A lore row's most-flipped setting first, its state in words:
+                    whether it goes to the AI every turn (AlwaysSendSwitch). */}
+                {menu.id.startsWith("entry:") && !readOnly && !isSealedEntry(menu.id) && (() => {
+                  const entry = worldDraft.entries.find((e) => e.id === menu.id.slice("entry:".length));
+                  if (!entry || entry.role === "greeting") return null;
+                  return (
+                    <>
+                      <AlwaysSendSwitch entryId={entry.id} />
+                      <div className="my-1 h-px bg-border" />
+                    </>
+                  );
+                })()}
                 {/* An object's own page and wires. A block or the card's
                     frame is not one object, and both items did nothing there. */}
                 {!menu.id.startsWith("block:") && !menu.id.startsWith("frame:") && !isSealedEntry(menu.id) && (
                   <>
-                    <MenuItem icon={ExternalLink} onClick={() => { drillObject(menu.id, { focus: true }); setMenu(null); }}>
+                    <MenuItem desk icon={ExternalLink} onClick={() => { drillObject(menu.id, { focus: true }); setMenu(null); }}>
                       {t("blueprint.insp.openFull")}
                     </MenuItem>
                     {/* A row's own wires. This used to be a second icon on every
                         row, hovering beside a settings icon that did the same
                         thing as clicking the row — two buttons for one action and
                         one button nobody could name. It belongs in the menu. */}
-                    <MenuItem icon={Network} onClick={() => { showRelationships(menu.id); setMenu(null); }}>
+                    <MenuItem desk icon={Network} onClick={() => { showRelationships(menu.id); setMenu(null); }}>
                       {t("blueprint.writing.showRelations")}
                     </MenuItem>
+                    {menu.id.startsWith("entry:") && !readOnly && worldDraft.entries.find((e) => e.id === menu.id.slice(6))?.role !== "greeting" && (
+                      <MenuItem desk icon={Link2} onClick={() => openLinkPicker(menu.id.slice(6), menu.x, menu.y)}>
+                        {t("blueprint.link.linkTo")}
+                      </MenuItem>
+                    )}
+                    {/* 撤回改动: the entry as it was when the card was opened. */}
+                    {menu.id.startsWith("entry:") && !readOnly && (() => {
+                      const entryId = menu.id.slice("entry:".length);
+                      const entry = worldDraft.entries.find((e) => e.id === entryId);
+                      if (!entry || entry.role === "greeting") return null;
+                      const revert = entryRevertPatch(entry, entryBaselineFor(serverWorldId, entryId));
+                      return (
+                        <MenuItem
+                          icon={Undo2}
+                          disabled={!revert}
+                          title={revert ? undefined : t("blueprint.rowMenu.revertNone")}
+                          onClick={() => { setMenu(null); if (revert) useEditorStore.getState().updateEntry(entryId, revert); }}
+                        >
+                          {t("blueprint.rowMenu.revert")}
+                        </MenuItem>
+                      );
+                    })()}
                   </>
                 )}
                 {menu.id.startsWith("entry:") && !readOnly && !isSealedEntry(menu.id) && useEditorStore.getState().worldDraft.entries.find((e) => e.id === menu.id.slice("entry:".length))?.role === "character" && (
-                  <MenuItem icon={Volume2} onClick={() => {
+                  <MenuItem desk icon={Volume2} onClick={() => {
                     const entryId = menu.id.slice("entry:".length);
                     const entry = useEditorStore.getState().worldDraft.entries.find((e) => e.id === entryId);
                     setVoiceFor({ entryId, title: t("blueprint.voice.character", { name: entry?.name ?? "" }) });
@@ -8608,7 +9688,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                         </>
                       )}
                       {frontable && (
-                        <MenuItem icon={ArrowUpToLine} onClick={() => { bringToFront(targets); done(); }}>
+                        <MenuItem desk icon={ArrowUpToLine} onClick={() => { bringToFront(targets); done(); }}>
                           {t("blueprint.menu.toFront")}
                         </MenuItem>
                       )}
@@ -8616,6 +9696,11 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                       {(
                         <MenuItem icon={StickyNote} tint="text-yellow-300" onClick={() => { addNoteOn(targets); done(); }}>
                           {t("blueprint.menu.addNote")}
+                        </MenuItem>
+                      )}
+                      {!readOnly && authSession?.user && (
+                        <MenuItem desk icon={MessageSquare} onClick={() => { addCommentOn(targets); done(); }}>
+                          {t("blueprint.comments.add")}
                         </MenuItem>
                       )}
                       {deletable && (
@@ -8633,6 +9718,15 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                     </>
                   );
                 })()}
+              </>
+            )}
+            {menu.kind === "addLore" && (
+              <>
+                {ADD_LORE_SECTIONS.map((section) => (
+                  <MenuItem key={section} icon={BookOpen} tint="text-violet-400" onClick={() => { addInto("lore", menu.ownerId, { via: "block", section }); setMenu(null); }}>
+                    {t(`entries.sections.${LORE_SECTION_LABEL[section]}`)}
+                  </MenuItem>
+                ))}
               </>
             )}
             {menu.kind === "edge" && (

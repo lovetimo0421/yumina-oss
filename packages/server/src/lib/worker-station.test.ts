@@ -138,6 +138,20 @@ test("an after worker wakes when the AI it follows answered, and only then", () 
   // Another AI answering, or the card's own narrator, is not its cue.
   assert.equal(run("wb-other").length, 0);
   assert.equal(run(null).length, 0);
+  assert.equal(run("core").length, 0);
+});
+
+test("an after worker can follow the card's own AI", () => {
+  const w = world([
+    chronicler({ id: "wb-echo", station: { kind: "worker", task: "接着写", trigger: { on: "after", from: "core" } } }),
+  ]);
+  const run = (answeredBy: string | null) =>
+    dueWorkers({ worldDef: w, prevState: state(), nextState: state(), closedRecords: [], answeredBy });
+  const fired = run("core");
+  assert.equal(fired.length, 1);
+  assert.deepEqual(fired[0]!.cause, { on: "after", bookId: "core" });
+  // A situation's narrator answered instead: the card's AI did not speak.
+  assert.equal(run("wb-d1").length, 0);
 });
 
 test("several workers can be due from one transition", () => {

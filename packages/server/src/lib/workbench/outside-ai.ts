@@ -47,11 +47,11 @@ export const CREATE_ELEMENT: ToolDefinition = {
   },
 };
 
-export const LIST_SKILLS: ToolDefinition = {
+export const LIST_RECIPES: ToolDefinition = {
   type: "function",
   function: {
-    name: "list_skills",
-    description: "Reusable recipes (做法): the community's approved public skills (sort hot or new) or the creator's own (mine). Each has a mode, slots to fill and a use count. use_skill returns one's full recipe. Free.",
+    name: "list_recipes",
+    description: "Reusable media recipes (做法) from Yumina's workbench: the community's approved public recipes (sort hot or new) or the creator's own (mine). Each has a mode, slots to fill and a use count. use_recipe returns one's full steps. Free. (Not to be confused with load_skill, which reads card-authoring guides.)",
     parameters: { type: "object", properties: {
       sort: { type: "string", enum: ["hot", "new"] },
       mode: { type: "string", enum: [...WORKBENCH_SKILL_MODES] },
@@ -60,19 +60,23 @@ export const LIST_SKILLS: ToolDefinition = {
   },
 };
 
-export const USE_SKILL: ToolDefinition = {
+export const USE_RECIPE: ToolDefinition = {
   type: "function",
   function: {
-    name: "use_skill",
-    description: "A skill's recipe (steps with model, prompt template and settings; {slot} placeholders to fill from its slots; a tool step names a run_media_tool tool), counted as a use. Run the steps yourself with generate_image / run_media_tool, filling the slots with what the creator gave.",
+    name: "use_recipe",
+    description: "A media recipe's steps (model, prompt template and settings; {slot} placeholders to fill from its slots; a tool step names a run_media_tool tool), counted as a use. Run the steps yourself with generate_images / run_media_tool (then wait_jobs), filling the slots with what the creator gave.",
     parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 };
 
+/** Backwards-compatible exports for older callers. */
+export const LIST_SKILLS = LIST_RECIPES;
+export const USE_SKILL = USE_RECIPE;
+
 /** Set by routes/workbench.ts: starts the review of a new public element (no route import from here). */
 export const onElementCreated = { run: (_elementId: string) => {} };
 
-export const WORKBENCH_LIBRARY_OPS = [LIST_ELEMENTS, CREATE_ELEMENT, LIST_SKILLS, USE_SKILL];
+export const WORKBENCH_LIBRARY_OPS = [LIST_ELEMENTS, CREATE_ELEMENT, LIST_RECIPES, USE_RECIPE];
 
 const ELEMENTS_PER_HOUR = 30;
 const created = new Map<string, number[]>();
@@ -161,10 +165,11 @@ export async function runListSkills(userId: string, input: Record<string, unknow
         ...(liveOpen ? [] : [notLiveSkillSql()]),
         ...(hide.length ? [notInArray(workbenchSkills.userId, hide)] : [])])))
     .orderBy(input.sort === "new" || mine ? desc(workbenchSkills.createdAt) : desc(hot)).limit(40);
-  return { ok: true, result: { skills: rows.map(({ skill: s, author }) => ({
+  const items = rows.map(({ skill: s, author }) => ({
     id: s.id, title: s.title, description: s.description, mode: s.mode, slots: s.slots, useCount: s.useCount, likeCount: s.likeCount,
     official: s.isOfficial, author: author ?? "",
-  })) } };
+  }));
+  return { ok: true, result: { recipes: items } };
 }
 
 export async function runUseSkill(userId: string, input: Record<string, unknown>): Promise<Result> {

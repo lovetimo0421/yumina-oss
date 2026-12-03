@@ -36,22 +36,23 @@ import { resolveEffectivePlanWithEventEntitlements } from "../lib/event-plan-ent
 import { getUserStorageUsed } from "../lib/generation/models.js";
 import { providerCostUsdToCredits } from "../lib/provider-cost.js";
 import { PLANS } from "../lib/plan-config.js";
-import { isS3Configured, headObject, putObject, copyObject, deleteObject } from "../lib/s3.js";
+import { isS3Configured, headObject, putObject, copyObject, deleteObject, getObjectBufferLimited } from "../lib/s3.js";
 import { captureServerError } from "../lib/posthog.js";
-import { synthesizeSpeech, schedulePricingDriftCheck, TtsProviderError } from "../lib/tts/openrouter-tts.js";
+import { synthesizeSpeech, schedulePricingDriftCheck, billedTtsPricePerByte, TtsProviderError } from "../lib/tts/openrouter-tts.js";
+import { fishDirectFor, synthesizeFishWithWords, type WordTiming } from "../lib/tts/fish-tts.js";
 import { prepareTtsText, stripMarkupForTts, truncateAtBoundary } from "../lib/tts/text-prep.js";
 import { addEmotionCues, emotionTaggingEnabled } from "../lib/tts/emotion.js";
-import { castingEnabled, planReadout, type CastWorld, type ReadoutPlan } from "../lib/tts/cast.js";
+import { castingEnabled, planReadout, type CastWorld, type PlannedSegment, type ReadoutPlan } from "../lib/tts/cast.js";
 import { playerTtsPrefs, ttsOptedIn, TTS_OFF_BODY } from "../lib/tts/opt-in.js";
 import {
   TTS_MODEL,
   TTS_PRICE_USD_PER_UTF8_BYTE,
   STUDIO_TTS_MODEL,
-  ttsPricePerByte,
   TTS_MARKUP,
   TTS_MAX_TEXT_CHARS,
   isValidTtsVoice,
   resolveTtsVoiceAlias,
+  defaultTtsVoiceForLang,
   type TtsReadingMode,
 } from "@yumina/shared";
 import type { AppEnv } from "../lib/types.js";
@@ -76,6 +77,21 @@ function cacheHash(voice: string | undefined, text: string, emotion: boolean, mo
 
 function cacheKey(hash: string): string {
   return `tts/${hash}.mp3`;
+}
+
+/** The word timings kept beside a readout Fish made directly (see lib/tts/fish-tts.ts). */
+function wordsKey(hash: string): string {
+  return `tts/${hash}.words.json`;
+}
+
+/** A cached readout's word timings, when it has any. Never fails the readout. */
+async function cachedWords(hash: string): Promise<WordTiming[] | undefined> {
+  try {
+    const words = JSON.parse((await getObjectBufferLimited(wordsKey(hash), 256 * 1024)).toString("utf8")) as unknown;
+    return Array.isArray(words) && words.length > 0 ? (words as WordTiming[]) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function cacheHit(hash: string): Promise<boolean> {
@@ -162,7 +178,7 @@ async function synthesizeAndBill(opts: {
   /** The voice model; readouts use TTS_MODEL, the audio studio STUDIO_TTS_MODEL. */
   model?: string;
 }): Promise<
-  | { ok: true; body: { url: string; cached: boolean; credits: number; voiceFallback?: boolean; hash: string } }
+  | { ok: true; body: { url: string; cached: boolean; credits: number; voiceFallback?: boolean; hash: string; words?: WordTiming[] } }
   | { ok: false; status: 400 | 402 | 429 | 502 | 503 | 504; error: string; code?: string; retryAfter?: number }
 > {
   const { userId, sessionId, text, voice } = opts;
@@ -173,14 +189,15 @@ async function synthesizeAndBill(opts: {
   }
 
   const model = opts.model ?? TTS_MODEL;
-  const pricePerByte = ttsPricePerByte(model);
+  const pricePerByte = billedTtsPricePerByte(model);
   const emotionOn = opts.spoken === undefined && Boolean(opts.emotion) && emotionTaggingEnabled();
   const hash = opts.spoken !== undefined ? cacheHash(voice, opts.spoken, false, model) : cacheHash(voice, text, emotionOn, model);
   const url = `/cdn/tts/${hash}`;
 
   // ── Cache hit: replay is free ──
   if (await cacheHit(hash)) {
-    return { ok: true, body: { url, cached: true, credits: 0, hash, ...fallbackMark } };
+    const words = await cachedWords(hash);
+    return { ok: true, body: { url, cached: true, credits: 0, hash, ...fallbackMark, ...(words ? { words } : {}) } };
   }
 
   // ── Resolve key (BYOK users pay their provider directly) ──
@@ -246,9 +263,23 @@ async function synthesizeAndBill(opts: {
   }
 
   const startTime = Date.now();
-  let audio: Buffer;
-  let mimeType: string;
-  try {
+  let audio: Buffer | undefined;
+  let mimeType = "audio/mpeg";
+  let words: WordTiming[] | undefined;
+  // On the platform's account, Fish itself reads it, with the word timings a live character's mouth follows.
+  // Same voice and model; anything going wrong there falls back to OpenRouter below. A player's own key stays on
+  // OpenRouter: that spend is theirs.
+  const direct = resolved.isByok ? undefined : fishDirectFor(model);
+  if (direct) {
+    try {
+      const stamped = await synthesizeFishWithWords(direct, { input: spoken, voice });
+      audio = stamped.audio; mimeType = stamped.mimeType; words = stamped.words;
+    } catch (err) {
+      console.warn("[TTS] fish direct failed, using OpenRouter:", err instanceof Error ? err.message : err);
+      captureServerError("tts-fish-direct-failed", err, { model, voice: voice ?? null });
+    }
+  }
+  if (!audio) try {
     ({ audio, mimeType } = await synthesizeSpeech(resolved.apiKey, {
       model,
       input: spoken,
@@ -296,6 +327,14 @@ async function synthesizeAndBill(opts: {
     console.error("[TTS] cache write failed:", err instanceof Error ? err.message : err);
     return { ok: false, status: 502, error: "Failed to store synthesized audio" };
   }
+  if (words?.length) {
+    try {
+      await putObject(wordsKey(hash), Buffer.from(JSON.stringify(words)), "application/json");
+    } catch (err) {
+      // The voice still plays; only a replay loses its timings.
+      console.warn("[TTS] word timings write failed:", err instanceof Error ? err.message : err);
+    }
+  }
 
   // ── Usage log + deduction (same funnel as every other LLM spend) ──
   const usageLogId = crypto.randomUUID();
@@ -308,7 +347,8 @@ async function synthesizeAndBill(opts: {
     promptTokens: utf8Bytes,
     completionTokens: 0,
     totalTokens: utf8Bytes,
-    endpoint: "tts",
+    // Fish's own account vs OpenRouter's: the same charge to the player, a different provider bill.
+    endpoint: words !== undefined ? "tts-fish" : "tts",
     apiKeyTier: resolved.apiKeyTier,
     generationTimeMs: Date.now() - startTime,
     // Exact provider cost (cue bytes included): the byte meter above can't
@@ -352,7 +392,7 @@ async function synthesizeAndBill(opts: {
     }
   }
 
-  return { ok: true, body: { url, cached: false, credits: charged, hash, ...fallbackMark } };
+  return { ok: true, body: { url, cached: false, credits: charged, hash, ...fallbackMark, ...(words?.length ? { words } : {}) } };
 }
 
 /** The card's characters, narrator voice and language, for casting. */
@@ -400,6 +440,24 @@ async function planCached(args: Parameters<typeof planReadout>[0], worldKey: str
   return plan;
 }
 
+/** Who says a clip, for a live character on the page (her mouth moves for her own lines only, her face follows
+ *  their emotion): only what is known goes in. */
+export function segmentMeta(seg: Pick<PlannedSegment, "speaker" | "kind" | "emotion">): { speaker?: string; kind?: "narration" | "dialogue"; emotion?: string } {
+  return {
+    ...(typeof seg.speaker === "string" && seg.speaker ? { speaker: seg.speaker } : {}),
+    ...(seg.kind ? { kind: seg.kind } : {}),
+    ...(seg.emotion ? { emotion: seg.emotion } : {}),
+  };
+}
+
+/** A card reading a line in a voice it names: the character that voice belongs to, when exactly one has it. */
+export function speakerForVoice(world: Pick<CastWorld, "entries">, voice: string | undefined): string | undefined {
+  if (!voice) return undefined;
+  const owners = world.entries.filter((e) =>
+    e.role === "character" && e.enabled !== false && e.name.trim() && parseVoice(e.voice) === voice);
+  return owners.length === 1 ? owners[0]!.name.trim() : undefined;
+}
+
 function errorBody(result: { error: string; code?: string; retryAfter?: number }) {
   return {
     error: result.error,
@@ -426,6 +484,8 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
     cast?: Record<string, unknown>;
     /** Voices the player picked for speakers in this chat (name → voice id). */
     picks?: Record<string, unknown>;
+    /** Without casting: who says the text, when the card knows. */
+    speaker?: string;
   };
   try {
     body = await c.req.json();
@@ -555,7 +615,8 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
       if (segments.length === 0) return c.json({ error: "Nothing speakable in this message", code: "EMPTY_TEXT" }, 400);
       return c.json({
         url: segments[0]!.url,
-        segments: segments.map((s) => ({ url: s.url })),
+        segments: segments.map((s, i) => ({ url: s.url, ...(s.words ? { words: s.words } : {}), ...segmentMeta(plan.segments[i]!) })),
+        ...(segments[0]!.words ? { words: segments[0]!.words } : {}),
         cast: plan.cast,
         cached: segments.every((s) => s.cached),
         credits: Math.round(segments.reduce((sum, s) => sum + s.credits, 0) * 10) / 10,
@@ -574,7 +635,13 @@ ttsRoutes.post("/sessions/:sessionId/tts", async (c) => {
       if (result.retryAfter !== undefined) c.header("Retry-After", String(result.retryAfter));
       return c.json(errorBody(result), result.status);
     }
-    return c.json(result.body);
+    // The card named the voice: say whose line it is when the request says so, or when the voice is one
+    // character's own.
+    const named = typeof body.speaker === "string" ? body.speaker.trim().slice(0, 64) : "";
+    const speaker = named || (voice ? speakerForVoice(await loadCastWorld(session.worldId).catch(() => ({ entries: [] })), voice) : undefined);
+    if (!speaker) return c.json(result.body);
+    const { url, words } = result.body;
+    return c.json({ ...result.body, segments: [{ url, ...(words ? { words } : {}), ...segmentMeta({ speaker, kind: "dialogue" }) }] });
   } finally {
     await releaseConcurrency(concurrencyKey);
   }
@@ -735,6 +802,43 @@ export async function warmVoiceSamples(voiceId: string, reviewerId: string | nul
   for (const lang of ["zh", "ja", "en", "es"]) {
     await synthesizeAndBill({ userId: payerId, sessionId: null, text: PREVIEW_LINES[lang]!, voice: voiceId })
       .catch((err) => console.warn(`[TTS] sample ${lang} for ${voiceId} not made:`, err instanceof Error ? err.message : err));
+  }
+}
+
+/** The longest line a game may have read aloud in one call: about a minute of speech. */
+export const SPEECH_MAX_CHARS = 1000;
+
+/**
+ * A line read aloud for an outside game (routes/ai-gateway.ts POST /speech). The same pipeline as a
+ * readout on the site: the player's voice switch, the per-minute limits, the content-addressed cache
+ * (a repeated line replays free), and the charge to whoever pays for the player's voice (their own
+ * OpenRouter key, otherwise their mushies).
+ */
+export async function speakLine(opts: { userId: string; text: unknown; voice?: unknown; language?: string }): Promise<
+  | { ok: true; body: { url: string; cached: boolean; credits: number; voice: string } }
+  | { ok: false; status: 400 | 402 | 403 | 429 | 502 | 503 | 504; error: string; code: string; retryAfter?: number }
+> {
+  const text = typeof opts.text === "string" ? stripMarkupForTts(opts.text).replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim() : "";
+  if (!text || text.length > SPEECH_MAX_CHARS) {
+    return { ok: false, status: 400, error: `text: 1 to ${SPEECH_MAX_CHARS} characters.`, code: "INVALID_TEXT" };
+  }
+  const given = opts.voice === undefined || opts.voice === null || opts.voice === "" ? null : parseVoice(opts.voice);
+  if (given === undefined) return { ok: false, status: 400, error: "voice: an id from GET /voices.", code: "INVALID_VOICE" };
+  const voice = given ?? defaultTtsVoiceForLang(opts.language);
+  if (!(await ttsOptedIn(opts.userId))) return { ok: false, status: 403, error: TTS_OFF_BODY.error, code: TTS_OFF_BODY.code };
+
+  const rateLimit = await checkSideCallRateLimit(opts.userId);
+  if (rateLimit) return { ok: false, status: 429, error: rateLimit.error, code: rateLimit.code, retryAfter: rateLimit.retryAfter };
+  const concurrencyKey = `side:${opts.userId}`;
+  if (!(await acquireConcurrency(concurrencyKey, SIDE_CALL_MAX_CONCURRENT))) {
+    return { ok: false, status: 429, error: "Too many voice requests in flight. Please wait.", code: "CONCURRENT_LIMIT", retryAfter: 5 };
+  }
+  try {
+    const result = await synthesizeAndBill({ userId: opts.userId, sessionId: null, text, voice });
+    if (!result.ok) return { ...result, code: result.code ?? "SPEECH_FAILED" };
+    return { ok: true, body: { url: result.body.url, cached: result.body.cached, credits: result.body.credits, voice } };
+  } finally {
+    await releaseConcurrency(concurrencyKey);
   }
 }
 

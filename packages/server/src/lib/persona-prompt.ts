@@ -60,8 +60,9 @@ export function buildPersonaSystemMessage(
 export function appendPersonaSystemMessage<M extends { role: string; content?: unknown }>(
   messages: M[],
   persona: PromptPersona | null,
+  variables?: Record<string, unknown>,
 ): void {
-  if (!persona) return;
+  if (variables?.yuminaPersonaPromptEnabled === false || !persona) return;
   const systemText = messages
     .filter((m) => m.role === "system" && typeof m.content === "string")
     .map((m) => m.content as string)

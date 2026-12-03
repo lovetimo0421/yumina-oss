@@ -66,8 +66,8 @@
     "interface": {
       "title": "Pantalla del jugador",
       "goal": "Lo que el jugador ve de verdad mientras juega.",
-      "body": "Es lo que ve el jugador mientras juega, y cambia contigo cuando editas el inicio. Debajo, Móvil / Escritorio alterna entre las dos vistas; para cambiar el diseño y los colores, pulsa Editar interfaz y elige una plantilla.",
-      "bodyMobile": "La página Pantalla del jugador es donde el jugador juega de verdad, y está viva: cambia la apertura y esto cambia con ella. Arriba alternas la vista previa entre móvil y escritorio; para cambiar el aspecto, elige una plantilla.",
+      "body": "Es lo que ve el jugador mientras juega, y cambia contigo cuando editas el inicio. Debajo, Móvil / Escritorio alterna entre las dos vistas; para cambiar el diseño y los colores, pulsa Editar interfaz y elige una plantilla. Cuando Studio crea la navegación, añade un botón de Ajustes que abre el panel compartido desde la pantalla de juego. Pide a Studio un botón o una página personalizada si lo prefieres.",
+      "bodyMobile": "La página Pantalla del jugador es donde el jugador juega de verdad, y está viva: cambia la apertura y esto cambia con ella. Arriba alternas la vista previa entre móvil y escritorio; para cambiar el aspecto, elige una plantilla. Cuando Studio crea la navegación, añade un botón de Ajustes que abre el panel compartido desde la pantalla de juego. Pide a Studio un botón o una página personalizada si lo prefieres.",
       "beats": {
         "pages": {
           "title": "Dale una pantalla a tu tarjeta",
@@ -277,7 +277,7 @@
       "title": "Moverse por el tablero",
       "goal": "Desplazar, ampliar, encuadrar, encontrar cosas.",
       "body": "El lienzo contiene toda tu tarjeta; cada bloque reúne un tipo de contenido. Pulsa una fila para seleccionarla y vuelve a pulsar, o usa su flecha, para abrir los ajustes debajo. Cambia el nombre en la cabecera. Audio y Contexto también se abren aquí. Haz doble clic en una fila de contenido para abrir su editor completo; mantén Ctrl al pulsar o arrastrar un recuadro para seleccionar varias.",
-      "bodyMobile": "En el móvil es el mismo lienzo: arrastra con un dedo y pellizca para acercar o alejar. Toca cualquier bloque para abrir su página; al volver regresas al mismo sitio. La esquina superior izquierda sirve para añadir cosas y encontrar tus escenarios.",
+      "bodyMobile": "En el móvil es el mismo lienzo: arrastra con un dedo y pellizca para acercar o alejar. Toca cualquier bloque para abrir su página; al volver regresas al mismo sitio. Con ＋, abajo, añades cosas; en ⋯, arriba, están la búsqueda y lo demás.",
       "beats": {
         "fit": {
           "title": "Ver todo",

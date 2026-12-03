@@ -1,0 +1,302 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Studio making — the tools that make a picture, a clip, a track, a sound
+   or a voice, when they open inside the Studio (studio-material.css):
+   painting → glass → content.
+
+   Three kinds of surface, all scoped to the Studio so the same components
+   keep their own look on the Atelier page (/app/generate) and anywhere
+   else they are used:
+
+     1. A making sheet: the quick window, a tool's sheet, the sound and
+        LoRA windows. They are drawn at the page's root, so the scope is
+        `body.in-studio`. A sheet is `.generation-dialog.atelier`
+        (the generation dialogs, which also wear studio-dialogs.css) or
+        `.mk-sheet` (a window that names itself and is left out there).
+     2. The Atelier page shown on the desk (`.studio-desk [data-generation-page]`).
+     3. (The box on a canvas spot has its own file: tools/spot-generate.css.)
+
+   How it works: these tools are written with the site's theme colours and
+   the Atelier's `--at-*` inks. Inside a sheet those are re-pointed at the
+   Studio's inks and translucent fills, so a form changes as a whole. Gold
+   is spent once per sheet, on the button that makes the thing (`.at-go`,
+   `.mk-gold`). What used to be gold because it was chosen (a chip, a model,
+   a row) is lit glass.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. The making sheet ───────────────────────────────────────────────*/
+body.in-studio .studio-mk-scope.studio-mk-scope {
+  --mk-ink: var(--studio-ink);
+  --mk-ink-2: var(--studio-ink-2);
+  --mk-ink-3: var(--studio-ink-3);
+  --mk-ink-4: var(--studio-ink-4);
+  --mk-fill-1: rgba(255, 255, 255, 0.04);
+  --mk-fill-2: rgba(255, 255, 255, 0.07);
+  --mk-lit: rgba(255, 255, 255, 0.12);
+  --mk-line: rgba(255, 255, 255, 0.07);
+  --mk-gold: #d9ad5c;
+  --mk-gold-hover: #e3ba6d;
+  --mk-gold-ink: #1a160e;
+  --mk-halo: 0 0 0 3px rgba(240, 198, 116, 0.1);
+
+  /* The site's theme, re-pointed: surfaces are light laid on the sheet. */
+  --color-background: var(--mk-fill-1);
+  --color-card: var(--mk-fill-1);
+  --color-muted: rgba(255, 255, 255, 0.03);
+  --color-secondary: var(--mk-fill-2);
+  --color-accent: var(--mk-fill-2);
+  --color-input: var(--mk-fill-1);
+  --color-border: var(--mk-line);
+  --color-popover: #1a1c27;
+  --color-foreground: var(--mk-ink);
+  --color-card-foreground: var(--mk-ink);
+  --color-secondary-foreground: var(--mk-ink);
+  --color-accent-foreground: var(--mk-ink);
+  --color-popover-foreground: var(--mk-ink);
+  --color-muted-foreground: var(--mk-ink-2);
+  --color-primary: var(--mk-gold);
+  --color-primary-hover: var(--mk-gold-hover);
+  --color-primary-foreground: var(--mk-gold-ink);
+  --color-ring: rgba(240, 198, 116, 0.45);
+  --color-destructive: #e58a84;
+  /* The Atelier's inks. Its "second gold" (a chosen thing's words) is plain ink here. */
+  --at-ink2: var(--mk-ink-2);
+  --at-ink3: var(--mk-ink-3);
+  --at-line2: rgba(255, 255, 255, 0.12);
+  --at-gold2: var(--mk-ink);
+  --at-gold-ink: var(--mk-gold-ink);
+  --at-sheet2: var(--mk-fill-2);
+  --profile-glass-background: var(--mk-fill-1);
+  --profile-glass-shadow: none;
+
+  /* The same sheet every Studio dialog is (studio-dialogs.css). */
+  background: linear-gradient(180deg, rgba(34, 37, 51, 0.84), rgba(22, 24, 34, 0.86));
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 40px 90px -30px rgba(0, 0, 0, 0.95),
+    0 12px 30px -18px rgba(0, 0, 0, 0.7);
+  color: var(--mk-ink);
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-width: thin;
+}
+@media (min-width: 640px) {
+  body.in-studio .studio-mk-scope.studio-mk-scope { border-radius: 24px; }
+}
+/* A making window's line of description is quiet. */
+body.in-studio .generation-dialog.atelier > h2 + p:not(.sr-only) { margin-top: -6px; font-size: 13px; color: var(--mk-ink-3); }
+
+/* Type: 13px for everyday small words, sentence case, no tracked capitals. */
+body.in-studio .studio-mk-scope.studio-mk-scope {
+  & .text-xs, & .text-\[12px\] { font-size: 13px; line-height: 1.45; }
+  & .text-\[11px\], & .text-\[11\.5px\] { font-size: 12px; line-height: 1.45; }
+  & .uppercase { text-transform: none; letter-spacing: 0; }
+  & .font-bold, & .font-extrabold { font-weight: 600; }
+
+  /* A field's label and a group's name: 13px medium, second ink. */
+  & .at-fld > label, & .at-fld > span:first-child, & .at-lab-title, & .at-lab > h3 {
+    font-size: 13px; line-height: 1.4; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--mk-ink-2);
+  }
+  & .at-fld { gap: 8px; }
+  & .at-fld > label small, & .at-lab-hint { font-size: 12px; font-weight: 400; color: var(--mk-ink-4); }
+  & .at-fld > label b { font-weight: 500; color: var(--mk-ink-2); }
+  /* A step's number: a quiet dot, not a gold ring. */
+  & .at-num { width: 20px; height: 20px; border: 0; background: var(--mk-fill-2); color: var(--mk-ink-2); font-size: 12px; font-weight: 500; }
+
+  /* Fields: soft glass; focus is the lamp's halo. */
+  & .at-input, & textarea, & select, & input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+    border: 1px solid var(--mk-line); border-radius: 12px; background-color: var(--mk-fill-1); color: var(--mk-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    transition: background-color 140ms, border-color 140ms, box-shadow 140ms;
+  }
+  & .at-input { padding: 10px 12px; font-size: 14px; line-height: 1.5; }
+  & select.at-input, & select { min-height: 40px; }
+  & :is(.at-input, textarea, select, input):hover { background-color: rgba(255, 255, 255, 0.055); }
+  & :is(.at-input, textarea, select, input:not([type="range"])):is(:focus, :focus-visible) {
+    outline: none; border-color: rgba(240, 198, 116, 0.42); background-color: rgba(255, 255, 255, 0.06); box-shadow: var(--mk-halo);
+  }
+  & :is(.at-input, textarea, input)::placeholder { color: var(--mk-ink-4); }
+  /* A field that is bare on purpose (the search box's own input). */
+  & input.bg-transparent { border: 0; border-radius: 0; background-color: transparent; box-shadow: none; }
+  /* A slider reads by position: ink, not gold. */
+  & input[type="range"] { accent-color: rgba(235, 231, 222, 0.82); }
+
+  /* Chips: a faint fill; the chosen one is lit glass. */
+  & .at-chip {
+    border: 0; border-radius: 999px; padding: 6px 12px; background: var(--mk-fill-1); color: var(--mk-ink-2); font-size: 13px; line-height: 20px;
+    transition: background-color 120ms, color 120ms;
+  }
+  & .at-chip:hover { background: var(--mk-fill-2); color: var(--mk-ink); }
+  & .at-chip:is(.is-on, [aria-pressed="true"], [aria-checked="true"]) {
+    background: var(--mk-lit); color: var(--mk-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  & .at-chips { gap: 6px; }
+  & select.at-chip { min-height: 32px; border: 0; border-radius: 999px; box-shadow: none; }
+  & .at-voice { padding: 0; }
+  & .at-voice > button:first-child { padding: 6px 0 6px 12px; }
+  & .at-voice > button:only-child { padding-right: 12px; }
+  & .at-voice-play { background: rgba(255, 255, 255, 0.08); }
+
+  /* A choice drawn as a tile (an engine, a model): the same lit glass, no outline. */
+  & :is(.at-mdl, .at-ver, .at-ratio, .at-size) { border-color: transparent; border-radius: 12px; background: var(--mk-fill-1); box-shadow: none; }
+  & :is(.at-mdl, .at-ver, .at-ratio, .at-size):hover { border-color: transparent; background: var(--mk-fill-2); }
+  & :is(.at-mdl, .at-ver, .at-ratio, .at-size):is([aria-pressed="true"], [aria-checked="true"]) {
+    border-color: transparent; background: var(--mk-lit); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+  & .at-mdl .n { font-size: 13px; font-weight: 600; }
+  & .at-mdl .t { font-size: 12px; }
+  /* How many: a track with two quiet buttons. */
+  & .at-step { height: 36px; border: 0; border-radius: 12px; background: var(--mk-fill-1); box-shadow: none; }
+  & .at-step > button { border-radius: 10px; }
+  & .at-step > button:hover:not(:disabled) { color: var(--mk-ink); background: var(--mk-fill-2); }
+
+  /* A file the tool works on. */
+  & .at-vref { border: 0; border-radius: 12px; background: var(--mk-fill-1); }
+  & .at-vref.is-picking { background: var(--mk-fill-2); }
+  & .at-vref b { font-size: 13px; font-weight: 500; }
+  & .at-vref small { font-size: 12px; }
+  & .at-vref-img { border: 0; border-radius: 8px; }
+  & .at-vref-add { border-radius: 8px; border-color: rgba(255, 255, 255, 0.14); }
+  & .at-vref-add:hover { border-color: rgba(255, 255, 255, 0.32); }
+  & .at-vpick { border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.03); padding: 12px; }
+  & .at-mask-stage { border: 0; border-radius: 12px; }
+
+  /* The form is the sheet: no box in a box, space instead of rules. */
+  & .at-sheet { border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  & .at-sheet > .at-sec { padding: 0 0 16px; border-bottom: 0; }
+  /* A form drawn inside another window keeps the same air between its fields. */
+  & [data-tool-form] > .at-sec > * + * { margin-top: 14px; }
+  /* The foot: what it will take on the left, the one gold button on the right. No band. */
+  & .at-foot { margin: 0; padding: 4px 0 0; border: 0; border-radius: 0; background: none; }
+  & .at-foot .cost { font-size: 13px; color: var(--mk-ink-3); }
+
+  /* A sentence that says why not: ink, not gold. */
+  & .at-blocked { font-size: 13px; line-height: 1.45; color: var(--mk-ink-2); }
+  & .animate-spin.text-primary { color: var(--mk-ink-2); }
+
+  /* An outlined button is words on a faint fill; a chosen one is lit. Dashed (a place to add) stays. */
+  & button[class~="border"]:not(.border-dashed):not(.mk-gold) { border-color: transparent; background-color: var(--mk-fill-1); }
+  & button[class~="border"]:not(.border-dashed):not(.mk-gold):hover:not(:disabled) { background-color: var(--mk-fill-2); color: var(--mk-ink); }
+  & button[class~="border"][aria-pressed="true"]:not(.mk-gold) { background-color: var(--mk-lit); color: var(--mk-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+  /* Amber used as "this one is on" or as a link: lit glass and ink. */
+  & [class~="bg-amber-400/10"]:not(.mk-gold) { background-color: rgba(255, 255, 255, 0.09); }
+  & [class~="text-amber-200"]:not(.mk-gold), & [class~="text-amber-300"]:not(.mk-gold) { color: var(--mk-ink); }
+  & [class*="border-amber-400"]:not(.mk-gold) { border-color: transparent; }
+  & [class*="focus-visible:outline-amber-400"]:focus-visible { outline-color: rgba(235, 231, 222, 0.7); }
+  & svg[class~="text-amber-400"] { color: var(--mk-ink-3); }
+  /* A price: there, and quiet. */
+  & .mk-price { color: var(--mk-ink-3); font-variant-numeric: tabular-nums; }
+  & :is(.at-go, .mk-gold) .mk-price { color: rgba(26, 22, 14, 0.7); }
+  /* A pane inside the sheet (the voice designer): a faint fill, no outline. */
+  & .mk-pane { border-color: transparent; border-radius: 16px; background-color: rgba(255, 255, 255, 0.03); padding: 12px; }
+}
+
+/* The one gold thing on a sheet: the button that makes it (or publishes it). */
+body.in-studio .studio-mk-scope.studio-mk-scope :is(.at-go, .mk-gold) {
+  height: 40px; border: 0; border-radius: 12px; background: var(--mk-gold); color: var(--mk-gold-ink); font-size: 14px; font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -12px rgba(217, 173, 92, 0.7);
+}
+body.in-studio .studio-mk-scope.studio-mk-scope :is(.at-go, .mk-gold):hover:not(:disabled) { background: var(--mk-gold-hover); color: var(--mk-gold-ink); }
+body.in-studio .studio-mk-scope.studio-mk-scope :is(.at-go, .mk-gold):disabled { opacity: 0.45; box-shadow: none; }
+
+/* A tall tool's sheet scrolls; its foot stays in view, so the button that makes is never below the fold.
+   The foot fades in over what scrolls under it instead of drawing a band. */
+body.in-studio .generation-dialog.atelier .at-sheet > .at-foot {
+  position: sticky; bottom: -24px; z-index: 2; margin: 0 -24px -24px; padding: 16px 24px 24px;
+  background: linear-gradient(to bottom, rgba(23, 25, 35, 0), rgba(23, 25, 35, 0.97) 14px);
+}
+
+/* A window that names itself (the sound and LoRA windows): its search box, rows and small words. */
+body.in-studio .mk-sheet {
+  /* The search box: a soft field with the lamp's halo. */
+  & .mk-search { height: 32px; border: 1px solid var(--mk-line); border-radius: 12px; background: var(--mk-fill-1); padding-inline: 12px; transition: background-color 140ms, border-color 140ms, box-shadow 140ms; }
+  & .mk-search:focus-within { border-color: rgba(240, 198, 116, 0.42); background: rgba(255, 255, 255, 0.06); box-shadow: var(--mk-halo); }
+  & .mk-search input { border: 0 !important; border-radius: 0 !important; background-color: transparent !important; box-shadow: none !important; font-size: 13px; }
+  /* Room from the sheet's corner: 20px at the sides, 12px around the list. */
+  & > .px-4 { padding-inline: 20px; }
+  & > .mx-4 { margin-inline: 20px; }
+  & > .px-4:first-child { padding-top: 16px; padding-bottom: 12px; }
+  & > .px-2 { padding-inline: 12px; }
+  & > [class~="border-t"] { border-top-color: rgba(255, 255, 255, 0.06); }
+  /* Filter chips and the small buttons in the title row. */
+  & .mk-chip { height: 32px; padding-inline: 12px; font-size: 13px; color: var(--mk-ink-2); }
+  & .mk-chip[aria-pressed="true"] { color: var(--mk-ink); }
+  & .mk-quiet { height: 32px; border-radius: 10px; padding-inline: 12px; background-color: transparent !important; color: var(--mk-ink-2); font-size: 13px; }
+  & .mk-quiet:hover:not(:disabled), & .mk-quiet[aria-pressed="true"] { background-color: var(--mk-fill-2) !important; color: var(--mk-ink); }
+  /* A row: no outline, a faint fill on hover, lit when it is the one in use. */
+  & .mk-row { border-radius: 12px; padding: 8px; }
+  & .mk-row[data-selected="true"] { background-color: rgba(255, 255, 255, 0.09); }
+  /* A row's button ("Use", "Add"): lit glass; once done it is only words. */
+  & .mk-pick { height: 32px; padding-inline: 14px; background-color: var(--mk-fill-2) !important; color: var(--mk-ink); font-size: 13px; font-weight: 500; }
+  & .mk-pick:hover:not(:disabled) { background-color: var(--mk-lit) !important; }
+  & .mk-pick[data-done="true"] { background-color: transparent !important; color: var(--mk-ink-3); }
+  /* A link in a sentence. */
+  & .mk-link { color: var(--mk-ink-2); font-size: 13px; }
+  & .mk-link:hover { color: var(--mk-ink); }
+  & h2 { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  & .rounded-md { border-radius: 10px; }
+}
+
+/* The dim under a making window: soft, so the painting stays in the room. */
+body.in-studio .mk-dim { background-color: rgba(8, 9, 14, 0.3); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
+/* ── 2. The Atelier page on the desk ───────────────────────────────────
+   The same workbench as /app/generate. Here it is a sheet of glass over the
+   painting, with the heading row of the Studio's other pages; only what
+   clashes with the desk is changed (the opaque ground, hard outlines, gold
+   used as "chosen"). */
+.studio-desk [data-generation-page] { background: transparent; padding: 6px; }
+.studio-desk [data-generation-page] > .wb {
+  --color-background: rgba(255, 255, 255, 0.035);
+  --color-card: rgba(255, 255, 255, 0.045);
+  --color-border: rgba(255, 255, 255, 0.07);
+  --color-foreground: var(--studio-ink);
+  --color-muted-foreground: var(--studio-ink-2);
+  --at-ink2: var(--studio-ink-2);
+  --at-ink3: var(--studio-ink-3);
+  --at-line2: rgba(255, 255, 255, 0.1);
+  --at-sheet2: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 16px;
+  background: rgba(18, 19, 26, 0.64);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  scrollbar-width: thin;
+}
+/* The heading row: 56px, the page's mark and its name at 15px semibold. */
+.studio-desk [data-generation-page] .wb-top { min-height: 56px; padding: 0 16px 0 20px; }
+.studio-desk [data-generation-page] .wb-home-title { flex-direction: row; align-items: center; gap: 8px; padding: 0; }
+.studio-desk [data-generation-page] .wb-home-title::before {
+  content: ""; width: 16px; height: 16px; flex: none; background: rgba(235, 231, 222, 0.55);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z'/%3E%3Cpath d='M20 3v4'/%3E%3Cpath d='M22 5h-4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z'/%3E%3Cpath d='M20 3v4'/%3E%3Cpath d='M22 5h-4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.studio-desk [data-generation-page] :is(.wb-home-title h1, .wb-page-title) { font-size: 15px; line-height: 24px; font-weight: 600; letter-spacing: 0; color: rgba(235, 231, 222, 0.95); }
+/* Group names in sentence case, at the size of the Studio's labels. */
+.studio-desk [data-generation-page] :is(.at-lab-title, .at-lab > h3) { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--studio-ink-2); }
+.studio-desk [data-generation-page] .at-num { border: 0; background: rgba(255, 255, 255, 0.07); color: var(--studio-ink-2); }
+/* What is chosen is lit glass, not gold: the open studio's tab, the model source, a chip. Gold stays on the button that makes. */
+.studio-desk [data-generation-page] button[aria-selected="true"]:is([data-wb-switch-to], [data-wb-source-pick]) {
+  background: rgba(255, 255, 255, 0.12); color: var(--studio-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.studio-desk [data-generation-page] .at-chip { border-color: transparent; background: rgba(255, 255, 255, 0.04); }
+.studio-desk [data-generation-page] .at-chip:hover { border-color: transparent; background: rgba(255, 255, 255, 0.07); color: var(--studio-ink); }
+.studio-desk [data-generation-page] .at-chip:is(.is-on, [aria-pressed="true"], [aria-checked="true"]) {
+  border-color: transparent; background: rgba(255, 255, 255, 0.12); color: var(--studio-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+/* The form is a pane of the sheet: no outline, no band under its button. */
+.studio-desk [data-generation-page] .at-sheet { border-color: transparent; border-radius: 16px; box-shadow: none; }
+.studio-desk [data-generation-page] .at-sheet > .at-sec { border-bottom-color: rgba(255, 255, 255, 0.05); }
+.studio-desk [data-generation-page] .at-foot { background: transparent; }
+.studio-desk [data-generation-page] :is(.at-input, textarea, select):is(:focus, :focus-visible) { outline: none; border-color: rgba(240, 198, 116, 0.42); box-shadow: 0 0 0 3px rgba(240, 198, 116, 0.1); }
+
+/* ── 3. A character's making fields in the editor (voice, LoRA) ────────
+   A field that holds something is lit glass: no coloured outline. */
+.studio-desk .mk-on { border-color: transparent; background-color: rgba(255, 255, 255, 0.1); color: var(--studio-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.studio-desk .mk-on svg { color: var(--studio-ink-2); }
+.studio-desk .mk-range { accent-color: rgba(235, 231, 222, 0.82); }
+.studio-desk [data-generation-page] .wb-hero-cell.is-on { border-color: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85); }

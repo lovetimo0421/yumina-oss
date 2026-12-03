@@ -33,9 +33,11 @@ import { TagManagerDialog } from "../components/tag-manager-dialog";
 import { StyledCheckbox } from "../components/styled-checkbox";
 import { isInternalEntryTag, useTemplateContentPlaceholder } from "../template-placeholders";
 import { KeywordsInput } from "../components/keywords-input";
+import { LinkedEntries } from "./linked-entries";
 import { ConditionEditor } from "../components/condition-editor";
 import { DebouncedInput, DebouncedTextarea } from "../components/debounced-field";
 import { cn } from "@/lib/utils";
+import { PhoneActionSheet, PhoneDeleteAction, PhoneDetailHead, PhonePrimary } from "../components/phone-chrome";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import {
@@ -52,9 +54,9 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { LORE_HEALTH_DOT, summarizeLoreTokens } from "../lib/lore-tokens";
 import { EntryPortraitField } from "../components/entry-portrait-field";
 import { EntryPortraitVideoField } from "../components/entry-portrait-video-field";
-import { EntryLiveCharacterField } from "../components/entry-live-character-field";
+import { liveCharacterPatch } from "../components/live-character-patch";
 import { VoiceField } from "../components/voice-field";
-import { IllustrationLoraField } from "@/edition/slots";
+import { EntryLiveCharacterField, IllustrationLoraField } from "@/edition/slots";
 import {
   estimateTokens,
   deriveSectionDefaults,
@@ -212,6 +214,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
   const worldbooks = useEditorStore(s => s.worldDraft.worldbooks) ?? EMPTY_WORLDBOOKS;
   const addEntry = useEditorStore(s => s.addEntry);
   const updateEntry = useEditorStore(s => s.updateEntry);
+  const cardLanguage = useEditorStore(s => s.worldDraft.language);
   const duplicateEntry = useEditorStore(s => s.duplicateEntry);
   const removeEntry = useEditorStore(s => s.removeEntry);
   const reorderEntries = useEditorStore(s => s.reorderEntries);
@@ -246,6 +249,8 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
   const [dragActiveId, setDragActiveId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [showTagManager, setShowTagManager] = useState(false);
+  const [phoneTools, setPhoneTools] = useState(false);
+  const closePhoneTools = useCallback(() => setPhoneTools(false), []);
   const [confirmAlwaysSendOff, setConfirmAlwaysSendOff] = useState(false);
   // Conditions cleared by switching an entry to Manual, kept per entry id for
   // this session so switching back to Bind variables restores them.
@@ -884,7 +889,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 <button
                   onClick={() => handleAddEntryInSection("system-presets")}
                   data-tour="entries-add"
-                  className="flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+                  className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
                 >
                   <Plus className="h-3.5 w-3.5" /> {t("entries.addEntry")}
                 </button>
@@ -896,20 +901,76 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
 
       {/* Compact filter strip (studio only) */}
       {compact && (
-        <div className="shrink-0 flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 @[520px]:px-4">
+        <div className="studio-phone-list-only studio-phone-toolbar shrink-0 flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 @[520px]:px-4">
           {!readOnly && (
+            <PhonePrimary>
             <button
               onClick={() => handleAddEntryInSection("system-presets")}
               data-tour="entries-add"
-              className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-primary px-2 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+              className="studio-sec-primary flex h-7 shrink-0 items-center gap-1 rounded-lg bg-primary px-2 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
             >
               <Plus className="h-3 w-3" /> {t("entries.add")}
             </button>
+            </PhonePrimary>
           )}
+
+          {/* A phone: one quiet button; filter, view, settings and tags are rows of its sheet. */}
+          <button
+            type="button"
+            onClick={() => setPhoneTools(true)}
+            aria-haspopup="dialog"
+            aria-expanded={phoneTools}
+            className="studio-phone-tools md:hidden"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>{t("entries.filter")}</span>
+            {activeTagFilters.size > 0 && <span className="studio-phone-tools-count">{activeTagFilters.size}</span>}
+          </button>
+          <PhoneActionSheet name="entries-tools" open={phoneTools} onClose={closePhoneTools}>
+            <div className="studio-phone-actions-group">{t("entries.filter")}</div>
+            <button type="button" onClick={() => setActiveTagFilters(new Set())} aria-pressed={activeTagFilters.size === 0}>
+              <span className="min-w-0 flex-1 truncate">{t("entries.all")}</span>
+              <span className="studio-phone-actions-count">{worldDraft.entries.length}</span>
+              <Check className={cn(activeTagFilters.size !== 0 && "invisible")} />
+            </button>
+            {allTags.map((tag) => {
+              const count = tagCounts[tag] ?? 0;
+              if (count === 0 && !activeTagFilters.has(tag)) return null;
+              return (
+                <button key={tag} type="button" onClick={() => toggleTagFilter(tag)} aria-pressed={activeTagFilters.has(tag)}>
+                  <span className="min-w-0 flex-1 truncate">{getTagLabel(tag, t)}</span>
+                  <span className="studio-phone-actions-count">{count}</span>
+                  <Check className={cn(!activeTagFilters.has(tag) && "invisible")} />
+                </button>
+              );
+            })}
+            <div className="studio-phone-actions-group" />
+            <button
+              type="button"
+              onClick={() => {
+                const next = viewMode === "classic" ? "triggers" : "classic";
+                setViewMode(next);
+                try { localStorage.setItem("yumina-entries-view", next); } catch { /* ignore */ }
+                closePhoneTools();
+              }}
+            >
+              {viewMode === "classic" ? <LayoutGrid /> : <List />}
+              <span className="min-w-0 flex-1 truncate">{viewMode === "classic" ? t("entries.viewTriggers") : t("entries.viewClassic")}</span>
+            </button>
+            <button type="button" onClick={() => { setShowSettings(!showSettings); closePhoneTools(); }} aria-pressed={showSettings}>
+              <Settings2 />
+              <span className="studio-sec-sentence min-w-0 flex-1 truncate">{t("entries.entrySettings")}</span>
+              <Check className={cn(!showSettings && "invisible")} />
+            </button>
+            <button type="button" onClick={() => { closePhoneTools(); setShowTagManager(true); }}>
+              <TagIcon />
+              <span className="studio-sec-sentence min-w-0 flex-1 truncate">{t("entries.manageTags")}</span>
+            </button>
+          </PhoneActionSheet>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent">
+              <button className="flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent max-md:hidden">
                 <SlidersHorizontal className="h-3 w-3 text-muted-foreground" />
                 <span>{t("entries.filter")}</span>
                 {activeTagFilters.size > 0 && (
@@ -948,7 +1009,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
           </DropdownMenu>
 
           {/* View mode toggle (compact) */}
-          <div className="ml-auto flex h-7 shrink-0 items-center rounded-lg border border-border/70 bg-card p-0.5">
+          <div className="ml-auto flex h-7 shrink-0 items-center rounded-lg border border-border/70 bg-card p-0.5 max-md:hidden">
             <button
               type="button"
               onClick={() => {
@@ -985,7 +1046,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
             title={t("entries.entrySettings")}
             aria-label={t("entries.entrySettings")}
             className={cn(
-              "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors",
+              "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors max-md:hidden",
               showSettings
                 ? "border-primary/50 bg-primary/10 text-primary"
                 : "border-border/70 bg-card text-foreground hover:bg-accent",
@@ -995,7 +1056,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
           </button>
           <button
             onClick={() => setShowTagManager(true)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card text-foreground transition-colors hover:border-primary/30 hover:bg-primary/[0.06] hover:text-primary"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card text-foreground transition-colors hover:border-primary/30 hover:bg-primary/[0.06] hover:text-primary max-md:hidden"
             title={t("entries.manageTags")}
             aria-label={t("entries.manageTags")}
           >
@@ -1005,7 +1066,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
       )}
 
       {compact && showSettings && (
-        <div className="shrink-0 grid grid-cols-2 gap-2 border-b border-border bg-sidebar/70 px-3 py-2">
+        <div className="studio-phone-list-only shrink-0 grid grid-cols-2 gap-2 border-b border-border bg-sidebar/70 px-3 py-2">
           <label className="min-w-0">
             <span className="mb-1 block truncate text-[10px] font-bold uppercase tracking-wide text-muted-foreground/70">
               {t("entries.scanDepth")}
@@ -1238,7 +1299,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                         aria-pressed={selectedId === CONTEXT_ROW_ID}
                         title={t("blueprint.ctx.row.memoryCardHint")}
                         className={cn(
-                          "mb-3 flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2 text-left transition-colors",
+                          "entries-context-row mb-3 flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-2 text-left transition-colors",
                           selectedId === CONTEXT_ROW_ID
                             ? "border-primary/30 bg-primary/[0.06]"
                             : "border-dashed border-border/60 hover:bg-muted/50",
@@ -1322,7 +1383,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                               the canvas uses, so the two editors describe the
                               same thing the same way. */}
                           {scaffolding.length > 0 && (
-                            <div className="rounded-lg border border-border/50 bg-white/[0.02]">
+                            <div className="entries-scaffold rounded-lg border border-border/50 bg-white/[0.02]">
                               <button
                                 type="button"
                                 onClick={() => toggleScaffoldingSection(meta.id)}
@@ -1397,7 +1458,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
               <button
                 type="button"
                 onClick={toggleTokenView}
-                className="flex flex-1 items-center justify-between px-5 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent/40"
+                className="flex min-w-0 flex-1 items-center justify-between whitespace-nowrap px-4 py-2.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent/40"
                 title={t("entries.tokenBreakdown.toggleHint")}
               >
                 <span className="flex items-center gap-2">
@@ -1496,16 +1557,31 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
           !selectedId && "hidden @[640px]:flex"
         )}>
           {selected ? (
+            <>
+            <PhoneDetailHead
+              key={selected.id}
+              title={selected.name || t("entries.editEntry")}
+              onBack={() => selectEntry(null)}
+              backLabel={t("entries.back")}
+              actions={readOnly ? undefined : (close) => (
+                <>
+                  <button type="button" onClick={() => { close(); duplicateAndSelect(selected.id, false); }}>
+                    <Copy /> {t("entries.duplicate")}
+                  </button>
+                  <PhoneDeleteAction onConfirm={() => { removeEntry(selected.id); selectEntry(null); }} label={t("entries.delete")} />
+                </>
+              )}
+            />
             <div className="p-8 lg:p-12" data-tour="entries-detail" data-onboarding-entry={selected.id}>
               {/* Back button — narrow mode only */}
               <button
                 onClick={() => selectEntry(null)}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @[640px]:hidden mb-4"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-md:hidden @[640px]:hidden mb-4"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {t("entries.back")}
               </button>
-              <div className="mb-8 flex max-w-3xl items-center justify-between gap-2">
+              <div className="mb-8 flex max-w-3xl items-center justify-between gap-2 max-md:hidden">
                 <h2 className="text-xl font-bold text-foreground">{t("entries.editEntry")}</h2>
                 {!readOnly && <div className="flex shrink-0 items-center gap-1">
                   <button
@@ -1527,7 +1603,9 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 </div>}
               </div>
 
-              <div className="max-w-3xl space-y-8">
+              {/* On a phone the order follows what the page is for: its name, then what it tells the AI, then the
+                  settings. Wide screens keep the form's reading order. */}
+              <div className="max-w-3xl space-y-8 max-md:flex max-md:flex-col max-md:gap-7 max-md:space-y-0 max-md:[&>*]:order-3">
                 {/* Cache-cost warning: keyword-triggered entry outside chat-history section
                     breaks prompt caching because it injects above the depth=5 breakpoint,
                     forcing every turn to re-process the full prefix when keywords match.
@@ -1545,7 +1623,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 )}
 
                 {/* Name */}
-                <div className="space-y-3">
+                <div className="space-y-3 max-md:!order-1">
                   <label className="text-sm font-bold text-foreground">{t("entries.name")}</label>
                   <DebouncedInput
                     type="text"
@@ -1621,7 +1699,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                         />
                         <EntryLiveCharacterField
                           value={selected.portraitLive}
-                          onChange={(portraitLive) => updateEntry(selected.id, { portraitLive })}
+                          onChange={(portraitLive, picked) => updateEntry(selected.id, liveCharacterPatch(selected, portraitLive, picked))}
                         />
                         <VoiceField
                           label={t("voiceField.characterLabel")}
@@ -1629,6 +1707,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                           title={t("voiceField.character", { name: selected.name })}
                           value={selected.voice}
                           onChange={(voice) => updateEntry(selected.id, { voice })}
+                          about={{ name: selected.name, text: selected.content, picture: selected.portrait, lang: cardLanguage }}
                         />
                         <IllustrationLoraField
                           kind="character"
@@ -1663,7 +1742,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 {selected.section !== "examples" && (
                 <div className="space-y-3">
                   <label className="text-sm font-bold text-foreground">{t("entries.sendAs")}</label>
-                  <div className="flex gap-2">
+                  <div className="studio-sec-seg flex gap-2">
                     {getSendAsOptions(t).map((opt) => {
                       const isSelected = (selected.apiRole ?? "system") === opt.value;
                       return (
@@ -1671,8 +1750,10 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                           key={opt.value}
                           title={opt.hint}
                           onClick={() => updateEntry(selected.id, { apiRole: opt.value })}
+                          data-active={isSelected}
+                          aria-pressed={isSelected}
                           className={cn(
-                            "flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-all",
+                            "studio-sec-seg-item flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium transition-all",
                             isSelected
                               ? "border-primary/40 bg-primary/10 text-primary shadow-[0_0_10px_hsl(var(--primary)/0.1)]"
                               : "border-border bg-card text-muted-foreground hover:border-muted-foreground/30 hover:text-foreground"
@@ -1687,7 +1768,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 )}
 
                 {/* Content */}
-                <div className="space-y-3">
+                <div className="space-y-3 max-md:!order-2">
                   <label className="text-sm font-bold text-foreground">
                     {selected.section === "examples" ? t("entries.dialogue") : t("entries.content")}
                   </label>
@@ -1760,8 +1841,10 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                               canBeCharacter(selected);
                             updateEntry(selected.id, promote ? { tags: newTags, role: "character" } : { tags: newTags });
                           }}
+                          data-active={isAssigned}
+                          aria-pressed={isAssigned}
                           className={cn(
-                            "rounded-full border px-3 py-1 text-xs font-medium transition-all",
+                            "studio-sec-chip rounded-full border px-3 py-1 text-xs font-medium transition-all",
                             isAssigned
                               ? "border-primary/30 bg-primary/10 text-primary"
                               : "border-border text-muted-foreground hover:border-muted-foreground/30 hover:text-foreground"
@@ -1816,7 +1899,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 {/* Trigger mode */}
                 <div className="space-y-4 border-t border-border pt-6">
                   <div className="space-y-2">
-                    <label className="text-sm font-bold text-foreground">
+                    <label className="block text-sm font-bold text-foreground">
                       {t("entries.triggerMode")}
                     </label>
                     <div className="inline-flex rounded-lg border border-border bg-card p-1">
@@ -1898,7 +1981,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                                 : "text-muted-foreground hover:text-foreground",
                             )}
                           >
-                            {t("blueprint.logic.all")}
+                            <span className="studio-sec-sentence">{t("blueprint.logic.all")}</span>
                           </button>
                           <button
                             type="button"
@@ -1910,7 +1993,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                                 : "text-muted-foreground hover:text-foreground",
                             )}
                           >
-                            {t("blueprint.logic.any")}
+                            <span className="studio-sec-sentence">{t("blueprint.logic.any")}</span>
                           </button>
                         </div>
                       </div>
@@ -2093,19 +2176,23 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 </div>
                 )}
 
+                <LinkedEntries entryId={selected.id} onOpen={selectEntry} allowAdd={selected.role !== "greeting" && !selected.sealed} />
+
                 <div className="pb-12" />
               </div>
             </div>
+            </>
           ) : selectedId === CONTEXT_ROW_ID ? (
             <div className="p-8 lg:p-12">
+              <PhoneDetailHead title={t("blueprint.blocks.context")} onBack={() => selectEntry(null)} backLabel={t("entries.back")} />
               <button
                 onClick={() => selectEntry(null)}
-                className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @[640px]:hidden"
+                className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-md:hidden @[640px]:hidden"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {t("entries.back")}
               </button>
-              <div className="mb-6 max-w-3xl">
+              <div className="mb-6 max-w-3xl max-md:hidden">
                 <h2 className="text-xl font-bold text-foreground" title={t("blueprint.blocks.contextHint")}>{t("blueprint.blocks.context")}</h2>
               </div>
               <div className="max-w-3xl">
@@ -2240,7 +2327,7 @@ function DroppableSectionHeader({
   return (
     <div ref={setNodeRef}>
       <div className={cn(
-        "flex items-center gap-1.5 rounded-lg px-2 py-1.5 group/sh transition-colors",
+        "entries-sh flex items-center gap-1.5 rounded-lg px-2 py-1.5 group/sh transition-colors",
         showDropHighlight
           ? "bg-primary/10 ring-1 ring-primary/40"
           : "hover:bg-muted/50"
@@ -2249,11 +2336,11 @@ function DroppableSectionHeader({
           {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
         <div className="flex-1 min-w-0">
-          <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground" title={hint || undefined}>
+          <span className="entries-sh-label text-[10px] uppercase tracking-wider font-semibold text-muted-foreground" title={hint || undefined}>
             {label}
           </span>
         </div>
-        <span className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
+        <span className="entries-sh-count rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
           {entryCount}
         </span>
         {/* Section [+] dropdown: Entry or Folder */}
@@ -2413,8 +2500,9 @@ const SortableEntryCard = memo(function SortableEntryCard({
       </button>
       <div
         onClick={() => onSelect(entry.id)}
+        data-selected={isActive}
         className={cn(
-          "flex flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left transition-all min-w-0 cursor-pointer",
+          "studio-sec-row flex flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left transition-all min-w-0 cursor-pointer",
           isActive
             ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_10px_hsl(var(--primary)/0.06)]"
             : "border border-transparent hover:bg-accent",
@@ -2535,9 +2623,11 @@ const SortableEntryCard = memo(function SortableEntryCard({
 
         {/* Hover actions: rename + duplicate + delete (touch-reveal keeps them
             visible where hover doesn't exist). Duplicate is non-destructive, so
-            unlike delete it needs no two-tap confirm. */}
+            unlike delete it needs no two-tap confirm. On a phone the row is one
+            target: its form's Name field renames it, and Duplicate and Delete are
+            behind the form's ⋯ (PhoneDetailHead). */}
         {!isEditing && !readOnly && (
-          <div className="touch-reveal shrink-0 flex items-center gap-0.5 opacity-0 group-hover/entry:opacity-100 transition-opacity">
+          <div className="touch-reveal shrink-0 flex items-center gap-0.5 opacity-0 group-hover/entry:opacity-100 transition-opacity max-md:hidden">
             <button
               onClick={handleStartEdit}
               className="p-0.5 text-muted-foreground/40 hover:text-foreground"

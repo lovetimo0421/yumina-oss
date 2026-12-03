@@ -13,6 +13,10 @@ The game and the card talk only through variables. Every turn the game writes it
 
 Click **This card** on the canvas, find **Game interface** in the card's settings, turn on **This card is a character in a game**, and fill in the **Game name**.
 
+### Write a character for a game on Yumina
+
+Games connected to Yumina publish what they tell their characters and what they let them do (see [Yumina for Games](/developers/)). The easiest way to write a character for one: open **Mods** in the sidebar (or **Create → Game Character**), open the game and choose **Start writing in Studio**. The card starts with the game already set: its variables are on the card with sample values for test play, and a note on the canvas lists what the game tells the character and what it may ask the game to do. You can also pick the game later under the card's **Game** setting, or type a **Game ID** by hand: `steam:` and the number in the game's Steam store link (you can paste the link itself), or the id the game's developer gives. Once your card is published, players can pick it inside that game. You only write the person; the game fills in its variables every turn.
+
 Once it's on, the **Player interface** block on the canvas stops drawing a chat and shows three columns instead: what the game tells the AI each turn → who the AI plays → what the AI hands back to the game. Anyone can see at a glance what the card is.
 
 ## Mark the game's variables

@@ -41,6 +41,14 @@ describe("a card with an AI of its own", () => {
     expect(buildSpeakerFormatBlock(faces)).toContain("Characters with portraits: A, B.");
   });
 
+  it("names the character whose lines a reply carries, even after opening narration; narrator only when nobody speaks", () => {
+    const faces = shop([entry({ name: "A", portrait: "@asset:a" }), entry({ name: "B", portrait: "@asset:b" })], []);
+    const block = buildSpeakerFormatBlock(faces);
+    expect(block).toContain("the one with the most, when several speak");
+    expect(block).toContain("even when it opens with narration");
+    expect(block).toContain("[speaker: narrator] only when no listed character speaks at all");
+  });
+
   it("does not count a frame whose character has no name yet, or one behind the scenes", () => {
     expect(speakerTagEnabled(shop([entry({ name: "角色", worldbookId: "up" })]))).toBe(false);
     const behind = { ...upstairs, station: { kind: "worker", task: "x", trigger: { on: "turns", every: 3 } } } as Worldbook;

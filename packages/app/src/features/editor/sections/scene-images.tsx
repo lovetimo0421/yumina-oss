@@ -22,6 +22,7 @@ import { isSceneImageAuto, useSceneImageMode, type SceneImageMode } from "./scen
 import { AssetPicker } from "../asset-picker";
 import { StyledCheckbox } from "../components/styled-checkbox";
 import { DebouncedInput } from "../components/debounced-field";
+import { PhoneDeleteAction, PhoneDetailHead, PhonePrimary } from "../components/phone-chrome";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { sceneImageEmbed } from "@yumina/engine";
@@ -209,19 +210,21 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
   return (
     <div className="@container flex min-h-0 flex-1 flex-col">
       {!compact && (
-        <div className="shrink-0 border-b border-border bg-card px-6 py-4">
+        <div className="studio-phone-list-only shrink-0 border-b border-border bg-card px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-xl">
               <h1 className="text-[22px] font-bold tracking-tight text-foreground">{t("sceneImages.title")}</h1>
-              <a href={DOCS_URLS.sceneImages} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("sceneImages.learnMore")}</a>
+              <a href={DOCS_URLS.sceneImages} target="_blank" rel="noopener noreferrer" className="studio-phone-guide mt-0.5 inline-block text-xs text-muted-foreground transition-colors hover:text-foreground">{t("sceneImages.learnMore")}</a>
             </div>
+            <PhonePrimary>
             <button
               onClick={handleAdd}
-              className="flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
+              className="studio-sec-primary flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-[0_0_15px_hsl(var(--primary)/0.3)] transition-colors hover:bg-primary/90"
             >
               <Plus className="h-3.5 w-3.5" />
               {t("sceneImages.addImage")}
             </button>
+            </PhonePrimary>
           </div>
         </div>
       )}
@@ -234,7 +237,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
             selected && "hidden @[640px]:flex",
           )}
         >
-          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5")}>
+          <div className={cn("border-b border-border", compact ? "px-3 py-2" : "p-5", !compact && sceneImages.length < 8 && "max-md:hidden")}>
             <div className={cn(compact && "flex items-center gap-2")}>
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/40" />
@@ -247,12 +250,14 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
                 />
               </div>
               {compact && (
+                <PhonePrimary>
                 <button
                   onClick={handleAdd}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                  className="studio-sec-primary flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
+                </PhonePrimary>
               )}
             </div>
           </div>
@@ -272,7 +277,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl border border-dashed border-border py-12 text-center transition-colors hover:border-primary/50 hover:bg-primary/[0.04]"
+                className="studio-phone-empty-card rounded-xl border border-dashed border-border py-12 text-center transition-colors hover:border-primary/50 hover:bg-primary/[0.04]"
               >
                 <Images className="mx-auto h-8 w-8 text-muted-foreground/20" />
                 <p className="mt-2 text-sm text-muted-foreground/40">{t("sceneImages.noImages")}</p>
@@ -289,7 +294,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
                   key={img.id}
                   onClick={() => setSelectedId(img.id)}
                   className={cn(
-                    "flex items-center gap-3 rounded-xl p-3 text-left transition-all",
+                    "studio-phone-list-row studio-phone-thumb-row flex items-center gap-3 rounded-xl p-3 text-left transition-all",
                     isActive
                       ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_15px_hsl(var(--primary)/0.08)]"
                       : "border border-transparent hover:bg-accent/50",
@@ -300,7 +305,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
                     <div className={cn("truncate text-sm font-bold", isActive ? "text-primary" : "text-foreground")}>
                       {img.name || t("sceneImages.unnamed")}
                     </div>
-                    <div className="truncate text-[11px] text-muted-foreground/60">
+                    <div className="studio-phone-row-meta truncate text-[11px] text-muted-foreground/60">
                       <span className="font-mono">{img.id}</span>
                       {img.scene ? ` · ${img.scene}` : ""}
                     </div>
@@ -332,10 +337,18 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
         {/* Right editor */}
         <div className={cn("min-w-0 flex-1 overflow-y-auto", !selected && "hidden @[640px]:flex")}>
           {selected ? (
+            <>
+            <PhoneDetailHead
+              key={selected.id}
+              title={selected.name || t("sceneImages.unnamed")}
+              onBack={() => setSelectedId(null)}
+              backLabel={t("sceneImages.back")}
+              actions={() => <PhoneDeleteAction onConfirm={() => handleDelete(selected.id)} label={t("sceneImages.delete")} />}
+            />
             <div className="p-8 lg:p-12">
               <button
                 onClick={() => setSelectedId(null)}
-                className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @[640px]:hidden"
+                className="mb-4 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-md:hidden @[640px]:hidden"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 {t("sceneImages.back")}
@@ -357,7 +370,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
                   </div>
                   <TwoTapDeleteButton
                     onConfirm={() => handleDelete(selected.id)}
-                    className="mt-6 flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/10"
+                    className="mt-6 flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium text-destructive transition-colors hover:bg-destructive/10 max-md:hidden"
                     armedChildren={<><Trash2 className="h-3.5 w-3.5" />{t("twoTapConfirm")}</>}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -535,6 +548,7 @@ export function SceneImagesSection({ compact, mobileListMode }: { compact?: bool
                 <div className="pb-20" />
               </div>
             </div>
+            </>
           ) : (
             <div className="flex h-full w-full items-center justify-center">
               {/* An empty list already says what goes here and offers the first one

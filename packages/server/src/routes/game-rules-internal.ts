@@ -3,15 +3,23 @@
 // (lib/game-internal-auth.ts holds the contract).
 //   GET  /api/internal/rules-source/:worldId[?have=<version>]  the card's rules file
 //   POST /api/internal/rules-ai                                 one AI seat move, billed to the host
+//   POST /api/internal/rules-text                               a text call the rules asked for (game master), billed to the host
+//   POST /api/internal/rules-notify                             "your turn" / "you were mentioned" for someone away
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createInternalVerifier } from "../lib/game-internal-auth.js";
-import { loadRulesSource, playRulesSeat, rulesAiInputSchema, type RulesAiInput, type RulesAiOutcome, type RulesSourcePayload } from "../lib/rules-room.js";
+import {
+  loadRulesSource, playRulesSeat, playRulesText, rulesAiInputSchema, rulesTextInputSchema,
+  type RulesAiInput, type RulesAiOutcome, type RulesSourcePayload, type RulesTextInput, type RulesTextOutcome,
+} from "../lib/rules-room.js";
+import { rulesNotifyInputSchema, sendRulesNotice, type RulesNotifyInput } from "../lib/rules-notify.js";
 
 export interface GameRulesInternalDeps {
   secret: () => string;
   loadSource: (worldId: string) => Promise<RulesSourcePayload | { error: string }>;
   playSeat: (input: RulesAiInput, signal: AbortSignal) => Promise<RulesAiOutcome>;
+  playText?: (input: RulesTextInput, signal: AbortSignal) => Promise<RulesTextOutcome>;
+  notice?: (input: RulesNotifyInput) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -19,13 +27,16 @@ const defaultDeps: GameRulesInternalDeps = {
   secret: () => process.env.GAME_TICKET_SECRET ?? (process.env.NODE_ENV === "production" ? "" : "dev-secret"),
   loadSource: (worldId) => loadRulesSource(worldId),
   playSeat: playRulesSeat,
+  playText: playRulesText,
+  notice: (input) => sendRulesNotice(input),
 };
 
 export function createGameRulesInternalRoutes(deps: GameRulesInternalDeps = defaultDeps) {
   const routes = new Hono();
   const verify = createInternalVerifier(deps.now);
 
-  routes.use("*", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: "payload-too-large" }, 413) }));
+  // A game master's prompt may be long (rules/gm.ts GM_MAX_CHARS, in any script).
+  routes.use("*", bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ error: "payload-too-large" }, 413) }));
   routes.use("*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     const secret = deps.secret();
@@ -54,8 +65,31 @@ export function createGameRulesInternalRoutes(deps: GameRulesInternalDeps = defa
     const parsed = rulesAiInputSchema.safeParse(raw);
     if (!parsed.success) return c.json({ error: "bad-request" }, 400);
     const out = await deps.playSeat(parsed.data, c.req.raw.signal);
-    if ("error" in out) return c.json({ error: out.error }, out.status);
-    return c.json({ data: { action: out.action } });
+    const shares = out.shares?.length ? { shares: out.shares } : {};
+    if ("error" in out) return c.json({ error: out.error, ...(out.cost ? { cost: out.cost } : {}), ...shares }, out.status);
+    return c.json({ data: { action: out.action, cost: out.cost ?? 0, ...shares } });
+  });
+
+  routes.post("/rules-text", async (c) => {
+    const playText = deps.playText ?? playRulesText;
+    let raw: unknown;
+    try { raw = JSON.parse(await c.req.text()); } catch { return c.json({ error: "bad-request" }, 400); }
+    const parsed = rulesTextInputSchema.safeParse(raw);
+    if (!parsed.success) return c.json({ error: "bad-request" }, 400);
+    const out = await playText(parsed.data, c.req.raw.signal);
+    const shares = out.shares?.length ? { shares: out.shares } : {};
+    if ("error" in out) return c.json({ error: out.error, ...(out.cost ? { cost: out.cost } : {}), ...shares }, out.status);
+    return c.json({ data: { text: out.text, cost: out.cost ?? 0, ...shares } });
+  });
+
+  routes.post("/rules-notify", async (c) => {
+    const notice = deps.notice ?? ((input: RulesNotifyInput) => sendRulesNotice(input));
+    let raw: unknown;
+    try { raw = JSON.parse(await c.req.text()); } catch { return c.json({ error: "bad-request" }, 400); }
+    const parsed = rulesNotifyInputSchema.safeParse(raw);
+    if (!parsed.success) return c.json({ error: "bad-request" }, 400);
+    const sent = await notice(parsed.data).catch(() => false);
+    return c.json({ data: { sent } });
   });
 
   return routes;

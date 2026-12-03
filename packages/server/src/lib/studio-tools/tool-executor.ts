@@ -21,9 +21,11 @@ import type {
   LoreUiBinding,
 } from "@yumina/engine";
 import type { EventPattern, EventMatchCondition, VariableActivation } from "@yumina/engine";
+import { parseEntryLinks, removeLinksTo, linkedEntriesOf, isConceptKind, normalizeConceptData } from "@yumina/engine";
 import { AUTHOR_SAMPLING_LIMITS, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, deriveSectionDefaults, deriveSectionDefaultsForEntry, isVariableBoundEntry, estimateTokens, moduleStationSchema, uiKnobGroupsSchema, withPreciseTrackingDefault, worldDefinitionSchema } from "@yumina/engine";
 import { BACKGROUND_FALLBACK_MODEL, catalogModelError, lookupCatalogModel, planDisplayName } from "./model-catalog.js";
 import { resolveMultiplayerArg } from "./multiplayer-setting.js";
+import { LIVE_VOICE, liveCharacterVoiceForEntry, type LiveVoice } from "./live-character-voice.js";
 import { isValidTtsVoice } from "@yumina/shared";
 import crypto from "crypto";
 import { posix } from "node:path";
@@ -48,7 +50,7 @@ function suggestSimilarIds(target: string, allIds: string[]): string {
 
 export interface SchemaChange {
   action: "create" | "update" | "delete";
-  entityType: "entry" | "variable" | "rule" | "behavior" | "customUI" | "audio" | "sceneImage" | "settings" | "worldbook" | "loreBinding" | "uiKnobs" | "uiKnobGroups" | "uiDoc" | "note";
+  entityType: "entry" | "variable" | "rule" | "behavior" | "customUI" | "audio" | "sceneImage" | "settings" | "worldbook" | "loreBinding" | "uiKnobs" | "uiKnobGroups" | "uiDoc" | "note" | "concept";
   id?: string;
   data?: Record<string, unknown>;
 }
@@ -189,7 +191,13 @@ export function executeReadEntities(
   for (const id of ids) {
     // Search across all entity types
     const entry = world.entries.find((e) => e.id === id);
-    if (entry) { results[id] = { ...entry, _type: "entry" }; continue; }
+    if (entry) {
+      // Links other entries drew TO this one live on them: name them here so
+      // the AI sees both ends, as the creator does on the canvas.
+      const linkedFrom = linkedEntriesOf(world.entries, id).filter((l) => l.direction === "in").map((l) => ({ from: l.id, kind: l.kind }));
+      results[id] = { ...entry, ...(linkedFrom.length ? { linkedFrom } : {}), _type: "entry" };
+      continue;
+    }
 
     const variable = world.variables.find((v) => v.id === id);
     if (variable) { results[id] = { ...variable, _type: "variable" }; continue; }
@@ -585,14 +593,17 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
 
   // ── Variables: missing behaviorRules ──
   for (const v of world.variables) {
-    const rules = (v as { behaviorRules?: string }).behaviorRules ?? "";
+    const rec = v as { behaviorRules?: string; aiAccess?: string; internal?: boolean; scope?: string };
+    // Engine/UI-owned variables (read/none, internal bookkeeping, pre-game setup) are not written by the story AI.
+    if (rec.aiAccess === "none" || rec.aiAccess === "read" || rec.internal || rec.scope === "setup") continue;
+    const rules = rec.behaviorRules ?? "";
     if (!rules.trim()) {
       issues.push({
         severity: "warning",
         code: "variable-no-behavior-rules",
         entity: { type: "variable", id: v.id },
         message: `Variable "${v.id}" has no behaviorRules. The gameplay AI has no guidance to update it, so it will remain at its default value.`,
-        fix: "Add behaviorRules describing specific ranges, thresholds, and what triggers changes.",
+        fix: "Add behaviorRules describing specific ranges, thresholds, and what triggers changes — or set aiAccess to 'read' / 'none' if behaviors or the UI drive this variable.",
       });
     }
   }
@@ -950,13 +961,19 @@ export function executeAnalyzeTokenCost(world: WorldDefinition): TokenCostReport
   const worstCaseInjection = Math.min(keywordPoolTokens, effectiveBudget);
 
   // The always-send footprint the editor footer DOES show, for contrast.
+  // Greetings default to alwaysSend=true in storage, but only seed message #0 on session start.
   const alwaysSendTokens = world.entries
-    .filter((e) => (e as { enabled?: boolean }).enabled !== false && (e as { alwaysSend?: boolean }).alwaysSend)
+    .filter((e) => {
+      const rec = e as { enabled?: boolean; alwaysSend?: boolean; role?: string };
+      return rec.enabled !== false && rec.role !== "greeting" && Boolean(rec.alwaysSend);
+    })
     .reduce((sum, e) => sum + estimateTokens((e as { content?: string }).content ?? ""), 0);
-  const behaviorRulesTokens = world.variables.reduce(
-    (sum, v) => sum + estimateTokens((v as { behaviorRules?: string }).behaviorRules ?? ""),
-    0
-  );
+  const behaviorRulesTokens = world.variables
+    .filter((v) => {
+      const rec = v as { enabled?: boolean; aiAccess?: string; internal?: boolean };
+      return rec.enabled !== false && rec.aiAccess !== "none" && !rec.internal;
+    })
+    .reduce((sum, v) => sum + estimateTokens((v as { behaviorRules?: string }).behaviorRules ?? ""), 0);
 
   const floodRisk =
     keywordPoolTokens >= LORE_FLOOD_TOKEN_THRESHOLD && worstCaseInjection >= LORE_FLOOD_TOKEN_THRESHOLD;
@@ -1118,6 +1135,8 @@ function applySingleChange(
         return applyUiDocChange(draft, data, index);
       case "note":
         return applyNoteChange(draft, data, index);
+      case "concept":
+        return applyConceptChange(draft, data, index);
       default:
         return { index, action: change.action, entityType: change.entityType, id, status: "error", error: `Unknown entity type: ${change.entityType}` };
     }
@@ -1183,6 +1202,10 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
   if (data.imageLora !== undefined && !loraRemoved(data.imageLora) && !readBinding(data.imageLora)) {
     return { ...base, status: "error", error: "imageLora must be { modelId: \"<id from list_loras>\", weight?, trigger? } or null." };
   }
+  // Links name other entries; a link to one that is not on the card (yet, or
+  // any more) is ignored by the engine, so only the shape is checked here.
+  const parsedLinks = data.links !== undefined ? parseEntryLinks(data.links, id) : null;
+  if (parsedLinks && "error" in parsedLinks) return { ...base, status: "error", error: parsedLinks.error };
 
   // Model output is untrusted even when the outer tool call is valid JSON.
   // Validate before create/upsert/update so malformed text never reaches lore.
@@ -1211,7 +1234,7 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
           existing.worldbookId,
         );
       }
-      return { ...base, id, status: "success" };
+      return { ...base, id, status: "success", ...withLiveCharacterVoice(existing, data) };
     }
 
     const section = (data.section as WorldEntry["section"]) ?? "system-presets";
@@ -1253,6 +1276,7 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
       worldbookId: normalizeWorldbookId(data.worldbookId),
       audience: data.audience as WorldEntry["audience"],
       initialVariables: toInitialVariables(data.initialVariables),
+      ...(parsedLinks && parsedLinks.links.length > 0 ? { links: parsedLinks.links } : {}),
     };
 
     // Variable-bound entries never use always-send — conditions gate them.
@@ -1269,7 +1293,7 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
       );
     }
     draft.entries.push(newEntry);
-    return { ...base, id, status: "success" };
+    return { ...base, id, status: "success", ...withLiveCharacterVoice(newEntry, data) };
   }
 
   if (action === "update") {
@@ -1292,17 +1316,26 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
         entry.worldbookId,
       );
     }
-    return { ...base, status: "success" };
+    return { ...base, status: "success", ...withLiveCharacterVoice(entry, data) };
   }
 
   if (action === "delete") {
     const idx = draft.entries.findIndex((e) => e.id === id);
     if (idx === -1) return { ...base, status: "error", error: `Entry not found: "${id}".${suggestSimilarIds(id, draft.entries.map((e) => e.id))}` };
     draft.entries.splice(idx, 1);
+    // Links drawn to it go with it.
+    draft.entries = removeLinksTo(draft.entries, id);
     return { ...base, status: "success" };
   }
 
   return { ...base, status: "error", error: `Unknown action: ${action}` };
+}
+
+/** A write that put a live character on the entry gives it her own voice when it has none (live-character-voice.ts). */
+function withLiveCharacterVoice(entry: WorldEntry, data: Record<string, unknown>): { note?: string } {
+  const { voice, note } = liveCharacterVoiceForEntry(entry, data);
+  if (voice) entry.voice = voice;
+  return note ? { note } : {};
 }
 
 /** A live character argument: "@rig:<id>" or "@asset:<id>" (a bare id is read as a character); anything else, "" included, removes it. */
@@ -1354,6 +1387,13 @@ function applyEntryUpdates(entry: WorldEntry, data: Record<string, unknown>): vo
   if (data.worldbookId !== undefined) entry.worldbookId = normalizeWorldbookId(data.worldbookId);
   if (data.audience !== undefined) entry.audience = data.audience as WorldEntry["audience"];
   if (data.initialVariables !== undefined) entry.initialVariables = toInitialVariables(data.initialVariables);
+  if (data.links !== undefined) {
+    const parsed = parseEntryLinks(data.links, entry.id);
+    if ("links" in parsed) {
+      if (parsed.links.length > 0) entry.links = parsed.links;
+      else delete entry.links;
+    }
+  }
   // Final normalization — runs AFTER all fields so it sees the post-update
   // shape (e.g. section + conditions changed in the same tool call). A
   // variable-bound entry never uses always-send; conditions gate it.
@@ -2171,7 +2211,13 @@ export function applyNoteChange(draft: WorldDefinition, data: Record<string, unk
   if (!on) return { ...base, status: "error", error: "write_note needs 'on'." };
   const layout = draft.graphLayout ?? { version: 1, nodes: {} };
   const notes = [...(layout.notes ?? [])];
-  const stuckHere = (n: { on?: string; targets?: string[] }) => (n.targets?.length ? n.targets.length === 1 && n.targets[0] === on : n.on === on);
+  // A comment stuck to the same thing is people talking, not this note: never
+  // rewritten or peeled off by an AI. Nor is the creator's idea note (stuck to
+  // the card's frame), an area's outline, or a sheet of pinned pictures: an AI's
+  // words replaced the idea, or "" took the pictures with it.
+  const stuckHere = (n: { on?: string; targets?: string[]; kind?: string; images?: unknown[] }) =>
+    n.kind !== "comment" && n.kind !== "idea" && n.kind !== "area" && !n.images?.length
+    && (n.targets?.length ? n.targets.length === 1 && n.targets[0] === on : n.on === on);
   const at = notes.findIndex(stuckHere);
   if (!text) {
     if (at >= 0) notes.splice(at, 1);
@@ -2182,6 +2228,37 @@ export function applyNoteChange(draft: WorldDefinition, data: Record<string, unk
   }
   draft.graphLayout = { ...layout, notes } as WorldDefinition["graphLayout"];
   return { ...base, status: "success" };
+}
+
+/**
+ * sketch_concept: put a concept board in the 构思区, replace one by id, or
+ * take it off. The data is kept to what a board of that kind can draw.
+ */
+export function applyConceptChange(draft: WorldDefinition, data: Record<string, unknown>, index: number): ChangeResult {
+  const kind = data.kind;
+  const id = typeof data.id === "string" ? data.id.trim().slice(0, 80) : "";
+  const base = { index, action: "update", entityType: "concept", id };
+  if (kind === "directions") return { ...base, status: "error", error: "Options to choose from are not drawn any more: brainstorm with a sparks board instead (the creator's idea as seed, thoughts that grow it)." };
+  if (!isConceptKind(kind) || kind === "pictures") return { ...base, status: "error", error: "kind must be sparks, loop, cast, screen or mood." };
+  const layout = draft.graphLayout ?? { version: 1, nodes: {} };
+  const concepts = [...(layout.concepts ?? [])];
+  const at = id ? concepts.findIndex((c) => c.id === id) : -1;
+  if (data.remove === true) {
+    if (at < 0) return { ...base, status: "error", error: `No concept board ${id}.` };
+    concepts.splice(at, 1);
+    draft.graphLayout = { ...layout, concepts } as WorldDefinition["graphLayout"];
+    return { ...base, status: "success" };
+  }
+  const board = normalizeConceptData(kind, data.data);
+  if (!board) return { ...base, status: "error", error: `Nothing to draw: check the ${kind} data shape in the tool description (e.g. sparks needs at least one with text).` };
+  if (at < 0 && concepts.length >= 40) return { ...base, status: "error", error: "The 构思区 is full (40 boards): replace or remove one." };
+  const title = typeof data.title === "string" && data.title.trim() ? data.title.trim().slice(0, 120) : undefined;
+  const about = Array.isArray(data.about) ? data.about.filter((a): a is string => typeof a === "string" && !!a.trim()).map((a) => a.trim().slice(0, 300)).slice(0, 10) : [];
+  const madeId = at >= 0 ? concepts[at]!.id : id || `concept-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const next = { id: madeId, kind, ...(title ? { title } : {}), ...(about.length ? { about } : {}), data: board as Record<string, unknown> };
+  if (at >= 0) concepts[at] = next; else concepts.push(next);
+  draft.graphLayout = { ...layout, concepts } as WorldDefinition["graphLayout"];
+  return { ...base, id: madeId, status: "success" };
 }
 
 /**
@@ -2996,13 +3073,21 @@ export interface ParsedToolCall {
  * delete_entities → expanded to one delete per ID with resolved entity types
  */
 export function toolCallsToSchemaChanges(
-  toolCalls: Array<{ id: string; function: { name: string; arguments: string } }>,
+  toolCalls: Array<{ id: string; function: { name: string; arguments: string };
+    /** write_entry: the voice of the live character it puts on the entry, owned by the writer (withOwnedLiveVoices) */
+    liveVoice?: LiveVoice | null;
+    /** Why an inline file in this call could not be filed in the library (withInlineAssetsSaved) */
+    inlineAssetError?: string }>,
   world: WorldDefinition,
 ): ParsedToolCall[] {
   const results: ParsedToolCall[] = [];
 
   for (const tc of toolCalls) {
     const name = tc.function.name;
+    if (tc.inlineAssetError) {
+      results.push({ toolCallId: tc.id, toolName: name, error: tc.inlineAssetError });
+      continue;
+    }
 
     // Parse arguments individually — catch per-tool
     let args: Record<string, unknown>;
@@ -3046,6 +3131,16 @@ export function toolCallsToSchemaChanges(
         continue;
       }
       results.push({ toolCallId: tc.id, toolName: name, change: { action: "update", entityType: "uiKnobs", id: "ui-knobs", data: args } });
+      continue;
+    }
+
+    // sketch_concept: a board in the 构思区, drawn by the editor from data.
+    if (name === "sketch_concept") {
+      if (!isConceptKind(args.kind)) {
+        results.push({ toolCallId: tc.id, toolName: name, error: "sketch_concept needs kind: sparks, loop, cast, screen or mood" });
+        continue;
+      }
+      results.push({ toolCallId: tc.id, toolName: name, change: { action: "update", entityType: "concept", id: typeof args.id === "string" ? args.id : "", data: args } });
       continue;
     }
 
@@ -3105,6 +3200,7 @@ export function toolCallsToSchemaChanges(
       results.push({ toolCallId: tc.id, toolName: name, error: `Missing or invalid 'id' field for ${name}` });
       continue;
     }
+    if (name === "write_entry" && tc.liveVoice?.id) (data as Record<symbol, unknown>)[LIVE_VOICE] = tc.liveVoice;
     results.push({ toolCallId: tc.id, toolName: name, change: { action: "create", entityType, id: id as string, data } });
   }
 

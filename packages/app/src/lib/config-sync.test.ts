@@ -321,3 +321,28 @@ test("another tab's copy never overrides an edit this tab is still pushing, BYOK
   for (const junk of [null, "", "not json", JSON.stringify({ state: [] })]) assert.equal(adoptConfigFromOtherTab(junk), false);
   putOk = true;
 });
+
+/**
+ * zxchj, 11/24: picked Kimi K2.5, every reply labelled Kimi K2.6. OpenRouter
+ * shut K2.5 down on 11/18 and the server answers with K2.6, but the saved
+ * choice still read K2.5 in the picker. A retired model moves to its successor
+ * on the account, and the move is written back.
+ */
+test("syncFromServer moves a retired saved model to its successor and saves it", async () => {
+  await reset();
+  remoteConfig = { selectedModel: "moonshotai/kimi-k2.5", pinnedModels: ["moonshotai/kimi-k2.5", "moonshotai/kimi-k2.6"] };
+
+  await useConfigStore.getState().syncFromServer();
+
+  const state = useConfigStore.getState();
+  assert.equal(state.selectedModel, "moonshotai/kimi-k2.6");
+  assert.deepEqual(state.pinnedModels, ["moonshotai/kimi-k2.6"]);
+  await tick(PUSH_SETTLE_MS);
+  const put = calls.find((c) => c.method === "PUT");
+  assert.equal((put?.body as Record<string, unknown> | undefined)?.selectedModel, "moonshotai/kimi-k2.6");
+});
+
+test("a retired model in the mix shows as its successor", async () => {
+  const { sanitizeModelPool } = await import("./model-mix");
+  assert.deepEqual(sanitizeModelPool([{ modelId: "moonshotai/kimi-k2.5", weight: 1 }]).map((e) => e.modelId), ["moonshotai/kimi-k2.6"]);
+});

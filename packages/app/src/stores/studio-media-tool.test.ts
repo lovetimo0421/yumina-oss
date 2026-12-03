@@ -72,7 +72,9 @@ test("a failure keeps its code, a timeout says it is still running, and other ca
 
 test("a parked call is read back as its tool and inputs; anything else is not", () => {
   assert.deepEqual(parkedMediaTool({ function: { name: "run_media_tool", arguments: JSON.stringify({ tool: "voice", inputs: { text: "hi" } }) } }),
-    { tool: "voice", inputs: { text: "hi" } });
+    { tool: "voice", inputs: { text: "hi" }, placement: { where: "library" } });
+  assert.deepEqual(parkedMediaTool({ function: { name: "run_media_tool", arguments: JSON.stringify({ tool: "bgm-mureka", inputs: { prompt: "piano" }, placement: "bgm" }) } })?.placement,
+    { where: "bgm" }, "where the assistant meant it to go comes back with it");
   assert.equal(parkedMediaTool({ function: { name: "generate_image", arguments: "{}" } }), null);
   assert.equal(parkedMediaTool({ function: { name: "run_media_tool", arguments: "{oops" } }), null);
   assert.equal(parkedMediaTool(undefined), null);

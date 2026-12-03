@@ -1,5 +1,7 @@
 import { VariantTranslateBanner } from "./variant-translate-banner";
 import { CollabBar } from "@/features/collab/collab-bar";
+import { ConnectAiButton } from "@/features/studio/components/connect-ai-button";
+import { ConnectAiDialog } from "@/features/studio/components/connect-ai-dialog";
 import { useStoryNavigation } from "@/hooks/use-story-navigation";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +25,7 @@ import {
   Image as ImageIcon,
   FolderOpen,
   Play,
-  MoreVertical,
+  MoreHorizontal,
   MessageCircle,
   Sparkles,
   Zap,
@@ -32,7 +34,10 @@ import {
   Package,
   SlidersHorizontal,
   MessageSquare,
-  Smartphone,
+  Languages,
+  Plug,
+  Send,
+  Users,
 } from "lucide-react";
 import { feedback } from "@/lib/feedback";
 import { useBlueprintAccess } from "@/lib/blueprint-access";
@@ -42,7 +47,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -72,6 +76,7 @@ import { BundlesSection, CreditIndicator, GenerationEditorSection, WorldPublishM
 import { useEdition } from "@/edition/edition";
 import { ExportCardMenu } from "./export-card-menu";
 import { DockWorkspace, type DockTool } from "@/features/studio/dock-tools";
+import { DOCK_GUTTER, DOCK_SHEET } from "@/features/studio/lib/dock-sheet";
 import "dockview-react/dist/styles/dockview.css";
 import "@/features/studio/studio-theme.css";
 const AiChatPanel = lazy(() => importWithChunkRecovery(() => import("@/features/studio/panels/ai-chat-panel")).then(m => ({ default: m.AiChatPanel })));
@@ -88,6 +93,10 @@ const VersionHistoryDialog = lazy(() => importWithChunkRecovery(() => import("./
 import { useUiStore } from "@/stores/ui";
 import { SECTION_LABEL_KEYS } from "./section-labels";
 import { isPlaceholderCardName } from "@/lib/world-templates";
+import { useBodyClass } from "@/features/studio/lib/body-class";
+import { useStudioDialogTags } from "@/features/studio/lib/dialog-scope";
+import { useStudioStore } from "@/stores/studio";
+import { PhonePrimarySlot, PhoneSheet, PhoneSheetRow } from "./components/phone-chrome";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 const TOOL_PANEL_PROPS = {} as IDockviewPanelProps;
@@ -149,6 +158,30 @@ const SECTION_COMPONENTS: Record<EditorSection, React.FC> = {
   bundles: BundlesSection,
 };
 
+/** Sections that open on their list on a phone (a row opens its form), not on the first row's form. */
+const PHONE_LIST_SECTIONS: Partial<Record<EditorSection, React.FC<{ mobileListMode?: boolean }>>> = {
+  variables: VariablesSection,
+  rules: BehaviorsSection,
+  audio: AudioSection,
+  "scene-images": SceneImagesSection,
+  backgrounds: BackgroundsSection,
+};
+
+/** The guide's chapter for the page that is open: on a phone the page's own guide link lives in ⋯. */
+function phoneGuideUrl(section: EditorSection): string {
+  switch (section) {
+    case "first-message": return DOCS_URLS.beginnerGuide;
+    case "entries": return DOCS_URLS.entries;
+    case "modules": return DOCS_URLS.modules;
+    case "variables": return DOCS_URLS.variables;
+    case "rules": return DOCS_URLS.rulesEngine;
+    case "components": return DOCS_URLS.components;
+    case "audio": return DOCS_URLS.audio;
+    case "scene-images": return DOCS_URLS.sceneImages;
+    default: return DOCS_URLS.welcome;
+  }
+}
+
 function isEditorSection(value: unknown): value is EditorSection {
   return typeof value === "string" && value in SECTION_COMPONENTS;
 }
@@ -182,6 +215,8 @@ interface EditorShellProps {
 }
 
 export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverTarget, coverVisit }: EditorShellProps) {
+  useBodyClass("in-studio");
+  useStudioDialogTags();
   const { t } = useTranslation(["editor", "common"]);
   const router = useRouter();
   const navigateToStory = useStoryNavigation();
@@ -217,6 +252,7 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   const { requireAuth } = useAuthGuard();
   const [showUpdateNotify, setShowUpdateNotify] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [outsideAiOpen, setOutsideAiOpen] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   // The assistant and a playtest, as windows over (or docked beside) the section.
   // The assistant starts open on the right; read-only and guest views have no assistant.
@@ -232,6 +268,20 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
     return () => window.removeEventListener("yumina:studio-mobile-review", open);
   }, []);
   const isMobileEditor = useIsMobileEditor();
+  // The phone layout's own sheets and pages (the wide layout docks these instead).
+  const [phoneMenu, setPhoneMenu] = useState(false);
+  const [phoneSections, setPhoneSections] = useState(false);
+  const [phoneAi, setPhoneAi] = useState({ mounted: false, open: false });
+  const [phonePlay, setPhonePlay] = useState(false);
+  const [phonePrimarySlot, setPhonePrimarySlot] = useState<HTMLElement | null>(null);
+  const assistantWorking = useStudioStore((s) => s.isAgentWorking || s.isChatStreaming);
+  // On a desktop this editor has the whole window, as the canvas does: the
+  // site's left rail goes while it is open and the back arrow is the way out.
+  useEffect(() => {
+    if (isMobileEditor) return;
+    useUiStore.getState().setStudioTakeover(true);
+    return () => useUiStore.getState().setStudioTakeover(false);
+  }, [isMobileEditor]);
   // First-visit guided tour — separate step lists per layout (the mobile shell
   // shares no anchors with desktop); never in admin inspect mode.
   //
@@ -544,8 +594,12 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
       open: toolOpen.ai,
       onClose: () => setToolOpen(o => ({ ...o, ai: false })),
       keepMounted: true,
+      // Its own "Conversations" row is its heading; the sheet adds none (two headings stacked). The bar's
+      // button opens and closes it.
+      ownHeading: true,
       defaultPosition: { direction: "right", size: 400 },
-      children: <Suspense fallback={toolFallback}><AiChatPanel {...TOOL_PANEL_PROPS} /></Suspense>,
+      // The wrapper lets the sheet show through the panel's own fill (globals.css).
+      children: <div className="editor-shell-assistant flex h-full min-h-0 flex-col"><Suspense fallback={toolFallback}><AiChatPanel {...TOOL_PANEL_PROPS} /></Suspense></div>,
     },
     {
       id: "playtest",
@@ -574,198 +628,291 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   ];
 
   if (isMobileEditor) {
+    const section = visibleSections.find((s) => s.id === safeSection)
+      ?? (safeSection === "bundles" ? SECTION_KEYS.find((s) => s.id === "bundles") : undefined)
+      ?? visibleSections[0];
+    const sectionCount = section ? sectionCounts[section.id] : undefined;
+    const canAssist = !readOnlyInspect && !guestMode;
+    const PhoneListSection = PHONE_LIST_SECTIONS[safeSection];
+    const pickSection = (id: EditorSection) => { selectSection(id); setPhoneSections(false); };
+    const fromMenu = (run: () => void) => () => { setPhoneMenu(false); run(); };
     return (
-      <div className="editor-shell-mobile flex h-full min-h-0 flex-col overflow-hidden bg-background">
-        <div className="shrink-0 border-b border-border bg-background/95 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)]">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() =>
-                onBack
-                  ? onBack()
-                  : navigateBackSafely(
-                      router.history,
-                      serverWorldId ? `/app/library?worldId=${encodeURIComponent(serverWorldId)}` : "/app/library",
-                    )
-              }
-              className="hover-surface inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground"
-              aria-label={t("action.back", { ns: "common", defaultValue: "Back" })}
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
+      <div className="editor-shell-mobile studio-desk relative flex h-full min-h-0 flex-col overflow-hidden bg-background">
+        {/* The bar: back, the card's name, saved; Play and the menu. Nothing else. */}
+        <div className="esm-bar shrink-0">
+          <button
+            onClick={() =>
+              onBack
+                ? onBack()
+                : navigateBackSafely(
+                    router.history,
+                    serverWorldId ? `/app/library?worldId=${encodeURIComponent(serverWorldId)}` : "/app/library",
+                  )
+            }
+            className="studio-phone-round"
+            aria-label={t("action.back", { ns: "common", defaultValue: "Back" })}
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
 
-            {/* The same switch as everywhere, named Studio: on a phone it opens
-                the phone shell, not a canvas. */}
-            {showCanvasSwitch && (
+          {/* As wide as the name (up to the room there is), so the saved tick sits right after it. */}
+          <span className="esm-name">
+            <span aria-hidden className="esm-name-sizer">{(isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name) || t("shell.namePlaceholder")}</span>
+            <input
+              type="text"
+              value={isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name}
+              onChange={(e) => setField("name", e.target.value)}
+              placeholder={t("shell.namePlaceholder")}
+              readOnly={guestMode}
+              aria-readonly={guestMode}
+              aria-label={t("shell.namePlaceholder")}
+              tabIndex={guestMode ? -1 : undefined}
+              autoFocus={!guestMode && isPlaceholderCardName(worldDraft.name)}
+              className={cn(guestMode && "cursor-not-allowed opacity-60")}
+            />
+          </span>
+
+          {!readOnlyInspect && (
+            <SaveStatus onSave={handleSave} iconOnly data-tour="m-save" className="esm-save" />
+          )}
+          <span className="min-w-0 flex-1" />
+          {readOnlyInspect && cardAccess?.role !== "viewer" && (
+            <span className="inline-flex h-8 shrink-0 items-center rounded-full bg-amber-400/10 px-3 text-xs font-semibold text-amber-300">
+              Preview
+            </span>
+          )}
+
+          {canAssist && (
+            <button
+              type="button"
+              data-editor-side-toggle="playtest"
+              onClick={() => setPhonePlay(true)}
+              disabled={saving}
+              title={t("studio.play")}
+              aria-label={t("studio.play")}
+              className="esm-play"
+            >
+              <Play className="h-[18px] w-[18px] fill-current" />
+            </button>
+          )}
+          {/* The tour's "publish" step points here: publishing lives in this menu. */}
+          <span data-tour={canPublishHere && features.publishing ? "publish-control" : undefined} className="inline-flex shrink-0">
+            <button
+              type="button"
+              onClick={() => setPhoneMenu(true)}
+              aria-haspopup="dialog"
+              aria-expanded={phoneMenu}
+              className="studio-phone-round esm-more"
+              title={t("shell.moreActions")}
+              aria-label={t("shell.moreActions")}
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          </span>
+        </div>
+
+        {/* The page's title is the way to the other pages. */}
+        <div className="esm-title shrink-0">
+          <button
+            type="button"
+            data-tour="m-section-menu"
+            data-state={phoneSections ? "open" : "closed"}
+            aria-haspopup="dialog"
+            aria-expanded={phoneSections}
+            onClick={() => setPhoneSections(true)}
+            className="esm-title-button"
+          >
+            <span className="min-w-0 truncate">{safeSection === "bundles" ? t("shell.marketplaceTitle") : section ? t(section.labelKey as any) : t("sections.lorebook")}</span>
+            {typeof sectionCount === "number" && sectionCount > 0 && <span className="esm-title-count">{sectionCount}</span>}
+            <ChevronDown className="h-5 w-5 shrink-0 opacity-50" />
+          </button>
+        </div>
+
+        <VariantTranslateBanner canAsk={false} />
+
+        {/* The page. The sections scroll themselves, as they do on a wide screen. */}
+        {/* During the guided tour its card sits over the foot of the screen, so the page's Add stays in
+            the page, where the tour points at it. */}
+        <PhonePrimarySlot target={tourActive ? null : phonePrimarySlot}>
+          <div className="esm-page studio-section-surface relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <GuestEditorReadOnly
+              guestMode={guestMode}
+              className="min-h-0 flex-1 overflow-hidden"
+              contentClassName="flex flex-col overflow-hidden"
+            >
+              {safeSection === "overview" && coverTarget
+                ? <OverviewSection key={coverVisit} focusCover={coverTarget} coverOnly={isNonPrimaryVariant} />
+                : PhoneListSection ? <PhoneListSection mobileListMode /> : <ActiveComponent />}
+            </GuestEditorReadOnly>
+          </div>
+        </PhonePrimarySlot>
+
+        {/* The thumb's bar: ask the assistant; the page's one gold action. */}
+        <div className="esm-foot shrink-0">
+          {canAssist && (
+            <button type="button" data-editor-side-toggle="ai" onClick={() => setPhoneAi({ mounted: true, open: true })} className="esm-ask">
+              {assistantWorking
+                ? <Sparkles className="h-4 w-4 shrink-0 animate-pulse" />
+                : <MessageSquare className="h-4 w-4 shrink-0 opacity-60" />}
+              <span className="min-w-0 flex-1 truncate">{assistantWorking ? t("studio.mobile.sheetWorking") : t("studio.aiChat.placeholderDefault")}</span>
+            </button>
+          )}
+          <div ref={setPhonePrimarySlot} className="esm-primary" />
+        </div>
+
+        {/* Pages: every section, grouped as the wide screen's side list is. */}
+        <PhoneSheet name="sections" open={phoneSections} onClose={() => setPhoneSections(false)}>
+          {visibleGroups.map((group) => (
+            <Fragment key={group.groupKey}>
+              <div className="studio-phone-group">{t(`shell.groups.${group.groupKey}` as any)}</div>
+              {group.sections.map((item) => {
+                const count = sectionCounts[item.id];
+                const isActive = safeSection === item.id;
+                return (
+                  <PhoneSheetRow
+                    key={item.id}
+                    data-tour-section-m={item.id}
+                    data-active={isActive ? "true" : undefined}
+                    onClick={() => pickSection(item.id)}
+                    icon={<item.icon className="h-5 w-5" />}
+                    label={t(item.labelKey as any)}
+                    trailing={<>
+                      {typeof count === "number" && count > 0 && <span className="studio-phone-row-count">{count}</span>}
+                      {isActive && <Check className="h-4 w-4 shrink-0" />}
+                    </>}
+                  />
+                );
+              })}
+            </Fragment>
+          ))}
+          {features.bundles && (
+            <>
+              <div className="studio-phone-group" />
+              <PhoneSheetRow
+                data-active={safeSection === "bundles" ? "true" : undefined}
+                onClick={() => pickSection("bundles")}
+                icon={<Package className="h-5 w-5" />}
+                label={t("shell.marketplaceTitle")}
+                trailing={safeSection === "bundles" ? <Check className="h-4 w-4 shrink-0" /> : undefined}
+              />
+            </>
+          )}
+        </PhoneSheet>
+
+        {/* ⋯: where the card is edited, its state, who works on it, and the rest. */}
+        <PhoneSheet name="menu" open={phoneMenu} onClose={() => setPhoneMenu(false)}>
+          {showCanvasSwitch && (
+            <div className="esm-surface-switch">
               <VisualSurfaceSwitch
                 on={false}
                 surface="studio"
                 onToggle={() => { void handleEnterStudio(); }}
                 disabled={saving}
                 tour="m-studio"
-                className="h-9 rounded-xl"
               />
-            )}
-
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <input
-                type="text"
-                value={isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name}
-                onChange={(e) => setField("name", e.target.value)}
-                placeholder={t("shell.namePlaceholder")}
-                readOnly={guestMode}
-                aria-readonly={guestMode}
-                tabIndex={guestMode ? -1 : undefined}
-                autoFocus={!guestMode && isPlaceholderCardName(worldDraft.name)}
-                className={cn(
-                  "min-w-[5rem] flex-1 bg-transparent text-base font-semibold text-foreground placeholder:text-muted-foreground/35 focus:outline-none",
-                  guestMode && "cursor-not-allowed opacity-60",
-                )}
-              />
-              {features.hub && <VariantTabBar compact />}
             </div>
-
-            {!readOnlyInspect && (
-              <SaveStatus onSave={handleSave} data-tour="m-save" className="h-9" />
-            )}
-            {readOnlyInspect && cardAccess?.role !== "viewer" && (
-              <span className="inline-flex h-9 shrink-0 items-center rounded-xl border border-amber-400/40 bg-amber-400/10 px-2.5 text-[11px] font-semibold text-amber-300">
-                Preview
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="shrink-0 border-b border-border bg-card/20 px-3 py-2">
-          <div className="flex items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button data-tour="m-section-menu" className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-card/70 px-2.5 text-left">
-                {(() => {
-                  const section = visibleSections.find((s) => s.id === safeSection) ?? visibleSections[0];
-                  const Icon = section?.icon ?? FileText;
-                  return (
-                    <>
-                      <Icon className="h-4 w-4 shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
-                        {section ? t(section.labelKey as any) : t("sections.lorebook")}
-                      </span>
-                      <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    </>
-                  );
-                })()}
-              </button>
-            </DropdownMenuTrigger>
-            {/* Grouped exactly like the desktop sidebar. A flat list of eleven
-                entries buried the one thing the nav exists to say: Modules is
-                the shape of the card, and the four lists under it are the same
-                objects laid flat across every module. */}
-            <DropdownMenuContent align="start" className="w-60">
-              {visibleGroups.map((group, groupIdx) => (
-                <Fragment key={group.groupKey}>
-                  {groupIdx > 0 && <DropdownMenuSeparator />}
-                  <DropdownMenuLabel className="px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground/50">
-                    {t(`shell.groups.${group.groupKey}` as any)}
-                  </DropdownMenuLabel>
-                  {group.sections.map((section) => {
-                    const count = sectionCounts[section.id];
-                    const isActive = safeSection === section.id;
-                    return (
-                      <DropdownMenuItem
-                        key={section.id}
-                        onClick={() => selectSection(section.id)}
-                        data-tour-section-m={section.id}
-                        className="gap-2"
-                      >
-                        <section.icon className={cn("h-4 w-4", isActive ? "text-primary" : "text-muted-foreground")} />
-                        <span className="min-w-0 flex-1 truncate">{t(section.labelKey as any)}</span>
-                        {typeof count === "number" && count > 0 && (
-                          <span className="shrink-0 rounded-full bg-muted/40 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground/70">
-                            {count}
-                          </span>
-                        )}
-                        {isActive && <Check className="h-4 w-4 shrink-0 text-primary" />}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          {/* Publish + review state in one control (also the publish entry on mobile) */}
-          <CollabBar compact />
+          )}
           {canPublishHere && features.publishing && (
-            <span data-tour="publish-control" className="inline-flex shrink-0">
-              <ReviewStateControl onPublish={handlePublishClick} size="sm" disabled={saving} />
-            </span>
+            <PhoneSheetRow
+              icon={<Send className="h-5 w-5" />}
+              label={t("shell.publish", "Publish")}
+              control={<ReviewStateControl onPublish={handlePublishClick} size="sm" disabled={saving} />}
+            />
           )}
           {!readOnlyInspect && ownsCard && !features.publishing && (
-            <ExportCardMenu worldId={serverWorldId} worldName={worldDraft.name} size="sm" disabled={saving} />
+            <PhoneSheetRow
+              icon={<Send className="h-5 w-5" />}
+              label={t("shell.exportCard", "Export card")}
+              control={<ExportCardMenu worldId={serverWorldId} worldName={worldDraft.name} size="sm" disabled={saving} />}
+            />
           )}
+          <div className="studio-phone-group" />
+          {features.hub && (
+            <PhoneSheetRow
+              icon={<Languages className="h-5 w-5" />}
+              label={t("variantBar.languageVersions")}
+              control={<VariantTabBar compact />}
+            />
+          )}
+          <PhoneSheetRow
+            icon={<Users className="h-5 w-5" />}
+            label={t("collab.share")}
+            control={<CollabBar compact />}
+          />
+          {serverWorldId && canAssist && ownsCard && (
+            <PhoneSheetRow
+              icon={<Plug className="h-5 w-5" />}
+              label={t("studio.connectAi.menu")}
+              control={<ConnectAiButton onOpen={() => setOutsideAiOpen(true)} refreshKey={outsideAiOpen} />}
+            />
+          )}
+          <div className="studio-phone-group" />
+          {!readOnlyInspect && (
+            <PhoneSheetRow
+              icon={<Play className="h-5 w-5" />}
+              label={t("shell.playOwnChat", "Play in a chat of your own")}
+              onClick={fromMenu(() => void handlePlayWorld())}
+              disabled={saving || (!serverWorldId && !worldDraft.name)}
+            />
+          )}
+          {/* Versions need a saved world; the row is off until there is one. */}
+          <PhoneSheetRow
+            icon={<History className="h-5 w-5" />}
+            label={t("shell.versionHistoryMenu")}
+            onClick={fromMenu(() => setShowVersionHistory(true))}
+            disabled={!serverWorldId}
+          />
+          <PhoneSheetRow
+            icon={<Sparkles className="h-5 w-5" />}
+            label={t("tour.replay")}
+            onClick={fromMenu(() => setShowTour(true))}
+          />
+          <PhoneSheetRow
+            icon={<GraduationCap className="h-5 w-5" />}
+            label={t("shell.creatorGuide")}
+            onClick={fromMenu(() => window.open(phoneGuideUrl(safeSection), "_blank", "noopener,noreferrer"))}
+          />
+          {onSwitchToSimple && (
+            <PhoneSheetRow
+              icon={<SlidersHorizontal className="h-5 w-5" />}
+              label={t("shell.menuSimpleMode")}
+              onClick={fromMenu(handleSwitchToSimple)}
+              disabled={saving}
+              data-editor-menu-mode="simple"
+            />
+          )}
+        </PhoneSheet>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className="hover-surface inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground"
-                title={t("shell.moreActions")}
-                aria-label={t("shell.moreActions")}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              {!readOnlyInspect && (
-                <DropdownMenuItem onClick={handlePlayWorld} disabled={saving || (!serverWorldId && !worldDraft.name)}>
-                  <Play className="mr-2 h-4 w-4" />
-                  {t("shell.play")}
-                </DropdownMenuItem>
-              )}
-              {/* Versions need a saved world; the item explains itself rather
-                  than firing a pill at a click that can't work. */}
-              <DropdownMenuItem
-                disabled={!serverWorldId}
-                title={!serverWorldId ? t("versionHistory.needsServerSave") : undefined}
-                onClick={() => setShowVersionHistory(true)}
-              >
-                <History className="mr-2 h-4 w-4" />
-                {t("versionHistory.menuItem")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setShowTour(true)}>
-                <Sparkles className="mr-2 h-4 w-4" />
-                {t("tour.replay")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => window.open(DOCS_URLS.welcome, "_blank", "noopener,noreferrer")}>
-                <GraduationCap className="mr-2 h-4 w-4" />
-                {t("shell.creatorGuide")}
-              </DropdownMenuItem>
-              {onSwitchToSimple && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleSwitchToSimple} disabled={saving} data-editor-menu-mode="simple">
-                    <SlidersHorizontal className="mr-2 h-4 w-4" />
-                    {t("shell.menuSimpleMode")}
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          </div>
-        </div>
+        {/* The assistant, as a page of its own. It stays alive while shut: the conversation and its stream live in it. */}
+        {canAssist && (
+          <PhoneSheet
+            name="assistant"
+            full
+            keepMounted={phoneAi.mounted}
+            open={phoneAi.open}
+            onClose={() => setPhoneAi((s) => ({ ...s, open: false }))}
+            title={t("studio.panels.aiAssistant")}
+          >
+            <div className="editor-shell-assistant flex h-full min-h-0 flex-col"><Suspense fallback={toolFallback}><AiChatPanel {...TOOL_PANEL_PROPS} /></Suspense></div>
+          </PhoneSheet>
+        )}
+        {/* "Compare" from the assistant: the proposed change. */}
+        <PhoneSheet name="review" full open={!!review} onClose={() => setReview(null)} title={t("studio.proposal.inspect")}>
+          {review && (
+            <Suspense fallback={toolFallback}>
+              <StudioChangeReviewPanel
+                key={review.key}
+                params={{ toolCall: review.toolCall as never, agentRunId: review.agentRunId, worldId: serverWorldId }}
+              />
+            </Suspense>
+          )}
+        </PhoneSheet>
+        {/* Play: the card run here, without leaving the editor. */}
+        <PhoneSheet name="playtest" full open={phonePlay} onClose={() => setPhonePlay(false)} title={t("studio.panels.playtest")}>
+          <Suspense fallback={toolFallback}><PlaytestPanel {...TOOL_PANEL_PROPS} onStop={() => setPhonePlay(false)} /></Suspense>
+        </PhoneSheet>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-          <div className="min-h-full overflow-hidden rounded-2xl border border-border bg-background shadow-xl shadow-black/20">
-            <GuestEditorReadOnly
-              guestMode={guestMode}
-              className="min-h-full"
-              contentClassName="flex flex-col overflow-hidden"
-            >
-              {safeSection === "overview" && coverTarget
-                ? <OverviewSection key={coverVisit} focusCover={coverTarget} coverOnly={isNonPrimaryVariant} />
-                : <ActiveComponent />}
-            </GuestEditorReadOnly>
-          </div>
-        </div>
+        <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
 
         {showUpdateNotify && serverWorldId && (
           <UpdateNotifyDialog
@@ -810,24 +957,55 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
     );
   }
 
+  const goBack = () =>
+    onBack
+      ? onBack()
+      : navigateBackSafely(
+          router.history,
+          serverWorldId ? `/app/library?worldId=${encodeURIComponent(serverWorldId)}` : "/app/library",
+        );
+  const shownName = isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name;
+
   return (
-    <div className="editor-shell-root flex h-full flex-col overflow-hidden">
-      {/* Header */}
-      <div className="editor-shell-header shrink-0 border-b border-border px-3 py-3 md:px-4">
-        <div className="editor-shell-header-main flex items-start gap-3 md:items-center">
+    <div className="editor-shell-root studio-desk flex h-full flex-col overflow-hidden bg-background">
+      {/* Header: the canvas's bar. Left, the card (back, name, saved, Canvas /
+          List, language); right, who works on it, the balance, running and
+          publishing it, the assistant, help and the menu. */}
+      <div className="editor-shell-header shrink-0 px-3 py-2.5">
+        <div className="editor-shell-header-main flex items-center gap-2 whitespace-nowrap">
           <button
-            onClick={() =>
-              onBack
-                ? onBack()
-                : navigateBackSafely(
-                    router.history,
-                    serverWorldId ? `/app/library?worldId=${encodeURIComponent(serverWorldId)}` : "/app/library",
-                  )
-            }
-            className="hover-surface rounded-lg p-1.5 text-muted-foreground"
+            onClick={goBack}
+            title={t("action.back", { ns: "common", defaultValue: "Back" })}
+            aria-label={t("action.back", { ns: "common", defaultValue: "Back" })}
+            className="hover-surface shrink-0 rounded-lg p-1.5 text-muted-foreground"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
+
+          {/* As wide as the name, so the saved tick and the switch sit right
+              after it; a hidden copy of the text sets the width. */}
+          <span className="inline-grid min-w-[96px] max-w-[300px] shrink">
+            <span aria-hidden className="invisible col-start-1 row-start-1 overflow-hidden whitespace-pre px-2 py-1 text-[15px] font-semibold">{(shownName || t("shell.namePlaceholder")) + " "}</span>
+            <input
+              type="text"
+              value={shownName}
+              onChange={(e) => setField("name", e.target.value)}
+              placeholder={t("shell.namePlaceholder")}
+              readOnly={guestMode}
+              aria-readonly={guestMode}
+              tabIndex={guestMode ? -1 : undefined}
+              autoFocus={!guestMode && isPlaceholderCardName(worldDraft.name)}
+              className={cn(
+                "col-start-1 row-start-1 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold text-foreground placeholder:text-muted-foreground/50 transition-colors hover:border-border/70 focus:border-border focus:bg-background/40 focus:outline-none",
+                guestMode && "cursor-not-allowed opacity-60",
+              )}
+            />
+          </span>
+
+          {/* Saved / saving / offline: the card saves itself. */}
+          {!readOnlyInspect && (
+            <SaveStatus onSave={handleSave} iconOnly data-tour="save" className="editor-shell-save-button" />
+          )}
 
           {/* 画布, off. The canvas carries the same pill in the same place, on;
               the simple editor carries it off. */}
@@ -836,46 +1014,104 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
               on={false}
               onToggle={() => { void handleEnterStudio(); }}
               disabled={saving}
-              className="self-center"
+              className="shrink-0"
             />
           )}
 
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <input
-              type="text"
-              value={isPlaceholderCardName(worldDraft.name) ? "" : worldDraft.name}
-              onChange={(e) => setField("name", e.target.value)}
-              placeholder={t("shell.namePlaceholder")}
-              readOnly={guestMode}
-              aria-readonly={guestMode}
-              tabIndex={guestMode ? -1 : undefined}
-              autoFocus={!guestMode && isPlaceholderCardName(worldDraft.name)}
-              className={cn(
-                "w-[clamp(140px,26vw,360px)] min-w-0 truncate bg-transparent text-lg font-semibold text-foreground placeholder:text-muted-foreground/30 focus:outline-none",
-                guestMode && "cursor-not-allowed opacity-60",
-              )}
-            />
-            {/* The language menu beside the name, as the canvas has it. It was
-                a row of its own under the bar, which for a card in one
-                language held one tab — the card's name again — and 新变体. */}
-            {features.hub && <VariantTabBar header readOnly={guestMode} />}
-          </div>
+          {/* The language menu beside the name, as the canvas has it. */}
+          {features.hub && <VariantTabBar header readOnly={guestMode} />}
 
-          <div className="editor-shell-header-actions editor-shell-header-actions--advanced flex items-center gap-2">
-            {/* More actions: version history, tour, 简单模式 */}
+          <div className="min-w-2 flex-1" />
+
+          <div className="editor-shell-header-actions editor-shell-header-actions--advanced flex shrink-0 items-center gap-1.5">
+            {/* Who works on the card with you, as one soft group. */}
+            <div data-editor-people className="flex h-9 items-center gap-1 rounded-full bg-white/[0.05] px-1.5 empty:hidden [&_button]:!border-transparent [&_button]:!bg-transparent">
+              {/* Connect an outside AI (MCP), as the canvas's bar has it: the same card, the same door. */}
+              {serverWorldId && !readOnlyInspect && !guestMode && ownsCard && <ConnectAiButton onOpen={() => setOutsideAiOpen(true)} refreshKey={outsideAiOpen} />}
+              <CollabBar />
+            </div>
+
+            {/* What making things here is paid with, and only that: mushies. */}
+            <MushieBalance />
+
+            {/* Running the card and shipping it, in one pill. */}
+            {!readOnlyInspect && (
+              <div className="ml-1.5 flex items-center gap-0.5 rounded-full bg-white/[0.05] p-0.5 empty:hidden [&_button]:!rounded-full [&_button]:!border-transparent">
+                {!guestMode && (
+                  <button
+                    type="button"
+                    data-editor-side-toggle="playtest"
+                    aria-pressed={toolOpen.playtest}
+                    onClick={() => setToolOpen(o => ({ ...o, playtest: !o.playtest }))}
+                    className={cn(
+                      "flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition-colors duration-200",
+                      toolOpen.playtest ? "bg-white/[0.1] text-foreground" : "text-foreground hover:bg-white/[0.08]",
+                    )}
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    {t("studio.play")}
+                  </button>
+                )}
+                {/* Publish + review state in one control: green "Publish update"
+                    when live & clean; otherwise the button itself shows the
+                    review state (not live / changes to submit / in review /
+                    rejected) and opens a popover with the matching action. */}
+                {canPublishHere && features.publishing && (
+                  <span data-tour="publish-control" className="inline-flex">
+                    <ReviewStateControl onPublish={handlePublishClick} size="sm" disabled={saving} />
+                  </span>
+                )}
+                {canPublishHere && ownsCard && !features.publishing && (
+                  <ExportCardMenu worldId={serverWorldId} worldName={worldDraft.name} size="sm" disabled={saving} />
+                )}
+              </div>
+            )}
+
+            {/* The assistant, open or put away. */}
+            {!readOnlyInspect && !guestMode && (
+              <button
+                type="button"
+                data-editor-side-toggle="ai"
+                aria-pressed={toolOpen.ai}
+                onClick={() => setToolOpen(o => ({ ...o, ai: !o.ai }))}
+                title={t("studio.panels.aiAssistant")}
+                aria-label={t("studio.panels.aiAssistant")}
+                className={cn(
+                  "ml-1 flex h-8 w-8 items-center justify-center rounded-full transition-colors",
+                  toolOpen.ai ? "bg-white/[0.1] text-foreground" : "text-muted-foreground hover:bg-white/[0.07] hover:text-foreground",
+                )}
+              >
+                <MessageSquare className="h-4 w-4" />
+              </button>
+            )}
+
+            {/* Creator Guide: a quiet mark beside the menu. */}
+            <a
+              href={DOCS_URLS.welcome}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t("shell.creatorGuide")}
+              aria-label={t("shell.creatorGuide")}
+              className="editor-shell-guide-button flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
+            >
+              <GraduationCap className="h-4 w-4" />
+            </a>
+
+            {/* More actions: play for real, version history, tour, 简单模式 */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
-                  className="editor-shell-more-button flex h-9 w-9 items-center justify-center rounded-lg border border-border/70 bg-card/70 text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
+                  className="editor-shell-more-button flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
                   title={t("shell.moreActions")}
+                  aria-label={t("shell.moreActions")}
                 >
-                  <MoreVertical className="h-4 w-4" />
+                  <MoreHorizontal className="h-4 w-4" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-[180px]">
                 {!readOnlyInspect && (
-                  <DropdownMenuItem onClick={() => void handlePlayWorld()} disabled={saving || guestMode}>
-                    <Play className="mr-2 h-4 w-4" />
+                  <DropdownMenuItem onClick={() => void handlePlayWorld()} disabled={saving || guestMode} className="gap-2 text-xs">
+                    <Play className="h-3.5 w-3.5 text-muted-foreground" />
                     {t("shell.play")}
                   </DropdownMenuItem>
                 )}
@@ -883,19 +1119,20 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
                   disabled={!serverWorldId}
                   title={!serverWorldId ? t("versionHistory.needsServerSave") : undefined}
                   onClick={() => setShowVersionHistory(true)}
+                  className="gap-2 text-xs"
                 >
-                  <History className="mr-2 h-4 w-4" />
+                  <History className="h-3.5 w-3.5 text-muted-foreground" />
                   {t("shell.versionHistoryMenu")}
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setShowTour(true)}>
-                  <Sparkles className="mr-2 h-4 w-4" />
+                <DropdownMenuItem onClick={() => setShowTour(true)} className="gap-2 text-xs">
+                  <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
                   {t("tour.replay")}
                 </DropdownMenuItem>
                 {onSwitchToSimple && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={handleSwitchToSimple} disabled={saving} data-editor-menu-mode="simple">
-                      <SlidersHorizontal className="mr-2 h-4 w-4" />
+                    <DropdownMenuItem onClick={handleSwitchToSimple} disabled={saving} data-editor-menu-mode="simple" className="gap-2 text-xs">
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
                       {t("shell.menuSimpleMode")}
                     </DropdownMenuItem>
                   </>
@@ -903,70 +1140,8 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* The assistant and a playtest open in a column beside the section. */}
-            {!readOnlyInspect && !guestMode && (["ai", "playtest"] as const).map(id => {
-              const Icon = id === "ai" ? MessageSquare : Smartphone;
-              const active = toolOpen[id];
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-editor-side-toggle={id}
-                  onClick={() => setToolOpen(o => ({ ...o, [id]: !o[id] }))}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
-                    active ? "border-primary/50 bg-primary/10 text-primary" : "border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:bg-accent hover:text-foreground",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span className="hidden lg:inline">{t(id === "ai" ? "studio.panels.aiAssistant" : "studio.panels.playtest")}</span>
-                </button>
-              );
-            })}
-
-            {/* Creator Guide — promoted to top bar, sits next to ⋮ as a quiet "help" link */}
-            <a
-              href={DOCS_URLS.welcome}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={t("shell.creatorGuide")}
-              className="editor-shell-guide-button flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
-            >
-              <GraduationCap className="h-4 w-4" />
-              <span className="hidden md:inline">{t("shell.creatorGuide")}</span>
-            </a>
-
-            {/* Vertical divider — separates auxiliary controls from Studio+Save */}
-            <span
-              aria-hidden
-              className="mx-2.5 h-7 w-px bg-gradient-to-b from-border/40 via-border to-border/40"
-            />
-
-            <CollabBar />
-            {!readOnlyInspect && (
-              <>
-                {/* Saved / saving / offline: the card saves itself. */}
-                <SaveStatus onSave={handleSave} data-tour="save" size="md" className="editor-shell-save-button" />
-
-                {/* Publish + review state in one control: green "Publish update"
-                    when live & clean; otherwise the button itself shows the
-                    review state (not live / changes to submit / in review /
-                    rejected) and opens a popover with the matching action. */}
-                {canPublishHere && features.publishing && (
-                  <span data-tour="publish-control" className="inline-flex">
-                    <ReviewStateControl onPublish={handlePublishClick} size="md" disabled={saving} />
-                  </span>
-                )}
-                {canPublishHere && ownsCard && !features.publishing && (
-                  <ExportCardMenu worldId={serverWorldId} worldName={worldDraft.name} size="md" disabled={saving} />
-                )}
-              </>
-            )}
-            {/* The balance, as on the rest of the site: the site's bar is not shown here. */}
-            <span className="ml-1.5 inline-flex"><CreditIndicator /></span>
-
             {readOnlyInspect && cardAccess?.role !== "viewer" && (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300">
+              <span className="inline-flex h-8 items-center rounded-full bg-amber-400/10 px-3 text-xs font-semibold text-amber-300">
                 Admin Preview
               </span>
             )}
@@ -977,14 +1152,15 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
       <VariantTranslateBanner canAsk={false} />
 
       {/* Body: sidebar + content */}
-      <div className="editor-shell-body flex flex-1 overflow-hidden">
-        {/* Left sidebar — section nav */}
-        <aside className="editor-shell-sidebar flex w-[240px] shrink-0 flex-col overflow-hidden border-r border-border">
+      <div className="editor-shell-body flex flex-1 overflow-hidden px-1 pb-1">
+        {/* Left sidebar — section nav, a sheet like every other panel */}
+        <aside className={cn("editor-shell-sidebar flex w-[236px] shrink-0 flex-col overflow-hidden", DOCK_GUTTER)}>
+          <div className={cn("flex min-h-0 flex-1 flex-col", DOCK_SHEET)}>
           {/* Grouped section tabs */}
-          <nav className="editor-shell-nav mt-2 flex flex-1 flex-col overflow-y-auto p-3">
+          <nav className="editor-shell-nav flex flex-1 flex-col overflow-y-auto p-2">
             {visibleGroups.map((group, groupIdx) => (
               <div key={group.groupKey} data-tour-group={group.groupKey} className={cn(groupIdx > 0 && "mt-4")}>
-                <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground/50">
+                <div className="px-3 pb-1.5 pt-1.5 text-xs font-medium text-muted-foreground/55">
                   {t(`shell.groups.${group.groupKey}` as any)}
                 </div>
                 <div className="flex flex-col gap-0.5">
@@ -997,16 +1173,16 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
                         onClick={() => selectSection(section.id)}
                         data-tour-section={section.id}
                         className={cn(
-                          "group/nav flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
+                          "group/nav flex w-full items-center gap-3 rounded-xl px-3 py-2 text-[13.5px] transition-colors",
                           isActive
-                            ? "active-surface font-semibold text-foreground"
-                            : "font-medium text-muted-foreground hover-surface"
+                            ? "bg-white/[0.08] font-semibold text-foreground"
+                            : "font-medium text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
                         )}
                       >
                         <section.icon
                           className={cn(
                             "h-4 w-4 shrink-0",
-                            isActive ? "text-primary" : "text-muted-foreground"
+                            isActive ? "text-foreground" : "text-muted-foreground"
                           )}
                         />
                         <span className="min-w-0 flex-1 truncate text-left">
@@ -1015,10 +1191,8 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
                         {typeof count === "number" && count > 0 && (
                           <span
                             className={cn(
-                              "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums transition-colors",
-                              isActive
-                                ? "bg-primary/15 text-primary"
-                                : "bg-muted/40 text-muted-foreground/70 group-hover/nav:bg-muted/60"
+                              "shrink-0 text-[11px] font-medium tabular-nums",
+                              isActive ? "text-foreground/70" : "text-muted-foreground/60"
                             )}
                           >
                             {count}
@@ -1032,43 +1206,22 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
             ))}
           </nav>
 
-          {/* Bundle marketplace — standalone card, not a regular nav item.
-              Visually separated by a divider so it reads as a different mode
-              ("browse community content" vs "edit this world"). */}
+          {/* Bundle marketplace — stands apart at the foot of the sheet: it is
+              "browse community content", not a part of this card. */}
           {features.bundles && (
-          <div className="editor-shell-marketplace-wrap border-t border-border p-3">
+          <div className="editor-shell-marketplace-wrap shrink-0 p-2">
             <button
               onClick={() => selectSection("bundles")}
+              title={t("shell.marketplaceSubtitle")}
               className={cn(
-                "group flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left transition-all",
+                "group/nav flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] transition-colors",
                 safeSection === "bundles"
-                  ? "border-primary/50 bg-primary/[0.08] shadow-[0_0_15px_hsl(var(--primary)/0.10)]"
-                  : "border-border/60 bg-card/40 hover:border-primary/30 hover:bg-primary/[0.04]"
+                  ? "bg-white/[0.1] font-semibold text-foreground"
+                  : "bg-white/[0.04] font-medium text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
               )}
             >
-              <div
-                className={cn(
-                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
-                  safeSection === "bundles"
-                    ? "bg-primary/20 text-primary"
-                    : "bg-muted/40 text-muted-foreground group-hover:bg-primary/10 group-hover:text-primary"
-                )}
-              >
-                <Package className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div
-                  className={cn(
-                    "text-sm font-bold",
-                    safeSection === "bundles" ? "text-primary" : "text-foreground"
-                  )}
-                >
-                  {t("shell.marketplaceTitle")}
-                </div>
-                <div className="text-[10px] text-muted-foreground/60">
-                  {t("shell.marketplaceSubtitle")}
-                </div>
-              </div>
+              <Package className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{t("shell.marketplaceTitle")}</span>
             </button>
           </div>
           )}
@@ -1076,14 +1229,17 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
           {/* No gold 开始游戏 down here any more: 试玩 in the bar above runs the
               card beside the section, the way the canvas does, and two big
               "play" buttons with different meanings read as one too many.
-              Playing it for real, in a chat of your own, is in ⋮. */}
+              Playing it for real, in a chat of your own, is in ⋯. */}
+          </div>
         </aside>
 
-        {/* Content — elevated workspace canvas */}
-        <DockWorkspace scope="editor" mainTitle={worldDraft.name || t("shell.untitledWorld")} tools={editorTools} className="flex min-w-0 flex-1">
-        <div className="editor-shell-content flex-1 overflow-hidden p-3 md:p-6 lg:p-8">
-          <div className="editor-shell-surface flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl shadow-black/20">
-            <div className="editor-shell-section-surface relative flex flex-1 flex-col overflow-hidden">
+        {/* Content — the section, and each open tool, as sheets on the desk */}
+        <DockWorkspace scope="editor" mainTitle={worldDraft.name || t("shell.untitledWorld")} tools={editorTools} framed className="flex min-w-0 flex-1">
+        <div className="editor-shell-content min-w-0 flex-1 overflow-hidden">
+          <div className="editor-shell-surface flex h-full flex-col overflow-hidden bg-[rgba(18,19,26,0.46)] backdrop-blur-2xl">
+            {/* studio-section-surface: the hook styles/studio-sections.css dresses the
+                section's insides by. This sheet has no opaque fill of its own. */}
+            <div className="editor-shell-section-surface studio-section-surface relative flex flex-1 flex-col overflow-hidden">
               <GuestEditorReadOnly
                 guestMode={guestMode}
                 className="flex-1 overflow-hidden"
@@ -1108,6 +1264,8 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
           onClose={() => setShowUpdateNotify(false)}
         />
       )}
+
+      <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
 
       {/* Version history dialog */}
       <Suspense fallback={null}>
@@ -1144,4 +1302,9 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
       </Suspense>
     </div>
   );
+}
+
+/** The mushie balance, as a quiet number in the bar (the canvas shows the same); it opens the wallet. */
+function MushieBalance() {
+  return <span data-editor-mushies className="ml-1 inline-flex"><CreditIndicator quiet /></span>;
 }

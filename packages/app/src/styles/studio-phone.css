@@ -1,0 +1,826 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Studio on a phone (features/studio/mobile-studio-shell.tsx).
+
+   The same three layers a wide screen has (studio-material.css): the night
+   painting, the board, glass chrome. Here the chrome is two bars and the
+   sheets that rise from the lower one:
+
+     top bar      the card: back, its name and the saved tick, Play, ⋯
+     bottom bar   the thumb's: the assistant's field, and the gold ＋
+     sheets       ⋯ (everything else about the card), ＋ (what goes on the
+                  board, and Make), the assistant, a row's page
+
+   Nothing floats over the blocks. Gold is spent once on the screen: ＋.
+   Touch targets are 44px; body text 15–16px, secondary 13px, nothing
+   under 12px.
+
+   Every rule is scoped to `.mobile-studio-shell`, or to a body class only
+   that shell sets, so a wide screen never reads this file.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.mobile-studio-shell {
+  --ph-safe-top: env(safe-area-inset-top, 0px);
+  --ph-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ph-glass: rgba(20, 21, 30, 0.74);
+  --ph-glass-deep: rgba(17, 18, 26, 0.96);
+  --ph-fill: rgba(255, 255, 255, 0.055);
+  --ph-fill-2: rgba(255, 255, 255, 0.09);
+  --ph-press: rgba(255, 255, 255, 0.12);
+  --ph-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  color: var(--studio-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── A round button: 44px under the thumb ─────────────────────────────── */
+.mobile-studio-shell .phone-round {
+  display: inline-flex;
+  height: 44px;
+  width: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--studio-ink-2);
+  transition: background-color 0.15s, color 0.15s, opacity 0.15s;
+}
+.mobile-studio-shell .phone-round:active { background: var(--ph-press); color: var(--studio-ink); }
+.mobile-studio-shell .phone-round:disabled { opacity: 0.35; }
+
+/* ── Top bar ──────────────────────────────────────────────────────────── */
+.mobile-studio-shell .phone-topbar {
+  padding-top: var(--ph-safe-top);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.mobile-studio-shell .phone-topbar-row {
+  display: flex;
+  height: 52px;
+  min-width: 0;
+  align-items: center;
+  gap: 0;
+  padding: 0 8px 0 4px;
+}
+/* The name is as wide as its words (a hidden copy sizes the box), so the
+   saved tick stands right after it; it gives way only when truly long. */
+.mobile-studio-shell .phone-name {
+  display: inline-grid;
+  min-width: 3rem;
+  flex: 0 1 auto;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.mobile-studio-shell .phone-name > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 40px;
+  letter-spacing: -0.01em;
+}
+.mobile-studio-shell .phone-name > span { visibility: hidden; overflow: hidden; white-space: pre; }
+.mobile-studio-shell .phone-name > input {
+  width: 100%;
+  background: transparent;
+  color: var(--studio-ink);
+  text-overflow: ellipsis;
+  outline: none;
+}
+.mobile-studio-shell .phone-name > input::placeholder { color: var(--studio-ink-3); }
+.mobile-studio-shell .phone-name:focus-within { background: var(--ph-fill); }
+.mobile-studio-shell .phone-name-unset { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.mobile-studio-shell .phone-saved {
+  height: 44px;
+  width: 24px;
+  margin-left: -4px;
+  padding: 0;
+  color: var(--studio-ink-3);
+}
+.mobile-studio-shell .phone-saved svg { height: 16px; width: 16px; }
+/* Play: the one filled mark in the bar. Ink, not gold. */
+.mobile-studio-shell .phone-play-btn {
+  height: 40px;
+  width: 40px;
+  margin: 0 2px;
+  background: var(--studio-ink);
+  color: #14151e;
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.8);
+}
+.mobile-studio-shell .phone-play-btn:active { background: #fff; color: #14151e; }
+.mobile-studio-shell .phone-more-btn {
+  height: 40px;
+  width: 40px;
+  margin: 0 2px;
+  background: var(--ph-fill-2);
+  color: var(--studio-ink);
+}
+
+/* ── Bottom bar and the assistant's sheet ─────────────────────────────── */
+.mobile-studio-shell .phone-assistant {
+  background: var(--ph-glass);
+  -webkit-backdrop-filter: blur(28px) saturate(1.2);
+  backdrop-filter: blur(28px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.mobile-studio-shell .phone-assistant[data-assistant-sheet="peek"] {
+  background: rgba(16, 17, 25, 0.5);
+}
+.mobile-studio-shell .phone-assistant[data-assistant-sheet="open"] {
+  border-radius: 28px 28px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 -24px 60px -20px rgba(0, 0, 0, 0.75);
+  padding-bottom: var(--ph-safe-bottom);
+}
+.mobile-studio-shell .phone-assistant > [role="button"] > span {
+  height: 4px;
+  width: 36px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.mobile-studio-shell .phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px calc(12px + env(safe-area-inset-right, 0px)) calc(8px + var(--ph-safe-bottom)) calc(12px + env(safe-area-inset-left, 0px));
+}
+/* The screen's one gold thing (the List editor's is the same button, the same place). */
+.mobile-studio-shell .phone-plus {
+  display: inline-flex;
+  height: 56px;
+  width: 56px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: #d9ad5c;
+  color: #1a160e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 22px -12px rgba(217, 173, 92, 0.8);
+  transition: transform 0.12s var(--ph-ease), background-color 0.12s;
+}
+.mobile-studio-shell .phone-plus:active { transform: scale(0.94); background: #e6bd70; }
+.mobile-studio-shell .phone-bar-field {
+  display: flex;
+  height: 48px;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: var(--ph-fill-2);
+  padding: 0 18px;
+  text-align: left;
+  font-size: 16px;
+  color: var(--studio-ink-3);
+}
+.mobile-studio-shell .phone-bar-field:active { background: var(--ph-press); }
+.mobile-studio-shell .phone-bar-field[data-working] { color: var(--studio-ink); }
+.mobile-studio-shell .phone-blanks {
+  height: 44px;
+  border-radius: 9999px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--studio-ink);
+  background: var(--ph-fill-2);
+}
+/* The assistant's own panel is the sheet's inside: it brings no slab of its own. */
+.mobile-studio-shell .phone-assistant .studio-assistant { background: transparent; }
+
+/* ── Sheets ───────────────────────────────────────────────────────────── */
+.mobile-studio-shell .phone-sheet-layer { position: fixed; inset: 0; z-index: 45; }
+.mobile-studio-shell .phone-sheet-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 7, 12, 0.42);
+  animation: phone-fade 0.2s ease-out both;
+}
+.mobile-studio-shell .phone-sheet {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  max-height: min(86dvh, calc(100dvh - var(--ph-safe-top) - 28px));
+  flex-direction: column;
+  border-radius: 28px 28px 0 0;
+  background: var(--ph-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 -24px 60px -20px rgba(0, 0, 0, 0.8);
+  color: var(--studio-ink);
+  transition: transform 0.2s var(--ph-ease);
+  animation: phone-rise 0.28s var(--ph-ease) both;
+}
+.mobile-studio-shell .phone-sheet-grab {
+  display: flex;
+  height: 26px;
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  align-items: center;
+  justify-content: center;
+}
+.mobile-studio-shell .phone-sheet-grab > span {
+  height: 4px;
+  width: 36px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.24);
+}
+.mobile-studio-shell .phone-sheet-head {
+  display: flex;
+  height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 0 16px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.mobile-studio-shell .phone-sheet-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px calc(16px + env(safe-area-inset-right, 0px)) calc(18px + var(--ph-safe-bottom)) calc(16px + env(safe-area-inset-left, 0px));
+}
+.mobile-studio-shell .phone-sheet-body > * { flex-shrink: 0; }
+.mobile-studio-shell .phone-sheet-label {
+  padding: 4px 6px 8px;
+  font-size: 13px;
+  color: var(--studio-ink-3);
+}
+.mobile-studio-shell .phone-sheet-group {
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--ph-fill);
+}
+.mobile-studio-shell .phone-sheet-row {
+  display: flex;
+  min-height: 50px;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  text-align: left;
+  font-size: 16px;
+  color: var(--studio-ink);
+  transition: background-color 0.12s;
+}
+.mobile-studio-shell .phone-sheet-row:active { background: var(--ph-fill-2); }
+.mobile-studio-shell .phone-sheet-row:disabled { opacity: 0.35; }
+.mobile-studio-shell .phone-sheet-group > * + *,
+.mobile-studio-shell .phone-sheet-group > .phone-sheet-pair > * + * { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045); }
+.mobile-studio-shell .phone-sheet-pair { display: grid; grid-template-columns: 1fr 1fr; }
+.mobile-studio-shell .phone-sheet-group > .phone-sheet-pair > * + * { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.045); }
+.mobile-studio-shell .phone-sheet-value { flex-shrink: 0; font-size: 13px; color: var(--studio-ink-3); }
+/* A row on its own (publish), not in a group, is its own surface. */
+.mobile-studio-shell .phone-sheet-body > .phone-sheet-row { border-radius: 18px; background: var(--ph-fill); }
+/* A component standing in a row: its own control, quiet, at the row's end. */
+.mobile-studio-shell .phone-sheet-slot { display: flex; min-width: 0; flex-shrink: 1; align-items: center; justify-content: flex-end; gap: 6px; }
+.mobile-studio-shell .phone-sheet-slot button { min-height: 36px; font-size: 13px; }
+/* Publish: a row like the others. Its control is where the card stands, said quietly at the
+   row's end; the row is the button (ProxyRow presses it) and the rest opens from there. */
+.mobile-studio-shell [data-phone-publish] .phone-sheet-slot button {
+  height: auto;
+  min-height: 44px;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--studio-ink-3);
+}
+.mobile-studio-shell [data-phone-publish] .phone-sheet-slot button svg { height: 14px; width: 14px; opacity: 0.7; }
+.mobile-studio-shell .phone-switch {
+  display: inline-flex;
+  height: 26px;
+  width: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  padding: 3px;
+  transition: background-color 0.18s;
+}
+.mobile-studio-shell .phone-switch > span {
+  height: 20px;
+  width: 20px;
+  border-radius: 9999px;
+  background: rgba(235, 231, 222, 0.6);
+  transition: transform 0.18s var(--ph-ease), background-color 0.18s;
+}
+.mobile-studio-shell .phone-switch[data-on] { background: rgba(235, 231, 222, 0.38); }
+.mobile-studio-shell .phone-switch[data-on] > span { transform: translateX(18px); background: var(--studio-ink); }
+
+/* The Canvas / List switch, as wide as the sheet. */
+.mobile-studio-shell .phone-surface { width: 100%; padding: 4px; font-size: 15px; background: var(--ph-fill); }
+.mobile-studio-shell .phone-surface > [data-surface-seg] { height: 40px; flex: 1; justify-content: center; }
+
+/* ＋: likenesses of what lands on the board. */
+.mobile-studio-shell .phone-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mobile-studio-shell .phone-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border-radius: 18px;
+  background: var(--ph-fill);
+  padding: 14px 4px 12px;
+  color: var(--studio-ink);
+  transition: background-color 0.12s;
+}
+.mobile-studio-shell .phone-tile:active { background: var(--ph-fill-2); }
+.mobile-studio-shell .phone-tile:disabled { opacity: 0.35; }
+.mobile-studio-shell .phone-tile-mark {
+  display: flex;
+  height: 44px;
+  width: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: var(--ph-fill-2);
+}
+.mobile-studio-shell .phone-tile-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--studio-ink-2); }
+/* Make: named in the lamp's gold; the surface is the sheet's own. */
+.mobile-studio-shell .phone-make {
+  border-radius: 18px;
+  background: var(--ph-fill);
+  padding: 14px 8px 8px;
+}
+.mobile-studio-shell .phone-make-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--studio-lamp);
+}
+.mobile-studio-shell .phone-make-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.mobile-studio-shell .phone-make-kinds + .phone-make-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 4px; }
+.mobile-studio-shell .phone-make-kind {
+  display: flex;
+  min-height: 72px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--studio-ink);
+  transition: background-color 0.12s;
+}
+.mobile-studio-shell .phone-make-kind:active { background: var(--ph-fill-2); }
+.mobile-studio-shell .phone-make-kind > svg { opacity: 0.8; }
+.mobile-studio-shell .phone-make-kind > span { max-width: 100%; overflow: hidden; padding: 0 2px; text-align: center; line-height: 1.2; color: var(--studio-ink-2); }
+.mobile-studio-shell .phone-make-kind:disabled { opacity: 0.35; }
+
+/* ── A page: a row opened, a panel, a change under review ─────────────── */
+.mobile-studio-shell .phone-page {
+  background: var(--ph-glass-deep);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  animation: phone-page-in 0.26s var(--ph-ease) both;
+}
+.mobile-studio-shell .phone-page-head {
+  display: flex;
+  box-sizing: content-box;
+  height: 52px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: var(--ph-safe-top) 16px 0 4px;
+}
+
+/* ── The board ────────────────────────────────────────────────────────── */
+/* Undo, redo and fit are in ⋯; a pinch zooms. */
+.mobile-studio-shell [data-mobile-board] [data-onboarding="zoom"] { display: none; }
+/* The search row (⋯ → Search): the board's own toolbar, without what the
+   sheets hold now (＋, the market, the View menu's button). */
+.mobile-studio-shell [data-phone-board-toolbar] [data-onboarding="add-content"],
+.mobile-studio-shell [data-phone-board-toolbar] [data-toolbar-packs],
+.mobile-studio-shell [data-phone-board-toolbar] [data-onboarding="connections"],
+.mobile-studio-shell [data-phone-board-toolbar] .bg-border { display: none; }
+.mobile-studio-shell [data-phone-board-toolbar] > div { width: 100%; gap: 6px; }
+.mobile-studio-shell [data-phone-board-toolbar] > div > div:has(> div > [data-learn="search"]) { min-width: 0; flex: 1; }
+.mobile-studio-shell [data-phone-board-toolbar] div:has(> [data-learn="search"]) { width: 100%; }
+.mobile-studio-shell [data-phone-board-toolbar] [data-learn="search"] {
+  height: 40px;
+  width: 100%;
+  cursor: text;
+  border-radius: 9999px;
+  border-color: transparent;
+  background: var(--ph-fill-2);
+  padding-left: 38px;
+  font-size: 16px;
+}
+.mobile-studio-shell [data-phone-board-toolbar] [data-learn="search"]::placeholder { color: var(--studio-ink-3); }
+.mobile-studio-shell [data-phone-board-toolbar] div:has(> [data-learn="search"]) > svg { left: 14px; height: 16px; width: 16px; }
+
+@keyframes phone-fade { from { opacity: 0; } }
+@keyframes phone-rise { from { transform: translateY(100%); } }
+@keyframes phone-page-in { from { opacity: 0; transform: translateY(28px); } }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-studio-shell .phone-sheet,
+  .mobile-studio-shell .phone-sheet-shade,
+  .mobile-studio-shell .phone-page { animation: none; }
+}
+
+/* A phone on its side: sheets keep a hand's width and stand in the middle. */
+@media (orientation: landscape) and (min-width: 600px) {
+  .mobile-studio-shell .phone-sheet { left: 50%; right: auto; width: min(520px, 100%); translate: -50% 0; max-height: calc(100dvh - 12px); }
+}
+
+/* ── The tutorial card ────────────────────────────────────────────────────
+   The lesson code docks it 12px off the bottom of the screen, where the
+   bottom bar is. Its box is given a foot as tall as the bar and that foot is
+   cut off: what shows ends above the bar, and the lesson's own "would I cover
+   what I point at" check counts the bar as covered. */
+@media (max-width: 767px) {
+  body.phone-studio-bar [data-learning="coach"]::after {
+    content: "";
+    display: block;
+    height: calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+  body.phone-studio-bar [data-learning="coach"] {
+    clip-path: inset(0 0 calc(72px + env(safe-area-inset-bottom, 0px)) 0 round 16px);
+  }
+}
+
+/* ── Playtest ─────────────────────────────────────────────────────────────
+   The game across the frame; one pill of glass at the top holds Stop, the
+   start it runs from, restart and what the turn did. ⋯ opens the pill's
+   second row (save this start, delete it, the wide view). */
+.mobile-studio-shell .phone-play {
+  background: rgba(11, 12, 17, 0.82);
+  -webkit-backdrop-filter: blur(30px);
+  backdrop-filter: blur(30px);
+}
+/* Keyed on the panel ([data-phone-play]), not the shell: the List editor runs the same panel in its own sheet. */
+[data-phone-play] .phone-play-bar {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: calc(var(--ph-safe-top, 0px) + 6px) calc(8px + env(safe-area-inset-right, 0px)) 8px calc(8px + env(safe-area-inset-left, 0px));
+}
+[data-phone-play] .phone-play-bar [data-desk-bar] {
+  width: 100%;
+  max-width: 480px;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-radius: 26px;
+  padding: 4px;
+  white-space: nowrap;
+}
+[data-phone-play] .phone-play-bar [data-desk-bar] button { height: 44px; min-width: 44px; border-radius: 9999px; }
+/* The start it runs from: the pill's middle, taking what the buttons leave. */
+[data-phone-play] .phone-play-bar [data-phone-starts] > span {
+  order: 1;
+  height: 44px;
+  max-width: none;
+  flex: 1 1 0;
+  justify-content: space-between;
+  border-radius: 9999px;
+  padding: 0 14px;
+  font-size: 15px;
+  color: var(--studio-ink);
+}
+[data-phone-play] .phone-play-bar [data-phone-play-stop] { order: 0; background: var(--studio-ink); color: #14151e; margin-right: 2px; }
+[data-phone-play] .phone-play-bar [data-phone-play-restart] { order: 2; }
+[data-phone-play] .phone-play-bar [data-phone-play-why] { order: 3; }
+[data-phone-play] .phone-play-bar [data-phone-play-more] { order: 4; }
+[data-phone-play] .phone-play-bar [data-phone-play-break] { order: 5; height: 0; flex-basis: 100%; }
+/* Run from this start is what restart does: one of them is enough on a phone. */
+[data-phone-play] .phone-play-bar [data-phone-starts] > button:first-of-type { display: none; }
+[data-phone-play] .phone-play-bar [data-phone-starts] > button,
+[data-phone-play] .phone-play-bar [data-phone-play-view] { order: 6; }
+[data-phone-play] .phone-play-bar [data-phone-play-view] { margin-left: auto; padding: 0 16px; font-size: 14px; }
+[data-phone-play] .phone-play-bar [data-desk-bar]:not([data-more]) [data-phone-starts] > button,
+[data-phone-play] .phone-play-bar [data-desk-bar]:not([data-more]) [data-phone-play-view],
+[data-phone-play] .phone-play-bar [data-desk-bar]:not([data-more]) [data-phone-play-break] { display: none; }
+[data-phone-play] .phone-play-bar [data-desk-start-pop] { width: 100%; max-width: 100%; }
+[data-phone-play] .phone-play-bar [data-desk-start-pop] input { height: 44px; font-size: 16px; }
+/* What the turn did: a sheet from the bottom. */
+[data-phone-play] .phone-play-shade { position: absolute; inset: 0; z-index: 19; background: rgba(6, 7, 12, 0.42); animation: phone-fade 0.2s ease-out both; }
+[data-phone-play] [data-playtest-why="column"] {
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 100%;
+  height: min(72%, 620px);
+  border-width: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--ph-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.25);
+  backdrop-filter: blur(30px) saturate(1.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 -24px 60px -20px rgba(0, 0, 0, 0.8);
+  padding-bottom: var(--ph-safe-bottom);
+  font-size: 14px;
+  animation: phone-rise 0.28s var(--ph-ease) both;
+}
+[data-phone-play] [data-playtest-why="column"] > :first-child { height: 56px; padding: 0 8px 0 10px; border-bottom-color: rgba(255, 255, 255, 0.05); }
+[data-phone-play] [data-playtest-why="column"] [role="tab"] { height: 40px; padding: 0 14px; border-radius: 9999px; font-size: 14px; }
+[data-phone-play] [data-playtest-why="column"] > :first-child > button { height: 44px; width: 44px; border-radius: 9999px; }
+
+/* A row's page: the board's own editor, on the page's glass. Its close and
+   its menu are a thumb wide; what is typed is 16px, so a phone does not zoom
+   the page to read it. */
+.mobile-studio-shell .phone-page > .studio-column { background: transparent; padding-top: var(--ph-safe-top); }
+.mobile-studio-shell .phone-page > .studio-column > .pointer-events-none { display: none; }
+.mobile-studio-shell .phone-page > .studio-column > .grid { min-height: 52px; align-items: center; padding: 4px 6px 4px 16px; border-bottom-color: rgba(255, 255, 255, 0.05); }
+.mobile-studio-shell .phone-page > .studio-column > .grid > span:first-child { align-self: center; }
+.mobile-studio-shell .phone-page > .studio-column > .grid > .\[grid-area\:acts\] { align-self: center; }
+.mobile-studio-shell .phone-page > .studio-column > .grid input { font-weight: 600; }
+.mobile-studio-shell .phone-page > .studio-column > .grid button { min-height: 44px; min-width: 44px; border-radius: 9999px; justify-content: center; }
+.mobile-studio-shell .phone-page > .studio-column > .grid button svg { height: 20px; width: 20px; }
+.mobile-studio-shell :is(.phone-page, .phone-assistant, .phone-sheet) :is(textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { font-size: 16px; }
+/* Its close is the way back: at the left, an arrow, where every page's is. */
+.mobile-studio-shell .phone-page > .studio-column > .grid { padding-left: 56px; }
+.mobile-studio-shell .phone-page > .studio-column > .grid > .\[grid-area\:acts\] > button:last-child {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  color: var(--studio-ink-2);
+}
+.mobile-studio-shell .phone-page > .studio-column > .grid > .\[grid-area\:acts\] > button:last-child > svg { display: none; }
+.mobile-studio-shell .phone-page > .studio-column > .grid > .\[grid-area\:acts\] > button:last-child::before {
+  content: "";
+  display: block;
+  height: 20px;
+  width: 20px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 19-7-7 7-7'/%3E%3Cpath d='M19 12H5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 19-7-7 7-7'/%3E%3Cpath d='M19 12H5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* What the search row and the legend say: sentence case, 12px and up. */
+.mobile-studio-shell .phone-finder .uppercase { text-transform: none; }
+.mobile-studio-shell .phone-finder :is(.text-\[10px\], .text-\[10\.5px\], .text-\[11px\]) { font-size: 12px; }
+.mobile-studio-shell .phone-finder .text-xs { font-size: 14px; }
+.mobile-studio-shell .phone-finder button.text-xs { min-height: 44px; }
+
+/* A toast stands over the bottom bar, not on it. */
+@media (max-width: 767px) {
+  body.phone-studio-bar [data-sonner-toaster] {
+    --mobile-offset-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+    --offset-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* The tutorial card on a phone: the same card, closer set, so it leaves the
+   thing it points at in view. (Shared with the List editor's phone layout.) */
+@media (max-width: 767px) {
+  body.in-studio [data-learning="coach"] { padding: 12px 14px; }
+  body.in-studio [data-learning="coach"] > div:first-child > img { height: 44px; width: 36px; }
+  body.in-studio [data-learning="coach"] #creator-tour-body { margin-top: 8px; font-size: 15px; }
+  body.in-studio [data-learning="coach"] #creator-tour-body + div { margin-top: 12px; }
+}
+/* An opening's box is not taller than a phone can show with the keyboard down
+   and the tutorial card up; it scrolls inside itself, as it does once the
+   keyboard is up. */
+.mobile-studio-shell [data-phone-panel-page="first-message"] [data-tour="fm-content"] textarea { height: min(40dvh, 340px); min-height: 0; }
+
+/* Collaborate: the row is the button; the bar's own mark would say it twice.
+   Faces of people who are here still show. */
+.mobile-studio-shell .phone-sheet-slot [data-collab-share] { position: absolute; height: 1px; width: 1px; min-height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+
+/* One header a screen on the phone canvas too: when a page opens a row's own form (which brings its
+   header: back to the list, the row's name, its menu), the page's header steps aside. */
+@media (max-width: 767px) {
+  .mobile-studio-shell .phone-page:has([data-phone-detail-head]) > .phone-page-head { display: none; }
+  .mobile-studio-shell .phone-page:has([data-phone-detail-head]) [data-phone-detail-head] { padding-top: env(safe-area-inset-top); box-sizing: content-box; }
+}
+
+/* A row's menu on a phone: a short sheet from the bottom, not the desk's right-click list hung in the
+   corner. Rows a thumb can hit, no keyboard shortcuts (there is no keyboard), and only what makes sense
+   without a board to point at (owner, 11/26: "why so many words"). */
+@media (max-width: 767px) {
+  body.in-studio [data-blueprint-context-menu] {
+    left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+    min-width: 0; max-width: none; max-height: 70dvh;
+    padding: 10px 8px calc(env(safe-area-inset-bottom) + 12px);
+    border-radius: 24px 24px 0 0; border-width: 1px 0 0;
+    background: rgba(22, 23, 31, 0.96); backdrop-filter: blur(24px);
+    box-shadow: 0 -24px 60px -20px rgba(0, 0, 0, 0.9), 0 0 0 100vmax rgba(6, 7, 11, 0.45);
+  }
+  body.in-studio [data-blueprint-context-menu]::before {
+    content: ""; display: block; width: 36px; height: 4px; margin: 0 auto 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.22);
+  }
+  /* Board-only items leave only on the phone board: Canvas · Beta on a phone is the real board, where they work. */
+  body.in-studio:has(.mobile-studio-shell) [data-blueprint-context-menu] [data-desk-only],
+  body.in-studio [data-blueprint-context-menu] [data-menu-shortcut] { display: none; }
+  /* What cannot be done right now is left out, not greyed: a sheet lists what you can do. */
+  body.in-studio [data-blueprint-context-menu] button:disabled { display: none; }
+  body.in-studio [data-blueprint-context-menu] button {
+    min-height: 48px; padding: 0 14px; gap: 14px; border-radius: 12px; font-size: 16px; font-weight: 400;
+  }
+  body.in-studio [data-blueprint-context-menu] button > svg { width: 20px; height: 20px; }
+  body.in-studio [data-blueprint-context-menu] .h-px { margin: 6px 14px; background: rgba(255, 255, 255, 0.07); }
+}
+
+/* ── The board's blocks, at a phone's size ────────────────────────────────
+   The phone's column is shown at 1.3× (PHONE_BOARD_ZOOM in blueprint-panel),
+   so the sizes here are board pixels: 12.5px is 16px on the screen, 34px is a
+   44px target, a 38px row is 49px. A row says its name; what a desk adds for a
+   pointer (drag grips, the seam notches, hover-only pencils, the AI's line of
+   what it is handed) is left off. */
+.mobile-studio-shell [data-mobile-board] .react-flow__node {
+  /* Names: one size, the phone's body size. */
+  --ph-b-name: 12.5px;
+  --ph-b-hint: 11px;
+  --ph-b-tap: 34px;
+}
+/* A block's name and a row's name. */
+.mobile-studio-shell [data-mobile-board] [data-block-head] .text-\[12px\],
+.mobile-studio-shell [data-mobile-board] [data-block-head] .text-sm,
+.mobile-studio-shell [data-mobile-board] [data-frame-title] { font-size: var(--ph-b-name); font-weight: 600; letter-spacing: 0; }
+.mobile-studio-shell [data-mobile-board] [data-row-anchor] .text-\[12px\],
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-open],
+.mobile-studio-shell [data-mobile-board] [data-place-ai] .text-\[12\.5px\],
+.mobile-studio-shell [data-mobile-board] [data-onboarding="memory"] button .text-\[12px\] { font-size: var(--ph-b-name); font-weight: 400; color: var(--studio-ink); }
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-head-open] .text-\[12px\] { font-size: var(--ph-b-hint); color: var(--studio-ink-3); }
+.mobile-studio-shell [data-mobile-board] [data-block-head] { padding-left: 12px; padding-right: 3px; gap: 9px; }
+.mobile-studio-shell [data-mobile-board] [data-row-anchor],
+.mobile-studio-shell [data-mobile-board] [data-onboarding="memory"] button,
+.mobile-studio-shell [data-mobile-board] [data-place-ai] { padding-left: 12px; padding-right: 3px; gap: 9px; }
+.mobile-studio-shell [data-mobile-board] [data-row-anchor]:active,
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-object]:active,
+.mobile-studio-shell [data-mobile-board] [data-place-ai]:active { background: var(--ph-fill-2); }
+/* Row marks line up under the block's own mark. */
+.mobile-studio-shell [data-mobile-board] [data-row-anchor] > span.h-\[18px\],
+.mobile-studio-shell [data-mobile-board] [data-onboarding="memory"] button > span.h-\[18px\] { height: 24px; width: 24px; border-radius: 8px; background: transparent; opacity: 0.75; }
+.mobile-studio-shell [data-mobile-board] [data-row-anchor] > span.h-\[18px\] > svg,
+.mobile-studio-shell [data-mobile-board] [data-onboarding="memory"] button > span.h-\[18px\] > svg { height: 14px; width: 14px; }
+
+/* Nothing is dragged on a phone: no grips. No seam notches between blocks. */
+.mobile-studio-shell [data-mobile-board] [data-block-head] > svg.lucide-grip-vertical,
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-drag],
+.mobile-studio-shell [data-mobile-board] .react-flow__node span[aria-hidden].rounded-b-full,
+.mobile-studio-shell [data-mobile-board] [data-frame-rename] { display: none; }
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-object] > div > div { padding-left: 12px; padding-right: 3px; }
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-open] { height: 100%; padding-left: 25px; }
+
+/* Every tap target a thumb wide; the mark inside it 16 board px. */
+.mobile-studio-shell [data-mobile-board] :is([data-block-add], [data-row-more], [data-writing-add], [data-canvas-writing-more], [data-canvas-writing-expand], [data-frame-settings]) {
+  display: flex;
+  height: var(--ph-b-tap);
+  width: var(--ph-b-tap);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 9999px;
+  padding: 0;
+  color: var(--studio-ink-2);
+  opacity: 1;
+}
+.mobile-studio-shell [data-mobile-board] :is([data-block-add], [data-row-more], [data-writing-add], [data-canvas-writing-more], [data-canvas-writing-expand], [data-frame-settings]):active { background: var(--ph-press); }
+.mobile-studio-shell [data-mobile-board] :is([data-block-add], [data-writing-add], [data-frame-settings]) > svg { height: 15px; width: 15px; }
+.mobile-studio-shell [data-mobile-board] :is([data-row-more], [data-canvas-writing-more]) { color: var(--studio-ink-3); }
+.mobile-studio-shell [data-mobile-board] :is([data-row-more], [data-canvas-writing-more]) > svg { height: 15px; width: 15px; }
+/* A row's chevron opens its page, as the row does: it points there, quietly. */
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-expand] { width: 22px; margin-right: 6px; color: var(--studio-ink-4); pointer-events: none; }
+.mobile-studio-shell [data-mobile-board] [data-canvas-writing-expand] > svg { height: 13px; width: 13px; transform: rotate(-90deg); }
+.mobile-studio-shell [data-mobile-board] [data-writing-add-kind] { height: var(--ph-b-tap); width: var(--ph-b-tap); margin-left: -8px; }
+/* The card's own tile: its fold, and who answers. The card's name is the top bar's. */
+.mobile-studio-shell [data-mobile-board] [data-frame-drill] { padding-left: 3px; padding-right: 3px; gap: 4px; }
+.mobile-studio-shell [data-mobile-board] [data-frame-drill] > button:first-child { display: flex; height: var(--ph-b-tap); width: var(--ph-b-tap); align-items: center; justify-content: center; border-radius: 9999px; }
+.mobile-studio-shell [data-mobile-board] [data-frame-drill] > button:first-child > svg { height: 15px; width: 15px; }
+.mobile-studio-shell [data-mobile-board] [data-frame-speakers] { position: relative; flex-shrink: 0; overflow: visible; }
+.mobile-studio-shell [data-mobile-board] [data-frame-speakers]::after { content: ""; position: absolute; inset: -8px -4px; }
+.mobile-studio-shell [data-mobile-board] [data-frame-speakers] > span { padding: 2px 8px; }
+
+/* The player's screen: its two doors, each a thumb tall. */
+.mobile-studio-shell [data-mobile-board] [data-screen-unfold] { font-size: var(--ph-b-name); color: var(--studio-ink-2); gap: 9px; padding-left: 17px; }
+.mobile-studio-shell [data-mobile-board] [data-testid="switch-interface"] { position: relative; height: 26px; border-radius: 9999px; border-color: transparent; background: var(--ph-fill-2); padding: 0 11px; font-size: var(--ph-b-hint); font-weight: 500; }
+.mobile-studio-shell [data-mobile-board] [data-testid="switch-interface"]::after { content: ""; position: absolute; inset: -5px; }
+
+/* The AI: its name and its kind. What it is handed is on its page. */
+.mobile-studio-shell [data-mobile-board] [data-ai-io] { display: none; }
+.mobile-studio-shell [data-mobile-board] [data-place-ai] > div:first-child > svg { height: 15px; width: 15px; margin: 0 4.5px; }
+.mobile-studio-shell [data-mobile-board] [data-ai-type] { background: transparent; padding: 0; font-size: var(--ph-b-hint); font-weight: 400; color: var(--studio-ink-3); }
+
+/* What a card has not used yet: one line, pushed sideways when it is longer than the phone. */
+.mobile-studio-shell [data-mobile-board] [data-onboarding="tray"] {
+  overflow-x: auto;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 0 12px;
+}
+.mobile-studio-shell [data-mobile-board] [data-onboarding="tray"]::-webkit-scrollbar { display: none; }
+.mobile-studio-shell [data-mobile-board] [data-tray-item] { height: var(--ph-b-tap); padding: 0 11px; font-size: 12px; color: var(--studio-ink-2); }
+
+/* Cover and blurb. */
+.mobile-studio-shell [data-mobile-board] [data-onboarding="card-face"] input { font-size: var(--ph-b-name); font-weight: 600; letter-spacing: 0; }
+.mobile-studio-shell [data-mobile-board] [data-learn="card-cover"] .text-\[10\.5px\] { font-size: var(--ph-b-hint); font-weight: 400; }
+.mobile-studio-shell [data-mobile-board] [data-card-multiplayer-off] { height: var(--ph-b-tap); border-radius: 9999px; padding: 0 10px; font-size: var(--ph-b-hint); font-weight: 400; }
+
+/* ── A block's own page (Context, the AI, Cover & blurb) ──────────────────
+   The board's column is written for a desk: 11–12px labels, 28px controls.
+   On a phone's page it is read at 1.2× (12→14.4px, a 28px control→34px), the
+   same step the board takes, so a page opened from the board reads at the
+   board's size. The card's settings form inside it is already the phone's
+   (styles/studio-phone-editor.css) and stays at its own size. One header: the
+   page's; the form's own title steps aside. */
+.mobile-studio-shell .phone-page > .studio-column > .grid { grid-template-areas: "tile name acts"; row-gap: 0; }
+.mobile-studio-shell .phone-page > .studio-column > .grid > span:first-child { height: 32px; width: 32px; border-radius: 10px; }
+.mobile-studio-shell .phone-page > .studio-column > .grid > .\[grid-area\:name\] > div { font-size: 16px; }
+.mobile-studio-shell .phone-page > .studio-column > div:last-child { zoom: 1.2; padding: 12px 13px calc(24px + env(safe-area-inset-bottom, 0px)); }
+.mobile-studio-shell .phone-page > .studio-column > div:last-child :is(textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { font-size: 13.4px; }
+.mobile-studio-shell .phone-page > .studio-column > div:last-child .\@container:has(.studio-phone-page-title) { zoom: 0.8333; }
+.mobile-studio-shell .phone-page > .studio-column > div:last-child .\@container:has(.studio-phone-page-title) :is(textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"])) { font-size: 16px; }
+.mobile-studio-shell .phone-page > .studio-column .studio-phone-page-title { display: none; }
+
+/* ── The board's cards (Switch interface, the AI line-up, the context estimate) ──
+   A desk hangs them in the board's top corner. A phone has no corner: each is
+   a sheet from the bottom, as wide as the screen, over the bottom bar. */
+.mobile-studio-shell [data-phone-board-cards] {
+  position: fixed;
+  inset: auto 0 0 0 !important;
+  /* Over the bottom bar (40), under the ⋯ and ＋ sheets (45). */
+  z-index: 44;
+  align-items: stretch;
+  gap: 0;
+  box-shadow: 0 0 0 100vmax rgba(6, 7, 12, 0.42);
+}
+.mobile-studio-shell [data-phone-board-cards] > * {
+  width: 100% !important;
+  max-width: none !important;
+  max-height: min(78dvh, 640px) !important;
+  border-width: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--ph-glass-deep) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 -24px 60px -20px rgba(0, 0, 0, 0.8);
+  padding-bottom: var(--ph-safe-bottom);
+  animation: phone-rise 0.28s var(--ph-ease) both;
+}
+.mobile-studio-shell [data-phone-board-cards] > * + * { display: none; }
+.mobile-studio-shell [data-phone-board-cards] > :not([data-interface-switcher]) { zoom: 1.2; overflow-y: auto; }
+.mobile-studio-shell [data-phone-board-cards] > :not([data-interface-switcher]) > div:first-child button { display: inline-flex; min-height: 36px; min-width: 36px; align-items: center; justify-content: center; border-radius: 9999px; }
+.mobile-studio-shell [data-mobile-board] [data-screen-unfold] { white-space: nowrap; }
+/* Switch interface: pick a look, then keep it. Keep is the thumb's. */
+.mobile-studio-shell [data-interface-switcher] > div:first-child { min-height: 56px; padding: 6px 8px 6px 20px; border-bottom-color: rgba(255, 255, 255, 0.05); }
+.mobile-studio-shell [data-interface-switcher] > div:first-child > span { font-size: 17px; font-weight: 600; }
+.mobile-studio-shell [data-interface-switcher] > div:first-child > button { min-height: 44px; min-width: 44px; justify-content: center; border: 0; border-radius: 9999px; font-size: 14px; font-weight: 400; color: var(--studio-ink-2); }
+.mobile-studio-shell [data-interface-switcher] > div:first-child > button:last-child { display: inline-flex; align-items: center; }
+.mobile-studio-shell [data-interface-switcher] > div:first-child > button svg { height: 18px; width: 18px; }
+.mobile-studio-shell [data-interface-switcher] > div:nth-child(2) { gap: 10px; padding: 12px 16px; }
+.mobile-studio-shell [data-interface-switcher] > div:nth-child(2) > button > span { padding: 2px 2px 4px; font-size: 14px; font-weight: 500; }
+.mobile-studio-shell [data-interface-switcher] > div:nth-child(2) > button > span > span + span { font-size: 12px; }
+.mobile-studio-shell [data-interface-switcher] > div:last-child { gap: 10px; padding: 10px 16px; border-top-color: rgba(255, 255, 255, 0.05); }
+.mobile-studio-shell [data-interface-switcher] > div:last-child > button { height: 48px; flex: 1; justify-content: center; border-radius: 9999px; font-size: 16px; font-weight: 500; }
+.mobile-studio-shell [data-interface-switcher] > div:last-child > button svg { height: 18px; width: 18px; }
+/* The board is one column here: no map of it. */
+.mobile-studio-shell [data-mobile-board] .react-flow__minimap { display: none; }
+
+/* ── The tutorial on a phone ──────────────────────────────────────────────
+   A desk dims the screen to 62% around the one small control a lesson points
+   at. A phone's screen IS the thing pointed at (a page with its header and
+   three controls), so that much dark made the page under the card unreadable.
+   Here the light on the target does the pointing and the rest stays legible.
+   The card: thumb-size controls, the course strip without its caption. */
+@media (max-width: 767px) {
+  body.in-studio [data-onboarding-highlight][data-dim] {
+    box-shadow: 0 0 0 9999px rgba(5, 4, 8, 0.3), 0 0 22px 6px rgba(240, 198, 116, 0.45) !important;
+  }
+  body.in-studio [data-learning="coach"] > div:first-child > button.studio-dlg-close { height: 44px; width: 40px; }
+  body.in-studio [data-learning="coach"] #creator-tour-step-title { font-size: 16px; }
+  body.in-studio [data-learning="coach"] #creator-tour-body > div > button { height: 44px; min-height: 44px; border-radius: 9999px; }
+  /* The step row's round icon buttons (back, show me); the end card stacks full-width rows (next lesson) instead. */
+  body.in-studio [data-learning="coach"] #creator-tour-body > div:not(.flex-col) > button:first-child { width: 44px; }
+  body.in-studio [data-learning="coach"] #creator-tour-body [data-learning="next"] { font-size: 15px; }
+  body.in-studio [data-learning="coach"] [data-learning="strip"] > p { display: none; }
+  body.in-studio [data-learning="coach"] [data-learning="strip"] span { font-size: 12px; }
+}
+
+/* ── The assistant's sheet: a thumb's targets ─────────────────────────────
+   Approve is the answer most often given: the widest, tallest thing in the
+   proposal. The composer's row (attach, mode, model, send) is 44px a button. */
+.mobile-studio-shell .phone-assistant .sa-btn { min-height: 48px; font-size: 16px; }
+.mobile-studio-shell .phone-assistant .sa-btn.is-small { min-height: 44px; font-size: 15px; }
+.mobile-studio-shell .phone-assistant .sa-line { min-height: 44px !important; padding-left: 12px; font-size: 14px; }
+.mobile-studio-shell .phone-assistant :is(.sa-icon, .sa-send) { height: 44px; width: 44px; }
+.mobile-studio-shell .phone-assistant .sa-text { min-height: 44px; font-size: 15px; }
+.mobile-studio-shell .phone-assistant .sa-new { min-height: 40px; font-size: 14px; }
+.mobile-studio-shell .phone-assistant [role="menu"] :is(button, [role^="menuitem"]) { min-height: 48px; font-size: 16px; }
+
+/* A page's one add action on the phone canvas: a round gold ＋ at the right end of its header, the same
+   mark the List editor's bar carries. */
+@media (max-width: 767px) {
+  .mobile-studio-shell .phone-page-primary { display: flex; flex: 0 0 auto; margin-right: 4px; }
+  .mobile-studio-shell .phone-page-primary:empty { display: none; }
+  .mobile-studio-shell .phone-page:has([data-phone-detail-head]) .phone-page-primary { display: none; }
+  .mobile-studio-shell .phone-page-primary > button {
+    display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 0; padding: 0;
+    border: 0; border-radius: 9999px; background: #d9ad5c; color: #1a1408; font-size: 0; gap: 0;
+    box-shadow: 0 6px 16px -6px rgba(217, 173, 92, 0.55);
+  }
+  .mobile-studio-shell .phone-page-primary > button svg { width: 20px; height: 20px; flex-shrink: 0; color: currentColor; stroke-width: 2.25; }
+  .mobile-studio-shell .phone-page-primary > button:active { transform: scale(0.96); }
+}

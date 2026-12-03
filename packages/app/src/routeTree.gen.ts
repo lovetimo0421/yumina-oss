@@ -24,6 +24,7 @@ import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as AuthPopupDoneRouteImport } from './routes/auth.popup-done'
 import { Route as AppWorldsRouteImport } from './routes/app/worlds'
 import { Route as AppUpdatesRouteImport } from './routes/app/updates'
+import { Route as AppThanksgivingRouteImport } from './routes/app/thanksgiving'
 import { Route as AppSettingsRouteImport } from './routes/app/settings'
 import { Route as AppProfileRouteImport } from './routes/app/profile'
 import { Route as AppPortalsRouteImport } from './routes/app/portals'
@@ -116,6 +117,11 @@ const AppWorldsRoute = AppWorldsRouteImport.update({
 const AppUpdatesRoute = AppUpdatesRouteImport.update({
   id: '/updates',
   path: '/updates',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppThanksgivingRoute = AppThanksgivingRouteImport.update({
+  id: '/thanksgiving',
+  path: '/thanksgiving',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -227,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/app/portals': typeof AppPortalsRoute
   '/app/profile': typeof AppProfileRouteWithChildren
   '/app/settings': typeof AppSettingsRoute
+  '/app/thanksgiving': typeof AppThanksgivingRoute
   '/app/updates': typeof AppUpdatesRoute
   '/app/worlds': typeof AppWorldsRouteWithChildren
   '/auth/popup-done': typeof AuthPopupDoneRoute
@@ -260,6 +267,7 @@ export interface FileRoutesByTo {
   '/app/library': typeof AppLibraryRoute
   '/app/portals': typeof AppPortalsRoute
   '/app/settings': typeof AppSettingsRoute
+  '/app/thanksgiving': typeof AppThanksgivingRoute
   '/app/updates': typeof AppUpdatesRoute
   '/auth/popup-done': typeof AuthPopupDoneRoute
   '/oauth/consent': typeof OauthConsentRoute
@@ -295,6 +303,7 @@ export interface FileRoutesById {
   '/app/portals': typeof AppPortalsRoute
   '/app/profile': typeof AppProfileRouteWithChildren
   '/app/settings': typeof AppSettingsRoute
+  '/app/thanksgiving': typeof AppThanksgivingRoute
   '/app/updates': typeof AppUpdatesRoute
   '/app/worlds': typeof AppWorldsRouteWithChildren
   '/auth/popup-done': typeof AuthPopupDoneRoute
@@ -332,6 +341,7 @@ export interface FileRouteTypes {
     | '/app/portals'
     | '/app/profile'
     | '/app/settings'
+    | '/app/thanksgiving'
     | '/app/updates'
     | '/app/worlds'
     | '/auth/popup-done'
@@ -365,6 +375,7 @@ export interface FileRouteTypes {
     | '/app/library'
     | '/app/portals'
     | '/app/settings'
+    | '/app/thanksgiving'
     | '/app/updates'
     | '/auth/popup-done'
     | '/oauth/consent'
@@ -399,6 +410,7 @@ export interface FileRouteTypes {
     | '/app/portals'
     | '/app/profile'
     | '/app/settings'
+    | '/app/thanksgiving'
     | '/app/updates'
     | '/app/worlds'
     | '/auth/popup-done'
@@ -540,6 +552,13 @@ declare module '@tanstack/react-router' {
       path: '/updates'
       fullPath: '/app/updates'
       preLoaderRoute: typeof AppUpdatesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/thanksgiving': {
+      id: '/app/thanksgiving'
+      path: '/thanksgiving'
+      fullPath: '/app/thanksgiving'
+      preLoaderRoute: typeof AppThanksgivingRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/settings': {
@@ -707,6 +726,7 @@ interface AppRouteChildren {
   AppPortalsRoute: typeof AppPortalsRoute
   AppProfileRoute: typeof AppProfileRouteWithChildren
   AppSettingsRoute: typeof AppSettingsRoute
+  AppThanksgivingRoute: typeof AppThanksgivingRoute
   AppUpdatesRoute: typeof AppUpdatesRoute
   AppWorldsRoute: typeof AppWorldsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
@@ -725,6 +745,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPortalsRoute: AppPortalsRoute,
   AppProfileRoute: AppProfileRouteWithChildren,
   AppSettingsRoute: AppSettingsRoute,
+  AppThanksgivingRoute: AppThanksgivingRoute,
   AppUpdatesRoute: AppUpdatesRoute,
   AppWorldsRoute: AppWorldsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,

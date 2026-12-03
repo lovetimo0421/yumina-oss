@@ -1,5 +1,5 @@
 import { sessionModelChoice, type PlayerTextAiRole } from "@yumina/shared";
-import { DEFAULT_SESSION_MEMORY_MODEL, DEFAULT_STORY_SUMMARY_MODEL } from "./background-model-defaults.js";
+import { DEFAULT_STORY_SUMMARY_MODEL, DEFAULT_SUMMARY_RUN_MODEL, SUMMARY_PLATFORM_DEFAULTS } from "./background-model-defaults.js";
 import { applyModelRedirect } from "./llm/model-redirects.js";
 import { loadPlayerRoleModel } from "./player-ai-config.js";
 
@@ -17,8 +17,14 @@ import { loadPlayerRoleModel } from "./player-ai-config.js";
 
 type ChatRole = Extract<PlayerTextAiRole, "memory" | "summary">;
 
-function platformDefault(role: ChatRole): string {
-  return role === "memory" ? DEFAULT_SESSION_MEMORY_MODEL : DEFAULT_STORY_SUMMARY_MODEL;
+/** What the memory and summary AIs run on when nobody picked a model. */
+function platformDefault(_role: ChatRole): string {
+  return DEFAULT_SUMMARY_RUN_MODEL;
+}
+
+/** A chat's own pick: any saved model that is not one of the platform defaults the column may hold. */
+function ownPick(saved: string | null | undefined): string | null {
+  return sessionModelChoice(saved, SUMMARY_PLATFORM_DEFAULTS);
 }
 
 /** What a chat that has not picked its own model uses for this role. */
@@ -29,7 +35,7 @@ export async function followedModel(userId: string, role: PlayerTextAiRole, fall
 
 /** The model a chat's memory or summary AI runs on right now. */
 export async function chatRunModel(userId: string, role: ChatRole, saved: string | null | undefined): Promise<string> {
-  const own = sessionModelChoice(saved ? applyModelRedirect(saved.trim()) : null, platformDefault(role));
+  const own = ownPick(saved ? applyModelRedirect(saved.trim()) : null);
   return own ?? followedModel(userId, role, platformDefault(role));
 }
 
@@ -44,8 +50,8 @@ export async function chatRunModel(userId: string, role: ChatRole, saved: string
 export async function chatModelPick(userId: string, role: ChatRole, sent: string | null | undefined, saved: string | null | undefined): Promise<string | null> {
   const model = sent?.trim() ? applyModelRedirect(sent.trim()) : null;
   if (!model) return null;
-  if (sessionModelChoice(saved, platformDefault(role))) return model;
-  const pick = sessionModelChoice(model, platformDefault(role));
+  if (ownPick(saved)) return model;
+  const pick = ownPick(model);
   if (!pick) return null;
   return pick === await followedModel(userId, role, platformDefault(role)) ? null : pick;
 }
@@ -58,14 +64,15 @@ export async function chatModelPick(userId: string, role: ChatRole, sent: string
 export async function storySummaryModels(userId: string, saved: string | null | undefined, requested?: string | null): Promise<{ run: string; keep: string }> {
   const pick = await chatModelPick(userId, "summary", requested, saved);
   const keep = applyModelRedirect((pick || saved?.trim() || DEFAULT_STORY_SUMMARY_MODEL).trim());
-  return { run: pick ?? await chatRunModel(userId, "summary", saved), keep };
+  // A pick of a platform default (moving a chat off its own pick) runs what the chat now follows.
+  return { run: await chatRunModel(userId, "summary", pick ?? saved), keep };
 }
 
 /** The model for an AI inside a card's situation that has no model in the request. */
 export async function worldAiModel(userId: string, authorModel: string | null | undefined, sessionSummaryModel: string | null | undefined): Promise<string> {
   return (
     authorModel?.trim()
-    || sessionModelChoice(sessionSummaryModel, DEFAULT_STORY_SUMMARY_MODEL)
+    || sessionModelChoice(sessionSummaryModel, SUMMARY_PLATFORM_DEFAULTS)
     || (await followedModel(userId, "world", DEFAULT_STORY_SUMMARY_MODEL))
   ).trim();
 }

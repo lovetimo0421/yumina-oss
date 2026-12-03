@@ -54,6 +54,9 @@ import { collectExtensionInvalidation } from "../lib/extension-hooks.js";
 import { regenerateDroppedMemoryTiers } from "../extensions/session-memory/hooks.js";
 import { deleteTestStart, listTestStarts, runTestStart, saveTestStart, TestStartError } from "../lib/studio-test-starts.js";
 import { scheduleQuestCollect } from "../lib/quest-auto-collect.js";
+import { addPlaySecondsSql, playCounts, playCountsForLevel, playIsActive } from "../lib/play-days.js";
+import { addCountedPlay } from "../lib/world-play-days.js";
+import { IS_LOCAL_EDITION } from "../lib/env.js";
 import { redactSchemaFor } from "../lib/sealed-entries.js";
 import { loadSaveSubtitles, searchSaves } from "../lib/save-picker.js";
 
@@ -2533,6 +2536,14 @@ sessionRoutes.delete("/worlds/:worldId/memories", async (c) => {
 
 type PlaytimeEvent = "resume" | "tick" | "pause" | "stop";
 
+let playDaysWarned=false;
+/** A failed play-day write is logged once per process; the tick itself goes on. */
+function warnPlayDaysOnce(error:unknown){
+  if(playDaysWarned)return;
+  playDaysWarned=true;
+  console.error("[levels] user_play_days write failed (once per process; the tick went on. Is scripts/2026-11-30-economy-phase1.sql applied?):",error instanceof Error?error.message:error);
+}
+
 // Playtime decisions and capture commit under the same session-row lock.
 sessionRoutes.post("/:id/playtime", async (c) => {
   const currentUser=c.get("user"),sessionId=c.req.param("id");
@@ -2546,7 +2557,7 @@ sessionRoutes.post("/:id/playtime", async (c) => {
     const result=await db.transaction(async tx=>{
       await tx.execute(sql`SET LOCAL lock_timeout = '250ms'`);
       const [session]=await tx.select({id:playSessions.id,worldId:playSessions.worldId,leaseId:playSessions.playtimeLeaseId,ephemeral:playSessions.ephemeral,
-        seenAt:playSessions.playtimeLastSeenAt,syncedAt:playSessions.lastHeartbeatAt}).from(playSessions)
+        seenAt:playSessions.playtimeLastSeenAt,syncedAt:playSessions.lastHeartbeatAt,lastTurnAt:playSessions.updatedAt}).from(playSessions)
         .where(and(eq(playSessions.id,sessionId),eq(playSessions.userId,currentUser.id))).for("update");
       if(!session)return null;
       worldId=session.worldId;
@@ -2561,6 +2572,23 @@ sessionRoutes.post("/:id/playtime", async (c) => {
         ...(decision.deltaSeconds>0?{playtimeSeconds:sql`${playSessions.playtimeSeconds} + ${decision.deltaSeconds}`}:{})
       }).where(eq(playSessions.id,sessionId));
       if(decision.deltaSeconds>0)await tx.execute(enqueueLifetimePlaytime(currentUser.id,decision.deltaSeconds));
+      // Counted, active play also adds to the player's quest day for the account level (lib/play-days.ts) and,
+      // with the same credited seconds, to their day in this world for the creator pool (lib/world-play-days.ts):
+      // no recompute here. Hosted only (a local install has no user_play_days), and inside a
+      // savepoint so a database without the table yet can never fail the tick itself.
+      let playedWorld:{creatorId:string|null;status:string}|undefined;
+      if(decision.deltaSeconds>0&&!session.ephemeral){
+        [playedWorld]=await tx.select({creatorId:worlds.creatorId,status:worlds.status}).from(worlds).where(eq(worlds.id,session.worldId));
+        if(!IS_LOCAL_EDITION&&playCountsForLevel({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id})
+          &&playIsActive({lastTurnAt:session.lastTurnAt,recentInput:body.recentInput===true,now})){
+          // Play in your own published world counts toward your level, never toward your world's pool.
+          const own=!playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
+          await tx.transaction(async sp=>{
+            if(own){const levelOnly=addPlaySecondsSql(currentUser.id,decision.syncedAt ?? now,decision.deltaSeconds);if(levelOnly)await sp.execute(levelOnly);}
+            else await addCountedPlay(sp,currentUser.id,session.worldId,decision.syncedAt ?? now,decision.deltaSeconds);
+          }).catch(error=>warnPlayDaysOnce(error));
+        }
+      }
       if(process.env.ANALYTICS_CAPTURE_ENABLED==="true"&&decision.deltaSeconds>0){
         // Store exactly the awarded seconds, including UTC midnight crossings.
         // Overlapping sessions are unioned per person by warehouse reports.
@@ -2568,8 +2596,7 @@ sessionRoutes.post("/:id/playtime", async (c) => {
         const start=new Date(+end-decision.deltaSeconds*1000);
         const id=`${sessionId}:${leaseId}:${session.syncedAt!.toISOString()}`;
         if (process.env.DISCOVERY_MEASUREMENT_ENABLED === "true") {
-          const [playedWorld] = await tx.select({creatorId:worlds.creatorId,status:worlds.status}).from(worlds).where(eq(worlds.id,session.worldId));
-          const consumerEligible = !session.ephemeral && playedWorld?.status === "published" && playedWorld.creatorId !== currentUser.id;
+          const consumerEligible = playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
           await tx.execute(sql`INSERT INTO analytics_play_intervals (id,user_id,world_id,started_at,ended_at,session_id,consumer_eligible)
             VALUES (${id},${currentUser.id},${session.worldId},${start.toISOString()},${end.toISOString()},${session.id},${consumerEligible}) ON CONFLICT (id) DO NOTHING`);
         } else {

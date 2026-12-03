@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { friendInvites, storyRoomActions, storyRoomMembers, storyRooms, user } from "../db/schema.js";
+import { friendInvites, storyRoomActions, storyRoomMembers, storyRooms, user, worlds } from "../db/schema.js";
 import { internalActorHeaders } from "./internal-actor.js";
 import { publishRoomEvent } from "./room-manager.js";
 import { redis } from "./redis.js";
@@ -15,7 +15,10 @@ import {
   getOnline,
   hostGone,
   lastSeen,
+  openRoleNames,
   STORY_ROOM_PUBLIC_SEAT_IDLE_MS,
+  STORY_ROOM_STARTED_MIN_SEATS,
+  storyRoomCard,
   getReady,
   overSpendCap,
   roomSpend,
@@ -182,6 +185,16 @@ async function loadSeats(roomId: string) {
   return rows.map((r) => ({ ...r, roleName: r.roleId ? r.roleName : null, ready: ready.has(r.userId), online: online.has(r.userId) }));
 }
 
+/** The card's story roles (settings.multiplayer.roles), read without the rest of the schema. */
+async function loadCardRoles(worldId: string): Promise<Array<{ id: string; name: string }>> {
+  const [row] = await db
+    .select({ multiplayer: sql<unknown>`${worlds.schema}->'settings'->'multiplayer'` })
+    .from(worlds)
+    .where(eq(worlds.id, worldId))
+    .limit(1);
+  return storyRoomCard(row?.multiplayer).roles;
+}
+
 async function loadOpenActions(roomId: string) {
   return db
     .select({ id: storyRoomActions.id, userId: storyRoomActions.userId, createdAt: storyRoomActions.createdAt, hold: storyRoomActions.hold, turnId: storyRoomActions.turnId })
@@ -227,7 +240,9 @@ export async function claimRoomRound(room: RoomRow): Promise<ClaimedRound | { er
   // The AI hears who is at the table on the first turn and whenever that
   // changed since the last turn it actually got.
   const personas = await loadPlayerPersonas(members.map((m) => m.userId));
-  const line = buildRosterLine(members.map((m) => ({ ...m, persona: personas.get(m.userId) ?? null })));
+  // A room the host started short: the card's untaken roles stay in the story, played by the AI.
+  const openRoles = room.minSeats === STORY_ROOM_STARTED_MIN_SEATS ? openRoleNames(await loadCardRoles(room.worldId), members) : [];
+  const line = buildRosterLine(members.map((m) => ({ ...m, persona: personas.get(m.userId) ?? null })), openRoles);
   const [lastSent] = await db
     .select({ roster: storyRoomActions.roster })
     .from(storyRoomActions)

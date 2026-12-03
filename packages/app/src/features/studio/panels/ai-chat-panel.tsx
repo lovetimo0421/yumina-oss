@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, memo } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   ArrowUp,
@@ -21,12 +21,16 @@ import {
   MousePointerSquareDashed,
   ThumbsUp,
   Play,
-  ThumbsDown, Sparkle } from "lucide-react";
+  ThumbsDown,
+  LayoutDashboard,
+} from "lucide-react";
 import { captureHubEvent, type HubEventMap } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
+import { DOCK_GUTTER, DOCK_SHEET } from "../lib/dock-sheet";
 import { useComposerSubmit } from "@/lib/composer-submit";
 import { useStudioStore } from "@/stores/studio";
-import { STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
+import { CONCEPT_FOCUS_EVENT, STUDIO_ASK_EVENT, STUDIO_PICTURE_EVENT, type ConceptFocusDetail, type StudioAskDetail, type StudioPictureDetail } from "../lib/block-ask";
+import { resolveImageUrl, thumbnailImageUrl } from "@/lib/asset-url";
 import { wholeCardRequest } from "../lib/whole-card-request";
 import { useEditorStore } from "@/stores/editor";
 import { useCreditStore } from "@/edition/slots.state";
@@ -36,21 +40,21 @@ import { IMAGE_MODEL_CAPABILITIES, STUDIO_MODELS, STUDIO_RECOMMENDED_MODEL, stud
 import { useUserProfileStore } from "@/stores/user-profile";
 import { ModelBrowser } from "@/features/chat/model-browser";
 import { formatModelId } from "@yumina/shared";
-import { renderMessage } from "@/lib/markdown";
+import { renderAssistantMessage } from "../lib/assistant-markdown";
 import { StreamingText } from "../components/streaming-text";
 import { ProposalCard } from "../components/proposal-card";
 import { toolLabel } from "../components/change-labels";
 import { NoApiKeyNotice, isNoApiKeyError } from "../components/no-api-key-notice";
 import { CreditPauseCard } from "../components/credit-pause-card";
-import { ImageProposalCard } from "../components/image-proposal-card";
-import { MediaToolProposalCard } from "@/edition/slots";
+import { AssistantMediaCard } from "@/edition/slots";
+import { mediaCardOf } from "@/stores/studio-media-card";
 import { ImageBatchProposalCard } from "../components/image-batch-proposal-card";
 import { DigestProgress, JobAsk, RigProgress } from "../components/agent-job-chat";
+import { RecoveryNotice } from "../components/recovery-notice";
 import { AgentPlan } from "../components/agent-plan";
 import { BuildHandoff } from "../components/build-handoff";
 import { conversationMode, latestBuildProposal } from "../lib/build-handoff";
 import type { StudioBuildProposal } from "@yumina/shared";
-import { focusKind, toneChip } from "../lib/kind-tone";
 import { AssistantModeSwitch } from "../components/assistant-mode";
 import { AiFocusChips } from "../components/ai-focus-chips";
 import { SourceTexts } from "../components/source-texts";
@@ -62,7 +66,7 @@ import { classifyUsage, estimateHistoryTokens, getContextBudget, type ContextHea
 import { serializeStudioChatMessages } from "../lib/types";
 import type { ToolCall } from "../lib/types";
 
-const MIN_INPUT_HEIGHT = 48;
+const MIN_INPUT_HEIGHT = 64;
 
 /** A block of the card's frontend, pinned to the composer by the inspector.
  *  `context` is the fully-formed preamble (address + snippet); `label`/`file`
@@ -74,6 +78,29 @@ interface AttachedBlock {
   context: string;
 }
 
+/** The concept boards a reply drew (sketch_concept), for its chips. */
+function conceptCalls(calls: ToolCall[] | undefined): Array<{ kind: string; title?: string }> {
+  return (calls ?? []).filter((c) => c.function.name === "sketch_concept").flatMap((c) => {
+    try {
+      const args = JSON.parse(c.function.arguments) as { kind?: unknown; title?: unknown; remove?: unknown };
+      if (typeof args.kind !== "string" || args.remove === true) return [];
+      return [{ kind: args.kind, ...(typeof args.title === "string" && args.title.trim() ? { title: args.title.trim() } : {}) }];
+    } catch { return []; }
+  });
+}
+/** Everything else goes on the change card as before. */
+function withoutConceptCalls(calls: ToolCall[] | undefined): ToolCall[] | undefined {
+  return calls?.filter((c) => c.function.name !== "sketch_concept");
+}
+
+/** `@asset:` lines at the top of a creator's message: pictures sent with it. */
+export function leadingPictures(content: string): { pictures: string[]; text: string } {
+  const lines = content.split("\n");
+  const pictures: string[] = [];
+  while (lines.length > 1 && /^@asset:[\w-]+$/.test(lines[0]!.trim())) pictures.push(lines.shift()!.trim());
+  return { pictures, text: lines.join("\n") };
+}
+
 function isCurrentStudioWorld(worldId: string) {
   return useEditorStore.getState().serverWorldId === worldId;
 }
@@ -82,11 +109,11 @@ function isCurrentStudioWorld(worldId: string) {
  *  bar, text, and nudge button stay visually consistent when bands shift.
  *  `label` uses `as const` to preserve literal keys for the typed i18n t() call. */
 const HEALTH_STYLES = {
-  fresh:       { bar: "bg-emerald-400", text: "text-muted-foreground", label: "studio.aiChat.contextFresh" },
-  comfortable: { bar: "bg-emerald-400", text: "text-muted-foreground", label: "studio.aiChat.contextComfortable" },
-  filling:     { bar: "bg-amber-400",   text: "text-amber-300",        label: "studio.aiChat.contextFilling" },
-  tight:       { bar: "bg-orange-400",  text: "text-orange-300",       label: "studio.aiChat.contextTight" },
-  compacting:  { bar: "bg-red-400",     text: "text-red-300",          label: "studio.aiChat.contextCompacting" },
+  fresh:       { bar: "bg-white/40", text: "text-[var(--studio-ink-3)]", label: "studio.aiChat.contextFresh" },
+  comfortable: { bar: "bg-white/40", text: "text-[var(--studio-ink-3)]", label: "studio.aiChat.contextComfortable" },
+  filling:     { bar: "bg-white/55", text: "text-[var(--studio-ink-2)]", label: "studio.aiChat.contextFilling" },
+  tight:       { bar: "bg-white/75", text: "text-[var(--studio-ink-2)]", label: "studio.aiChat.contextTight" },
+  compacting:  { bar: "bg-[#e58a84]", text: "text-[var(--studio-ink)]",  label: "studio.aiChat.contextCompacting" },
 } as const satisfies Record<ContextHealth, { bar: string; text: string; label: string }>;
 
 /** Replaces the chat bubble when the stream died mid-run.
@@ -103,45 +130,31 @@ function DisconnectedCard({ dead, busy, onReconnect, onResend }: {
   onResend: () => void;
 }) {
   const { t } = useTranslation("editor");
-  const tone = dead
-    ? { border: "border-destructive/25", bg: "bg-destructive/5", title: "text-destructive", body: "text-destructive/75" }
-    : { border: "border-amber-500/25", bg: "bg-amber-500/5", title: "text-amber-300", body: "text-amber-200/70" };
   return (
-    <div className={cn("rounded-lg border px-3 py-2.5", tone.border, tone.bg)}>
-      <div className={cn("flex items-center gap-1.5 text-[11px] font-semibold", tone.title)}>
-        <AlertTriangle className="h-3 w-3 shrink-0" />
+    // A calm notice on the sheet with one thing to press: no warning colours,
+    // the words say what happened.
+    <div className="sa-card sa-turn" data-ai-notice="disconnected">
+      <div className="sa-notice-title">
+        <AlertTriangle className="h-4 w-4" />
         {t(dead ? "studio.aiChat.disconnectedDeadTitle" : "studio.aiChat.disconnectedTitle")}
       </div>
-      <p className={cn("mt-0.5 text-[10.5px] leading-relaxed", tone.body)}>
+      <p className="sa-notice-body">
         {t(dead ? "studio.aiChat.disconnectedDeadBody" : "studio.aiChat.disconnectedBody")}
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {!dead && (
-          <button
-            onClick={onReconnect}
-            disabled={busy}
-            className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-          >
+          <button onClick={onReconnect} disabled={busy} className="sa-btn is-main">
             {busy
-              ? <Loader2 className="h-3 w-3 animate-spin" />
-              : <PlugZap className="h-3 w-3" />}
-            {t("studio.aiChat.reconnect")}
+              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              : <PlugZap className="h-3.5 w-3.5" />}
+            {t("studio.aiChat.checkResult")}
           </button>
         )}
-        <button
-          onClick={onResend}
-          disabled={busy}
-          className={cn(
-            "rounded-md px-2.5 py-1 text-[11px] transition-colors disabled:opacity-60",
-            dead
-              ? "bg-primary font-semibold text-primary-foreground hover:opacity-90"
-              : "border border-border text-muted-foreground hover:text-foreground",
-          )}
-        >
+        <button onClick={onResend} disabled={busy} className={cn("sa-btn", dead ? "is-main" : "is-bare")}>
           {t("studio.aiChat.resend")}
         </button>
         {!dead && (
-          <span className="text-[9.5px] text-muted-foreground/70">
+          <span className="text-[12px] text-[var(--studio-ink-2)]">
             {t("studio.aiChat.resendCharges")}
           </span>
         )}
@@ -151,6 +164,8 @@ function DisconnectedCard({ dead, busy, onReconnect, onResend }: {
 }
 
 const MAX_INPUT_HEIGHT = 320;
+/** How tall a phone lets the box grow on its own (about six lines) before it scrolls. */
+const PHONE_INPUT_GROW_MAX = 168;
 
 /** Memoized markdown renderer for historical messages.
  *  `content` is immutable once a message is in chatMessages, so memo
@@ -158,8 +173,8 @@ const MAX_INPUT_HEIGHT = 320;
 const MessageContent = memo(function MessageContent({ content }: { content: string }) {
   return (
     <div
-      className="text-[13px] leading-relaxed text-foreground/90 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-      dangerouslySetInnerHTML={{ __html: renderMessage(content) }}
+      className="sa-prose"
+      dangerouslySetInnerHTML={{ __html: renderAssistantMessage(content) }}
     />
   );
 });
@@ -192,23 +207,20 @@ function ContextUsageBar({
   if (messages.length < 3 || !showNudge) return null;
 
   return (
-    <div className="border-b border-border/50 px-3 py-1.5 space-y-1">
-      <div className="flex items-center gap-2">
-        <div className="relative h-1 flex-1 rounded-full bg-muted/50 overflow-hidden">
+    <div className="mx-auto w-full max-w-[792px] shrink-0 px-5 pb-2" data-ai-context-bar="">
+      <div className="flex items-center gap-2.5">
+        <div className="relative h-1 flex-1 overflow-hidden rounded-full bg-white/[0.07]">
           <div
             className={cn("absolute inset-y-0 left-0 rounded-full transition-all", style.bar)}
             style={{ width: `${clampedPct}%` }}
           />
         </div>
-        <span className={cn("text-[10px] tabular-nums", style.text)}>{Math.round(usage.percent)}%</span>
-        <button
-          onClick={onStartFresh}
-          className="shrink-0 text-[10px] text-primary hover:underline"
-        >
+        <span className={cn("text-[12px] tabular-nums", style.text)}>{Math.round(usage.percent)}%</span>
+        <button onClick={onStartFresh} className="sa-btn is-small">
           {t("studio.aiChat.startFresh")}
         </button>
       </div>
-      <p className={cn("text-[10px] leading-tight", style.text)}>
+      <p className={cn("mt-1 text-[12px] leading-snug", style.text)}>
         {t(style.label)}
       </p>
     </div>
@@ -230,7 +242,7 @@ export function AiChatPanel(props: IDockviewPanelProps) {
   const viewer = useEditorStore((s) => s.access?.role === "viewer");
   if (viewer) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+      <div className="studio-assistant flex h-full items-center justify-center px-8 text-center text-[14px] leading-relaxed text-[var(--studio-ink-2)]">
         {t("collab.viewerNoAssistant", "You can view this card. Only people who can edit it can use the assistant.")}
       </div>
     );
@@ -245,6 +257,8 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const [input, setInput] = useState("");
   /** A block of the card's frontend the creator pointed at in the inspector. */
   const [attachedBlock, setAttachedBlock] = useState<AttachedBlock | null>(null);
+  /** A picture from the canvas the next message is about (「照这张再画」). */
+  const [attachedPicture, setAttachedPicture] = useState<StudioPictureDetail | null>(null);
   // The creator's own pick wins; until they make one, the default follows the
   // plan (free plans start on a model the sign-up credits can actually carry).
   const [pickedModel, setPickedModel] = useState<string | null>(() => {
@@ -253,7 +267,7 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const creditPlan = useCreditStore(s => s.plan);
   const billingEnabled = useFeature("billing");
   const model = pickedModel ?? (billingEnabled ? studioDefaultModel(creditPlan) : STUDIO_RECOMMENDED_MODEL);
-  const [inputHeight, setInputHeight] = useState(MIN_INPUT_HEIGHT);
+  const [inputHeight, setInputHeight] = useState<number>();
   const [reasoningExpanded, setReasoningExpanded] = useState(false);
   const [modelBrowserOpen, setModelBrowserOpen] = useState(false);
   /** Set by the canvas the assistant docks beside: its tab row is gone, so
@@ -341,10 +355,14 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const chatWorldId = useStudioStore(s => s.chatWorldId);
   const chatWorldName = useStudioStore(s => s.chatWorldName);
   const chatConversationId = useStudioStore(s => s.chatConversationId);
-  const confirmImageProposal = useStudioStore(s => s.confirmImageProposal);
-  const declineImageProposal = useStudioStore(s => s.declineImageProposal);
-  const runMediaToolProposal = useStudioStore(s => s.runMediaToolProposal);
-  const declineMediaToolProposal = useStudioStore(s => s.declineMediaToolProposal);
+  const answerMediaProposal = useStudioStore(s => s.answerMediaProposal);
+  const settleMediaCard = useStudioStore(s => s.settleMediaCard);
+  const markMediaCardPlaced = useStudioStore(s => s.markMediaCardPlaced);
+  // The card's characters: the places on a media card that belong to one of them.
+  const draftEntries = useEditorStore(s => s.worldDraft.entries);
+  const mediaCharacters = useMemo(() => draftEntries
+    .filter((e) => e.role === "character" && e.enabled !== false && !!e.name?.trim())
+    .map((e) => ({ id: e.id, name: e.name.trim() })), [draftEntries]);
   const chatAttachments = useStudioStore(s => s.chatAttachments);
   // Reading a whole book: one line of where it is, instead of the step count.
   const digest = useStudioStore(s => (s.aiDigest && s.aiDigest.runId === s._currentRunId ? s.aiDigest : null));
@@ -357,7 +375,7 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   const undoLastTurn = useStudioStore(s => s.undoLastTurn);
   const regenerateLastTurn = useStudioStore(s => s.regenerateLastTurn);
   const reconnectAgent = useStudioStore(s => s.reconnectAgent);
-  const nudgeRecovery = useStudioStore(s => s.nudgeRecovery);
+  const currentRunId = useStudioStore(s => s._currentRunId);
   const steerAgent = useStudioStore(s => s.steerAgent);
   const takeReturnedSteers = useStudioStore(s => s.takeReturnedSteers);
   const returnedSteers = useStudioStore(s => s.returnedSteers);
@@ -380,11 +398,6 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
 
   // Elapsed time counter for agent working indicator
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  // Runs can legitimately last half an hour. Past a minute a raw second count
-  // stops reading as progress, so switch to m:ss.
-  const elapsedLabel = elapsedSeconds < 60
-    ? `${elapsedSeconds}s`
-    : `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
   const agentStartRef = useRef<number>(0);
   useEffect(() => {
     if (!isAgentWorking) {
@@ -731,6 +744,21 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   }, [chatMessages, isChatStreaming, chatStreamContent, visibleCreditPause?.runId]);
 
+  // The panel is hidden while a playtest runs, and a hidden box comes back scrolled to its top: back in
+  // view, the conversation opens where it was left, at its latest message.
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+    let shown = container.clientHeight > 0;
+    const ro = new ResizeObserver(() => {
+      const now = container.clientHeight > 0;
+      if (now && !shown) container.scrollTop = container.scrollHeight;
+      shown = now;
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, []);
+
   // Creator reactions, for the satisfaction record (see studio_assistant_action).
   const latestRunId = useMemo(() => {
     for (let i = chatMessages.length - 1; i >= 0; i--) if (chatMessages[i]!.agentRunId) return chatMessages[i]!.agentRunId!;
@@ -812,7 +840,7 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
     return id;
   }, [clearChat, t]);
 
-  const sendText = useCallback(async (text: string, options?: { jobApproved?: boolean; mode?: "build" | "advise"; buildProposal?: StudioBuildProposal }): Promise<boolean> => {
+  const sendText = useCallback(async (text: string, options?: { jobApproved?: boolean; approvedRunId?: string; mode?: "build" | "advise"; buildProposal?: StudioBuildProposal }): Promise<boolean> => {
     const trimmed = text.trim();
     if (!trimmed || !canSend()) return false;
     const freshWorld = !serverWorldId;
@@ -873,11 +901,16 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
   // Start a proposed job: mark it started, then send the go-ahead. The next
   // run gets room to finish and is told not to stop and ask.
   const startJob = useCallback((messageId: string) => {
+    // the run whose proposal this is: what the server runs is that quote, as quoted
+    const approvedRunId = useStudioStore.getState().chatMessages.find((m) => m.id === messageId)?.jobProposal?.runId;
     useStudioStore.setState((s) => ({
       chatMessages: s.chatMessages.map((m) => m.id === messageId && m.jobProposal ? { ...m, jobProposal: { ...m.jobProposal, started: true } } : m),
     }));
-    void sendText(t("studio.job.startMessage"), { jobApproved: true });
+    void sendText(t("studio.job.startMessage"), { jobApproved: true, ...(approvedRunId ? { approvedRunId } : {}) });
   }, [sendText, t]);
+
+  /** "Try again" on a media card that failed: asked of the assistant, which proposes it again (and the creator agrees again). */
+  const retryMedia = useCallback(() => { void sendText(t("studio.aiChat.mediaRetry")); }, [sendText, t]);
 
   const handleSend = useCallback(async () => {
     const trimmed = input.trim();
@@ -886,20 +919,27 @@ function AiChatPanelBody(_props: IDockviewPanelProps) {
     // creator typed, so "把这里改成蓝色" carries the address of "这里". It stays
     // pinned across turns — reshaping a region takes several, and re-picking it
     // before each one is the tax that would make the inspector go unused.
-    const text = attachedBlock ? `${attachedBlock.context}
+    const withBlock = attachedBlock ? `${attachedBlock.context}
 
 ${trimmed}` : trimmed;
+    // The picture rides as its @asset ref, which the assistant sees; it goes
+    // with this one message only.
+    const text = attachedPicture ? `${attachedPicture.src}
+${withBlock}` : withBlock;
     // While the assistant works, the message joins the running request: it
     // reads it before its next step, with no stop and no steps paid twice.
     // A change waiting for review is not working: the text stays in the box.
     if (isAgentWorking) {
       if (otherWorldTask || hasPendingApproval) return;
       setInput("");
-      if (!await steerAgent(text)) setInput((current) => current.trim() ? current : trimmed);
+      // The picture went with this message: it must not ride on the next one too.
+      if (await steerAgent(text)) setAttachedPicture(null);
+      else setInput((current) => current.trim() ? current : trimmed);
       return;
     }
     if (!canSend()) return;
     setInput("");
+    setAttachedPicture(null);
     // 「帮我把整张卡写出来……我的点子是：」 with the idea written after it is
     // the creator asking for the whole job in their own words: it starts as
     // a job already approved. In 构思 it came back as a plan in the chat,
@@ -908,7 +948,7 @@ ${trimmed}` : trimmed;
     const wholeCard = wholeCardRequest(trimmed, String(t("studio.aiChat.suggestLoreFill")));
     // Not sent (the card could not be saved): the text goes back in the box.
     if (!await sendText(text, wholeCard ? { jobApproved: true } : undefined)) setInput((current) => current.trim() ? current : trimmed);
-  }, [input, canSend, sendText, attachedBlock, isAgentWorking, otherWorldTask, hasPendingApproval, steerAgent, t]);
+  }, [input, canSend, sendText, attachedBlock, attachedPicture, isAgentWorking, otherWorldTask, hasPendingApproval, steerAgent, t]);
 
   // The run ended before reading what the creator added (the store kept the
   // text for its conversation): it goes back in the box, ready to send as the
@@ -929,6 +969,14 @@ ${trimmed}` : trimmed;
     window.addEventListener("yumina:studio-attach-block", onAttach);
     return () => window.removeEventListener("yumina:studio-attach-block", onAttach);
   }, []);
+  useEffect(() => {
+    const onPicture = (event: Event) => {
+      const detail = (event as CustomEvent<StudioPictureDetail>).detail;
+      if (detail?.src) setAttachedPicture(detail);
+    };
+    window.addEventListener(STUDIO_PICTURE_EVENT, onPicture);
+    return () => window.removeEventListener(STUDIO_PICTURE_EVENT, onPicture);
+  }, []);
 
   const detachBlock = useCallback(() => {
     setAttachedBlock(null);
@@ -940,17 +988,22 @@ ${trimmed}` : trimmed;
   // instead, ready to send when the current run ends.
   useEffect(() => {
     const handler = (event: Event) => {
-      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      const detail = (event as CustomEvent<{ message?: string; mode?: "build" | "advise" }>).detail;
+      const message = detail?.message;
       if (!message) return;
       if (isAgentWorking) {
         setInput(message);
         return;
       }
-      void sendText(message).then((sent) => { if (!sent) setInput(message); });
+      // The 构思区's 「照这个开始搭」 starts a build as a job already approved;
+      // its idea board starts a brainstorm.
+      if (detail?.mode) setAssistantMode(detail.mode);
+      const options = detail?.mode === "build" ? { mode: "build" as const, jobApproved: true } : detail?.mode === "advise" ? { mode: "advise" as const } : undefined;
+      void sendText(message, options).then((sent) => { if (!sent) setInput(message); });
     };
     window.addEventListener("yumina:studio-ai-send", handler);
     return () => window.removeEventListener("yumina:studio-ai-send", handler);
-  }, [isAgentWorking, sendText]);
+  }, [isAgentWorking, sendText, setAssistantMode]);
 
   // IME-safe Enter-to-send: won't fire while composing a pinyin/CJK candidate,
   // and honors the user's Enter vs Ctrl/⌘+Enter preference.
@@ -965,6 +1018,34 @@ ${trimmed}` : trimmed;
     // Reset input so the same file can be re-selected
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [chatAttachments.length, addChatAttachment]);
+
+  const placeholder = hasPendingApproval ? t("studio.aiChat.placeholderReview")
+    : isAgentWorking ? t("studio.aiChat.placeholderWorking")
+    : assistantMode === "advise" ? t("studio.aiChat.mode.placeholder")
+    : t("studio.aiChat.placeholderDefault");
+
+  // Two native rows include the active font and padding. Refit when docking
+  // changes the wrap width, even if the empty input's value hasn't changed.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el || inputHeight !== undefined) return;
+    const fit = () => {
+      el.style.height = "auto";
+      const limit = window.matchMedia("(max-width: 767px)").matches ? PHONE_INPUT_GROW_MAX : MAX_INPUT_HEIGHT;
+      el.style.height = `${Math.min(limit, el.scrollHeight)}px`;
+    };
+    fit();
+    const parent = el.parentElement;
+    if (!parent || typeof ResizeObserver === "undefined") return;
+    let width = parent.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (parent.clientWidth === width) return;
+      width = parent.clientWidth;
+      fit();
+    });
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, [input, placeholder, inputHeight]);
 
   const handleInputResizeMove = useCallback((event: PointerEvent) => {
     const session = inputResizeRef.current;
@@ -985,14 +1066,15 @@ ${trimmed}` : trimmed;
 
   const startInputResize = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    if (!inputRef.current) return;
     inputResizeRef.current = {
       startY: event.clientY,
-      startHeight: inputHeight,
+      startHeight: inputRef.current.offsetHeight,
     };
     document.body.style.userSelect = "none";
     window.addEventListener("pointermove", handleInputResizeMove);
     window.addEventListener("pointerup", stopInputResize);
-  }, [handleInputResizeMove, inputHeight, stopInputResize]);
+  }, [handleInputResizeMove, stopInputResize]);
 
   useEffect(() => () => {
     stopInputResize();
@@ -1001,12 +1083,12 @@ ${trimmed}` : trimmed;
 
   if (otherWorldTask) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-background px-6 text-center">
-        <Loader2 className="h-5 w-5 animate-spin text-primary" />
-        <p className="max-w-xs text-sm text-muted-foreground">
+      <div className={cn("studio-assistant flex h-full flex-col items-center justify-center gap-4 px-8 text-center", !stageAssistant && "bg-background")}>
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--studio-ink-2)]" />
+        <p className="max-w-xs text-[14px] leading-relaxed text-[var(--studio-ink-2)]">
           {chatWorldName ? t("studio.aiChat.otherWorldWorkingNamed", { name: chatWorldName }) : t("studio.aiChat.otherWorldWorking")}
         </p>
-        <button type="button" className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold"
+        <button type="button" className="sa-btn is-main"
           onClick={() => openStudio(chatWorldId!)}>
           {chatWorldName ? t("studio.aiChat.backToWorldNamed", { name: chatWorldName }) : t("studio.aiChat.backToWorld")}
         </button>
@@ -1018,74 +1100,70 @@ ${trimmed}` : trimmed;
     // Beside the canvas it floats as a sheet of its own, set off from the
     // board by its surface rather than a line (as Seko's and the desktop
     // agents' panels are); on a phone it is the whole screen.
-    <div className={cn("flex h-full flex-col", stageAssistant ? "py-2 pr-2 pl-1" : "bg-background")}>
-    <div className={cn("flex min-h-0 flex-1 flex-col", stageAssistant && "overflow-hidden rounded-[14px] border border-white/[0.07] bg-[#17181d] shadow-[0_18px_48px_-20px_rgba(0,0,0,0.8)]")}>
-      {/* The conversation is the heading, and its name opens the others, as
-          in a desktop chat app. No tab above it saying 「创作助手」 a second
-          time, and the model sits by the send button where every other app
-          keeps it (owner, 11/15). */}
-      <div data-ai-chat-header="" className="flex h-10 shrink-0 items-center gap-0.5 px-2">
-        <div ref={convDropdownRef} className="relative min-w-0 flex-1">
+    <div className={cn("studio-assistant flex h-full flex-col", stageAssistant ? DOCK_GUTTER : "bg-background")}>
+    <div className={cn("sa-sheet flex min-h-0 flex-1 flex-col", stageAssistant && DOCK_SHEET)}>
+      {/* The heading says what this is in words: the conversation's name
+          (「Assistant」 before there is one), which opens the others, and
+          「New chat」 written out. The model sits by the send button where
+          every other app keeps it (owner, 11/15). */}
+      <div data-ai-chat-header="" className="relative flex h-[52px] shrink-0 items-center gap-1.5 pl-2 pr-2.5">
+        <div ref={convDropdownRef} className="min-w-0 flex-1">
           <button
             onClick={() => setConvDropdownOpen(!convDropdownOpen)}
-            className="hover-surface flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-medium text-foreground/80 transition-colors hover:text-foreground"
+            className="sa-title"
             title={t("studio.aiChat.conversations")}
             aria-expanded={convDropdownOpen}
+            aria-haspopup="menu"
           >
-            <span className="min-w-0 truncate">{conversations.find((c) => c.id === activeConversationId)?.title || t("studio.aiChat.conversations")}</span>
-            <ChevronDown className={cn("h-3 w-3 shrink-0 opacity-50 transition-transform", convDropdownOpen && "rotate-180")} />
+            <span className="min-w-0 truncate">{conversations.find((c) => c.id === activeConversationId)?.title || t("studio.aiChat.title")}</span>
+            <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-[var(--studio-ink-3)] transition-transform", convDropdownOpen && "rotate-180")} />
           </button>
           {convDropdownOpen && (
-            <div className="absolute left-0 top-[calc(100%+4px)] z-50 w-[240px] rounded-xl border border-border bg-popover p-1.5 shadow-xl">
-              <button
-                onClick={createNewConversation}
-                className="hover-surface flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left"
-              >
-                <SquarePen className="h-3 w-3 text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">{t("studio.aiChat.newConversation")}</span>
+            <div role="menu" aria-label={t("studio.aiChat.conversations")} data-ai-chat-conversations="" className="sa-menu absolute left-2 top-[calc(100%-2px)] z-50 w-[calc(100%-16px)] max-w-[340px]">
+              <button onClick={createNewConversation} className="sa-menu-item">
+                <SquarePen className="h-4 w-4 shrink-0 text-[var(--studio-ink-3)]" />
+                <span>{t("studio.aiChat.newConversation")}</span>
               </button>
               {chatMessages.length > 0 && (
                 <button
                   onClick={() => { setConvDropdownOpen(false); handleClearChat(); }}
-                  className="hover-surface flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left"
+                  className="sa-menu-item"
                 >
-                  <Trash2 className="h-3 w-3 text-muted-foreground" />
-                  <span className="text-xs text-muted-foreground">{t("studio.aiChat.clearChat")}</span>
+                  <Trash2 className="h-4 w-4 shrink-0 text-[var(--studio-ink-3)]" />
+                  <span>{t("studio.aiChat.clearChat")}</span>
                 </button>
               )}
-              {conversations.length > 0 && <div className="my-1 border-t border-border/50" />}
-              <div className="max-h-[200px] overflow-y-auto">
+              {conversations.length > 0 && <div className="sa-menu-rule" />}
+              <div className="sa-scroll max-h-[min(320px,45vh)] space-y-0.5 overflow-y-auto">
                 {conversations.map((conv) => (
                   <div
                     key={conv.id}
-                    className={cn(
-                      "group flex items-center gap-2 rounded-lg px-3 py-1.5 text-left hover:bg-muted/50 cursor-pointer",
-                      activeConversationId === conv.id && "bg-primary/10"
-                    )}
+                    className={cn("sa-menu-item group cursor-pointer !py-1.5", activeConversationId === conv.id && "is-on")}
                   >
                     <button
                       onClick={() => { loadConversation(conv.id); setConvDropdownOpen(false); }}
-                      className="flex-1 min-w-0 text-left"
+                      className="min-w-0 flex-1 text-left"
                     >
-                      <p className="text-xs text-foreground truncate">{conv.title}</p>
-                      <p className="text-[9px] text-muted-foreground/50">
+                      <p className="truncate text-[13.5px] leading-snug text-[var(--studio-ink)]">{conv.title}</p>
+                      <p className="mt-0.5 text-[12px] leading-snug text-[var(--studio-ink-4)]">
                         {new Date(conv.updatedAt).toLocaleDateString()}
                       </p>
                     </button>
                     {pendingDeleteConvId === conv.id ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); setPendingDeleteConvId(null); deleteConversation(conv.id); }}
-                        className="shrink-0 rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive"
+                        className="sa-btn is-small is-danger"
                       >
                         {t("studio.aiChat.deleteConvConfirm")}
                       </button>
                     ) : (
                       <button
                         onClick={(e) => { e.stopPropagation(); setPendingDeleteConvId(conv.id); }}
-                        className="touch-reveal shrink-0 rounded p-0.5 text-muted-foreground/30 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="touch-reveal sa-chip-x !h-7 !w-7 opacity-0 transition-opacity hover:!text-[#e58a84] focus-visible:opacity-100 group-hover:opacity-100"
                         title={t("studio.aiChat.deleteConv")}
+                        aria-label={t("studio.aiChat.deleteConv")}
                       >
-                        <Trash className="h-3 w-3" />
+                        <Trash className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -1097,20 +1175,22 @@ ${trimmed}` : trimmed;
 
         <button
           onClick={createNewConversation}
-          className="hover-surface rounded-md p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+          className="sa-new"
           title={t("studio.aiChat.newConversation")}
           aria-label={t("studio.aiChat.newConversation")}
+          data-ai-chat-new=""
         >
-          <SquarePen className="h-3.5 w-3.5" />
+          <SquarePen className="h-3.5 w-3.5 shrink-0" />
+          <span>{t("studio.aiChat.newChat")}</span>
         </button>
         {stageAssistant && (
           <button
             onClick={stageAssistant.toggle}
-            className="hover-surface rounded-md p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+            className="sa-icon"
             title={t("studio.stage.close")}
             aria-label={t("studio.stage.close")}
           >
-            <PanelRightClose className="h-3.5 w-3.5" />
+            <PanelRightClose className="h-4 w-4" />
           </button>
         )}
       </div>
@@ -1125,70 +1205,86 @@ ${trimmed}` : trimmed;
       />
 
       {/* Messages */}
-      <div ref={messagesContainerRef} data-ai-chat-messages="" className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-3.5 pb-3 pt-1 [scrollbar-color:rgba(255,255,255,0.12)_transparent] [scrollbar-width:thin]">
+      <div ref={messagesContainerRef} data-ai-chat-messages="" className="sa-scroll flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-3">
+        <div className="sa-thread">
         {chatMessages.length === 0 && !isChatStreaming && !visibleCreditPause && (
-          // Everyone knows what an assistant is for: no explainer, no starter
-          // prompts. One quiet line just above the box, not a headline
-          // (owner, 11/19: a big centred title read as a poster).
-          <div className="flex h-full items-end justify-center px-4 pb-1">
-            <p className="flex items-center justify-center gap-1.5 text-center text-[12.5px] text-muted-foreground">
-              {/* A small gold four-pointed star and a face: the assistant's
-                  hello should feel friendly, still one quiet line. */}
-              <Sparkle aria-hidden className="h-3.5 w-3.5 shrink-0 fill-amber-300 text-amber-300" />
-              <span>{t("studio.aiChat.emptyTitle")}</span>
-              <span aria-hidden className="text-amber-200/80">(｡•ᴗ•｡)</span>
-            </p>
+          // The assistant's hello: the mushie and one line, in the middle of the column. It was one small
+          // line at the very bottom of an empty dark column, which read as nothing being there.
+          <div data-ai-chat-empty="" className="flex flex-1 flex-col items-center justify-center gap-5 px-4 pb-12 text-center">
+            <img src="/mushie-studio-book.webp" alt="" draggable={false} className="h-[132px] w-[132px] select-none object-contain drop-shadow-[0_16px_22px_rgba(0,0,0,0.45)]" />
+            <p className="max-w-[17rem] text-[20px] font-semibold leading-[1.35] tracking-[-0.01em] text-[var(--studio-ink)]">{t("studio.aiChat.emptyTitle")}</p>
           </div>
         )}
 
-        {chatMessages.map((msg, msgIdx) => msg.disconnected ? (
-          // Not model output, so it gets no chat bubble: a dropped stream is a
-          // state the creator has to act on, and the action that matters
-          // (re-attach to the run the server may have already finished) has to
-          // outrank the one that silently bills them again.
-          <DisconnectedCard
-            key={msg.id}
-            dead={msg.disconnected.dead === true}
-            busy={isReconnecting}
-            onReconnect={() => {
-              if (serverWorldId) void reconnectAgent(serverWorldId, activeConversationId, msg.disconnected?.runId);
-            }}
-            onResend={() => { if (serverWorldId) { trackAssistant("regenerate"); void regenerateLastTurn(serverWorldId, model, activeConversationId); } }}
-          />
-        ) : (
+        {chatMessages.map((msg, msgIdx) => {
+          if (msg.disconnected) return (
+            // Not model output, so it gets no chat bubble: a dropped stream is a
+            // state the creator has to act on, and the action that matters
+            // (re-attach to the run the server may have already finished) has to
+            // outrank the one that silently bills them again.
+            <DisconnectedCard
+              key={msg.id}
+              dead={msg.disconnected.dead === true}
+              busy={isReconnecting}
+              onReconnect={() => {
+                if (serverWorldId) void reconnectAgent(serverWorldId, activeConversationId, msg.disconnected?.runId);
+              }}
+              onResend={() => { if (serverWorldId) { trackAssistant("regenerate"); void regenerateLastTurn(serverWorldId, model, activeConversationId); } }}
+            />
+          );
+          const isLast = msgIdx === chatMessages.length - 1;
           // A step that only changed things is one line; a run of them reads
           // as a list, not lines spaced like separate messages.
-          <div key={msg.id} className={cn(msg.role === "assistant" && !msg.content?.trim() && (msg.toolCalls ?? msg.mobileReviewToolCalls)?.length && "-mt-3")}>
+          const stepOnly = msg.role === "assistant" && !msg.content?.trim() && !!(msg.toolCalls ?? msg.mobileReviewToolCalls)?.length;
+          const showRunMeta = msg.role === "assistant" && !!msg.agentRunId && lastMessageIdByRun.get(msg.agentRunId) === msg.id && !(isAgentWorking && msg.agentRunId === latestRunId);
+          const showContinue = !!msg.continuable && isLast && !isAgentWorking && !!serverWorldId;
+          const showUndo = msg.role === "assistant" && isLast && !isAgentWorking && !_pendingApproval && !_pendingImage && !visibleCreditPause;
+          return (
+          <div key={msg.id} className="sa-turn" data-role={msg.role} data-step={stepOnly ? "" : undefined}>
           <div
             className={cn(
               "flex gap-2.5",
               msg.role === "user" ? "justify-end" : "justify-start"
             )}
           >
-            <div className={cn("min-w-0", msg.role === "user" ? "max-w-[85%]" : "w-full")}>
+            <div className={cn("min-w-0", msg.role === "user" ? "max-w-[88%]" : "w-full")}>
               {msg.role === "user" ? (
                 <div className="flex flex-col items-end">
                   {msg.focus && msg.focus.length > 0 && (
-                    <span className={cn("mb-1 max-w-full truncate rounded-md border px-1.5 py-0.5 text-[10px]", toneChip(focusKind(msg.focus[0]!.kind)))}>
+                    <span className="mb-1.5 max-w-full truncate px-1 text-[12px] text-[var(--studio-ink-3)]">
                       {t("studio.focus.about")} · {msg.focus.map((f) => f.title).join("、")}
                     </span>
                   )}
-                  <div className="rounded-2xl bg-white/[0.07] px-3.5 py-2 text-[13px] leading-relaxed text-foreground whitespace-pre-wrap break-words">
-                    {msg.content}
-                  </div>
+                  {(() => {
+                    // A canvas picture sent with the message (「照这张再画」) leads it as its
+                    // @asset ref: shown as the picture, not as the id.
+                    const { pictures, text } = leadingPictures(msg.content);
+                    return <>
+                      {pictures.length > 0 && (
+                        <div className="mb-1.5 flex justify-end gap-1.5" data-message-pictures="">
+                          {pictures.map((ref) => (
+                            <img key={ref} src={thumbnailImageUrl(ref, 160) ?? resolveImageUrl(ref)} alt="" className="h-20 w-[60px] rounded-xl bg-white/[0.05] object-cover" />
+                          ))}
+                        </div>
+                      )}
+                      {text && <div className="sa-bubble">
+                        {text}
+                      </div>}
+                    </>;
+                  })()}
                   {msg.steer && (
-                    <span className="mt-0.5 text-[10px] text-muted-foreground/70">
+                    <span className="mt-1 px-1 text-[12px] text-[var(--studio-ink-4)]">
                       {msg.steer === "taken" ? t("studio.aiChat.steer.taken") : t("studio.aiChat.steer.waiting")}
                     </span>
                   )}
                   {msg.attachments && msg.attachments.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1 justify-end">
+                    <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
                       {msg.attachments.map((att, i) => (
                         <img
                           key={i}
                           src={att.url}
                           alt={att.name}
-                          className="h-16 w-16 rounded-lg object-cover border border-border/50"
+                          className="h-20 w-20 rounded-xl bg-white/[0.05] object-cover"
                         />
                       ))}
                     </div>
@@ -1204,11 +1300,26 @@ ${trimmed}` : trimmed;
                     ? <NoApiKeyNotice compact />
                     : <MessageContent content={msg.content} />)}
 
+                  {/* Concept boards drawn in the 构思区: a chip each, which brings it into view. */}
+                  {(() => {
+                    const boards = conceptCalls(msg.toolCalls ?? msg.mobileReviewToolCalls);
+                    return boards.length ? (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5" data-concept-chips="">
+                        {boards.map((b, i) => (
+                          <button key={i} type="button" onClick={() => window.dispatchEvent(new CustomEvent<ConceptFocusDetail>(CONCEPT_FOCUS_EVENT, { detail: { kind: b.kind, title: b.title } }))}
+                            className="sa-btn is-small">
+                            <LayoutDashboard className="h-3.5 w-3.5 text-[var(--studio-ink-3)]" />{b.title || t(`blueprint.concepts.kind.${b.kind}` as never)}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null;
+                  })()}
+
                   {/* What the assistant looked at (screenshot_ui): the same picture, a click opens it full size. */}
                   {msg.attachments && msg.attachments.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2" data-assistant-shots="">
+                    <div className="mt-2.5 flex flex-wrap gap-2" data-assistant-shots="">
                       {msg.attachments.map((att, i) => (
-                        <a key={i} href={att.url} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-border/60 transition-colors hover:border-primary/50">
+                        <a key={i} href={att.url} target="_blank" rel="noopener noreferrer" className="block max-w-full overflow-hidden rounded-xl bg-white/[0.05] transition-opacity hover:opacity-85">
                           <img src={att.url} alt={att.name} loading="lazy" className={att.name.includes("mobile") ? "h-56 w-auto" : "h-40 w-auto max-w-full"} />
                         </a>
                       ))}
@@ -1216,9 +1327,9 @@ ${trimmed}` : trimmed;
                   )}
 
                   {/* Tool call proposals */}
-                  {(msg.toolCalls ?? msg.mobileReviewToolCalls)?.length ? (
+                  {withoutConceptCalls(msg.toolCalls ?? msg.mobileReviewToolCalls)?.length ? (
                     <ProposalCard
-                      toolCalls={(msg.toolCalls ?? msg.mobileReviewToolCalls)!}
+                      toolCalls={withoutConceptCalls(msg.toolCalls ?? msg.mobileReviewToolCalls)!}
                       toolResults={msg.toolResults}
                       status={msg.proposalStatus ?? "approved"}
                       onApprove={msg.proposalStatus === "pending" ? approveProposal : undefined}
@@ -1234,29 +1345,29 @@ ${trimmed}` : trimmed;
                       minutes={msg.jobProposal.minutes}
                       mushies={msg.jobProposal.mushies}
                       mushiesRange={msg.jobProposal.mushiesRange}
+                      firstFree={msg.jobProposal.firstFree}
                       interactive={!msg.jobProposal.started && msgIdx === chatMessages.length - 1 && !isAgentWorking}
                       onStart={() => { trackAssistant("job_start", { credits: msg.jobProposal!.mushies }); startJob(msg.id); }}
                     />
                   )}
 
-                  {/* generate_image confirmation / result */}
-                  {msg.imageProposal && (
-                    <ImageProposalCard
-                      proposal={msg.imageProposal}
-                      interactive={!!_pendingImage && _pendingImage.toolCallId === msg.imageProposal.toolCallId}
-                      onConfirm={confirmImageProposal}
-                      onDecline={declineImageProposal}
-                    />
-                  )}
-                  {/* run_media_tool confirmation / result */}
-                  {msg.mediaToolProposal && (
-                    <MediaToolProposalCard
-                      proposal={msg.mediaToolProposal}
-                      interactive={!!_pendingImage && _pendingImage.toolCallId === msg.mediaToolProposal.toolCallId}
-                      onRun={runMediaToolProposal}
-                      onDecline={declineMediaToolProposal}
-                    />
-                  )}
+                  {/* Anything the assistant makes (a picture, a clip, a voice line, music, a sound, a 3D model): one card. */}
+                  {(() => {
+                    const media = serverWorldId ? mediaCardOf(msg) : null;
+                    return media && serverWorldId && (
+                      <AssistantMediaCard
+                        view={media}
+                        worldId={serverWorldId}
+                        interactive={!!_pendingImage && _pendingImage.toolCallId === media.toolCallId}
+                        busy={isAgentWorking}
+                        characters={mediaCharacters}
+                        onAnswer={answerMediaProposal}
+                        onSettled={settleMediaCard}
+                        onPlaced={markMediaCardPlaced}
+                        onRetry={retryMedia}
+                      />
+                    );
+                  })()}
                   {msg.imageBatchProposal && serverWorldId && chatWorldId === serverWorldId && (
                     <ImageBatchProposalCard
                       key={`${serverWorldId}:${chatConversationId}:${msg.imageBatchProposal.runId}:${msg.imageBatchProposal.toolCallId}`}
@@ -1268,106 +1379,111 @@ ${trimmed}` : trimmed;
                       onUpdate={proposal => updateImageBatchProposal(serverWorldId, chatConversationId, proposal)}
                     />
                   )}
-                  {msg.agentRunId && lastMessageIdByRun.get(msg.agentRunId) === msg.id && !(isAgentWorking && msg.agentRunId === latestRunId) && (
-                    <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground/70 tabular-nums">
-                      {billingEnabled && (runCosts[msg.agentRunId] ?? 0) > 0 && (
-                        <span>{t("studio.aiChat.turnCost", { count: Math.ceil(runCosts[msg.agentRunId]!) })}</span>
-                      )}
-                      <span className="flex items-center gap-0.5" role="group" aria-label={t("studio.aiChat.rateRun")}>
-                        {(["up", "down"] as const).map(rating => {
-                          const Icon = rating === "up" ? ThumbsUp : ThumbsDown;
-                          const chosen = runRatings[msg.agentRunId!] === rating;
-                          return (
-                            <button
-                              key={rating}
-                              type="button"
-                              aria-pressed={chosen}
-                              title={t(rating === "up" ? "studio.aiChat.rateUp" : "studio.aiChat.rateDown")}
-                              onClick={() => rateRun(msg.agentRunId!, rating)}
-                              className={cn("rounded p-0.5 transition-colors hover:text-foreground [@media(pointer:coarse)]:p-1.5", chosen && "text-primary")}
-                            >
-                              <Icon className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                          );
-                        })}
-                      </span>
-                    </div>
-                  )}
                 </>
               )}
             </div>
           </div>
-          {msg.continuable && msgIdx === chatMessages.length - 1 && !isAgentWorking && serverWorldId && (
-            <div className="-ml-1.5 mt-1">
-              <button
-                type="button"
-                onClick={() => { trackAssistant("continue"); void sendText(t("studio.aiChat.creditPause.restartMessage")); }}
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors [@media(pointer:coarse)]:min-h-9"
-              >
-                <Play className="h-3 w-3" aria-hidden="true" />
-                {t("studio.aiChat.agentError.continue")}
-              </button>
-            </div>
-          )}
-          {/* Undo / Regenerate buttons on the last assistant message */}
-          {msg.role === "assistant" && msgIdx === chatMessages.length - 1 && !isAgentWorking && !_pendingApproval && !_pendingImage && !visibleCreditPause && (
-            <div className="-ml-1.5 mt-1 flex gap-1">
-              {confirmingUndo ? (
+          {/* Under a reply, one quiet row: carry on, undo, regenerate on the
+              left; what the turn cost and the two ratings on the right. */}
+          {(showRunMeta || showContinue || showUndo) && (
+            <div className="-ml-2 mt-2 flex flex-wrap items-center gap-x-0.5 gap-y-1" data-ai-turn-actions="">
+              {showContinue && (
+                <button
+                  type="button"
+                  onClick={() => { trackAssistant("continue"); void sendText(t("studio.aiChat.creditPause.restartMessage")); }}
+                  className="sa-line !text-[var(--studio-ink)]"
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("studio.aiChat.agentError.continue")}
+                </button>
+              )}
+              {/* Undo / Regenerate buttons on the last assistant message */}
+              {showUndo && (confirmingUndo ? (
                 <>
                   <button
                     onClick={() => {
                       setConfirmingUndo(false);
                       if (serverWorldId) { trackAssistant("undo"); void undoLastTurn(serverWorldId, activeConversationId); }
                     }}
-                    className="flex items-center gap-1 rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/25 transition-colors"
+                    className="sa-btn is-small is-danger"
                     autoFocus
                   >
-                    <Check className="h-3 w-3" />
+                    <Check className="h-3.5 w-3.5" />
                     {t("studio.aiChat.undoConfirm")}
                   </button>
                   <button
                     onClick={() => setConfirmingUndo(false)}
-                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                    className="sa-line"
                     title={t("studio.aiChat.undoCancel")}
+                    aria-label={t("studio.aiChat.undoCancel")}
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </>
               ) : (
                 <button
                   onClick={() => setConfirmingUndo(true)}
-                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                  className="sa-line"
                   title={t("studio.aiChat.undo")}
                 >
-                  <Undo2 className="h-3 w-3" />
+                  <Undo2 className="h-3.5 w-3.5" />
                   {t("studio.aiChat.undo")}
                 </button>
+              ))}
+              {showUndo && (
+                <button
+                  onClick={() => { if (serverWorldId) { trackAssistant("regenerate"); void regenerateLastTurn(serverWorldId, model, activeConversationId); } }}
+                  className="sa-line"
+                  title={t("studio.aiChat.regenerate")}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {t("studio.aiChat.regenerate")}
+                </button>
               )}
-              <button
-                onClick={() => { if (serverWorldId) { trackAssistant("regenerate"); void regenerateLastTurn(serverWorldId, model, activeConversationId); } }}
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                title={t("studio.aiChat.regenerate")}
-              >
-                <RefreshCw className="h-3 w-3" />
-                {t("studio.aiChat.regenerate")}
-              </button>
+              {showRunMeta && (
+                <div className={cn("flex items-center gap-1.5 pl-2 text-[12px] tabular-nums text-[var(--studio-ink-4)]", (showContinue || showUndo) && "ml-auto")}>
+                  {billingEnabled && (runCosts[msg.agentRunId!] ?? 0) > 0 && (
+                    <span className="text-[var(--studio-ink-3)]">{t("studio.aiChat.turnCost", { count: Math.ceil(runCosts[msg.agentRunId!]!) })}</span>
+                  )}
+                  <span className="flex items-center" role="group" aria-label={t("studio.aiChat.rateRun")}>
+                    {(["up", "down"] as const).map(rating => {
+                      const Icon = rating === "up" ? ThumbsUp : ThumbsDown;
+                      const chosen = runRatings[msg.agentRunId!] === rating;
+                      return (
+                        <button
+                          key={rating}
+                          type="button"
+                          aria-pressed={chosen}
+                          title={t(rating === "up" ? "studio.aiChat.rateUp" : "studio.aiChat.rateDown")}
+                          onClick={() => rateRun(msg.agentRunId!, rating)}
+                          className={cn("rounded-full p-1.5 transition-colors hover:bg-white/[0.06] hover:text-[var(--studio-ink)] [@media(pointer:coarse)]:p-2.5", chosen && "bg-white/[0.08] text-[var(--studio-ink)]")}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </span>
+                </div>
+              )}
             </div>
           )}
           </div>
-        ))}
+          );
+        })}
 
         {/* Reasoning (collapsible thinking section) */}
         {isChatStreaming && reasoningContent && (
-          <div className="mx-1">
+          <div className="sa-turn">
             <button
               onClick={() => setReasoningExpanded((v) => !v)}
-              className="flex items-center gap-1 text-[11px] text-muted-foreground/70 hover:text-muted-foreground transition-colors"
+              aria-expanded={reasoningExpanded}
+              className="sa-line -ml-2"
             >
-              <ChevronDown className={cn("h-3 w-3 transition-transform", !reasoningExpanded && "-rotate-90")} />
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !reasoningExpanded && "-rotate-90")} />
               <span>{t("studio.aiChat.thinking")}</span>
             </button>
             {reasoningExpanded && (
-              <div className="mt-1 max-h-40 overflow-y-auto rounded-md bg-muted/50 px-2.5 py-2 text-[11px] text-muted-foreground whitespace-pre-wrap break-words">
+              <div className="sa-card sa-scroll mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words !py-3 text-[13px] leading-relaxed text-[var(--studio-ink-2)]">
                 {reasoningContent}
               </div>
             )}
@@ -1375,11 +1491,9 @@ ${trimmed}` : trimmed;
         )}
 
         {/* Streaming text (token-by-token) */}
-        {isChatStreaming && (
-          <div className="flex justify-start">
-            <div className="w-full min-w-0">
-              {chatStreamContent ? <StreamingText content={chatStreamContent} /> : null}
-            </div>
+        {isChatStreaming && chatStreamContent && (
+          <div className="sa-turn" data-role="assistant" data-ai-streaming="">
+            <StreamingText content={chatStreamContent} />
           </div>
         )}
 
@@ -1388,17 +1502,17 @@ ${trimmed}` : trimmed;
             missing column made every poll 500 and the assistant looked dead
             rather than broken. Say it, and offer the retry. */}
         {!visibleCreditPause && creditPauseError && (
-          <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[11px] text-amber-200/90">
-            <span className="flex-1">{t("studio.aiChat.statusUnavailable")}</span>
+          <div className="sa-card sa-turn flex items-center gap-3 !py-3" data-ai-notice="status">
+            <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-[var(--studio-ink-2)]">{t("studio.aiChat.statusUnavailable")}</span>
             <button
               type="button"
-              className="shrink-0 rounded border border-amber-400/40 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-400/15"
+              className="sa-btn is-small"
               onClick={() => { void refreshCreditPause(serverWorldId ?? "", activeConversationId); }}
             >
               {t("common:action.retry")}
             </button>
           </div>
-)}
+        )}
 
         {visibleCreditPause && (
           <CreditPauseCard
@@ -1421,13 +1535,13 @@ ${trimmed}` : trimmed;
         )}
 
         {digest && (
-          <div className="flex gap-2 px-3 py-2">
+          <div className="sa-card sa-turn">
             <DigestProgress phase={digest.phase} source={digest.source} done={digest.done} total={digest.total} />
           </div>
         )}
 
         {rig && (
-          <div className="flex gap-2 px-3 py-2">
+          <div className="sa-card sa-turn">
             <RigProgress stage={rig.stage} done={rig.done} total={rig.total} />
           </div>
         )}
@@ -1441,6 +1555,7 @@ ${trimmed}` : trimmed;
             void sendText(t("studio.aiChat.mode.buildFromBriefMessage"), { mode: "build", buildProposal: proposal });
             return true;
           }} />
+        </div>
         <div ref={messagesEndRef} />
       </div>
 
@@ -1448,166 +1563,134 @@ ${trimmed}` : trimmed;
 
       {/* Agent status bar */}
       {isAgentWorking && !hasPendingApproval && (
-        isRecovering ? (
-          // SSE dropped, but the agent keeps iterating server-side and the recovery
-          // poller reads its real progress every 5s. Show that progress. An
-          // information-free spinner reads as "hung": creators were hitting Stop on
-          // healthy runs sitting at step 7/50, and the run they killed was editing
-          // their card at the time. Step counter + clock + a plain sentence about
-          // what is actually happening is the whole fix.
-          // (Colors match the rest of this panel — the app ships dark-only, and
-          // amber-700 on this surface measures ~3.5:1, under the 4.5:1 AA floor
-          // for 11px text. amber-300 is ~13:1.)
-          <div className="border-t border-amber-500/20 bg-amber-500/5 px-3 py-1.5">
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-3 w-3 shrink-0 animate-spin text-amber-400" />
-              <span className="text-[11px] text-amber-300 font-medium">
-                {agentIteration > 0
-                  ? t("studio.aiChat.thinkingStep", { step: agentIteration, max: agentMaxIterations })
-                  : t("studio.aiChat.recovering")}
-              </span>
-              <span className="text-[10px] text-amber-300/60 tabular-nums">{elapsedLabel}</span>
-              <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                {/* Ask now instead of waiting out the 5s poll, and clear the
-                    give-up budget. Read-only, so pressing it costs nothing. */}
-                <button
-                  onClick={nudgeRecovery}
-                  disabled={isReconnecting}
-                  className="flex items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/25 disabled:opacity-60"
-                >
-                  {isReconnecting
-                    ? <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                    : <PlugZap className="h-2.5 w-2.5" />}
-                  {t("studio.aiChat.reconnect")}
-                </button>
-                <button
-                  onClick={handleStop}
-                  className="flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <Square className="h-2.5 w-2.5" />
-                  {t("studio.aiChat.stop")}
-                </button>
-              </div>
-            </div>
-            <p className="mt-0.5 pl-5 text-[10px] leading-snug text-amber-200/70">
-              {t("studio.aiChat.recoveringDetail")}
-            </p>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 px-5 py-1.5">
-            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
-            <span className="min-w-0 truncate text-[11.5px] font-medium text-foreground/70">
-              {digest
-                ? t(`studio.aiChat.digest.${digest.phase}` as never, { source: digest.source, done: digest.done, total: digest.total })
-                : agentIteration > 0
-                ? t("studio.aiChat.thinkingStep", { step: agentIteration, max: agentMaxIterations })
-                : t("studio.aiChat.thinking")}
+        <div className="mx-auto flex w-full max-w-[800px] shrink-0 items-center gap-2.5 px-5 pb-2 pt-1" role="status" data-ai-status="working">
+          <span className="sa-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="min-w-0 truncate text-[13px] font-medium text-[var(--studio-ink-2)]">
+            {digest
+              ? t(`studio.aiChat.digest.${digest.phase}` as never, { source: digest.source, done: digest.done, total: digest.total })
+              : agentIteration > 0
+              ? t("studio.aiChat.thinkingStep", { step: agentIteration, max: agentMaxIterations })
+              : t("studio.aiChat.thinking")}
+          </span>
+          <RecoveryNotice key={activeConversationId} recovering={isRecovering} runId={currentRunId} />
+          {toolGenName && !digest && (
+            <span className="min-w-0 truncate text-[12.5px] text-[var(--studio-ink-3)]">
+              {t("studio.aiChat.generatingTool", { tool: toolLabel(toolGenName, t as unknown as Parameters<typeof toolLabel>[1]) })}
             </span>
-            {toolGenName && !digest && (
-              <span className="min-w-0 truncate text-[10.5px] text-muted-foreground/70">
-                {t("studio.aiChat.generatingTool", { tool: toolLabel(toolGenName, t as unknown as Parameters<typeof toolLabel>[1]) })}
-              </span>
-            )}
-            <span className="shrink-0 text-[10.5px] text-muted-foreground/60 tabular-nums">
-              {`${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`}
-            </span>
-          </div>
-        )
+          )}
+          <span className="ml-auto shrink-0 text-[12px] tabular-nums text-[var(--studio-ink-4)]">
+            {`${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`}
+          </span>
+        </div>
       )}
 
       {/* Pending approval bar */}
       {hasPendingApproval && (
-        <div className="flex items-center gap-2 border-t border-amber-500/20 bg-amber-500/5 px-3 py-1.5">
-          <span className="text-[11px] text-amber-400 font-medium">
+        <div className="mx-auto flex w-full max-w-[800px] shrink-0 items-center gap-2 px-5 pb-2 pt-1" data-ai-status="approval">
+          <span className="min-w-0 truncate text-[13px] font-medium text-[var(--studio-ink-2)]">
             {t("studio.aiChat.waitingApproval")}
           </span>
           <button
             onClick={handleStop}
-            className="ml-auto flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+            className="sa-btn is-small ml-auto"
           >
-            <Square className="h-2.5 w-2.5" />
+            <Square className="h-2.5 w-2.5 fill-current" />
             {t("studio.aiChat.cancel")}
           </button>
         </div>
       )}
 
       {/* Input */}
-      <div className="px-3 pb-3 pt-1">
-        <SourceTexts />
-        {/* Attachment thumbnails */}
-        {chatAttachments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-2 px-1">
-            {chatAttachments.map((file, i) => (
-              <div key={i} className="relative group">
-                {file.type.startsWith("image/") ? (
-                  <img
-                    src={URL.createObjectURL(file)}
-                    alt={file.name}
-                    className="h-12 w-12 rounded-lg object-cover border border-border/50"
-                  />
-                ) : (
-                  <div className="h-12 px-2 rounded-lg border border-border/50 bg-muted flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                    <FileCode className="h-3.5 w-3.5 shrink-0" />
-                    <span className="max-w-[80px] truncate">{file.name}</span>
-                  </div>
-                )}
-                <button
-                  onClick={() => removeChatAttachment(i)}
-                  className="touch-reveal absolute -top-1 -right-1 h-4 w-4 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+      <div className="mx-auto w-full max-w-[784px] shrink-0 px-3 pb-3 pt-1">
         {chatAttachments.some(file => file.type.startsWith("image/")) && IMAGE_MODEL_CAPABILITIES[model] === false && (
-          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[11px] text-amber-100">
-            <span className="min-w-0 flex-1">{t("studio.aiChat.imageBlind", { model: formatModelId(model) })}</span>
+          <div className="sa-card mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 !py-3" data-ai-notice="image-blind">
+            <span className="min-w-0 flex-1 text-[13px] leading-relaxed text-[var(--studio-ink-2)]">{t("studio.aiChat.imageBlind", { model: formatModelId(model) })}</span>
             <button
               type="button"
               onClick={() => handleSelectModel(STUDIO_VISION_FALLBACK, "image_notice")}
-              className="shrink-0 rounded border border-amber-400/40 px-2 py-0.5 font-semibold hover:bg-amber-400/15 [@media(pointer:coarse)]:min-h-9"
+              className="sa-btn is-small"
             >
               {t("studio.aiChat.imageBlindSwitch", { model: formatModelId(STUDIO_VISION_FALLBACK) })}
             </button>
           </div>
         )}
-        {attachedBlock && (
-          <div className="mb-2 flex items-center gap-1.5 rounded-md border border-primary/25 bg-primary/10 px-2 py-1">
-            <MousePointerSquareDashed className="h-3 w-3 shrink-0 text-primary" />
-            <span className="shrink-0 text-[10px] text-primary/70">
-              {t("studio.inspect.attachedBlock")}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-primary">
-              {attachedBlock.label}
-              <span className="text-primary/50">
-                {" "}
-                · {attachedBlock.file}:{attachedBlock.line}
+        <div className="sa-composer group/composer">
+          {/* What goes with the message stands inside the field, above the
+              words: the card's source texts, files, a block or a picture
+              pointed at, what is selected on the canvas. Empty, it is not there. */}
+          <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 empty:hidden" data-ai-composer-tray="">
+            <SourceTexts />
+            {/* Attachment thumbnails */}
+            {chatAttachments.map((file, i) => (
+              <div key={i} className="group relative">
+                {file.type.startsWith("image/") ? (
+                  <img
+                    src={URL.createObjectURL(file)}
+                    alt={file.name}
+                    className="h-14 w-14 rounded-xl bg-white/[0.05] object-cover"
+                  />
+                ) : (
+                  <div className="sa-chip !h-14 !rounded-xl !pr-3">
+                    <FileCode className="h-4 w-4 shrink-0" />
+                    <span className="max-w-[110px] truncate">{file.name}</span>
+                  </div>
+                )}
+                <button
+                  onClick={() => removeChatAttachment(i)}
+                  title={t("studio.inspect.clearAttachment")}
+                  aria-label={t("studio.inspect.clearAttachment")}
+                  className="touch-reveal absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#2c2e3b] text-[var(--studio-ink)] opacity-0 shadow-[0_2px_6px_rgba(0,0,0,0.5)] transition-opacity hover:bg-[#3a3d4d] focus-visible:opacity-100 group-hover:opacity-100"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+            {attachedBlock && (
+              <span className="sa-chip" data-attached-block="">
+                <MousePointerSquareDashed className="h-3.5 w-3.5 shrink-0" />
+                <span className="shrink-0 text-[var(--studio-ink-3)]">
+                  {t("studio.inspect.attachedBlock")}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--studio-ink)]">
+                  {attachedBlock.label}
+                  <span className="text-[var(--studio-ink-3)]">
+                    {" "}
+                    · {attachedBlock.file}:{attachedBlock.line}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={detachBlock}
+                  title={t("studio.inspect.clearAttachment")}
+                  aria-label={t("studio.inspect.clearAttachment")}
+                  className="sa-chip-x"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </span>
-            </span>
-            <button
-              type="button"
-              onClick={detachBlock}
-              title={t("studio.inspect.clearAttachment")}
-              className="shrink-0 rounded p-0.5 text-primary/60 transition-colors hover:bg-primary/15 hover:text-primary"
-            >
-              <X className="h-3 w-3" />
-            </button>
+            )}
+            {attachedPicture && (
+              <span className="sa-chip !min-h-10 !rounded-2xl !pl-1.5" data-attached-picture="">
+                <img src={thumbnailImageUrl(attachedPicture.src, 120) ?? resolveImageUrl(attachedPicture.src)} alt="" className="h-8 w-6 shrink-0 rounded-md object-cover" />
+                <span className="min-w-0 flex-1 truncate text-[var(--studio-ink)]">{attachedPicture.label || t("blueprint.notes.picture")}</span>
+                <button type="button" onClick={() => setAttachedPicture(null)} title={t("studio.inspect.clearAttachment")} aria-label={t("studio.inspect.clearAttachment")}
+                  className="sa-chip-x">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            <AiFocusChips />
           </div>
-        )}
-        <AiFocusChips />
-        <div className="group/composer rounded-[18px] border border-white/[0.09] bg-white/[0.035] shadow-[0_8px_24px_-12px_rgba(0,0,0,0.6)] transition-colors focus-within:border-white/[0.16] focus-within:bg-white/[0.045]">
           <div className="relative">
             <button
               type="button"
               onPointerDown={startInputResize}
-              className="absolute right-2.5 top-2 z-10 flex h-5 w-5 cursor-ns-resize items-center justify-center rounded-md text-muted-foreground/0 transition-colors hover:text-foreground group-hover/composer:text-muted-foreground/40"
+              className="absolute right-3 top-2 z-10 flex h-5 w-6 cursor-ns-resize items-center justify-center rounded-md text-transparent transition-colors hover:!text-[var(--studio-ink)] group-hover/composer:text-[var(--studio-ink-4)]"
               style={{ touchAction: "none" }}
               aria-label={t("studio.aiChat.resizeInput")}
               title={t("studio.aiChat.resizeInput")}
             >
-              <GripHorizontal className="h-3 w-3" />
+              <GripHorizontal className="h-3.5 w-3.5" />
             </button>
             <textarea
               data-ai-composer
@@ -1617,25 +1700,17 @@ ${trimmed}` : trimmed;
               onKeyDown={composer.onKeyDown}
               onCompositionStart={composer.onCompositionStart}
               onCompositionEnd={composer.onCompositionEnd}
-              placeholder={
-                hasPendingApproval
-                  ? t("studio.aiChat.placeholderReview")
-                  : isAgentWorking
-                    ? t("studio.aiChat.placeholderWorking")
-                    : assistantMode === "advise"
-                      ? t("studio.aiChat.mode.placeholder")
-                      : t("studio.aiChat.placeholderDefault")
-              }
-              rows={1}
-              className="block w-full resize-none overflow-y-auto bg-transparent px-3.5 pb-1 pt-3 pr-9 text-[13px] leading-relaxed text-foreground placeholder:text-muted-foreground/50 focus:outline-none disabled:opacity-50"
-              style={{ minHeight: `${MIN_INPUT_HEIGHT}px`, height: `${inputHeight}px`, maxHeight: `${MAX_INPUT_HEIGHT}px` }}
+              placeholder={placeholder}
+              rows={2}
+              className="block w-full resize-none overflow-y-auto bg-transparent pb-1 pl-4 pr-10 pt-3 focus:outline-none disabled:opacity-50"
+              style={{ minHeight: `${MIN_INPUT_HEIGHT}px`, height: inputHeight, maxHeight: `${MAX_INPUT_HEIGHT}px` }}
             />
           </div>
           {/* The composer's own row, as desktop chat apps lay it out:
               what you add and how it works on the left (attach, 构思/搭建),
               what it runs on and the send button on the right — the model
               beside the send it is billed to (owner, 11/15). */}
-          <div className="flex items-center gap-1 px-2 pb-2 pt-0.5">
+          <div className="flex items-center gap-0.5 px-2 pb-2 pt-0.5">
           {/* Hidden file input */}
           <input
             ref={fileInputRef}
@@ -1648,72 +1723,81 @@ ${trimmed}` : trimmed;
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={chatAttachments.length >= 5 || isAgentWorking}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground disabled:opacity-30"
+            className="sa-icon"
             title={t("studio.aiChat.attachFile")}
             aria-label={t("studio.aiChat.attachFile")}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-[18px] w-[18px]" />
           </button>
           <AssistantModeSwitch disabled={isAgentWorking} />
-          {turnEstimate && !isAgentWorking && !hasPendingApproval ? (
-            <span
-              className="ml-auto min-w-0 truncate px-1 text-[10.5px] text-muted-foreground/60 tabular-nums"
-              title={[
-                turnEstimate.typicalRun ? t("studio.aiChat.turnTypicalHint", { low: turnEstimate.typicalRun[0], high: turnEstimate.typicalRun[1], floor: turnEstimate.floorCredits }) : "",
-                turnEstimate.coldCache ? t("studio.aiChat.turnEstimateCold") : "",
-              ].filter(Boolean).join(" ") || undefined}
-            >
-              {turnEstimate.typicalRun
-                ? t("studio.aiChat.turnTypical", { low: turnEstimate.typicalRun[0], high: turnEstimate.typicalRun[1] })
-                : t("studio.aiChat.turnEstimate", { count: turnEstimate.floorCredits })}
-              {conversationSpend > 0 && ` · ${t("studio.aiChat.conversationSpend", { count: conversationSpend })}`}
-            </span>
-          ) : <span className="ml-auto" />}
+          <span className="ml-auto" />
           <button
             type="button"
             data-learn="ai-model"
             onClick={() => setModelBrowserOpen(true)}
             title={formatModelId(model)}
-            className="flex min-w-0 max-w-[45%] shrink items-center gap-0.5 rounded-md px-1.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
+            className="sa-text mr-1 max-w-[52%] shrink"
           >
             <span className="min-w-0 truncate">{formatModelId(model)}</span>
-            <ChevronDown className="h-3 w-3 shrink-0 opacity-50" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
           </button>
           {isAgentWorking && !hasPendingApproval && input.trim() && !otherWorldTask && (
             <button
               onClick={handleSend}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90"
+              className="sa-send mr-1"
               aria-label={t("studio.aiChat.steer.send")}
               title={t("studio.aiChat.steer.send")}
             >
-              <ArrowUp className="h-4 w-4" />
+              <ArrowUp className="h-[18px] w-[18px]" />
             </button>
           )}
           {isAgentWorking ? (
             <button
               onClick={handleStop}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.12] text-foreground transition-colors hover:bg-white/[0.18]"
+              className="sa-stop"
               aria-label={t("studio.aiChat.stop")}
               title={t("studio.aiChat.stop")}
+              data-ai-stop=""
             >
-              <Square className="h-2.5 w-2.5 fill-current" />
+              <Square className="h-3 w-3 fill-current" />
             </button>
           ) : (
             <button
               onClick={handleSend}
               // A message needs words: attachments ride along with one.
               disabled={!input.trim() || isChatStreaming || isConversationLoading}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-colors hover:opacity-90 disabled:bg-white/[0.08] disabled:text-muted-foreground/50"
+              className="sa-send"
               aria-label={t("studio.aiChat.send")}
+              title={t("studio.aiChat.send")}
             >
-              <ArrowUp className="h-4 w-4" />
+              <ArrowUp className="h-[18px] w-[18px]" />
             </button>
           )}
           </div>
         </div>
-        {/* On someone else's card it's still your own credits the assistant spends. */}
-        {collaborator && (
-          <p className="px-1 pt-1 text-[10px] text-muted-foreground/70">{t("collab.usesYourCredits")}</p>
+        {/* Under the field, in the faintest ink: what the next message costs at
+            least (under the model it is billed to), and on someone else's
+            card, that it's still your own credits the assistant spends. The
+            line keeps its height while the price loads, so the field does not jump. */}
+        {(collaborator || (billingEnabled && !!serverWorldId)) && (
+          <div className="flex min-h-[22px] items-end gap-3 px-3.5 pt-1.5 text-[12px] leading-[1.35] text-[var(--studio-ink-2)]" data-ai-composer-note="">
+            {collaborator && <p className="min-w-0 flex-1">{t("collab.usesYourCredits")}</p>}
+            {turnEstimate && !isAgentWorking && !hasPendingApproval && (
+              <span
+                className="ml-auto shrink-0 tabular-nums"
+                data-ai-turn-estimate=""
+                title={[
+                  turnEstimate.typicalRun ? t("studio.aiChat.turnTypicalHint", { low: turnEstimate.typicalRun[0], high: turnEstimate.typicalRun[1], floor: turnEstimate.floorCredits }) : "",
+                  turnEstimate.coldCache ? t("studio.aiChat.turnEstimateCold") : "",
+                  conversationSpend > 0 ? t("studio.aiChat.conversationSpend", { count: conversationSpend }) : "",
+                ].filter(Boolean).join(" · ") || undefined}
+              >
+                {turnEstimate.typicalRun
+                  ? t("studio.aiChat.turnTypicalShort", { low: turnEstimate.typicalRun[0], high: turnEstimate.typicalRun[1] })
+                  : t("studio.aiChat.turnEstimate", { count: turnEstimate.floorCredits })}
+              </span>
+            )}
+          </div>
         )}
       </div>
 

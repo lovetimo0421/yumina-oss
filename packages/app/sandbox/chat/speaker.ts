@@ -12,6 +12,9 @@
  *      line-start marker like `Mia:` / `【Mia】` / `**Mia**:` names the
  *      speaker; failing that, a name inside the FIRST sentence; failing
  *      that, it is narration and keeps the plain label.
+ *   3. A reply tagged narrator (or with no tag and no marker) that still carries
+ *      quoted lines: the character the most of them are pinned to by name
+ *      (dialogueOwner), or the only character on the card. Never a guess.
  */
 import {
   displayCharacterName,
@@ -20,6 +23,7 @@ import {
   parseLeadingSpeakerTag,
   isPartialLeadingSpeakerTag,
 } from "@yumina/engine";
+import { extractDialogueSpans } from "@yumina/shared";
 
 export { displayCharacterName, isPartialLeadingSpeakerTag };
 
@@ -78,6 +82,80 @@ function firstSentence(text: string): string {
   return m ? t.slice(0, m.index) : t;
 }
 
+/** Where a sentence ends: a speaker named before a quote is in the same sentence as it. */
+const SENTENCE_END = /[。！？!?.…\n」”』"»]/;
+
+function nameMarker(name: string): RegExp {
+  return new RegExp(`^\\s*(?:\\*\\*|【|\\[|「|\\()?\\s*${escapeRegExp(name)}\\s*(?:\\*\\*|】|\\]|」|\\))?\\s*[:：]`, "i");
+}
+
+/**
+ * Whose lines a reply mostly carries, among `characters`: each quoted line goes to the character named in its own
+ * sentence (right before the quote, else right after it), each `Name:` line to that name; with `solo`, a line nobody
+ * is named for is hers. The character with the most dialogue (by length; the first to speak on a tie). Null when
+ * no line can be pinned to one of them: a name is never guessed.
+ */
+export function dialogueOwner(text: string, characters: ReadonlyArray<SpeakerEntry>, solo?: SpeakerEntry | null): SpeakerEntry | null {
+  const named = characters
+    .map((c) => ({ c, name: displayCharacterName(c.name) }))
+    .filter((x) => x.name.length > 0 && !isPlaceholderCharacterName(x.c.name));
+  if (named.length === 0 && !solo) return null;
+  const said = new Map<SpeakerEntry, { chars: number; first: number }>();
+  const credit = (c: SpeakerEntry, chars: number, at: number) => {
+    const cur = said.get(c);
+    if (cur) cur.chars += chars;
+    else said.set(c, { chars, first: at });
+  };
+  // `Name:` lines (no quote needed): the rest of the line is theirs.
+  const markerLines = new Set<number>();
+  let lineStart = 0;
+  for (const line of text.split("\n")) {
+    const hit = named.filter((x) => nameMarker(x.name).test(line)).sort((a, b) => b.name.length - a.name.length)[0];
+    if (hit) {
+      markerLines.add(lineStart);
+      credit(hit.c, Math.max(1, line.replace(nameMarker(hit.name), "").trim().length), lineStart);
+    }
+    lineStart += line.length + 1;
+  }
+  const lineOf = (i: number) => text.lastIndexOf("\n", i - 1) + 1;
+  const lastNamed = (clause: string) => {
+    let best: { c: SpeakerEntry; at: number; len: number } | null = null;
+    for (const x of named) {
+      const at = clause.toLowerCase().lastIndexOf(x.name.toLowerCase());
+      if (at >= 0 && (!best || at > best.at || (at === best.at && x.name.length > best.len))) best = { c: x.c, at, len: x.name.length };
+    }
+    return best?.c ?? null;
+  };
+  const firstNamed = (clause: string) => {
+    let best: { c: SpeakerEntry; at: number; len: number } | null = null;
+    for (const x of named) {
+      const at = clause.toLowerCase().indexOf(x.name.toLowerCase());
+      if (at >= 0 && (!best || at < best.at || (at === best.at && x.name.length > best.len))) best = { c: x.c, at, len: x.name.length };
+    }
+    return best?.c ?? null;
+  };
+  for (const span of extractDialogueSpans(text, { paragraph: "single" }).spans) {
+    const body = span.text.trim();
+    if (body.length === 0 || markerLines.has(lineOf(span.index))) continue;
+    // the sentence around the quote: back to the last sentence end, forward to the next
+    const open = span.index - 1;
+    let from = open - 1;
+    while (from >= 0 && !SENTENCE_END.test(text[from]!)) from--;
+    const before = text.slice(from + 1, Math.max(from + 1, open));
+    const close = span.index + span.text.length + 1;
+    let to = close;
+    while (to < text.length && !SENTENCE_END.test(text[to]!)) to++;
+    const after = text.slice(close, to);
+    const who = lastNamed(before) ?? firstNamed(after) ?? solo ?? null;
+    if (who) credit(who, body.length, span.index);
+  }
+  let best: { c: SpeakerEntry; chars: number; first: number } | null = null;
+  for (const [c, v] of said) {
+    if (!best || v.chars > best.chars || (v.chars === best.chars && v.first < best.first)) best = { c, ...v };
+  }
+  return best?.c ?? null;
+}
+
 /** An AI of a group chat, as the bubble needs it: one that lives on the card
  *  or in a situation answers under its own name. */
 export interface SpeakerVoice {
@@ -109,8 +187,12 @@ export function resolveSpeaker(
   }
   if (characters.length === 0) return null;
 
-  // 1. The tag.
-  if (tag.speaker === NARRATOR_SPEAKER) return null;
+  // 1. The tag. Narrator, but the reply carries a character's lines (it opened with narration): theirs.
+  if (tag.speaker === NARRATOR_SPEAKER) {
+    const solo = characters.length === 1 && !isPlaceholderCharacterName(characters[0]!.name) ? characters[0]! : null;
+    const owner = dialogueOwner(tag.text, characters, solo);
+    return owner ? toSpeaker(owner) : null;
+  }
   if (tag.speaker) {
     const wanted = tag.speaker.toLowerCase();
     const hit =
@@ -134,6 +216,9 @@ export function resolveSpeaker(
   if (own.length === 1) {
     return isPlaceholderCharacterName(own[0]!.name) ? null : toSpeaker(own[0]!);
   }
+  // Whose lines the reply carries, when its lines are pinned to names.
+  const owner = dialogueOwner(tag.text, own);
+  if (owner) return toSpeaker(owner);
   const candidates = own.filter((c) => (typeof c.portrait === "string" && c.portrait.length > 0) || !!c.portraitVideo?.idle || !!c.portraitLive);
   if (candidates.length === 0) return null;
 

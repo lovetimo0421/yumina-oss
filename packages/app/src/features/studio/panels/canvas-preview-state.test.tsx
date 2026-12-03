@@ -132,13 +132,13 @@ test("free preview lets AI-dependent setup use its fallback and keeps writes out
   const source = JSON.stringify(initial);
   const shadow = () => [...dom.window.document.querySelectorAll("div")].map(el => el.shadowRoot).find(Boolean)!;
   try {
-    await act(async () => root.render(<LiveFrontendPreview play />));
+    await act(async () => root.render(<LiveFrontendPreview play inspect />));
     await act(async () => shadow().querySelector<HTMLButtonElement>("[data-begin]")!.click());
     assert.ok(shadow().querySelector("[data-game]"), "fallback finishes setup without an AI request");
     assert.equal(JSON.stringify(useEditorStore.getState().worldDraft), source);
     assert.equal(useEditorStore.getState().isDirty, false);
     assert.equal(useEditorStore.getState()._past.length, 0);
-    await act(async () => root.render(<LiveFrontendPreview play={false} />));
+    await act(async () => root.render(<LiveFrontendPreview play={false} inspect />));
     assert.ok(shadow().querySelector("[data-begin]"), "leaving preview resets scratch values");
     assert.equal(shadow().querySelector("[data-game]"), null);
   } finally {

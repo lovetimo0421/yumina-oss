@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { LearningStage, LearningStepId } from "./learning-catalog";
 
 type LearningWorkspace = {
+  canvasOnPhone?: boolean;
   step: LearningStepId | null;
   setStep: (step: LearningStepId | null) => void;
   /** A 基础 lesson's canvas: only these block kinds are drawn. Null draws
@@ -21,13 +22,13 @@ type LearningWorkspace = {
 };
 const LearningWorkspaceContext = createContext<LearningWorkspace>({ step: null, setStep: () => {}, stage: null, focus: null, setStage: () => {}, inspecting: false, setInspecting: () => {}, teaching: false, setTeaching: () => {} });
 
-export function LearningWorkspaceProvider({ children }: { children: ReactNode }) {
+export function LearningWorkspaceProvider({ children, canvasOnPhone = false }: { children: ReactNode; canvasOnPhone?: boolean }) {
   const [step, setStep] = useState<LearningStepId | null>(null);
   const [staged, setStaged] = useState<{ stage: LearningStage | null; focus: LearningStage | null }>({ stage: null, focus: null });
   const setStage = useCallback((stage: LearningStage | null, focus: LearningStage | null = null) => setStaged({ stage, focus: stage ? focus : null }), []);
   const [inspecting, setInspecting] = useState(false);
   const [teaching, setTeaching] = useState(false);
   const value = useMemo(() => ({ step, setStep, stage: staged.stage, focus: staged.focus, setStage, inspecting, setInspecting, teaching, setTeaching }), [step, staged, setStage, inspecting, teaching]);
-  return <LearningWorkspaceContext.Provider value={value}>{children}</LearningWorkspaceContext.Provider>;
+  return <LearningWorkspaceContext.Provider value={{ ...value, canvasOnPhone }}>{children}</LearningWorkspaceContext.Provider>;
 }
 export const useLearningWorkspace = () => useContext(LearningWorkspaceContext);

@@ -78,3 +78,51 @@ test("playtest makes a throwaway session, reports progress, and hands the turns 
   assert.ok(toolResult, "the playtest result is handed back as the tool's result");
   assert.match(String(toolResult!.content), /ERROR|could not run/, "a failed turn reads as a failure, not as an empty reply");
 });
+
+test("playtests that keep getting nowhere are warned, then paused, then the run ends", async () => {
+  const userId = crypto.randomUUID();
+  const worldId = crypto.randomUUID();
+  const world = migrateWorldDefinition({ id: worldId, version: "19.0.0", name: "成人卡",
+    entries: [{ id: "open", name: "开场白", content: "夜里。", role: "greeting", enabled: true, alwaysSend: false, keywords: [], conditions: [] }],
+    variables: [], rules: [], reactions: [], components: [], audioTracks: [], customUI: [], settings: {},
+  } as unknown as WorldDefinition);
+  await db.insert(user).values({ id: userId, name: "Owner", email: `${userId}@test.local` });
+  await db.insert(worlds).values({ id: worldId, creatorId: userId, name: world.name, schema: world as unknown as Record<string, unknown> });
+  await db.insert(creditWallets).values({ userId, balance: 1000, addonBalance: 1000,
+    periodStart: new Date(), periodEnd: new Date(Date.now() + 86400000) });
+  const [conversation] = await db.insert(studioConversations).values({ userId, worldId }).returning();
+  const [run] = await db.insert(agentRuns).values({ userId, worldId, conversationId: conversation!.id,
+    context: { playtestModel: "openrouter/free" },
+    model: "test/play", status: "running", messages: [{ role: "user", content: "继续以glm4.6测试" }] }).returning();
+
+  // The assistant that will not stop: a playtest every step (the first with a model that does not exist).
+  const calls: GenerateParams[] = [];
+  const provider: LLMProvider = {
+    async *generateStream(params) {
+      calls.push(params);
+      const model = calls.length === 1 ? "made-up/model-9" : "glm4.6";
+      yield { type: "tool_call_end", content: "", toolCall: { id: `play-${calls.length}`, type: "function",
+        function: { name: "playtest", arguments: JSON.stringify({ moves: ["继续。"], model }) } } };
+      yield { type: "done", content: "", stopReason: "tool_use" };
+    },
+    async listModels() { return []; },
+  };
+  const app = new Hono();
+  app.post("/loop", c => streamAgentLoop(c, { userId, worldId, world, runId: run!.id, conversationId: conversation!.id,
+    context: { playtestModel: "openrouter/free" },
+    model: "test/play", provider, isByok: true, apiKeyTier: "regular", iteration: 0, maxIterations: 12, tools: STUDIO_TOOLS,
+    messages: [{ role: "user", content: "继续以glm4.6测试" }] }));
+  const response = await app.request("/loop", { method: "POST" });
+  assert.equal(response.status, 200);
+  await response.text();
+
+  const lastTool = (i: number) => String((calls[i]!.messages as ChatMessage[]).filter(m => m.role === "tool").at(-1)?.content);
+  assert.match(lastTool(1), /not a play model/, "an unknown model is refused before any turn");
+  assert.doesNotMatch(lastTool(2), /got nowhere/);
+  assert.match(lastTool(3), /got nowhere/, "the second stuck playtest in a row is told to stop");
+  assert.match(lastTool(5), /Not run: your last 3 playtests/, "the fourth is not run");
+  // The fifth is not run either, and the run ends there instead of burning its remaining steps.
+  assert.equal(calls.length, 6);
+  const [ended] = await db.select().from(agentRuns).where(eq(agentRuns.id, run!.id));
+  assert.equal(ended!.status, "completed");
+});

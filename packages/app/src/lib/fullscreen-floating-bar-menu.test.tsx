@@ -57,8 +57,8 @@ function button(name: string) {
   return found;
 }
 
-async function openMenu() {
-  const trigger = button("More actions");
+async function openMenu(label = "More actions") {
+  const trigger = button(label);
   await act(async () => {
     trigger.dispatchEvent(
       new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }),
@@ -83,6 +83,8 @@ test("fullscreen extensions render inside one menu and keep fullscreen primary",
       root.render(
         createElement(FullscreenFloatingControls, {
           backLabel: "Back to library",
+          settingsLabel: "Play settings",
+          onSettings: () => calls.push("settings"),
           moreLabel: "More actions",
           modelLabel: "Model",
           gallery: {
@@ -113,6 +115,12 @@ test("fullscreen extensions render inside one menu and keep fullscreen primary",
     assert.equal(document.body.textContent?.includes("Model"), false);
     const back = button("Back to library");
     const more = button("More actions");
+    const gear = button("Play settings");
+    assert.equal(gear.className, back.className);
+    assert.ok(more.className.startsWith(gear.className));
+    await act(async () => gear.click());
+    assert.equal(calls.at(-1), "settings");
+    assert.equal(document.querySelector('[role="menu"]'), null);
     assert.equal(back.textContent?.trim(), "");
     assert.equal(more.textContent?.trim(), "");
     assert.match(back.className, /h-11 w-11/);

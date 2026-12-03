@@ -54,7 +54,9 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
           className={cn(
             "h-[26px] whitespace-nowrap px-2.5 text-[11px] font-medium transition-colors",
             index > 0 && "border-l border-white/[0.08]",
-            option.value === value ? "bg-[rgba(240,198,116,0.16)] text-[#f5d48a] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]" : "text-foreground/60 hover:text-foreground",
+            // The chosen option is lit glass. Gold is light on this desk (a glow, a lamp edge), spent on the
+            // one action that makes something; a gold segment in every form used it up.
+            option.value === value ? "bg-white/[0.13] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]" : "text-foreground/60 hover:text-foreground",
           )}
         >
           {option.label}

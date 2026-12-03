@@ -89,6 +89,11 @@ Regex keywords: wrap in slashes like `/dragon|wyrm/i`.
 - `worldbookId` — which **knowledge base (worldbook)** this entry belongs to. Omit (or `""`) = the always-on **Core** book. An entry in a non-Core worldbook is gated by that book's activation (always / variable conditions / chosen opening) **before** its own `alwaysSend`/keyword/`conditions` trigger runs. So `alwaysSend` means "always **while this book is active**", not globally — an alwaysSend entry in an inactive book is dropped. Assign with `write_worldbook` (define the book) + `write_entry { worldbookId }`. See the **lore** skill ("Worldbooks — one card, many routes") for the route model.
 - `audience` — who receives this entry's content: `"ai"` (prompt only — hidden director notes), `"player"` (UI-facing only; the model is NOT told it verbatim), `"both"` (default).
 
+## Links between entries
+
+- `links: [{ to, kind }]` on `write_entry` — the creator's wires between two entries on the canvas (they also show under 关联 in the editor). `depends`: this entry is sent only when `to` is sent this turn (even an alwaysSend one). `loads-with`: whenever `to` is sent, this one is sent too, whatever its own trigger. `before`: when both are sent, this one is placed ahead of `to`. Writing `links` replaces the entry's list; `[]` clears it. `get_world` lists each entry's links and `read_entities` adds `linkedFrom` (links other entries drew to it).
+- Use a link only when one entry needs another to make sense (a secret that only matters with its setting, a style note that must sit before the scene). Don't link to group entries; folders and worldbooks do that. Don't remove links the creator drew unless asked.
+
 ## Lorebook Cost & Recursion (diagnosing high per-turn token use)
 
 Keyword-triggered (chat-history) lore is the #1 hidden driver of per-turn token cost on lore-heavy cards. Understand the mechanics before "optimizing":

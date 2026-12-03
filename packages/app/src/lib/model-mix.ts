@@ -1,3 +1,5 @@
+import { applyModelRedirect } from "@yumina/shared";
+
 export interface ModelPoolEntry {
   modelId: string;
   weight: number;
@@ -74,7 +76,8 @@ export function sanitizeModelPool(pool: ModelPoolEntry[]): ModelPoolEntry[] {
 
   const next = pool.slice(0, MAX_POOL_SIZE).map((entry) => {
     const next: ModelPoolEntry = {
-      modelId: entry.modelId,
+      // A retired model in the mix shows as the one that answers for it.
+      modelId: typeof entry.modelId === "string" ? applyModelRedirect(entry.modelId) : entry.modelId,
       weight: clampPoolWeight(entry.weight),
     };
 

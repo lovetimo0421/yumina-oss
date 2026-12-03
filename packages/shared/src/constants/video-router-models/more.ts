@@ -35,7 +35,7 @@ export const MORE_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 60, perSecond: { "720p": 172, "1080p": 244 },
   },
   {
-    id: "marey", name: "Marey", provider: "comfy-router", family: "moonvalley", routerModel: "moonvalley/text-to-video",
+    id: "marey", name: "Marey", retired: "2026-11-27: Comfy Router no longer lists moonvalley/text-to-video or image-to-video", provider: "comfy-router", family: "moonvalley", routerModel: "moonvalley/text-to-video",
     // 21:9 is offered for Marey's video-to-video only.
     aspects: ["16:9", "9:16", "4:3", "1:1", "3:4"],
     resolutions: ["1080p"], defaultResolution: "1080p",
@@ -49,7 +49,7 @@ export const MORE_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 110, perClip: { "1080p": { 5: 1500 } },
   },
   {
-    id: "runway-gen4-turbo", name: "Gen-4 Turbo", provider: "comfy-router", family: "runway", routerModel: "runway/gen4_turbo",
+    id: "runway-gen4-turbo", name: "Gen-4 Turbo", retired: "2026-11-27: 9 of 10 runs failed, 7 refused by the content filter", provider: "comfy-router", family: "runway", routerModel: "runway/gen4_turbo",
     resolutions: ["720p"], defaultResolution: "720p",
     durations: { min: 2, max: 10 }, defaultDuration: 5,
     frames: { first: true, last: false, both: false }, maxReferences: 0,
@@ -71,7 +71,7 @@ export const MORE_VIDEO_MODELS: readonly VideoModelSpec[] = [
     etaSeconds: 70, perSecond: { "720p": 244, "1080p": 415 },
   },
   {
-    id: "p-video-2", name: "P-Video 2", provider: "comfy-router", family: "pruna", routerModel: "pruna/p-video-2",
+    id: "p-video-2", name: "P-Video 2", retired: "2026-11-27: every run since 10-22 failed (29 in 30 days): 18 provider errors, 11 content filter", provider: "comfy-router", family: "pruna", routerModel: "pruna/p-video-2",
     aspects: ["16:9", "4:3", "1:1", "3:4", "9:16"],
     resolutions: ["720p", "1080p"], defaultResolution: "720p",
     durations: { min: 1, max: 20 }, defaultDuration: 5,

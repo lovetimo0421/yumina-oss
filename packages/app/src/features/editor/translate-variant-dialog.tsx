@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useRouter } from "@tanstack/react-router";
-import { AlertTriangle, Check, Loader2, WifiOff } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Loader2, WifiOff, X } from "lucide-react";
 import { LANGUAGE_OPTIONS } from "@/lib/languages";
 import { useEditorStore } from "@/stores/editor";
 
@@ -63,6 +63,7 @@ export function TranslateVariantDialog({ open, onClose, worldId, currentLanguage
   onChangeLanguage?: () => void;
 }) {
   const { t } = useTranslation("editor");
+  const { t: tc } = useTranslation("common");
   const router = useRouter();
   const ref = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -175,15 +176,33 @@ export function TranslateVariantDialog({ open, onClose, worldId, currentLanguage
     .filter((g) => g.items.length);
   const problemCount = grouped.reduce((n, g) => n + g.items.length, 0);
 
+  // Rendered into <body>, but React still bubbles its events up the component tree to whatever opened it (the
+  // phone ⋯ sheet's language row, 12/1): stop them at the dialog's edge so a tap in here never reaches the sheet.
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  // Before a job starts, the price can be stepped back from to pick another language.
+  const canStepBack = !job && !!quote;
   return createPortal(
-    <>
-      <div className="fixed inset-0 z-50 modal-backdrop" onClick={() => onCloseRef.current()} />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="contents" onClick={stop} onPointerDown={stop} onPointerUp={stop} onMouseDown={stop} onTouchStart={stop} onTouchEnd={stop}>
+      <div className="fixed inset-0 z-50 modal-backdrop" aria-hidden />
+      {/* A tap beside the card closes it: this layer covers the backdrop, so it is the one that hears the tap. */}
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) onCloseRef.current(); }}>
         <div ref={ref} role="dialog" aria-modal="true" aria-label={t("translate.title")} tabIndex={-1}
           className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-6 shadow-2xl outline-none">
-          <h2 className="mb-4 text-lg font-semibold text-foreground">
-            {job ? t("translate.titleTo", { language: langLabel(job.targetLang) }) : quote ? t("translate.titleTo", { language: langLabel(quote.targetLang) }) : t("translate.title")}
-          </h2>
+          <div className="-mr-2 -mt-2 mb-4 flex items-center gap-1">
+            {canStepBack && (
+              <button type="button" onClick={() => { setQuote(null); setError(null); }} aria-label={tc("action.back")} title={tc("action.back")}
+                className="-ml-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+            )}
+            <h2 className="min-w-0 flex-1 text-lg font-semibold text-foreground">
+              {job ? t("translate.titleTo", { language: langLabel(job.targetLang) }) : quote ? t("translate.titleTo", { language: langLabel(quote.targetLang) }) : t("translate.title")}
+            </h2>
+            <button type="button" onClick={() => onCloseRef.current()} aria-label={tc("action.close")} title={tc("action.close")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
 
           {!job && !quote && (
             !sourceSupported ? (
@@ -307,7 +326,7 @@ export function TranslateVariantDialog({ open, onClose, worldId, currentLanguage
           )}
         </div>
       </div>
-    </>,
+    </div>,
     document.body,
   );
 }
