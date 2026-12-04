@@ -469,6 +469,9 @@ export const worlds = pgTable("worlds", {
   galleryCoverCrop: jsonb("gallery_cover_crop"),
   landscapeCoverUrl: text("landscape_cover_url"),
   landscapeCoverCrop: jsonb("landscape_cover_crop"),
+  // schema.landscapeCoverPhone / landscapeCoverPhoneCrop: optional wide art for phone screens.
+  landscapeCoverPhoneUrl: text("landscape_cover_phone_url"),
+  landscapeCoverPhoneCrop: jsonb("landscape_cover_phone_crop"),
   moderationNote: text("moderation_note"),
   moderationAction: text("moderation_action"),
   reviewStatus: text("review_status"),
@@ -4369,6 +4372,18 @@ export const featuredPoolOverrides = pgTable("featured_pool_overrides", {
   check("featured_pool_overrides_kind_check", sql`${t.kind} IN ('pin','block','approve','hide','auto')`),
 ]);
 
+/** The AI's answer to "is this card a real game?" (lib/world-game-label.ts). Only a world labelled
+ * a game can be on the Games tab of rolling Featured. Internal, never shown to players.
+ * DDL: scripts/2026-12-03-world-game-labels.sql. */
+export const worldGameLabels = pgTable("world_game_labels", {
+  worldId: text("world_id").primaryKey().references(() => worlds.id, { onDelete: "cascade" }),
+  isGame: boolean("is_game").notNull(),
+  reason: text("reason"),
+  /** The model that answered; null when a rule decided without one (a game page, no interface). */
+  model: text("model"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /**
  * The update log's web layer (lib/changelog-store.ts). A row with the same id
  * as a changelog/ file overrides it (content columns set) and/or hides it;
@@ -5073,6 +5088,33 @@ export const cardLeaderboardEntries = pgTable("card_leaderboard_entries", {
   primaryKey({ columns: [t.cardKey, t.board, t.userId] }),
   index("card_leaderboard_entries_score_idx").on(t.cardKey, t.board, t.score),
 ]);
+
+/** What players make inside a card and share there (a tank, a level): the
+ *  card's own gallery (scripts/card-works.sql). Keyed like leaderboards: the
+ *  card's language group, `draft:` while it is unpublished. */
+export const cardWorks = pgTable("card_works", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  cardKey: text("card_key").notNull(),
+  kind: text("kind").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  meta: jsonb("meta"),
+  data: jsonb("data").notNull(),
+  likes: integer("likes").notNull().default(0),
+  reports: integer("reports").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  index("card_works_new_idx").on(t.cardKey, t.kind, t.createdAt),
+  index("card_works_top_idx").on(t.cardKey, t.kind, t.likes),
+  index("card_works_user_idx").on(t.userId),
+]);
+
+export const cardWorkLikes = pgTable("card_work_likes", {
+  workId: text("work_id").notNull().references(() => cardWorks.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.workId, t.userId] })]);
 
 /** A rules table its host listed on the card's page (scripts/rules-tables.sql).
  *  Seats and phase are live on the game server; this row only says "listed". */

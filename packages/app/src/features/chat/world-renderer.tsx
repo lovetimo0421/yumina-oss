@@ -34,6 +34,8 @@ import posthog from "posthog-js";
 import { useSandbox } from "../sandbox/use-sandbox";
 import { createCodeDiagnostic } from "@/lib/tsx/diagnostics";
 import { GameRoomConnection } from "./game-room-connection";
+import { announceSelfTestRoom, selfTestSeat } from "@/features/story-room/self-test";
+import { invitedWorldOf } from "@/features/story-room/pending-table";
 import { cardRoomCommand, createRulesTablePrompt, PLATFORM_FLAG } from "./rules-table-prompt";
 import { billingOf, useRulesBilling } from "./rules-table-billing";
 import { VoiceChat } from "@/lib/voice-chat";
@@ -113,6 +115,7 @@ import { listSessionImages, uploadSessionImage, chooseSessionImage, mediaRequest
 import { readSessionStorage, writeSessionStorage, removeSessionStorage, type SessionStorageWriteOptions } from "@/lib/session-storage";
 import { adaptOncinGalleryFiles, createOncinCloudGallery, isOncinGalleryKey, oncinGallerySessionKey } from "./oncin-cloud-gallery";
 import { MESSAGE_JUMP_REQUEST_EVENT, takeMessageJump } from "@/lib/pending-message-jump";
+import { announceGameReady } from "@/lib/play-opening";
 
 const SANDBOX_URL = SANDBOX_DOC_URL;
 const apiBase = import.meta.env.VITE_API_URL || "";
@@ -1092,18 +1095,19 @@ export function WorldRenderer({
             feedback.error(String(i18n.t("common:storyRoom.updateFailed")));
             return { ok: false };
           });
-        // api.room.invite({ roomId }): a rules table ("rules:CODE") gets the
-        // invite sheet with its table link; anything else is this chat's story
+        // api.room.invite({ roomId }): a rules table ("rules:CODE") or a live
+        // room ("live:CODE") gets the invite sheet with its table link; anything else is this chat's story
         // room (opened on first use), when the card is on in story mode.
         case "room.invite": {
           const roomId = (args[0] as { roomId?: unknown } | undefined)?.roomId;
           const wid = worldIdRef.current;
           return import("@/features/story-room/invite-sheet-store").then(async ({ useInviteSheet }) => {
-            if (typeof roomId === "string" && roomId.startsWith("rules:")) {
+            const prefix = typeof roomId === "string" ? (roomId.startsWith("rules:") ? "rules" : roomId.startsWith("live:") ? "live" : null) : null;
+            if (typeof roomId === "string" && prefix) {
               const { parseTableCode } = await import("@/features/story-room/room-logic");
-              const code = parseTableCode(roomId.slice("rules:".length));
+              const code = parseTableCode(roomId.slice(prefix.length + 1));
               if (!code || !wid) return { ok: false, reason: "invalid-room" };
-              useInviteSheet.getState().open({ kind: "table", worldId: wid, code });
+              useInviteSheet.getState().open({ kind: "table", worldId: wid, code, ...(prefix === "live" ? { live: true } : {}) });
               return { ok: true };
             }
             const sid = sessionIdRef.current;
@@ -1115,6 +1119,47 @@ export function WorldRenderer({
             await useRoomStore.getState().openForSession(sid, { invite: true });
             return { ok: useRoomStore.getState().room?.sessionId === sid };
           });
+        }
+        // api.works: the card's own gallery of what players make (routes/card-works.ts).
+        case "works.list":
+        case "works.get":
+        case "works.save":
+        case "works.remove":
+        case "works.like":
+        case "works.report": {
+          const wid = worldIdRef.current;
+          const kind = typeof args[0] === "string" ? args[0].trim() : "";
+          const id = typeof args[1] === "string" ? args[1] : "";
+          if (!wid || !kind) return Promise.resolve({ ok: false, reason: "unavailable" });
+          const base = `${apiBase}/api/card-works/${encodeURIComponent(wid)}/${encodeURIComponent(kind)}`;
+          const one = `${base}/${encodeURIComponent(method === "works.save" ? (typeof args[2] === "string" ? args[2] : "") : id)}`;
+          const send = (url: string, init: RequestInit, pick: (data: any) => Record<string, unknown>) =>
+            fetch(url, { credentials: "include", ...init, headers: { "Content-Type": "application/json" } })
+              .then(async (r) => {
+                const body = await r.json().catch(() => null);
+                if (r.status === 401) return { ok: false, reason: "sign-in" };
+                return r.ok && body?.data ? { ok: true, ...pick(body.data) } : { ok: false, reason: body?.code || (r.status === 404 ? "not-found" : "failed") };
+              })
+              .catch(() => ({ ok: false, reason: "network" }));
+          if (method === "works.list") {
+            const opts = (args[1] ?? {}) as { sort?: unknown; mine?: unknown; limit?: unknown; offset?: unknown };
+            const q = new URLSearchParams();
+            if (opts.sort === "top") q.set("sort", "top");
+            if (opts.mine === true) q.set("mine", "1");
+            if (typeof opts.limit === "number") q.set("limit", String(opts.limit));
+            if (typeof opts.offset === "number") q.set("offset", String(opts.offset));
+            return send(`${base}?${q}`, { method: "GET" }, (d) => d);
+          }
+          if (method === "works.save") {
+            const work = (args[1] ?? {}) as { name?: unknown; data?: unknown; meta?: unknown };
+            const editing = typeof args[2] === "string" && args[2];
+            return send(editing ? one : base, { method: editing ? "PUT" : "POST", body: JSON.stringify({ name: work.name, data: work.data, meta: work.meta }) }, (d) => ({ work: d }));
+          }
+          if (!id) return Promise.resolve({ ok: false, reason: "bad-request" });
+          if (method === "works.get") return send(one, { method: "GET" }, (d) => ({ work: d }));
+          if (method === "works.remove") return send(one, { method: "DELETE" }, () => ({}));
+          if (method === "works.like") return send(`${one}/like`, { method: "PUT", body: JSON.stringify({ liked: args[2] === true }) }, (d) => d);
+          return send(`${one}/report`, { method: "POST", body: JSON.stringify({ reason: typeof args[2] === "string" ? args[2] : undefined }) }, () => ({}));
         }
         // api.leaderboard: the card's own high-score boards (routes/leaderboards.ts).
         case "leaderboard.remove":
@@ -1179,14 +1224,24 @@ export function WorldRenderer({
         case "room.setPublic": {
           const wid = worldIdRef.current;
           const named = typeof args[1] === "string" ? args[1] : gameRoomIdRef.current;
-          if (!wid || !named || !named.startsWith("rules:")) return Promise.resolve({ ok: false, reason: "no-table" });
+          // A rules table, or a realtime card's live room.
+          const key = named?.startsWith("rules:") ? named.slice("rules:".length) : named?.startsWith("live:") ? named : null;
+          if (!wid || !key) return Promise.resolve({ ok: false, reason: "no-table" });
           return import("@/features/story-room/rules-tables-api").then(({ rulesTablesApi }) =>
-            rulesTablesApi.setPublic(wid, named.slice("rules:".length), args[0] === true));
+            rulesTablesApi.setPublic(wid, key, args[0] === true));
         }
         case "room.pendingTable": {
           const wid = worldIdRef.current;
-          if (!wid || mode !== "session") return null;
+          // 自己测: the invite the page leaves is window 2's (the frames share
+          // sessionStorage); window 1 opened the room.
+          if (!wid || mode !== "session" || selfTestSeat() === 1) return null;
           return import("@/features/story-room/pending-table").then(({ takePendingTable }) => takePendingTable(wid));
+        }
+        case "room.pendingHost": {
+          const wid = worldIdRef.current;
+          // 自己测's second window follows the first one in; it never hosts.
+          if (!wid || mode !== "session" || selfTestSeat() === 2) return false;
+          return import("@/features/story-room/pending-table").then(({ takePendingHost }) => takePendingHost(wid));
         }
         case "openSupport": {
           // The play header's tip button is unreachable under a fullscreen
@@ -2163,6 +2218,9 @@ export function WorldRenderer({
           const roomId = String(args[0] ?? "");
           if (!roomId) return { ok: false, reason: "no-room" };
           gameRoomRef.current?.destroy();
+          // Voice belongs to the room being left; the card joins the new
+          // room's voice itself.
+          if (gameRoomIdRef.current && gameRoomIdRef.current !== roomId) voiceChatRef.current?.leave();
           rulesPromptRef.current?.close();
           // A rules table's host gets the spending-limit and new-host prompts
           // from the platform, whatever the card draws.
@@ -2190,11 +2248,15 @@ export function WorldRenderer({
             sendRoomFrameRef.current?.(frame);
           });
           gameRoomRef.current = connection;
-          // A rules table runs this card's rules file: the ticket names the card.
-          return connection.join(roomId, roomId.startsWith("rules:") ? { worldId: worldIdRef.current } : {}).then((joined) => {
+          // A rules table runs this card's rules file, a live room is this card's
+          // own: either way the ticket names the card.
+          // An invite from another version of the card names that version's room.
+          const cardRoom = roomId.startsWith("rules:") || roomId.startsWith("live:");
+          return connection.join(roomId, cardRoom ? { worldId: worldIdRef.current ?? undefined, roomWorldId: invitedWorldOf(roomId) ?? undefined } : {}).then((joined) => {
             // The welcome's snapshot comes back here, not through the frame
             // callback: the platform's prompts and billing read it too (a
             // player sitting down at a table that already splits is asked).
+            if ((joined as { ok?: boolean }).ok) announceSelfTestRoom(roomId);
             const snap = (joined as { ok?: boolean; snap?: unknown }).snap;
             if (prompt && (joined as { ok?: boolean }).ok && snap) {
               const frame = { t: "snap", body: snap } as Record<string, unknown>;
@@ -2220,7 +2282,7 @@ export function WorldRenderer({
           const action = String(args[0] ?? "");
           const value = args[1];
           const vc = (voiceChatRef.current ??= new VoiceChat((frame) => sendRoomFrameRef.current?.(frame)));
-          if (action === "join") return vc.join(String(value ?? ""));
+          if (action === "join") return vc.join(String(value ?? ""), worldIdRef.current);
           if (action === "leave") { vc.leave(); return { ok: true }; }
           if (action === "mic") return vc.setMic(value === true);
           if (action === "listen") { vc.setListen(value !== false); return { ok: true }; }
@@ -2230,6 +2292,10 @@ export function WorldRenderer({
         case "room.input": {
           gameRoomRef.current?.sendInput((args[0] ?? {}) as Record<string, unknown>);
           return;
+        }
+        // api.room.send(data, to?): a live room's message (game-rt live/room.ts).
+        case "room.send": {
+          return gameRoomRef.current?.sendMessage(args[1], args[0]) ?? false;
         }
         case "room.cmd": {
           const connection = gameRoomRef.current;
@@ -2454,7 +2520,10 @@ export function WorldRenderer({
           // `error` frame carries no text, so the frames have to be told apart
           // by event name — see side-call-stream.ts.
           const decoder = new TextDecoder();
-          const sse = createSideCallStreamReader(callbacks);
+          // A reasoning frame carries no text for the card, but it proves the
+          // model is working: an empty delta re-arms the sandbox's idle timer
+          // so a long think is not mistaken for a dead call.
+          const sse = createSideCallStreamReader({ ...callbacks, onActivity: () => callbacks.onDelta("") });
 
           while (true) {
             const { done, value } = await reader.read();
@@ -2894,6 +2963,8 @@ export function WorldRenderer({
   // which is what decides whether the deadlines or the payload need the work.
   useEffect(() => {
     if (!sandboxReady) return;
+    // The opening screen has been holding over this frame; it can let go now.
+    announceGameReady();
     if (bootShownRef.current) {
       posthog.capture("sandbox_boot_recovered", {
         ...getBootTiming(),

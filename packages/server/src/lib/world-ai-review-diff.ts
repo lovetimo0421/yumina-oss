@@ -45,7 +45,7 @@ export interface UpdateChanges {
   code: Array<{ file: string; op: "added" | "modified"; text: string }>;
   /** Every changed or added line anywhere (entries, code, variables, situations…), for the keyword scan. */
   scanText: string;
-  /** The portrait or desktop cover changed, or its blur did. */
+  /** The portrait, desktop or phone cover changed, or its blur did. */
   coverChanged: boolean;
   /** Characters of new text, against the size of the whole card's text. */
   changedChars: number;
@@ -147,6 +147,7 @@ function otherStrings(schema: unknown): string[] {
   delete s.entries;
   delete s.rootComponent;
   delete s.landscapeCover;
+  delete s.landscapeCoverPhone;
   const out: string[] = [];
   let size = 0;
   const walk = (v: unknown, depth: number): void => {
@@ -238,10 +239,12 @@ export function diffForReview(before: ReviewSide, after: ReviewSide): UpdateChan
   scan.push(...addedTags);
 
   const landscape = (side: ReviewSide) => str(obj(side.schema).landscapeCover).trim();
+  const phone = (side: ReviewSide) => str(obj(side.schema).landscapeCoverPhone).trim();
   // Blur as listings apply it: never on Limited, unset means blurred on Limitless.
   const blurred = (side: ReviewSide) => ratingClass(side.ageRating) === "sensitive" && (side.blurCover ?? true);
   const coverChanged = (after.thumbnailUrl ?? "").trim() !== (before.thumbnailUrl ?? "").trim()
     || landscape(after) !== landscape(before)
+    || phone(after) !== phone(before)
     || blurred(after) !== blurred(before);
 
   return { name, description, addedTags, entries, code, scanText: scan.join("\n"), coverChanged, changedChars, totalChars };

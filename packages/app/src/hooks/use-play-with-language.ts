@@ -16,19 +16,29 @@ import { getEffectiveContextInfo, raiseMaxContext } from "@/lib/context-budget";
 import { recordWorldHistoryClick, type WorldHistoryInteraction, type WorldHistorySource } from "@/lib/history-clicks";
 import { captureStoryReturnContext, type StoryReturnContext } from "@/lib/story-return";
 import { discoveryAttribution, type FeedOrigin } from "@/lib/discovery-attribution";
+import { noteOpening } from "@/lib/play-opening";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
 // A club world refused to someone outside its rank: what it is and the way in. The seam's ClubWorldLock is
 // already lazy (it loads only when shown); wrapping it in a second lazy made React throw, and the refusal
 // showed as a broken page instead of the way into the club.
-type ClubRefusal = Extract<ClubWorldAccess, { allowed: false }>;
+type ClubRefusal = Extract<ClubWorldAccess, { reason: "club_only" }>;
 
-/** The club a refused session names, when the server refused it because the world is for club members. */
-async function clubRefusal(res: Response): Promise<ClubRefusal | null> {
-  if (res.status !== 403) return null;
+/**
+ * The club a refused session names, when the server refused it because the world is for club members. When the
+ * server could not check the membership of a club world it refuses for now (503 club_check_failed): that says to
+ * try again, and is answered as handled ("retry").
+ */
+async function clubRefusal(res: Response): Promise<ClubRefusal | "retry" | null> {
+  if (res.status !== 403 && res.status !== 503) return null;
   const body = await res.json().catch(() => null) as { code?: string; club?: ClubRefusal } | null;
-  return body?.code === "club_only" && body.club && body.club.allowed === false ? body.club : null;
+  if (res.status === 503) {
+    if (body?.code !== "club_check_failed") return null;
+    feedback.error(tr("chat:play.clubCheckFailed", "Couldn't confirm your club membership right now. Please try again in a moment."));
+    return "retry";
+  }
+  return body?.code === "club_only" && body.club && body.club.allowed === false && body.club.reason === "club_only" ? body.club : null;
 }
 
 // This module is a hook + store, so it has no useTranslation of its own.
@@ -229,6 +239,11 @@ export function PlaySessionPickerHost() {
 
       if (!res.ok) {
         const club = await clubRefusal(res);
+        if (club === "retry") {
+          usePlaySessionPickerStore.setState({ creating: false, open: true });
+          resolveCurrentFlow();
+          return;
+        }
         if (club) {
           usePlaySessionPickerStore.setState({ creating: false, open: false, clubLock: club });
           resolveCurrentFlow();
@@ -312,6 +327,8 @@ export function usePlayWithLanguage(options: UsePlayWithLanguageOptions) {
   const handlePlay = useCallback(
     (world: PlayableWorld, feedOrigin?: FeedOrigin | null): Promise<void> => {
       if (loading) return Promise.resolve();
+      // The play page shows this while it loads, so the cover the player tapped does not vanish.
+      noteOpening({ name: world.name, cover: world.thumbnailUrl ?? null });
       const origin = feedOrigin ? Object.freeze({ ...feedOrigin, worldId: feedOrigin.worldId ?? world.id }) : null;
       const attribution = discoveryAttribution(origin);
 
@@ -357,6 +374,7 @@ export function usePlayWithLanguage(options: UsePlayWithLanguageOptions) {
                 });
                 if (!createRes.ok) {
                   const club = await clubRefusal(createRes);
+                  if (club === "retry") return;
                   if (club) resetPickerState({ pendingWorld: world, clubLock: club });
                   else startSessionFailed();
                   return;

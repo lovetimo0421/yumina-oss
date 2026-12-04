@@ -174,7 +174,7 @@ import { AI_RECEIVES_H, BLOCK_W, FRAME_GAP, FRAME_NOTE_H, FRAME_TITLE_H, TILE_RO
 import { LETTERHEAD_GAP, LETTERHEAD_W, TILE_WIDTHS, letterheadBeside, letterheadRoom, tileBoardLayout } from "./blueprint/tile-board";
 import { sectionMove, endOfSection, hidesEmptySection, LORE_SECTION_LABEL, type SectionMoveRefusal } from "./blueprint/lore-sections";
 import { arrangeSituations, type SituationGroupBox } from "./blueprint/situation-map";
-import { entryReadBy, gameAiRows, gameBookIds, livesSomewhere, placeAis, storyAiIsCalled, type PlaceAis } from "./blueprint/place-ais";
+import { aiBandHeads, entryReadBy, gameAiRows, gameBookIds, livesSomewhere, placeAis, storyAiIsCalled, type PlaceAis } from "./blueprint/place-ais";
 import { CONCEPT_FOCUS_EVENT, STUDIO_ASK_EVENT, type StudioAskDetail } from "../lib/block-ask";
 import { OPEN_CODE_EVENT } from "./blueprint/customization-hints";
 import { frontendFilesStripHeight } from "./blueprint/frontend-files-strip";
@@ -237,7 +237,7 @@ import { isTextEntryTarget } from "../lib/text-entry-target";
 import { readLocalPref, writeLocalPref } from "../lib/local-pref";
 import { normaliseMultiplayer } from "@yumina/shared";
 import { requestMultiplayerFocus } from "./blueprint/multiplayer-group";
-import { seatRange } from "./blueprint/multiplayer-form";
+import { defaultRulesFile, multiplayerForm, multiplayerSetting, seatRange, startingMode } from "./blueprint/multiplayer-form";
 
 /** How close two presses must be to open a page (see onCanvasDoubleClickCapture). */
 const DOUBLE_CLICK_MS = 260;
@@ -409,8 +409,11 @@ function tileBoxes(
   // The letterhead's size does not depend on the tile — it is a fixed column
   // — so it can be measured before the pack and the room reserved for it.
   const cardFrameId = blockId.frame(null);
+  // The face, then 联机 right under it (owner, 12/3), then the background.
+  const letterheadOrder = { card: 0, multiplayer: 1, background: 2 } as Partial<Record<Block["kind"], number>>;
   const letterhead = (frames.find((f) => f.id === cardFrameId)?.blocks ?? [])
-    .filter((b) => b.kind === "card" || b.kind === "background");
+    .filter((b) => letterheadOrder[b.kind] !== undefined)
+    .sort((a, b) => letterheadOrder[a.kind]! - letterheadOrder[b.kind]!);
   // On a phone (one tile width) the card's face and background stand under
   // its tile, as wide as it: beside it they pushed every situation a screen
   // further away.
@@ -422,7 +425,7 @@ function tileBoxes(
   const screen = (frames.find((f) => f.id === cardFrameId)?.blocks ?? []).find((b) => b.kind === "frontend" && !b.ownerId);
 
   const boxes = tileBoardLayout(
-    frames.map((f) => ({ id: f.id, blocks: f.blocks.filter((b) => b.kind !== "card" && b.kind !== "background" && b !== screen) })),
+    frames.map((f) => ({ id: f.id, blocks: f.blocks.filter((b) => b.kind !== "card" && b.kind !== "background" && b.kind !== "multiplayer" && b !== screen) })),
     opts.heightAt,
     {
       isOpen: opts.isOpen,
@@ -2187,6 +2190,7 @@ function BlueprintCanvas({
       window.removeEventListener("drop", end, true);
     };
   }, [readOnly]);
+  const multiplayerOn = normaliseMultiplayer(worldDraft.settings?.multiplayer) !== null;
   const blocks = useMemo(
     () =>
       withStarterSlots(buildBoard(boardGraph, {
@@ -2240,8 +2244,10 @@ function BlueprintCanvas({
       // to add another is always where it would land.
       .concat([placeAisBlock(), ...situationBooks(worldDraft.worldbooks).map((b) => placeAisBlock(b.id))])
       // The card's Context too: the engine draws one for every scenario.
-      .concat([{ id: blockId.context(), kind: "context", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block]),
-    [boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage, loreDrag],
+      .concat([{ id: blockId.context(), kind: "context", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block])
+      // 联机, under the card's face, once friends can play it together.
+      .concat(multiplayerOn ? [{ id: blockId.multiplayer, kind: "multiplayer", headSlots: [], rows: [], hiddenCount: 0, total: 0, sharedCount: 0 } satisfies Block] : []),
+    [multiplayerOn, boardGraph, forcedRowIds, presetEntryIds, budget.preferred, expandedBlocks, storyBoard, readOnly, teaching, inLesson, cardHasBackground, revealedSlots, worldDraft.worldbooks, gamePage, loreDrag],
   );
   /** 「这里的 AI」 of every frame, keyed by owner ("" is the card). */
   const placeAisByOwner = useMemo(() => {
@@ -3206,11 +3212,17 @@ ${frontendFacts.sceneEvents.join(" · ")}`
   const multiplayerRaw = worldDraft.settings?.multiplayer;
   const multiplayer = useMemo(() => normaliseMultiplayer(multiplayerRaw), [multiplayerRaw]);
   const cardMultiplayer = useMemo(() => {
+    // The chip under the cover turns 联机 on, which puts its block on the
+    // board right under the face, and goes there.
     const open = () => {
-      setRelationshipId(null);
-      setQuietFrame(null);
-      setSelection({ type: "node", id: "world:root" });
-      requestMultiplayerFocus();
+      if (!readOnly && !normaliseMultiplayer(useEditorStore.getState().worldDraft.settings?.multiplayer)) {
+        const editor = useEditorStore.getState();
+        const current = editor.worldDraft.settings?.multiplayer;
+        const files = editor.worldDraft.rootComponent?.files;
+        const mode = startingMode(files);
+        editor.setSettings("multiplayer", multiplayerSetting({ ...multiplayerForm(current), enabled: true, mode, rulesFile: mode === "rules" ? multiplayerForm(current).rulesFile ?? defaultRulesFile(files) : multiplayerForm(current).rulesFile }, current));
+      }
+      window.setTimeout(() => fitFocusedBlockRef.current?.(blockId.multiplayer, 450), 80);
     };
     if (!multiplayer) return { on: false, label: String(t("blueprint.multiplayer.title")), faces: [], onOpen: open };
     const portraitOf = (entryId: string | undefined) =>
@@ -3224,7 +3236,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       }),
       onOpen: open,
     };
-  }, [multiplayer, worldDraft.entries, t]);
+  }, [multiplayer, worldDraft.entries, t, readOnly]);
   const multiplayerMark = useMemo(() => {
     if (!multiplayer) return null;
     const seats = seatRange(multiplayer.minSeats, multiplayer.maxSeats);
@@ -3237,12 +3249,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
     return {
       label: String(t(multiplayer.mode === "rules" ? "blueprint.multiplayer.markRules" : "blueprint.multiplayer.mark", { seats })),
       faces,
-      onOpen: () => {
-        setRelationshipId(null);
-        setQuietFrame(null);
-        setSelection({ type: "node", id: "world:root" });
-        requestMultiplayerFocus();
-      },
+      onOpen: () => fitFocusedBlockRef.current?.(blockId.multiplayer, 450),
     };
   }, [multiplayer, worldDraft.entries, t]);
 
@@ -3282,7 +3289,10 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         return { collapsed: false, starterHeight: canvasWritingNodeHeight({ kind: block.kind === "opening" ? "opening" : "setting", entries, loreSection: !!block.section, shared: block.sharedCount, headOnly: phoneHeadOnly(block, gate), rows: gate ? [] : block.head ? [{ g: block.head, slots: block.headSlots }] : block.rows, compact: true, expandedIds: openRowIds, editorHeights: editorMeasurements.get(block.id), columns: block.kind === "opening" ? 1 : rowColumns(entries.length, width), hiddenCount: gate ? 0 : block.hiddenCount, unfolded: !gate && isUnfolded(block), openGroups: gate ? openGroupsOf(block) : undefined, folders: gate?.folders ?? entryFolders, presetsTitle, collapsedFolders: gate?.collapsedFolders ?? collapsedFolders, gateBar: gate?.gateBar }) };
       })() : {}),
       ...(block.kind === "context" ? { contextRows: contextRowsFor(block).length } : {}),
-      ...(block.kind === "ais" ? { aiRows: placeAisByOwner.get(block.ownerId ?? "")?.rows.length ?? 1 } : {}),
+      ...(block.kind === "ais" ? {
+        aiRows: placeAisByOwner.get(block.ownerId ?? "")?.rows.length ?? 1,
+        aiBands: aiBandHeads(placeAisByOwner.get(block.ownerId ?? "")?.rows ?? []),
+      } : {}),
       ...(block.kind === "scene" ? { sceneWide: device === "desktop", sceneBare: isBareScene(block) } : {}),
       ...(block.kind === "frontend" ? { frontendDesktop: !!gameScreen || device === "desktop", frontendFilesH: defaultChat || gameScreen ? 0 : frontendFilesStripHeight(frontendFacts.files.length) } : {}),
       ...(hasPackDoor(block) ? { packDoor: true } : {}),
@@ -4581,7 +4591,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
       // out above the card's tile in board coordinates and drawn whether or
       // not that tile is open. Everything else lives in a frame and goes with
       // it.
-      const isFace = block.kind === "card" || block.kind === "background" || (block.kind === "frontend" && !block.ownerId);
+      const isFace = block.kind === "card" || block.kind === "background" || block.kind === "multiplayer" || (block.kind === "frontend" && !block.ownerId);
       if (!block.loose && !isFace && !openNow.has(frameId)) continue;
       // The card's openings are alternatives with one switch between them, so
       // only the one in hand is on the board. The others have no box in the
@@ -4761,6 +4771,7 @@ ${frontendFacts.sceneEvents.join(" · ")}`
                 // open one is lit the way a selected row is.
                 // Every row opens on `ai:<its key>`: an AI on its book, the
                 // card's own AI on "narrator", a call in the code on its place.
+                ran: ranLastTurn?.keys,
                 openKey: selection?.type === "node" && (aiOpenedIn === null || aiOpenedIn === block.id)
                   ? placeAisByOwner.get(block.ownerId ?? "")!.rows.find((r) => `ai:${r.bookId ?? r.key}` === selection.id)?.key ?? null
                   : null,
@@ -4828,6 +4839,17 @@ ${frontendFacts.sceneEvents.join(" · ")}`
         ...(readOnly || block.loose || isPackOwner(block.ownerId) ? {} : { dropIn: { over: dragOverFrame(frameId), drop: dropOnFrame(frameId, block.ownerId ?? null) } }),
       };
 
+      if (block.kind === "multiplayer") {
+        data.multiplayerBlock = {
+          onOpenFile: (file: string, line: number) => { setPendingCodeJump(file, line); onDrillPanel("code-view"); },
+          onOpenSettings: () => {
+            setRelationshipId(null);
+            setQuietFrame(null);
+            setSelection({ type: "node", id: "world:root" });
+            requestMultiplayerFocus();
+          },
+        };
+      }
       if (block.kind === "background") {
         const list = worldDraft.backgrounds ?? [];
         const active = list.find((b) => b.isDefault) ?? list[0];

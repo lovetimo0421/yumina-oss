@@ -282,6 +282,15 @@ export function buildPreviewApi({ previewVars, worldName, mockMessages, play, en
       },
     },
     entries,
+    // No real gallery in the canvas preview: an empty one (Playtest has the real one).
+    works: {
+      list: async () => ({ ok: true as const, works: [], more: false, canModerate: true }),
+      get: async () => ({ ok: false as const, reason: "preview" }),
+      save: async () => ({ ok: false as const, reason: "preview" }),
+      remove: async () => ({ ok: false as const, reason: "preview" }),
+      like: async () => ({ ok: false as const, reason: "preview" }),
+      report: async () => ({ ok: false as const, reason: "preview" }),
+    },
     // No real board in the canvas preview: a sample one, so the card's layout shows.
     leaderboard: {
       submit: async (_board: string, score: number) => ({ ok: true as const, best: score, rank: 2, total: 3, improved: true, order: "desc" as const, playerId: "p000000000002" }),

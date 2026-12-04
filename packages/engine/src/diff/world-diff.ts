@@ -53,7 +53,7 @@ const COLLECTIONS: CollectionSpec[] = [
   { kind: "sceneImage", get: (w) => (w.sceneImages as unknown as Row[]) ?? [], fields: ["name", "url", "scene", "hint", "greetingIds", "allowAiControl"] },
 ];
 
-const META_FIELDS = ["name", "description", "landscapeCover"] as const;
+const META_FIELDS = ["name", "description", "landscapeCover", "landscapeCoverPhone"] as const;
 
 /** The diff change id for the card's illustration style LoRA (settings.illustrationLora). */
 export const ILLUSTRATION_LORA_CHANGE_ID = "settings.illustrationLora";

@@ -86,14 +86,14 @@
     },
     "help": {
       "dotnet": "Yumina.Games：.NET Standard 2.0、依存ライブラリなし。Unity、Godot .NET、MonoGame、BepInEx / MelonLoader / SMAPI の MOD で使えます。",
-      "javascript": "@yumina/games：Web ゲーム、Electron、Node 18+ で使えます。依存ライブラリなし。",
+      "javascript": "@yumina.io/games：Web ゲーム、Electron、Node 18+ で使えます。依存ライブラリなし。",
       "godot": "addons/yumina をプロジェクトにコピーするだけ。純粋な GDScript なので、Godot 4 でそのまま動きます。",
       "http": "そのほかの言語：標準の OAuth 2.1 ログインと、ターン用のエンドポイントがひとつだけです。",
       "link": "ファイルの書き込みや localhost の呼び出ししかできない MOD（Lua、Python、BG3 Script Extender など）向け：プレイヤーが小さなアプリ Yumina Link を起動し、MOD はそれを通して会話します。"
     },
     "install": {
       "dotnet": "SDK の入手：このサイトの /downloads/games-sdk/dotnet/ から Yumina.Games.dll（Stardew Mod なら Yumina.Games.Stardew.dll も）をダウンロードするか、スタータープロジェクトに含まれるものを使ってください。NuGet は後日。",
-      "javascript": "SDK の入手：@yumina/games はまだ npm にありません。それまではパッケージを Yumina に頼んでください。",
+      "javascript": "SDK の入手：@yumina.io/games はまだ npm にありません。それまではパッケージを Yumina に頼んでください。",
       "godot": "アドオンの入手：addons/yumina はまだ Asset Library にありません。それまではフォルダを Yumina に頼んでください。",
       "http": "インストールは不要です。HTTPS リクエストを送れる言語なら何でも使えます。詳しくはドキュメントへ。",
       "link": "Yumina Link の入手：まだ公開されていません。それまでは MOD と一緒に配るプログラムを Yumina に頼んでください。"

@@ -280,7 +280,7 @@ function isProse(text: string, lang: "en" | "zh" | "es" | "ko" | "id" | "ru"): b
  * Validate a model rewrite of `before`. Returns problems; empty means safe to use.
  * `logicValues` are state values the engine/TSX compares; they must never change.
  */
-export function checkTsxRewrite(before: string, after: string, logicValues: ReadonlySet<string>): string[] {
+export function checkTsxRewrite(before: string, after: string, logicValues: ReadonlySet<string>, renamed: ReadonlyMap<string, string> = new Map()): string[] {
   let a: string[], b: string[];
   try { a = codeSkeleton(before); } catch { return ["source does not parse"]; }
   try { b = codeSkeleton(after); } catch (e) { return [`rewrite does not parse: ${(e as Error).message.slice(0, 80)}`]; }
@@ -289,9 +289,14 @@ export function checkTsxRewrite(before: string, after: string, logicValues: Read
     return [`code changed near ${a.slice(Math.max(0, at - 3), at + 3).join(" ")}`];
   }
   const la = tsxLiterals(before), lb = tsxLiterals(after);
-  const tally = (ls: TsxLiteral[]) => {
+  // `renamed`: names only shown (displayedNameRenames), expected to come back as their glossary form.
+  const tally = (ls: TsxLiteral[], rename = false) => {
     const m = new Map<string, number>();
-    for (const l of ls) if (l.role === "compare" || l.role === "import" || l.role === "key") m.set(`${l.role}\u0000${l.text}`, (m.get(`${l.role}\u0000${l.text}`) ?? 0) + 1);
+    for (const l of ls) {
+      if (l.role !== "compare" && l.role !== "import" && l.role !== "key") continue;
+      const k = `${l.role}\u0000${rename ? renamed.get(l.text) ?? l.text : l.text}`;
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
     return m;
   };
   const problems: string[] = [];
@@ -299,7 +304,7 @@ export function checkTsxRewrite(before: string, after: string, logicValues: Read
   // /^【벨라】/ passed. Regexes are code; they must come back unchanged.
   const ra = regexLiterals(before), rb = regexLiterals(after);
   ra.forEach((r, i) => { if (rb[i] !== r) problems.push(`regex changed: ${r.slice(0, 60)}`); });
-  const ta = tally(la), tb = tally(lb);
+  const ta = tally(la, true), tb = tally(lb);
   for (const [k, n] of ta) if ((tb.get(k) ?? 0) !== n) problems.push(`${k.split("\u0000")[0]} literal changed: ${k.split("\u0000")[1]}`);
   const afterTexts = new Set(lb.map((l) => l.text));
   for (const l of la) {
@@ -434,4 +439,114 @@ export function applyDisplayStrings(code: string, items: DisplayString[], transl
     out = out.slice(0, it.start) + replacement + out.slice(it.end);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Names an interface only shows. `name` is a key-like field (KEY_PROPS): code often looks rows up by it, so its
+// values are frozen and never sent for translation. A custom part listing `{ name: '伯瓦根', note: '…' }` and
+// showing {h.name} then came out with the note in English and the name in Chinese (12/3). A name the glossary
+// translates takes the glossary's form when nothing can match on it: no code reads a `name` in a comparison, scan
+// or lookup, the same text is never a key / compared / imported anywhere else in the code, and it is not a state
+// value (the caller passes those, variable values included).
+
+const NAME_MATCH_METHODS = new Set(["includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "has", "get", "test", "match", "search"]);
+const NAME_WRAPPERS = new Set(["trim", "toLowerCase", "toUpperCase", "toLocaleLowerCase", "toLocaleUpperCase", "normalize", "toString"]);
+
+function walkNodes(node: any, fn: (n: any) => void): void {
+  if (!node || typeof node.type !== "string") return;
+  fn(node);
+  for (const key of Object.keys(node)) {
+    if (key === "loc" || key === "start" || key === "end" || key === "extra" || key === "tokens" || key === "comments") continue;
+    const v = node[key];
+    if (Array.isArray(v)) v.forEach((c) => walkNodes(c, fn));
+    else if (v && typeof v === "object" && typeof v.type === "string") walkNodes(v, fn);
+  }
+}
+
+/** Start offsets of the string values of `name:` fields: `{ name: "伯瓦根" }`. */
+function nameFieldStarts(program: any): Map<number, string> {
+  const out = new Map<number, string>();
+  walkNodes(program, (n) => { if (n.type === "ObjectProperty" && !n.computed && propKey(n) === "name" && n.value?.type === "StringLiteral") out.set(n.value.start, n.value.value); });
+  return out;
+}
+
+/** The values of a file's `name:` fields, for the glossary. */
+export function nameFieldValues(code: string): string[] {
+  try { return [...nameFieldStarts(parseTsx(code).program).values()]; } catch { return []; }
+}
+
+/** Does the code match on a name it reads (h.name === pick, case p.name:, MAP[h.name], picked.includes(name))? */
+export function comparesNames(code: string): boolean {
+  let program: any;
+  try { program = parseTsx(code).program; } catch { return true; }
+  // Locals that hold a name: anything called `name`, `{ name: who }` destructured, `const who = h.name`.
+  const held = new Set<string>(["name"]);
+  const isName = (x: any): boolean => {
+    if (!x) return false;
+    if (x.type === "TSAsExpression" || x.type === "TSNonNullExpression" || x.type === "ParenthesizedExpression") return isName(x.expression);
+    if (x.type === "Identifier") return held.has(x.name);
+    if (x.type === "MemberExpression" || x.type === "OptionalMemberExpression") {
+      return x.computed ? x.property?.type === "StringLiteral" && x.property.value === "name" : x.property?.name === "name";
+    }
+    if (x.type === "CallExpression" || x.type === "OptionalCallExpression") {
+      const c = x.callee;
+      if (c?.type === "Identifier" && c.name === "String") return isName(x.arguments?.[0]);
+      if ((c?.type === "MemberExpression" || c?.type === "OptionalMemberExpression") && NAME_WRAPPERS.has(c.property?.name)) return isName(c.object);
+    }
+    if (x.type === "TemplateLiteral") return x.expressions.some(isName);
+    if (x.type === "LogicalExpression") return isName(x.left) || isName(x.right);
+    if (x.type === "ConditionalExpression") return isName(x.consequent) || isName(x.alternate);
+    return false;
+  };
+  for (let pass = 0; pass < 2; pass++) walkNodes(program, (n) => {
+    if (n.type === "ObjectPattern") for (const p of n.properties ?? []) {
+      if (p.type !== "ObjectProperty" || propKey(p) !== "name") continue;
+      const v = p.value?.type === "AssignmentPattern" ? p.value.left : p.value;
+      if (v?.type === "Identifier") held.add(v.name);
+    }
+    if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isName(n.init)) held.add(n.id.name);
+  });
+  let hit = false;
+  walkNodes(program, (n) => {
+    if (hit) return;
+    if (n.type === "BinaryExpression" && ["===", "!==", "==", "!=", "in"].includes(n.operator) && (isName(n.left) || isName(n.right))) hit = true;
+    else if (n.type === "SwitchStatement" && isName(n.discriminant)) hit = true;
+    else if ((n.type === "CallExpression" || n.type === "OptionalCallExpression") && (n.callee?.type === "MemberExpression" || n.callee?.type === "OptionalMemberExpression")
+      && NAME_MATCH_METHODS.has(n.callee.property?.name) && (isName(n.callee.object) || (n.arguments ?? []).some(isName))) hit = true;
+    else if ((n.type === "MemberExpression" || n.type === "OptionalMemberExpression") && n.computed && isName(n.property)) hit = true;
+  });
+  return hit;
+}
+
+/**
+ * Names shown in these pieces of code (pieces that can read each other's data: one custom part, or all of an
+ * interface's files) that take their glossary translation. Empty when any piece matches on a name.
+ */
+export function displayedNameRenames(codes: string[], glossary: Record<string, string>, keep: ReadonlySet<string>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (codes.some(comparesNames)) return out;
+  const names = new Set<string>(), blocked = new Set<string>();
+  for (const code of codes) {
+    let lits: TsxLiteral[], starts: Map<number, string>;
+    try { lits = tsxLiterals(code); starts = nameFieldStarts(parseTsx(code).program); } catch { return new Map(); }
+    for (const l of lits) {
+      if (l.role === "display" || l.role === "other") continue;
+      if (l.role === "key" && starts.has(l.start)) names.add(l.text); else blocked.add(l.text);
+    }
+  }
+  for (const n of names) {
+    const to = Object.prototype.hasOwnProperty.call(glossary, n) ? glossary[n] : undefined;
+    if (typeof to !== "string" || !to.trim() || to === n || blocked.has(n) || keep.has(n) || keep.has(n.trim())) continue;
+    out.set(n, to);
+  }
+  return out;
+}
+
+/** Every literal spelling one of these names, replaced by its translation (code around it unchanged). */
+export function applyNameRenames(code: string, renames: ReadonlyMap<string, string>): string {
+  if (!renames.size) return code;
+  let lits: TsxLiteral[];
+  try { lits = tsxLiterals(code); } catch { return code; }
+  const items = lits.filter((l) => renames.has(l.text)).map((l, i) => ({ id: `n${i}`, text: l.text, start: l.start, end: l.end, nodeType: l.nodeType }));
+  return applyDisplayStrings(code, items, Object.fromEntries(items.map((i) => [i.id, renames.get(i.text)!])));
 }

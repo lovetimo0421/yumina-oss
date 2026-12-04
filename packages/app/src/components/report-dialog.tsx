@@ -3,6 +3,7 @@ import { Flag, X, Loader2, ImagePlus, Upload, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { feedback } from "@/lib/feedback";
 import { FieldError } from "@/components/ui/field-error";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -203,13 +204,14 @@ export function ReportDialog({ worldId, targetName, open, onClose }: ReportDialo
     }
   }
 
+  const { leaving, dismiss } = useDismissMotion(open, onClose);
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center" data-leaving={leaving || undefined}>
       <div
         className="absolute inset-0 modal-backdrop"
-        onClick={onClose}
+        onClick={dismiss}
       />
       <div className="relative mx-4 w-full max-w-md rounded-2xl border border-white/10 bg-card shadow-2xl animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
@@ -219,7 +221,7 @@ export function ReportDialog({ worldId, targetName, open, onClose }: ReportDialo
             <h2 className="text-base font-black text-foreground">{t("report.title", { name: targetName })}</h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={dismiss}
             className="rounded-full p-1.5 text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-foreground"
           >
             <X className="h-4 w-4" />
@@ -355,7 +357,7 @@ export function ReportDialog({ worldId, targetName, open, onClose }: ReportDialo
         {!alreadyReported && !submitted && (
           <div className="flex items-center justify-end gap-3 border-t border-white/10 px-6 py-4">
             <button
-              onClick={onClose}
+              onClick={dismiss}
               className="rounded-xl px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
             >
               {t("report.cancel")}
@@ -374,7 +376,7 @@ export function ReportDialog({ worldId, targetName, open, onClose }: ReportDialo
         {(alreadyReported || submitted) && (
           <div className="flex items-center justify-end border-t border-white/10 px-6 py-4">
             <button
-              onClick={onClose}
+              onClick={dismiss}
               className="rounded-xl px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
             >
               {t("report.close")}

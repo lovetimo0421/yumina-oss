@@ -106,10 +106,23 @@ export type NotificationType =
   | "club_reopened"
   // A month bought one at a time (WeChat Pay) ends in 3 days and does not renew: payload { clubId, clubName, rankName, endsAt, link }.
   | "club_month_ending"
+  // A club world opened to everyone (by its date, or the creator opened it): its creator's followers and the club's members are told.
+  // Payload { worldId, worldName, clubId, clubName, creatorId, cover, link }.
+  | "club_world_opened"
+  // A creator put a world these players had played into their club: they continue once they join. Same payload, with rankName.
+  | "club_world_locked"
   // Mushies paid at a level milestone (lib/economy-level-rewards.ts): payload { level, mushies }.
   | "level_reward"
   // A prepaid plan month ended because its payment was returned (lib/yume-plan-months.ts): payload { plan, via, cause }.
-  | "plan_month_ended";
+  | "plan_month_ended"
+  // Clubs (lib/club.ts): to the creator, someone joined (payload { clubId, clubName, rankName, fromUserId, fromName })
+  // and Yumina's answer to the application (payload { clubId, clubName, decision: "approved" | "refused", reason });
+  // to members, a club post their rank opens (payload { clubId, clubName, creatorId, postId, rankName, excerpt }).
+  | "club_member_joined"
+  | "club_decided"
+  | "club_post"
+  // A member's rank came down in price: from their next renewal they pay the lower price (payload { clubName, rankName, oldCents, newCents, at }).
+  | "club_rank_price_down";
 
 const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   new_favorite: "engagement",
@@ -120,6 +133,7 @@ const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   bundle_installed: "engagement",
   world_remixed: "engagement",
   tip_received: "engagement",
+  club_member_joined: "engagement",
   thanksgiving_thanks: "engagement",
   mushie_gift_received: "engagement",
   referral_milestone: "engagement",
@@ -131,7 +145,10 @@ const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   // Its own switch: someone deep in a long game may want these and nothing else.
   game_turn: "games",
   followed_user_published: "social",
+  club_world_opened: "social",
+  club_world_locked: "social",
   creator_community_post: "social",
+  club_post: "social",
   world_update: "library",
   world_unpublished: "library",
   world_republished: "library",

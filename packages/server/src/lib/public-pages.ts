@@ -377,6 +377,13 @@ async function openingAndNote(worldId: string): Promise<{ opening: string | null
   return { opening: row?.opening ?? null, announcement: row?.announcement ?? null };
 }
 
+/** Whether the world is a club world that has not opened to everyone yet. */
+async function clubLocked(worldId: string): Promise<boolean> {
+  const result = await readPublic().execute(sql`
+    SELECT 1 AS ok FROM club_worlds WHERE world_id = ${worldId} AND opened_at IS NULL AND (opens_at IS NULL OR opens_at > now()) LIMIT 1`);
+  return (result.rows as unknown[]).length > 0;
+}
+
 const NO_EXTRAS: WorldExtras = { opening: null, announcement: null, similar: [], siblings: [] };
 
 /**
@@ -386,8 +393,10 @@ const NO_EXTRAS: WorldExtras = { opening: null, announcement: null, similar: [],
 export function loadWorldExtras(world: AddressedWorld): Promise<WorldExtras> {
   if ((world.ageRating ?? "all") !== "all" || world.visibility !== "public") return Promise.resolve(NO_EXTRAS);
   return cached(`world:${world.id}`, TTL_PAGE_MS, async () => {
+    // A club world still locked to everyone shows its card, never its content: no opening scene (lib/club-access.ts).
+    const locked = await clubLocked(world.id).catch(() => false);
     const [text, similar, siblings] = await Promise.all([
-      openingAndNote(world.id).catch(() => ({ opening: null, announcement: null })),
+      locked ? Promise.resolve({ opening: null, announcement: null }) : openingAndNote(world.id).catch(() => ({ opening: null, announcement: null })),
       similarWorlds(world).catch(() => [] as WorldCard[]),
       findLanguageSiblings(world).catch(() => [] as WorldVariant[]),
     ]);

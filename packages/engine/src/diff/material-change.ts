@@ -68,7 +68,8 @@ export function detectMaterialChange(
     reasons.push("ageRating");
   }
   if (coverKey(approved.thumbnailUrl) !== coverKey(proposed.thumbnailUrl)
-    || coverKey(approved.schema.landscapeCover) !== coverKey(proposed.schema.landscapeCover)) {
+    || coverKey(approved.schema.landscapeCover) !== coverKey(proposed.schema.landscapeCover)
+    || coverKey(approved.schema.landscapeCoverPhone) !== coverKey(proposed.schema.landscapeCoverPhone)) {
     reasons.push("cover");
   }
 

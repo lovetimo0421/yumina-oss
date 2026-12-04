@@ -55,7 +55,7 @@ export interface FrontendManifest {
 
 const FAMILY_PATTERNS: Array<[FrontendApiFamily, RegExp]> = [
   ["ai", /\.ai\s*\.\s*(?:complete|decide|context)\s*\(/],
-  ["room", /\.room\s*\.\s*(?:join|leave|sendInput|sendCommand|onFrame|voice)\s*\(/],
+  ["room", /\.room\s*\.\s*(?:join|leave|sendInput|send|sendCommand|act|onFrame|voice)\s*\(/],
   ["voice", /\.voice\s*\.\s*(?:prepare|record|stop|cancel|setPrefs)\s*\(/],
   ["tts", /\.tts\s*\.\s*(?:speak|stop|preview|setPrefs|onPlaybackFrame)\s*\(/],
   ["storage", /\.storage\s*\.\s*(?:get|set|remove)\s*\(/],

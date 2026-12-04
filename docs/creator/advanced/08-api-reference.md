@@ -462,7 +462,7 @@ const text = await api.ai.complete({
   ],
   onDelta: (chunk) => setStreaming((s) => s + chunk),  // optional, per-token
   model: "anthropic/claude-sonnet-4.6",                 // optional, defaults to selectedModel
-  maxTokens: 500,                                       // optional, default 2048, max 8192
+  maxTokens: 500,                                       // optional, default 2048, max 32768
   temperature: 0.7,                                     // optional
   includeLorebook: "matched",                           // optional — see below
   reasoningEffort: "medium",                            // optional: none | minimal | low | medium | high
@@ -521,7 +521,7 @@ returns HTTP 400.
 
 The parent app supplies current player settings; cards cannot supply an arbitrary
 preferences object. Explicit call `maxTokens`/`temperature` win, followed by player
-settings, world settings, then the raw defaults below. The 8192 output-token cap
+settings, world settings, then the raw defaults below. The 32768 output-token cap
 and 0–2 temperature range still apply. Supported sampling, reasoning and streaming
 preferences follow ordinary chat forwarding (including model-specific repetition
 penalty). Invalid session settings return HTTP 400.
@@ -569,7 +569,7 @@ A schema constrains response structure, not permission to act. Parse and validat
 | Max messages per call | 50 | Server rejects with HTTP 400 |
 | Max total content | 50,000 characters across all messages | Server rejects with HTTP 400 |
 | `maxTokens` default | 2048 | Raw default; session context inherits settings first |
-| `maxTokens` ceiling | 8192 | Larger values are clamped silently |
+| `maxTokens` ceiling | 32768 | Larger values are clamped silently |
 | `temperature` range | 0–2, default 1.0 | Out-of-range values are clamped |
 | Default model | Player's `selectedModel`, falling back to `anthropic/claude-sonnet-4.6` if neither `model` nor `selectedModel` is set | |
 | Rate limit | **Dedicated side-call pool** — 100 side calls per minute, independent of the main chat's per-minute budget | Returns HTTP 429 + `RATE_LIMITED` code and a `Retry-After` header on overflow |

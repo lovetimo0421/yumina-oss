@@ -38,6 +38,8 @@ export function clubPriceProblem(price: number, taken: readonly number[]): "rang
 }
 /** How long a rank's description may be: a few lines. */
 export const CLUB_RANK_DESCRIPTION_MAX = 300;
+/** How long the club's own description may be: a short paragraph, shown on its card, page and join sheet. */
+export const CLUB_ABOUT_MAX = 500;
 
 /** The prices a club can still open a rank at: one rank to a price, five at most, one of them custom. */
 export function clubPricesLeft(taken: readonly number[]): { fixed: number[]; custom: number[] } {
@@ -162,14 +164,13 @@ export interface ClubEligibility {
   /** The creator's public world with the most players, and how many it has. */
   world: { need: number; have: number; worldId: string | null; worldName: string | null; met: boolean };
   /**
-   * Met once staff verified the payout destination by hand (provider "manual") or the creator's payout account
-   * is verified by Stripe (provider "stripe"). `account` is that payout account: none opened, opened but not
-   * finished, or verified.
+   * Where the money goes, shown for information only: not a requirement for opening a club (owner, 2026-12-03),
+   * only for cashing out. Met by a verified Stripe account (`account` "active"), a PayPal address kept for
+   * payouts (`paypal`), or an old by-hand staff mark (provider "manual").
    */
-  /** Met by a verified Stripe account, a PayPal address kept for payouts (`paypal`), or staff marking it verified. */
   payout: { met: boolean; provider: string | null; account?: ClubPayoutAccount; paypal?: string | null };
   approval: { state: ClubState; met: boolean; reason: string | null };
-  /** Everything but the approval is met, so an admin can approve. */
+  /** The level and players are met, so an admin can approve. A payout method is not needed. */
   ready: boolean;
   /** Every requirement is met: the club can bill. */
   open: boolean;
@@ -180,6 +181,11 @@ export interface ClubRankView {
   /** Cents a month. Never changes. */
   price: number;
   name: string;
+  /**
+   * Its colour and flowers, 0 to 4: its place among the ranks still taking new members. A closed or repriced rank keeps
+   * the one it had, so its members' badges never change colour. Draw with this, not the rank's place in `ranks`.
+   */
+  tone?: number;
   /** The perks ticked on this rank. */
   perks: ClubPerk[];
   /** What a member of this rank gets: its own perks and those of every cheaper rank. */
@@ -241,6 +247,10 @@ export interface ClubMembershipView {
 
 export interface ClubView {
   id: string; creatorId: string; name: string; badgeName: string | null;
+  /** A few lines about the club in the creator's words, and its cover picture. Empty and null when there are none. */
+  about?: string; cover?: string | null;
+  /** The cover's upload id, which the creator sends back to keep it. Only in the creator's own view. */
+  coverId?: string | null;
   state: ClubState;
   /** When the club closes, if the creator has given notice. */
   closesAt: string | null;
@@ -335,16 +345,46 @@ export interface ClubWornBadge {
   image?: string | null;
 }
 
+/**
+ * A club world's mark wherever its card is shown (Discover, search, a creator's page): whose club, the lowest rank
+ * that plays it, its price, when it opens to everyone, and whether this viewer can play it already.
+ * GET /clubs/worlds?ids= answers with the locked ones only.
+ */
+export interface ClubWorldMark {
+  worldId: string; clubId: string; club: string; creatorId: string;
+  rankId: string; rankName: string;
+  /** The rank's colour and flowers: its tone, which a closed or repriced rank keeps (server lib/club.ts rankTone). */
+  rank: number;
+  price: number;
+  /** The rank's own image, when the creator gave it one. */
+  image: string | null;
+  opensAt: string | null;
+  /** The viewer can play it now: the creator, or a member at that rank or above. */
+  open: boolean;
+}
+
 /** Whether a viewer may play a world, and what to offer when they may not. */
 export type ClubWorldAccess =
   | { allowed: true }
-  | { allowed: false; reason: "club_only"; clubId: string; club: string; creatorId: string; rankId: string; rankName: string; price: number; opensAt: string | null };
+  | { allowed: false; reason: "club_only"; clubId: string; club: string; creatorId: string; rankId: string; rankName: string; price: number; opensAt: string | null;
+    /** The rank's place among the club's ranks (cheapest first) and its own image, for drawing the lock in its colour. */
+    rank?: number; image?: string | null }
+  /** The check itself failed for a club world (owner, 2026-12-03: fail closed): refused for now, try again. */
+  | { allowed: false; reason: "check_failed" };
+
+/** A club world refused because the viewer lacks the rank: the club and the way in. */
+export type ClubWorldRefusal = Extract<ClubWorldAccess, { reason: "club_only" }>;
+
+/** The answer a club world gets when its check failed: refused for now, and safe to try again. */
+export const CLUB_CHECK_FAILED = { code: "club_check_failed", error: "Couldn't confirm club membership right now. Please try again." } as const;
 
 export interface ClubAdminRow {
   id: string; creatorId: string; creatorName: string | null; creatorUsername: string | null;
   name: string; state: ClubState; appliedAt: string | null;
   /** The setup the creator applied with: what approval opens. */
   badgeName: string | null;
+  /** The club's own few lines and cover, as players will read them. Empty and null when there are none. */
+  about?: string; cover?: string | null;
   ranks: { id: string; price: number; name: string; perks: ClubPerk[]; gets: ClubPerk[]; description: string; image: string | null; closed: boolean }[];
   decidedBy: string | null; decidedAt: string | null; reason: string | null;
   members: number;
@@ -364,10 +404,14 @@ export type ClubRefusal =
   | "economy_off" | "bad_request" | "bad_name" | "bad_price" | "bad_state" | "reason_required"
   | "club_not_found" | "club_not_open" | "club_closing" | "own_club" | "not_eligible" | "too_soon"
   | "rank_not_found" | "rank_closed" | "price_taken" | "too_many_ranks"
+  /** A new price for a rank would move it past another rank: `min` and `max` are the cents it has to stay between. */
+  | "rank_out_of_order"
   /** An application's setup: no valid ranks, a description or image this server cannot keep yet, no ranks to approve, a dropped rank someone holds, an image that is not the creator's. */
   | "bad_ranks" | "rank_words_unavailable" | "no_ranks" | "rank_has_members" | "price_too_near" | "bad_description" | "bad_image"
   | "already_member" | "not_member" | "payment_failed" | "payment_pending" | "billing_off"
   | "world_not_found" | "not_your_world" | "already_public" | "club_only"
+  /** A world that opened is locked again only a day after it opened (`again`: from when). */
+  | "relock_too_soon"
   | "creator_only" | "muted" | "removed" | "left" | "post_not_found" | "report_not_found"
   | "payment_overdue" | "payment_processing" | "refund_window_passed" | "already_refunded" | "bad_amount" | "charge_not_found"
   /** A month at a time (WeChat Pay): the next month opens 14 days before the end (`daysRemaining`, `from`), is paid already, or is where another rank is picked. */
@@ -395,6 +439,44 @@ export interface ClubBillingIssue {
   paused?: boolean;
   retryUntil?: string | null;
 }
+
+/**
+ * The creator's desk (GET /clubs/mine/desk): every club world with its state, the creator's other worlds that could
+ * go in, and the month's numbers. For the club area on the creator dashboard.
+ */
+export interface ClubDeskWorld {
+  id: string; name: string; cover: string | null;
+  /** The lowest rank that can play it. */
+  rankId: string;
+  /** The day it opens to everyone, if one is set. */
+  opensAt: string | null;
+  /** When it opened to everyone (by its date or by hand); null while it is still the club's. */
+  openedAt: string | null;
+  published: boolean;
+  /** Other accounts that have played it. */
+  players: number;
+  /** It was public before it was locked into the club: taken out, it goes back to everyone rather than unpublished. */
+  wasPublic?: boolean;
+}
+/**
+ * One of the creator's worlds, for the picker that puts worlds into the club. `blocked` is "in_club" for one that is
+ * in the club already. A world others have played can go in (owner, 2026-12-03): they then need the tier to go on.
+ */
+export interface ClubDeskChoice {
+  id: string; name: string; cover: string | null; published: boolean; public: boolean; language: string | null;
+  /** Other accounts that have played it: they need the tier to go on once it is in the club. */
+  players: number;
+  blocked: "in_club" | null;
+}
+export interface ClubDeskStats {
+  /** Members who hold a rank now, and those of them who joined in the last 7 days. */
+  members: number; joinedWeek: number;
+  /** The creator's share of the last 30 days' charges (80% of what is left after fees and tax), refunds taken off. */
+  earnedCents: number;
+  /** Lines written in the club chat in the last 24 hours. */
+  chatDay: number;
+}
+export interface ClubDesk { worlds: ClubDeskWorld[]; choices: ClubDeskChoice[]; stats: ClubDeskStats }
 
 /** A charge the creator can see and refund (GET /clubs/mine/charges): the last 90 days, newest first. */
 export interface ClubChargeView {

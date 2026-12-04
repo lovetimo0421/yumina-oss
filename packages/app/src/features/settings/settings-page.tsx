@@ -3902,14 +3902,14 @@ function buildWallpaperOptions(assets: UserAsset[], t: ReturnType<typeof useTran
     {
       id: "starry-night",
       label: t("wallpaper.presets.starryNight.label"),
-      image: "/starry-night-bg.jpg",
+      image: "/starry-night-bg.webp",
       tint: "linear-gradient(to top, rgba(11,15,25,0.78), rgba(18,18,18,0.28))",
       description: t("wallpaper.presets.starryNight.description"),
     },
     {
       id: "library-canvas",
       label: t("wallpaper.presets.libraryCanvas.label"),
-      image: "/libary-bg.jpg",
+      image: "/libary-bg.webp",
       tint: "linear-gradient(to top, rgba(11,15,25,0.72), rgba(18,18,18,0.22))",
       description: t("wallpaper.presets.libraryCanvas.description"),
     },
@@ -3918,7 +3918,8 @@ function buildWallpaperOptions(assets: UserAsset[], t: ReturnType<typeof useTran
   const custom = assets.map((asset) => ({
     id: `@asset:${asset.id}`,
     label: asset.filename.replace(/\.[^.]+$/, ""),
-    image: getAssetCdnUrl(asset.id),
+    // The tile is a thumbnail: a 480px copy, not the full upload.
+    image: cardImageUrl(getAssetCdnUrl(asset.id), 480) ?? getAssetCdnUrl(asset.id),
     tint: "linear-gradient(to top, rgba(11,15,25,0.58), rgba(18,18,18,0.18))",
     description: t("wallpaper.presets.uploaded.description"),
   }));

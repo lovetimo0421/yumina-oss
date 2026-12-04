@@ -20,6 +20,7 @@ const { WORLD_VERSION_SCHEMA_SQL, WORLDS_TABLE_SQL } = await import("../db/world
 const { lockWorldForSave } = await import("./world-save-transaction.js");
 const { captureAutomaticVersion, capturePublishVersion, latestLiveVersionId } = await import("./world-version-history.js");
 const { buildReviewDiffs } = await import("./review-diff.js");
+const { resolveImageCdn } = await import("./cdn-url.js");
 
 const schema = (content: string, name = "Card") => ({
   id: "card", name, version: "1.0.0",
@@ -284,6 +285,35 @@ test("a landscape cover replacement keeps the live portrait and held story intac
   assert.deepEqual(pending!.schema.entries, schema("MY STORY").entries);
 });
 
+test("a phone wide cover on a live card is held for review like the wide cover", async () => {
+  await db.update(worlds).set({ thumbnailUrl: "portrait.jpg", schema: { ...schema("LIVE"), landscapeCover: "wide.jpg" } }).where(eq(worlds.id, worldId));
+  const result = await applyWorldCover({ worldId, creatorId, newKey: "phone.jpg", target: "landscapePhone" });
+  assert.equal(result.ok && result.held, true);
+  const [live] = await db.select().from(worlds).where(eq(worlds.id, worldId));
+  assert.equal((live!.schema as Record<string, unknown>).landscapeCoverPhone, undefined);
+  assert.equal(live!.landscapeCoverPhoneUrl, null, "players keep seeing the approved artwork");
+  const pending = await getPendingEdit(worldId);
+  assert.equal(pending!.schema.landscapeCoverPhone, "phone.jpg");
+  assert.equal(pending!.schema.landscapeCover, "wide.jpg", "the wide cover slot is untouched");
+  assert.equal(pending!.thumbnailUrl, "portrait.jpg");
+  assert.deepEqual(pending!.reasons, ["cover"]);
+
+  // The reviewer sees the phone image next to the covers.
+  await db.update(worldPendingEdits).set({ status: "pending" }).where(eq(worldPendingEdits.worldId, worldId));
+  await db.insert(worldReviewSubmissions).values({ worldId, groupKey: worldId, submittedBy: creatorId, submissionType: "edit" });
+  const [diff] = await buildReviewDiffs(worldId);
+  assert.equal(diff!.landscapeCoverPhone.changed, true);
+  assert.equal(diff!.landscapeCoverPhone.before, null);
+  assert.equal(diff!.landscapeCoverPhone.after, resolveImageCdn("phone.jpg"));
+  assert.equal(diff!.landscapeCover.changed, false);
+  assert.deepEqual(diff!.reasons, ["cover"]);
+
+  // Approval publishes it to the derived column the browse paths read.
+  assert.equal((await commitPendingEditsForGroup(worldId, "admin")).handled, true);
+  const [approved] = await db.select().from(worlds).where(eq(worlds.id, worldId));
+  assert.equal(approved!.landscapeCoverPhoneUrl, "phone.jpg");
+});
+
 
 test("replacing portrait artwork preserves the dedicated landscape and its crop", async () => {
   const wideCrop = { x: 12, y: 4, zoom: .8, fit: "cover", desktop: { x: -20, y: 15, zoom: .4, fit: "cover" } };
@@ -299,6 +329,20 @@ test("replacing portrait artwork preserves the dedicated landscape and its crop"
   assert.deepEqual(row!.landscapeCoverCrop, wideCrop);
   assert.equal(row!.coverCrop, null);
   assert.equal(row!.galleryCoverCrop, null);
+});
+
+test("a phone wide cover replaces only its own slot and drops only its own crop", async () => {
+  const wideCrop = { x: 12, y: 4, zoom: .8, fit: "cover" };
+  await db.update(worlds).set({ status: "draft", schema: { ...schema("STORY"), landscapeCover: "wide.jpg", landscapeCoverCrop: wideCrop,
+    landscapeCoverPhone: "old-phone.jpg", landscapeCoverPhoneCrop: { x: 3, y: 3, zoom: .9, fit: "cover" } } }).where(eq(worlds.id, worldId));
+  const result = await applyWorldCover({ worldId, creatorId, newKey: "new-phone.jpg", target: "landscapePhone", discoverPreview: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.ok && result.held, false);
+  const [row] = await db.select().from(worlds).where(eq(worlds.id, worldId));
+  assert.equal(row!.landscapeCoverPhoneUrl, "new-phone.jpg");
+  assert.equal(row!.landscapeCoverPhoneCrop, null);
+  assert.equal(row!.landscapeCoverUrl, "wide.jpg");
+  assert.deepEqual(row!.landscapeCoverCrop, wideCrop);
 });
 
 test("rolling back an assistant step undoes only that step, keeping edits made around it", async () => {

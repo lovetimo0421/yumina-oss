@@ -12,6 +12,7 @@
  *   event         an AI set off one of the events the game offered in its scene
  *   audio         tracks the card cues
  *   notification  what the card's behaviors want shown
+ *   written       an AI behind the scenes wrote something for the others to read (not for the player)
  *
  * A turn can take several model calls, one per voice, so it runs as steps:
  *
@@ -26,8 +27,15 @@
  * The game keeps the session (state and what was said) with its save and
  * hands it back, as it does a character's memory.
  *
- * Not here yet: worker AIs, quiet AIs, a card's own AI calls (callAi), and a
- * long-term recap for a world's shared history.
+ * After the voices, the AIs that work behind the scenes get their turn: one
+ * that runs every few turns, on a condition, after another AI, or when a
+ * scenario ends (room/workers.ts). Each is one more call in the same steps,
+ * marked `behind`; what it writes is kept in the session (`runs`) and reaches
+ * the AIs wired to read it on later turns (room/run-scopes.ts).
+ *
+ * Not here yet: AIs that speak up in a silence, folding a finished scenario's
+ * lines into a summary, and a long-term recap for a world's shared history.
+ * A card's own AI calls are game/ai-function.ts.
  */
 import type { AudioEffect, GameState, WorldDefinition, WorldEntry, Worldbook } from "../types/index.js";
 import type { GameEvent } from "../events/types.js";
@@ -38,7 +46,9 @@ import { ReactionEvaluator } from "../reactions/reaction-evaluator.js";
 import { runReactionChain, type ReactionRunResult } from "../reactions/reaction-runner.js";
 import { buildMessageAIEvent } from "../reactions/compile-rule.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
-import { followingVoices, replyRoom, resolveStation } from "../lorebook/station.js";
+import { CARD_AI, followingVoices, replyRoom, resolveStation } from "../lorebook/station.js";
+import { advanceRunMemories, buildContextInputBlocks, buildInputBlocksFor, type RunMemories } from "../room/run-scopes.js";
+import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerPersona, type WorkerCause } from "../room/workers.js";
 import { applyVariables, startSession } from "../runtime/start-session.js";
 import { buildTurnPrompt, finishTurn, type RuntimeMessage } from "../runtime/run-turn.js";
 import { liveSceneMessage, normalizeLiveScene, takeStoryEvents, type LiveScene } from "../room/live-scene.js";
@@ -53,12 +63,16 @@ export const WORLD_VOICE_HISTORY_LINES = 40;
 export const WORLD_SESSION_MAX_LINES = 4000;
 /** Room for a later voice's answer. */
 export const WORLD_VOICE_MAX_TOKENS = 600;
+/** AIs behind the scenes one turn may wake: a card that wires more than this is asking for a slow turn. */
+export const WORLD_WORKERS_PER_TURN = 4;
 
 /** One thing said in a world. `voice` is the id of the AI that said it; absent or null is the narrator. */
 export interface WorldLine {
   role: "user" | "assistant";
   content: string;
   voice?: string | null;
+  /** When it was said (ISO). Scenarios are spans of time, so lines carry one. */
+  at?: string;
 }
 
 /** A world as a game's save keeps it: the state and what was said, oldest first. */
@@ -66,6 +80,8 @@ export interface WorldSession {
   version: 1;
   state: GameState;
   history: WorldLine[];
+  /** Which scenarios are open or have closed, and what the AIs behind the scenes have written. */
+  runs?: RunMemories;
 }
 
 export type WorldEvent =
@@ -73,7 +89,9 @@ export type WorldEvent =
   | { type: "state"; changes: VariableChange[] }
   | { type: "event"; name: string }
   | { type: "audio"; effects: AudioEffect[] }
-  | { type: "notification"; notifications: ReactionRunResult["notifications"] };
+  | { type: "notification"; notifications: ReactionRunResult["notifications"] }
+  /** An AI behind the scenes wrote this for the other AIs. A game may show it (a ledger, a chronicle) or ignore it. */
+  | { type: "written"; ai: string; name: string; text: string };
 
 /** A model call the host should make. */
 export interface WorldCall {
@@ -86,6 +104,8 @@ export interface WorldCall {
   speaker: string | null;
   /** The model the card gave this AI, if it named one. */
   model: string | null;
+  /** True for an AI behind the scenes: its answer is context for the others, never a line for the player. */
+  behind?: boolean;
 }
 
 export interface WorldTurnInput {
@@ -107,6 +127,8 @@ export interface WorldTurnInput {
   /** Memory size: the context window in tokens (see GameTurnInput.maxContext). */
   maxContext?: number;
   storyMemory?: number;
+  /** The time of the turn in milliseconds. Defaults to now. */
+  now?: number;
 }
 
 /** A world turn between model calls. Plain JSON: hand it back to continueWorldTurn as it is. */
@@ -126,6 +148,16 @@ export interface WorldTurnStep {
     first: boolean;
     spoke: string[];
     temperature: number;
+    /** The values before the game's own writes, and as the first AI read them: what a turn is measured against. */
+    before: GameState;
+    prompt: GameState;
+    inputAt: string;
+    /** The AI that answered the player first; null is the card's own. */
+    answered: string | null;
+    language: string | null;
+    /** The AIs behind the scenes still to run this turn, and the one whose call is out. */
+    workers: Array<{ bookId: string; cause: WorkerCause }>;
+    worker: { bookId: string; cause: WorkerCause } | null;
   };
 }
 
@@ -150,6 +182,60 @@ function asRuntimeHistory(world: WorldDefinition, history: WorldLine[]): Runtime
   });
 }
 
+const rowsOf = (history: WorldLine[]) => history.map((line) => ({ role: line.role, content: line.content, createdAt: line.at ?? null }));
+
+/** What the AI answering the player reads through its wires: other scenarios' memories, what was written behind the scenes. */
+function wiredEntries(world: WorldDefinition, state: GameState, session: WorldSession): WorldEntry[] {
+  const books = world.worldbooks ?? [];
+  if (!books.length) return [];
+  return buildContextInputBlocks({
+    worldbooks: books, activeBookIds: computeActiveWorldbookIds(books, state), memories: session.runs ?? null,
+    alreadyInHistory: new Set(), rows: rowsOf(session.history), variables: world.variables, state,
+  }).map((block, i) => ({
+    id: `__wired_${i}`, name: "Wired in", content: block.content,
+    role: "system", position: 940 + i, alwaysSend: true, keywords: [], conditions: [], conditionLogic: "all", enabled: true,
+    section: "post-history",
+  } as WorldEntry));
+}
+
+/** The call for an AI behind the scenes, or null when it has no job to do. */
+function workerCall(step: { world: WorldDefinition; language: string | null; temperature: number }, session: WorldSession, due: { bookId: string; cause: WorkerCause }): WorldCall | null {
+  const { world } = step;
+  const books = world.worldbooks ?? [];
+  const book = books.find((b) => b.id === due.bookId);
+  const station = resolveStation(book ?? null);
+  const task = (station?.task ?? "").trim();
+  // A worker with no task has nothing to be. Silence beats a generic summary the creator never asked for.
+  if (!book || !station || station.kind !== "worker" || !task) return null;
+  const context = buildInputBlocksFor(book, {
+    worldbooks: books, activeBookIds: computeActiveWorldbookIds(books, session.state), memories: session.runs ?? null,
+    alreadyInHistory: new Set(), rows: rowsOf(session.history), variables: world.variables, state: session.state,
+  }).map((b) => b.content).join("\n\n");
+  return {
+    messages: buildWorkerPrompt({
+      worldName: world.name, book, persona: workerPersona(world, book.id), task, context,
+      languageInstruction: step.language ? `Write in this language: ${step.language}.` : "",
+    }),
+    maxTokens: Math.min(station.maxTokens ?? MAX_WORKER_TOKENS, MAX_WORKER_TOKENS),
+    temperature: station.temperature ?? step.temperature,
+    voice: book.id, speaker: null, model: station.model?.trim() || null, behind: true,
+  };
+}
+
+/** Keeps what a worker wrote (or that it failed) in the session, and tells the game. */
+function keepWritten(world: WorldDefinition, session: WorldSession, due: { bookId: string; cause: WorkerCause }, rawText: string, at: string, events: WorldEvent[]): WorldSession {
+  const runs = session.runs ?? {};
+  const all = runs.workers ?? [];
+  const text = rawText.trim();
+  const index = all.filter((o) => o.bookId === due.bookId).length + 1;
+  const name = (world.worldbooks ?? []).find((b) => b.id === due.bookId)?.name ?? due.bookId;
+  if (text) events.push({ type: "written", ai: due.bookId, name, text });
+  return {
+    ...session,
+    runs: { ...runs, workers: [...all, { bookId: due.bookId, index, at, status: text ? "ready" as const : "failed" as const, cause: workerCauseText(due.cause), ...(text ? { text } : {}) }] },
+  };
+}
+
 function readCard(raw: Record<string, unknown>): WorldDefinition {
   return gameCard(raw, WORLD_CARD_MAX_BYTES);
 }
@@ -172,8 +258,11 @@ export function startWorldTurn(input: WorldTurnInput): WorldTurnStep {
   const base = readCard(input.card);
   const scene = normalizeLiveScene(input.scene);
   const session: WorldSession = input.session && input.session.state
-    ? { version: 1, state: input.session.state, history: Array.isArray(input.session.history) ? input.session.history : [] }
+    ? { version: 1, state: input.session.state, history: Array.isArray(input.session.history) ? input.session.history : [], ...(input.session.runs ? { runs: input.session.runs } : {}) }
     : { version: 1, state: startSession({ world: base }).state, history: [] };
+  // Later than anything already said, so a scenario's span never runs backwards on a fast clock.
+  const last = Date.parse(session.history[session.history.length - 1]?.at ?? "") || 0;
+  const inputAt = new Date(Math.max(input.now ?? Date.now(), last + 1)).toISOString();
 
   let world = base;
   if (scene) world = { ...world, entries: [...world.entries, sceneEntry(scene)] };
@@ -182,6 +271,8 @@ export function startWorldTurn(input: WorldTurnInput): WorldTurnStep {
   const state = input.variables
     ? applyVariables(world, session.state, input.variables as Parameters<typeof applyVariables>[2])
     : session.state;
+  const wired = wiredEntries(world, state, session);
+  if (wired.length) world = { ...world, entries: [...world.entries, ...wired] };
   const prompt = buildTurnPrompt({
     world, state, history: asRuntimeHistory(world, session.history), userText: input.text, model: input.model,
     maxContext: input.maxContext, storyMemory: input.storyMemory,
@@ -195,8 +286,12 @@ export function startWorldTurn(input: WorldTurnInput): WorldTurnStep {
       voice: first?.id ?? null, speaker: speakerOf(first), model: resolveStation(first)?.model ?? null,
     },
     events: [],
-    session: { version: 1, state: prompt.state, history: session.history },
-    pending: { world, scene, text: input.text, first: true, spoke: [], temperature: prompt.temperature },
+    session: { ...session, state: prompt.state },
+    pending: {
+      world, scene, text: input.text, first: true, spoke: [], temperature: prompt.temperature,
+      before: session.state, prompt: prompt.state, inputAt, answered: first?.id ?? null, language: input.language ?? null,
+      workers: [], worker: null,
+    },
   };
 }
 
@@ -217,6 +312,14 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
   const { world, scene } = step.pending;
   const books = world.worldbooks ?? [];
   const events = [...step.events];
+  const replyAt = new Date(Date.parse(step.pending.inputAt) + 1).toISOString();
+
+  // An AI behind the scenes answered: keep what it wrote, then the next one.
+  if (step.pending.worker) {
+    const session = keepWritten(world, step.session, step.pending.worker, rawText, replyAt, events);
+    return nextWorker({ ...step, events, session, pending: { ...step.pending, worker: null } });
+  }
+
   let state = step.session.state;
   let history = step.session.history;
   const spoke = [...step.pending.spoke];
@@ -232,7 +335,7 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
       changes: done.changes, storyEvents, audio: done.audioEffects, notifications: done.notifications,
     });
     state = done.state;
-    history = [...history, { role: "user", content: step.pending.text }, ...(said.trim() ? [{ role: "assistant" as const, content: said.trim(), voice: call.voice }] : [])];
+    history = [...history, { role: "user", content: step.pending.text, at: step.pending.inputAt }, ...(said.trim() ? [{ role: "assistant" as const, content: said.trim(), voice: call.voice, at: replyAt }] : [])];
   } else if (rawText.trim() && call.voice) {
     const voice = books.find((b) => b.id === call.voice);
     const name = voice?.name ?? call.speaker ?? "";
@@ -255,7 +358,7 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
       audio: [...parsed.audioEffects, ...rules.audioEffects], notifications: rules.notifications,
     });
     state = manager.getSnapshot();
-    if (says) history = [...history, { role: "assistant", content: says, voice: call.voice }];
+    if (says) history = [...history, { role: "assistant", content: says, voice: call.voice, at: replyAt }];
   }
   if (call.voice) spoke.push(call.voice);
 
@@ -264,8 +367,16 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
   const room = replyRoom(books, active);
   const next = followingVoices(books, active).find((v) => !spoke.includes(v.id)) ?? null;
   if (history.length > WORLD_SESSION_MAX_LINES) history = history.slice(history.length - WORLD_SESSION_MAX_LINES);
-  const session: WorldSession = { version: 1, state, history };
-  if (!next) return { done: true, call: null, events, session, pending: { ...step.pending, first: false, spoke } };
+  const session: WorldSession = { ...step.session, version: 1, state, history };
+  if (!next) {
+    // Everyone has spoken. Scenarios that opened or closed this turn are recorded, and the AIs behind the scenes that this turn wakes get theirs.
+    const advanced = advanceRunMemories(session.runs, books, step.pending.before, step.pending.prompt, state, step.pending.inputAt, replyAt);
+    const due = dueWorkers({
+      worldDef: world, prevState: step.pending.before, nextState: state, closedRecords: advanced.closedRecords,
+      turnCount: history.filter((l) => l.role === "user").length, answeredBy: step.pending.answered ?? CARD_AI,
+    }).slice(0, WORLD_WORKERS_PER_TURN).map(({ book, cause }) => ({ bookId: book.id, cause }));
+    return nextWorker({ done: false, call: null, events, session: { ...session, runs: advanced.memories }, pending: { ...step.pending, first: false, spoke, workers: due, worker: null } });
+  }
   return {
     done: false,
     call: {
@@ -276,6 +387,17 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
     },
     events, session, pending: { ...step.pending, first: false, spoke },
   };
+}
+
+/** The next AI behind the scenes with a job to do, or the end of the turn. */
+function nextWorker(step: WorldTurnStep): WorldTurnStep {
+  const queue = [...step.pending.workers];
+  while (queue.length) {
+    const due = queue.shift()!;
+    const call = workerCall(step.pending, step.session, due);
+    if (call) return { ...step, done: false, call, pending: { ...step.pending, workers: queue, worker: due } };
+  }
+  return { ...step, done: true, call: null, pending: { ...step.pending, workers: [], worker: null } };
 }
 
 /** The whole turn, for a host that can wait on its model calls. A later voice whose call fails is skipped. */

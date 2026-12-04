@@ -41,7 +41,8 @@ import { getEntryDeliverySummary } from "./entry-delivery";
 import { ModuleConsole, ModuleMemorySettings, StationModelFields, type FoldRender } from "@/features/editor/components/module/module-console";
 import { aiRoster, hasSeveralAis, placeGivesTo, renameAiPatch, stationName, voiceOf, type AiVoice } from "./ai-roster";
 import { aiTypeOf } from "./place-ais";
-import { AiContract, AiTypePicker } from "./ai-contract";
+import { AiContract, AiWhenPicker, type AiWhen } from "./ai-contract";
+import { StationInputs, StationTask, StationTriggerDetail } from "@/features/editor/components/module/module-console";
 import { GameInterfaceGroup, GameSideControl } from "./game-interface-form";
 import { CodeAiForm } from "./code-ai-form";
 import type { PlaceAiRow } from "./place-ais";
@@ -49,7 +50,6 @@ import { AiCustomForm } from "./ai-custom-form";
 import { ReplyRulesForm } from "./reply-rules-form";
 import { LiveCanonGroup, useLiveCanonAllState, useLiveCanonAllowed } from "./live-canon";
 import { MultiplayerGroup } from "./multiplayer-group";
-import type { AiType } from "./add-ai";
 import { ModuleActivationEditor } from "@/features/editor/components/module-activation-editor";
 import { ModuleContents } from "@/features/editor/components/module-contents";
 import { ShareModuleButton } from "@/edition/slots";
@@ -1295,8 +1295,8 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
   // under it, in the console below.
   type RunWhen = "reply" | "quiet" | "turns" | "conditions" | "after" | "module-closed" | "ui";
   const runWhen: RunWhen = station.kind === "narrator" ? "reply" : ((station.trigger?.on as RunWhen | undefined) ?? "turns");
-  const setRunWhen = (next: RunWhen) => {
-    if (next === runWhen) return;
+  const setRunWhen = (next: RunWhen, force = false) => {
+    if (next === runWhen && !force) return;
     if (next === "reply" || next === "quiet") return setVoice(next);
     const trigger: WorkerTrigger = next === "ui" ? { on: "ui" }
       : next === "turns" ? { on: "turns", every: 3 }
@@ -1312,49 +1312,42 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
     updateWorldbook(worldbookId, { ...behindActivation, station: { ...station, kind: "worker", trigger, inputs } });
   };
   void voice;
-  // The three kinds first (owner, 10/6), by what calls it; then, inside the
-  // kind, exactly when.
+  // One question says what kind of AI it is: when it runs (AiWhenPicker).
   const type = aiTypeOf(station);
-  const RUNS: Record<AiType, RunWhen[]> = { turn: ["reply", "turns", "after"], ui: [], event: ["conditions", "module-closed", "quiet"], custom: [] };
+  const when: AiWhen = type === "custom" ? "custom" : runWhen;
   // 自定义: the AI is a declared slot the interface code implements. Nothing
   // of the run settings applies; the panel below shows the implementation.
   const setCustom = () => updateWorldbook(worldbookId, { station: { kind: "custom", ...(station.name ? { name: station.name } : {}) } });
+  const patchBook = (patch: Parameters<typeof updateWorldbook>[1]) => updateWorldbook(worldbookId, patch);
+  const others = (allBooks ?? []).filter((b) => b.id !== worldbookId);
+  // The panel reads as one sentence about the AI, each part with its own
+  // detail under it: what it runs on (first: owner, 10/17), when it acts,
+  // what it knows, what it does. It was a column of boxes in the order they
+  // were built, with "every 5 turns" four sections below the choice it belongs to.
   return (
     <div className="space-y-3" data-ai-form>
-      {/* Its model and who sets its settings, first (owner, 10/17): the
-          player's or the author's is the choice the creator makes before
-          any other, and it was at the foot of a fold. */}
-      <Group title={t("blueprint.station.modelAndParams")}>
+      <Group title={t("blueprint.aiSection.runsOn")}>
         <div data-ai-model-first="">
-          <StationModelFields book={book} onChange={(patch) => updateWorldbook(worldbookId, patch)} />
+          <StationModelFields book={book} onChange={patchBook} />
         </div>
       </Group>
-      <AiTypePicker value={type} onPick={(k) => { if (k === "custom") setCustom(); else setRunWhen(RUNS[k][0] ?? "ui"); }} />
-      {/* 自定义 is an interface the card's code implements: what it is
-          called, what it is handed and answers, what it should do — then
-          what implements it so far, and the model it runs on. */}
-      {type === "custom" && (<>
-        <AiContract worldbookId={worldbookId} withNote />
-        <AiCustomForm worldbookId={worldbookId} open snippet={false} />
-        <CustomAiPanel worldbookId={worldbookId} />
-      </>)}
-      {type !== "custom" && (<>
-      {RUNS[type].length > 0 ? (
-        <Field label={t("blueprint.aiForm.runWhen")}>
-          <select
-            value={runWhen}
-            onChange={(e) => setRunWhen(e.target.value as RunWhen)}
-            data-ai-run-when=""
-            className="w-full rounded-md border border-white/10 bg-background px-2 py-1.5 text-xs outline-none focus:border-pink-400/60"
-          >
-            {RUNS[type].map((v) => (
-              <option key={v} value={v}>{t(`blueprint.aiForm.run.${v}` as never)}</option>
-            ))}
-          </select>
-        </Field>
-      ) : (
-        // A UI-based AI runs when a button on the player's screen calls it:
-        // the one thing left to do is hook it to one.
+      <Group title={t("blueprint.aiSection.when")}>
+        <div className="space-y-2" data-ai-section="when">
+          <AiWhenPicker
+            bare
+            value={when}
+            onPick={(next) => {
+              if (next === when) return;
+              if (next === "custom") setCustom();
+              // Leaving 自定义 there is no trigger to compare with: always apply.
+              else if (next === "reply" && type === "custom") updateWorldbook(worldbookId, { station: { ...station, kind: "narrator", onClose: "keep" } });
+              else setRunWhen(next, type === "custom");
+            }}
+          />
+          {type !== "custom" && <StationTriggerDetail book={book} otherBooks={others} onChange={patchBook} bare />}
+          {type === "ui" && (
+            // A UI-based AI runs when a button on the player's screen calls it:
+            // the one thing left to do is hook it to one.
         <button
           type="button"
           data-ai-hook-ui=""
@@ -1364,11 +1357,8 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
           {t("blueprint.aiForm.hookUi")}
           <ChevronRight className="h-3.5 w-3.5 shrink-0" />
         </button>
-      )}
-      {/* An AI lives somewhere and is in play while that place is: the card,
-          a situation, or nowhere yet. One stored the older way (a situation
-          that is its own AI) still says when it comes in. Behind the scenes
-          too: it runs on its trigger, but only while it is in. */}
+          )}
+          {type !== "custom" && (<>
       {book.host !== undefined ? (
         <Field label={t("blueprint.aiForm.where")}>
           <select
@@ -1394,25 +1384,50 @@ export function AiFrameForm({ worldbookId, onOpenObject }: { worldbookId: string
           />
         </Field>
       )}
-      {/* Every fold on the AI's form is the column's own (a line and a
-          chevron): 回答格式 was one, while 只有它知道, 模型 and the activity
-          log were boxed ▶ disclosures, two ways of folding in one form. */}
-      {/* One the screen calls is an interface too: its name, what it is
-          handed, and (in 回答格式) what it answers. */}
-      {type === "ui" && <AiContract worldbookId={worldbookId} />}
-      <AiCustomForm worldbookId={worldbookId} open={type === "ui" ? true : undefined} snippet={type !== "ui"} />
-      <More label={t("blueprint.aiForm.self")}>
-        <ModuleContents book={book} editVia="studio" ownOnly onOpenObject={onOpenObject} />
-      </More>
+          </>)}
+        </div>
+      </Group>
+      {/* 自定义 is an interface the card's code implements: what it is
+          called, what it is handed and answers, what it should do — then
+          what implements it so far. */}
+      {type === "custom" && (
+        <Group title={t("blueprint.aiSection.does")}>
+          <div className="space-y-2.5" data-ai-section="does">
+            <AiContract worldbookId={worldbookId} withNote />
+            <AiCustomForm worldbookId={worldbookId} open snippet={false} />
+            <CustomAiPanel worldbookId={worldbookId} />
+          </div>
+        </Group>
+      )}
+      {type !== "custom" && (<>
+      <Group title={t("blueprint.aiSection.knows")}>
+        <div className="space-y-2" data-ai-section="knows">
+          <More label={t("blueprint.aiForm.self")}>
+            <ModuleContents book={book} editVia="studio" ownOnly onOpenObject={onOpenObject} />
+          </More>
+          <StationInputs book={book} otherBooks={others} onChange={patchBook} />
+        </div>
+      </Group>
+      <Group title={t("blueprint.aiSection.does")}>
+        <div className="space-y-2" data-ai-section="does">
+          <StationTask book={book} onChange={patchBook} bare />
+          {/* One the screen calls is an interface too: its name, what it is
+              handed, and (in 回答格式) what it answers. */}
+          {type === "ui" && <AiContract worldbookId={worldbookId} />}
+          <AiCustomForm worldbookId={worldbookId} open={type === "ui" ? true : undefined} snippet={type !== "ui"} />
+        </div>
+      </Group>
+      {/* What is left of the shared console: its warnings and what the AI has written. */}
       <ModuleConsole
         book={book}
-        otherBooks={(allBooks ?? []).filter((b) => b.id !== worldbookId)}
-        onChange={(patch) => updateWorldbook(worldbookId, patch)}
+        otherBooks={others}
+        onChange={patchBook}
         kindControl={false}
         triggerPicker={false}
         summary={false}
         showModel={false}
         fold={columnFold}
+        hide={{ inputs: true, trigger: true, task: true }}
       />
       <div className="border-t border-white/[0.06] pt-2">
         <Check label={t("blueprint.insp.enabled")} hint={t("blueprint.tips.situationEnabled")} checked={book.enabled !== false} onChange={(enabled) => updateWorldbook(worldbookId, { enabled })} />

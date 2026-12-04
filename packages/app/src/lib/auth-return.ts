@@ -58,7 +58,9 @@ export function isCardReturnTo(value: string): boolean {
   if (safe !== value) return false;
   return /^\/app\/(preview|hub|chat|room)(\/[^/?#]+)?\/?([?#]|$)/.test(value) || isJoinReturnTo(value) || isClubPageReturnTo(value)
     // The create page: ads send people here to make or import a character.
-    || /^\/app\/worlds\/create\/?([?#]|$)/.test(value);
+    || /^\/app\/worlds\/create\/?([?#]|$)/.test(value)
+    // The jam page: ads and invite links bring people here to enter or vote.
+    || /^\/app\/jam\/?([?#]|$)/.test(value);
 }
 
 /** A card's invite link (/app/join/<token>): a guest who opens it signs in or

@@ -160,6 +160,11 @@
         justify-content: center;
         gap: 18px;
         background: #121316;
+        /* Its own colour, painted far past its edges. A public page arrives with its text and placeholder cards
+           already in #root, under this. Wherever the splash's box stopped short of the screen (the home-screen
+           app on an iPhone, a rotating phone, a browser bar sliding away) a strip of those reddish placeholder
+           cards showed for a moment. The spread covers whatever the box misses, on any device. */
+        box-shadow: 0 0 0 100vmax #121316;
         color: #E8E2D2;
         transition: opacity 0.35s ease;
       }
@@ -381,7 +386,7 @@
       }
 
       html[data-mobile-page-scroll]:where(:not([data-mobile-app-canvas="plain"])), html[data-mobile-message-canvas], html[data-mobile-app-canvas="wallpaper"] {
-        --reading-canvas-image: url("/starry-night-bg.jpg");
+        --reading-canvas-image: url("/starry-night-bg.webp");
         --reading-canvas-color: rgb(25, 27, 36);
         --reading-canvas-veil: linear-gradient(rgba(11, 10, 16, 0.45), rgba(11, 10, 16, 0.45));
         --reading-canvas-gradient: linear-gradient(to top, rgba(11, 15, 25, 0.8), rgba(18, 18, 18, 0.5), rgba(18, 18, 18, 0.2));
@@ -422,7 +427,7 @@
       html[data-mobile-page-scroll="community-main"],
       html[data-mobile-page-scroll^="library-"],
       html[data-mobile-page-scroll="create-picker"] {
-        --reading-canvas-image: url("/libary-bg.jpg");
+        --reading-canvas-image: url("/libary-bg.webp");
         --reading-canvas-veil: linear-gradient(rgba(11, 10, 16, 0.28), rgba(11, 10, 16, 0.28));
       }
 

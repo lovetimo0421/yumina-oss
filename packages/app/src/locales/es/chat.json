@@ -100,7 +100,8 @@
   },
   "play": {
     "contextRaised": "Contexto establecido en {{value}} tokens",
-    "startFailed": "No se pudo iniciar la sesión"
+    "startFailed": "No se pudo iniciar la sesión",
+    "clubCheckFailed": "No pudimos confirmar tu membresía del club. Vuelve a intentarlo en un momento."
   },
   "view": {
     "retry": "Reintentar",

@@ -49,7 +49,7 @@ export function cleanBoardName(raw: unknown): string | null {
  * published. Who may use them is who may play the card: everyone on a
  * published card, the creator, editors and testers on a draft.
  */
-async function cardKeyFor(worldId: string, userId: string): Promise<{ key: string; idKey: string; team: boolean } | null> {
+export async function cardKeyFor(worldId: string, userId: string): Promise<{ key: string; idKey: string; team: boolean } | null> {
   const [w] = await db
     .select({
       id: worlds.id, group: worlds.languageGroupId, status: worlds.status, isPublished: worlds.isPublished,

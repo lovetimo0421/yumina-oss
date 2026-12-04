@@ -21,6 +21,8 @@ export type PublicTable = {
   joinable: boolean;
   you: boolean;
   createdAt: string;
+  /** A realtime card's room (`live:` + code): walk in any time it is open. */
+  live: boolean;
 };
 
 export type TableVisibility = { listed: boolean; host: boolean; canList: boolean };

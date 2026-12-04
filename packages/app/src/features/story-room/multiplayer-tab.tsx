@@ -9,7 +9,7 @@ import { storyRoomApi, type FriendRoom, type PublicRoom } from "./api";
 import { Portrait } from "./party";
 import { seatRange } from "./room-logic";
 import { requestRoomOnNextPlay } from "./room-store";
-import { rememberPendingTable } from "./pending-table";
+import { rememberPendingHost, rememberPendingTable } from "./pending-table";
 import { rulesTablesApi, type PublicTable } from "./rules-tables-api";
 
 /**
@@ -39,7 +39,7 @@ function usePublicRooms(worldId: string | null | undefined, enabled: boolean): P
   return rooms;
 }
 
-/** Rules tables their hosts listed on this card: free seats first, then games to watch. */
+/** Tables and live rooms their hosts listed on this card: free seats first, then games to watch. */
 function usePublicTables(worldId: string | null | undefined, enabled: boolean): PublicTable[] {
   const [tables, setTables] = useState<PublicTable[]>([]);
   useEffect(() => {
@@ -76,13 +76,16 @@ export function MultiplayerTab({
   const story = mp.mode === "story";
   const coverUrl = absoluteImageUrl(cover ?? null);
   const roles = story ? mp.roles : [];
-  const aiNames = !story ? mp.ai.names : [];
+  // AI seats are a rules table's (the server seats them); a realtime card runs its own AI.
+  const aiNames = !story && mp.rulesFile ? mp.ai.names : [];
   const publicRooms = usePublicRooms(worldId, story);
+  // Rules tables and realtime cards' live rooms alike.
   const publicTables = usePublicTables(worldId, !story);
   const friendCodes = new Set(friendRooms.map((r) => r.code));
   const strangers = publicRooms.filter((r) => !friendCodes.has(r.code));
   const start = (opts?: { public?: boolean }) => {
     if (story) requestRoomOnNextPlay(opts);
+    else rememberPendingHost(worldId);
     void onPlay();
   };
   // A listed table: the card's own UI finds the code with api.room.pendingTable(), like an invite link.
@@ -269,7 +272,7 @@ export function MultiplayerTab({
                     tb.joinable || tb.you ? "bg-white/[0.08] text-foreground group-hover:bg-[#C9A25E] group-hover:text-[#1A1A22]" : "text-muted-foreground group-hover:text-foreground",
                   )}
                 >
-                  {tb.you || (tb.joinable && tb.phase === "lobby") ? t("storyRoom.join") : tb.joinable ? t("storyRoom.tab.takeSeat") : t("storyRoom.tab.watch")}
+                  {tb.you || (tb.joinable && (tb.phase === "lobby" || tb.live)) ? t("storyRoom.join") : tb.joinable ? t("storyRoom.tab.takeSeat") : t("storyRoom.tab.watch")}
                 </span>
               </button>
             ))}

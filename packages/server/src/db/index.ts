@@ -434,7 +434,7 @@ const TABLE_DDLS = [
     tags JSONB NOT NULL DEFAULT '[]', gallery_images JSONB DEFAULT '[]',
     announcement TEXT, total_tokens INTEGER DEFAULT 0, approx_time TEXT,
     source_world_id TEXT,
-    custom_ui_loc INTEGER, has_audio BOOLEAN, cover_crop JSONB, gallery_cover_crop JSONB, landscape_cover_url TEXT, landscape_cover_crop JSONB,
+    custom_ui_loc INTEGER, has_audio BOOLEAN, cover_crop JSONB, gallery_cover_crop JSONB, landscape_cover_url TEXT, landscape_cover_crop JSONB, landscape_cover_phone_url TEXT, landscape_cover_phone_crop JSONB,
     created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(),
     CONSTRAINT worlds_tags_max CHECK (jsonb_array_length(tags) <= 10)
   )`,
@@ -1044,6 +1044,11 @@ TABLE_DDLS.push(`CREATE TABLE IF NOT EXISTS featured_pool_overrides (
     ends_at TIMESTAMP, created_by TEXT, created_at TIMESTAMP NOT NULL DEFAULT now(),
     CONSTRAINT featured_pool_overrides_scope_unique UNIQUE (world_id, kind, language, tab)
   )`);
+// Games-tab label (scripts/2026-12-03-world-game-labels.sql is the apply path on PostgreSQL).
+TABLE_DDLS.push(`CREATE TABLE IF NOT EXISTS world_game_labels (
+    world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE, is_game BOOLEAN NOT NULL,
+    reason TEXT, model TEXT, checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
 
 const INDEX_DDLS = [
   `CREATE INDEX IF NOT EXISTS game_guest_links_user_idx ON game_guest_links(user_id)`,
@@ -1400,6 +1405,10 @@ const COLUMN_ALTERS = [
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS gallery_cover_crop JSONB`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_url TEXT`,
   `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_crop JSONB`,
+  // Phone wide cover. Dev + prod get these via scripts/2026-12-03-phone-banner.sql
+  // BEFORE the code ships; these lines only self-heal fresh local DBs.
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_url TEXT`,
+  `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_crop JSONB`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS playtime_lease_id TEXT`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS playtime_last_seen_at TIMESTAMP`,
   `ALTER TABLE play_sessions ADD COLUMN IF NOT EXISTS name TEXT`,
@@ -2013,6 +2022,7 @@ export async function ensureTables() {
   await ensureStoryRoomsSchema();
   await ensureLeaderboardsSchema();
   await ensureRulesTablesSchema();
+  await ensureCardWorksSchema();
   console.log("[DEV] PGlite tables + indexes created");
 }
 
@@ -2136,6 +2146,8 @@ export async function ensureWorldsSchemaDerived() {
       NEW.gallery_cover_crop := NEW.schema->'galleryCoverCrop';
       NEW.landscape_cover_url := NULLIF(NEW.schema->>'landscapeCover', '');
       NEW.landscape_cover_crop := NEW.schema->'landscapeCoverCrop';
+      NEW.landscape_cover_phone_url := NULLIF(NEW.schema->>'landscapeCoverPhone', '');
+      NEW.landscape_cover_phone_crop := NEW.schema->'landscapeCoverPhoneCrop';
       NEW.game_path := NEW.schema->'game'->>'path';
       NEW.game_id := NEW.schema->'game'->>'id';
       RETURN NEW;
@@ -2308,6 +2320,13 @@ export async function ensureRecentAdditiveSchema() {
 export async function ensureLeaderboardsSchema() {
   const { installLeaderboards } = await import("./leaderboards.js");
   await installLeaderboards(db);
+}
+
+/** Fallback self-heal for card works. The apply path is
+ * scripts/card-works.sql, run by hand (dev, then prod) before the code ships. */
+export async function ensureCardWorksSchema() {
+  const { installCardWorks } = await import("./card-works.js");
+  await installCardWorks(db);
 }
 
 /** Fallback self-heal for public rules tables. The apply path is

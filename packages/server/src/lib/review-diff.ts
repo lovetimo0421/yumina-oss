@@ -38,6 +38,8 @@ export interface ReviewDiff {
   ageRating: { before: string; after: string; changed: boolean };
   cover: { before: string | null; after: string | null; changed: boolean };
   landscapeCover: { before: string | null; after: string | null; changed: boolean };
+  /** The optional wide cover made for phone screens. */
+  landscapeCoverPhone: { before: string | null; after: string | null; changed: boolean };
   /** The "what's new" note posted to library subscribers on approval — only
    *  known while the held edit still exists. */
   updateNote: { title: string | null; content: string | null; isMajor: boolean } | null;
@@ -67,6 +69,7 @@ function describeChange(before: Material, after: Material, reasons?: MaterialCha
   const beforeRating = before.ageRating ?? "all";
   const afterRating = after.ageRating ?? "all";
   const landscape = (m: Material) => (m.schema.landscapeCover as string | null | undefined) ?? null;
+  const phone = (m: Material) => (m.schema.landscapeCoverPhone as string | null | undefined) ?? null;
   return {
     reasons: reasons ?? detectMaterialChange(
       { schema: prev, thumbnailUrl: before.thumbnailUrl, ageRating: beforeRating },
@@ -84,6 +87,11 @@ function describeChange(before: Material, after: Material, reasons?: MaterialCha
       after: resolveImageCdn(landscape(after)),
       changed: (landscape(before) ?? "") !== (landscape(after) ?? ""),
     },
+    landscapeCoverPhone: {
+      before: resolveImageCdn(phone(before)),
+      after: resolveImageCdn(phone(after)),
+      changed: (phone(before) ?? "") !== (phone(after) ?? ""),
+    },
   };
 }
 
@@ -91,7 +99,7 @@ function unavailableDiff(reason: "not_recorded" | "pruned") {
   const none = { before: null, after: null, changed: false };
   return {
     reasons: [], diff: EMPTY_DIFF, ageRating: { before: "", after: "", changed: false },
-    cover: none, landscapeCover: none, updateNote: null, unavailable: reason,
+    cover: none, landscapeCover: none, landscapeCoverPhone: none, updateNote: null, unavailable: reason,
   };
 }
 

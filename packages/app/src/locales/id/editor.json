@@ -5800,7 +5800,8 @@
       "contextHint": "yang dibaca AI di sini tiap giliran",
       "addPack": "Pakai sistem siap pakai",
       "background": "Latar belakang chat",
-      "contextHintNoChat": "Yang dibaca AI di sini"
+      "contextHintNoChat": "Yang dibaca AI di sini",
+      "multiplayer": "Multipemain"
     },
     "gate": {
       "members_one": "{{count}} anggota",
@@ -6869,8 +6870,10 @@
     "multiplayer": {
       "title": "Multipemain",
       "mode": "Mode",
-      "story": "Bercerita bersama",
-      "rules": "Main sesuai aturan",
+      "story": "Standar",
+      "storySub": "Bercerita bersama",
+      "rules": "Kustom",
+      "rulesSub": "Kode kartu menjalankan game",
       "seats": "Pemain",
       "seatsMin": "Minimum",
       "seatsMax": "Maksimum",
@@ -6878,25 +6881,38 @@
       "roleName": "Nama peran",
       "roleNote": "Catatan",
       "rolePicture": "Gambar",
-      "playersSee": "Yang dilihat pemain",
       "fromEntries": "Dari Karakter dan dunia",
       "moveUp": "Naikkan",
       "moveDown": "Turunkan",
       "add": "Tambah",
       "rolesRequired": "Harus pilih peran",
       "rulesFile": "File aturan",
-      "noRulesFile": "Belum ada file aturan",
+      "noRules": "Tidak ada",
+      "noGameCode": "Kartu ini belum punya game multiplayer",
+      "fileMissing": "{{file}} tidak ditemukan",
       "askAssistant": "Minta asisten",
-      "askRules": "Tulis file aturan multiplayer untuk kartu ini, rules.js (main sesuai aturan, {{min}}–{{max}} pemain), lalu jadikan sebagai file aturan multiplayer.",
+      "askCustom": "Buat kartu ini bisa dimainkan bersama teman (multiplayer kustom, {{min}}–{{max}} pemain). Lihat dulu jenis gamenya: file aturan untuk giliran, ruang langsung untuk real-time. Lalu atur multiplayer ke kustom.",
       "aiSeats": "AI mengisi kursi kosong",
       "aiName": "Nama AI",
       "aiModelDefault": "Model default",
       "aiModelUnknown": "Tidak ada di daftar model Yumina.",
-      "facts": "Host yang bayar · Hanya lewat undangan · Rating mengikuti kartu",
       "mark": "Multiplayer {{seats}}",
-      "markRules": "Multiplayer · aturan {{seats}}",
+      "markRules": "Multiplayer · kustom {{seats}}",
       "rulesTag": "aturan multiplayer",
-      "seatAi": "AI kursi"
+      "seatAi": "Kursi AI",
+      "game": "Permainan",
+      "turnBased": "bergiliran",
+      "realtime": "real-time",
+      "rolesShort": "Peran",
+      "roleCount_other": "{{count}} peran",
+      "noRolesShort": "Tanpa peran",
+      "aiCount_other": "{{count}} kursi AI",
+      "moreSettings": "Pengaturan lain",
+      "selfTest": "Uji sendiri",
+      "selfTestRoom": "Ruang {{code}}",
+      "selfTestRejoin": "Masuk ulang pemain 2",
+      "selfTestSeat": "Pemain {{n}}",
+      "selfTestWaiting": "Menunggu pemain 1 membuka ruang"
     },
     "rowMenu": {
       "revert": "Batalkan perubahan",
@@ -7128,7 +7144,40 @@
     "areaDeleteTitle": "Hapus area \"{{name}}\"?",
     "areaDeleteBody": "Hanya garis bingkainya yang hilang. Catatan dan gambar di dalamnya tetap di papan.",
     "noteDeleteTitle": "Hapus catatan ini?",
-    "noteDeleteBody": "Tulisan dan gambar yang ditempel ikut hilang, dan Ctrl+Z tidak bisa mengembalikannya. Gambarnya tetap ada di pustaka kartu."
+    "noteDeleteBody": "Tulisan dan gambar yang ditempel ikut hilang, dan Ctrl+Z tidak bisa mengembalikannya. Gambarnya tetap ada di pustaka kartu.",
+    "aiWhen": {
+      "label": "Kapan",
+      "reply": "Setiap kali pemain berbicara",
+      "turns": "Setiap beberapa giliran",
+      "after": "Setelah AI lain membalas",
+      "conditions": "Saat sebuah nilai memenuhi syarat",
+      "module-closed": "Saat sebuah skenario berakhir",
+      "quiet": "Saat pemain diam",
+      "ui": "Saat antarmuka memanggilnya",
+      "custom": "Ditulis di kode Anda sendiri",
+      "addAnother": "Tambah AI lain"
+    },
+    "aiBand": {
+      "short": {
+        "turns": "setiap {{n}} giliran",
+        "after": "setelah AI lain",
+        "conditions": "saat syarat terpenuhi",
+        "closed": "saat skenario berakhir",
+        "quiet": "saat sepi",
+        "button": "lewat tombol",
+        "game": "di dalam game"
+      },
+      "answers": "Menjawab pemain",
+      "behind": "Di balik layar",
+      "called": "Saat dipanggil",
+      "inCode": "di kode Anda"
+    },
+    "aiSection": {
+      "runsOn": "Dijalankan di",
+      "when": "Kapan",
+      "knows": "Tahu",
+      "does": "Melakukan"
+    }
   },
   "modules": {
     "title": "Skenario",

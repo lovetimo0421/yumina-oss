@@ -19,7 +19,7 @@ Three ways to build on it:
 
 1. **Write a card.** Open the editor, write the character and its lore, play it, export the file.
 2. **Put a card in your game.** Bundle the engine and call the model with the player's own key. [Characters in games](docs/creator/games.md) shows the four calls.
-3. **Run your own server.** `pnpm start` gives you the whole app with your keys and your data on your disk.
+3. **Run your own server.** `pnpm start` gives you the whole app with your keys and your data on your disk. Your game can talk to it too: `POST /api/ai/v1/turns` runs a card from the editor with memory, on your keys. The JavaScript client is in `packages/games` (`selfHosted: true`).
 
 ## What the engine controls
 

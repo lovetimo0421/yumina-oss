@@ -1,6 +1,6 @@
 ---
 name: tsx
-description: Write React TSX for a world's custom visual layer — the rootComponent. One React root per world, multi-file virtual filesystem. Use when the user wants custom UI, visual design, interactive elements, a leaderboard or high-score board (api.leaderboard), or code.
+description: Write React TSX for a world's custom visual layer — the rootComponent. One React root per world, multi-file virtual filesystem. Use when the user wants custom UI, visual design, interactive elements, a leaderboard or high-score board (api.leaderboard), a gallery where players share what they make in the card (api.works), or code.
 ---
 
 # Skill: Custom TSX — rootComponent
@@ -319,7 +319,8 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 | **User & Rooms** | |
 | `user` | **Use this for role-play rendering.** `{ name: string, avatar: string \| null }`. Persona-aware — follows the same branching as the `{{user}}` macro: if the player has an active persona, returns persona name + persona.avatarUrl; otherwise returns the Yumina account name + account image. Example: `<img src={user.avatar} alt={user.name} />`. |
 | `currentUser` | `{id, name?, image?}` or null. **Raw Yumina account** — NOT persona-aware. Use only for account-level UI (profile link, logout, identifying the logged-in human regardless of role-play). For anything inside the world/chat/card rendering, use `user` instead, otherwise a player with an active persona "Alice" will still see their account name/avatar in your component while the chat says "Alice." |
-| `room` | Multiplayer tables: `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.onFrame(cb)`, `room.invite({ roomId? })`, `room.pendingTable()`, `room.listTables()`, `room.setPublic(bool)`, `room.leave()`. For a multiplayer card (the card's rules file runs on the server); load the multiplayer skill before using it. |
+| `room` | Multiplayer: rules tables `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.listTables()`, `room.setPublic(bool, roomId?)` (tables and live rooms both list publicly); live rooms for realtime games `room.join("live:CODE")`, `room.send(data, to?)` (the game runs in the host's browser); both: `room.onFrame(cb)`, `room.invite({ roomId })`, `room.pendingTable()` (an invite's code, once), `room.pendingHost()` (true once when the player came through 和好友一起玩: open the lobby), `room.voice(action, value)` (voice between the players), `room.leave()`. Turn them on in the Studio as 自定义 multiplayer. Load the multiplayer skill before using it. |
+| `works` | Player creations: `works.list(kind, { sort, mine })`, `works.get(kind, id)`, `works.save(kind, { name, data, meta }, id?)`, `works.like`, `works.remove`, `works.report`. The card's own gallery of what players make in it (tanks, levels, builds). See Player creations below. |
 | `globalVariables` | Alias for `variables` (older cards) |
 | `permissions` | User permissions object or null |
 | **Audio** (see audio skill) | |
@@ -459,6 +460,24 @@ The board's look is entirely the card's: there is no platform widget, so draw it
 - loading, empty ("be the first") and guest states. `reason: "sign-in"` means a guest (reading also needs sign-in): show a short sign-in hint and keep the game playable.
 
 Tell players apart by `playerId` (stable per player on this card, never an account id; the same id as their seat at the card's rules tables), not by name. Offer remove/reset controls only when `board.canModerate`. Before the card is published its boards are separate test boards for its creator, editors and testers.
+
+## Player creations (`api.works`)
+
+A card's own gallery of what players make inside it: a tank, a level, a deck, a character build, a track. The player makes it in the card's editor, shares it, and others browse, like, use and remix it. The card names a `kind` and decides what a work is; the platform keeps the works, likes, makers and removal. Every language version shares the gallery; an unpublished card keeps a separate test gallery.
+
+```tsx
+const saved = await api.works.save("tank", { name: "Flanker", data: { code }, meta: { color: "#e44", model: "Claude" } });   // new; pass saved.work.id as 3rd arg to update your own
+const page = await api.works.list("tank", { sort: "top", limit: 24 });   // or "new"; { mine: true } for the player's own
+if (page.ok) setWorks(page.works);   // [{ id, name, meta, author: { name, image }, likes, liked, mine, createdAt }], page.more, page.canModerate
+const one = await api.works.get("tank", id);   // one.work.data: the work itself (data is not in lists)
+await api.works.like("tank", id, true);        // { liked, likes }
+await api.works.remove("tank", id);            // its maker, or the card's creator/editors (canModerate)
+await api.works.report("tank", id, "spam");    // reports from a few people hide it until the team decides
+```
+
+Limits: `data` any JSON up to 64 KB, `meta` up to 1 KB (put what the list shows there: a color, a short description, a thumbnail URL), names 1 to 60 characters, 30 works per person per kind. Draw the gallery in the card's own style, with sort tabs (top / new / mine), like buttons, the maker's name, and remove for `mine` or `canModerate`. `reason: "sign-in"` is a guest: keep the gallery readable as a hint, not an error.
+
+Someone else's work is their content. Show and use data (numbers, layouts, text) freely, but if a work carries code (a bot's brain, a script), never run it on the card's page with `new Function` or `eval`: it would run as the player and could use `api` in their name. Run it in a Worker made from a Blob (no `api`, no page) and talk to it with messages: send it the state it needs, take back its answer, and time it out if it hangs.
 
 Submit once per finished run, never per frame or per point. Board names 1–40 characters, at most 20 boards per card, 30 submits a minute per player, `details` ≤ 500 characters of JSON, `limit` ≤ 50. Scores are computed by the card, so never tie rewards to rank. The Studio canvas preview returns a sample board so the layout can be checked; real rows appear in play.
 

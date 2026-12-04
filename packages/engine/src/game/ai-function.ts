@@ -21,7 +21,7 @@
  * It is the runner yumina.io uses for `api.callAi`, without the database:
  * the game keeps the session with its save.
  */
-import type { GameState, Worldbook } from "../types/index.js";
+import type { GameState, WorldAi, WorldAiWhen } from "../types/index.js";
 import type { GameEvent } from "../events/types.js";
 import type { ChatMessage, VariableChange } from "../prompts/prompt-builder.js";
 import { GameStateManager } from "../state/game-state-manager.js";
@@ -29,6 +29,9 @@ import { ReactionEvaluator } from "../reactions/reaction-evaluator.js";
 import { runReactionChain } from "../reactions/reaction-runner.js";
 import { buildMessageAIEvent } from "../reactions/compile-rule.js";
 import { resolveStation } from "../lorebook/station.js";
+import { STORY_AI, readAis, stationsToAis, storyAi } from "../world/ais.js";
+
+export { STORY_AI };
 import { normalizeLiveScene } from "../room/live-scene.js";
 import { stripStageNotes } from "../room/voices.js";
 import {
@@ -39,15 +42,7 @@ import { GameTurnError, gameCard } from "./turn.js";
 import { WORLD_CARD_MAX_BYTES, WORLD_SESSION_MAX_LINES, type WorldEvent, type WorldSession } from "./world-turn.js";
 
 /** When an AI acts. */
-export type AiWhen =
-  | { kind: "player-speaks" }
-  | { kind: "after"; ai: string }
-  | { kind: "turns"; every: number }
-  | { kind: "conditions" }
-  | { kind: "scenario-ends"; scenario: string }
-  | { kind: "quiet"; seconds: number }
-  | { kind: "called" }
-  | { kind: "never" };
+export type AiWhen = WorldAiWhen;
 
 /** One field of an AI's answer, and where it goes. */
 export interface AiReturn {
@@ -59,7 +54,7 @@ export interface AiReturn {
   to: "say" | "variable" | "event" | "returned";
 }
 
-/** An AI as the card declares it. */
+/** An AI as the card declares it: the parts a caller asks about most, and the whole definition. */
 export interface AiFunction {
   /** Its id on the card; "story" is the card's own AI. */
   id: string;
@@ -73,61 +68,52 @@ export interface AiFunction {
   takes: string | null;
   /** The fields it answers with; empty means it answers in words. */
   returns: AiReturn[];
-  /** The model the author gave it; null follows the work's setting. */
+  /** What it makes: "words", "fields", or something a later card declares. */
+  makes: string;
+  /** The role its model is chosen by. */
+  role: string;
+  /** A model the author asked for by name; null follows the role. */
   model: string | null;
   /** How code calls it, for an AI that waits to be called. */
   call: string | null;
+  /** Everything the card says about it. */
+  definition: WorldAi;
 }
 
-/** The id of the card's own AI, the one that answers the player. */
-export const STORY_AI = "story";
-
-function whenOf(book: Worldbook): AiWhen {
-  // Read from the card as written: a custom AI has no lifecycle for resolveStation to normalise.
-  const kind = book.station?.kind ?? resolveStation(book)?.kind;
-  if (!kind) return { kind: "never" };
-  if (kind === "narrator") return { kind: "player-speaks" };
-  if (kind === "custom") return { kind: "called" };
-  const t = book.station?.trigger;
-  if (!t) return { kind: "never" };
-  if (t.on === "ui") return { kind: "called" };
-  if (t.on === "turns") return { kind: "turns", every: t.every };
-  if (t.on === "conditions") return { kind: "conditions" };
-  if (t.on === "after") return { kind: "after", ai: t.from };
-  if (t.on === "module-closed") return { kind: "scenario-ends", scenario: t.from };
-  if (t.on === "quiet") return { kind: "quiet", seconds: t.seconds };
-  return { kind: "never" };
-}
-
-/** Every AI a card declares, the card's own first, then the rest in the card's order. */
+/**
+ * Every AI a card declares, the card's own first, then the rest in the card's order.
+ *
+ * The one reader of what a card's AIs are: it answers the same whether the
+ * card keeps them on its modules (how cards are stored today) or in `ais`.
+ */
 export function worldAis(card: Record<string, unknown>): AiFunction[] {
+  // Read the list before the card is filled out: loading turns it back into modules.
+  const listed = Array.isArray(card?.ais) ? readAis(card.ais) : null;
   const world = gameCard(card, WORLD_CARD_MAX_BYTES);
-  const books = (world.worldbooks ?? []).filter((b) => !!b.station && b.enabled !== false);
-  const story: AiFunction = {
-    id: STORY_AI, name: "Story", when: { kind: "player-speaks" }, where: "card", does: null, takes: null, returns: [],
-    model: null, call: null,
-  };
-  const rest = [...books]
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id))
-    .map((book): AiFunction => {
-      const station = book.station!;
-      const name = station.name?.trim() || book.name;
-      const when = whenOf(book);
-      // A scenario that is its own AI lives in itself; an AI placed somewhere says where.
-      const where = book.host === "unplaced" ? null : book.host ?? book.id;
-      return {
-        id: book.id, name, when, where,
-        does: station.task?.trim() || null, takes: station.takes?.trim() || null,
-        returns: (station.output ?? []).map((f) => ({
-          name: f.name, type: f.type,
-          ...(f.options?.length ? { options: f.options } : {}), ...(f.min !== undefined ? { min: f.min } : {}), ...(f.max !== undefined ? { max: f.max } : {}),
-          to: f.to?.kind ?? "returned",
-        })),
-        model: station.model?.trim() || null,
-        call: when.kind === "called" && station.kind !== "custom" ? `callAi(${JSON.stringify(name)}, input)` : null,
-      };
-    });
-  return [story, ...rest];
+  const ais = listed ?? stationsToAis(world).ais;
+  const books = new Map((world.worldbooks ?? []).map((b) => [b.id, b]));
+  const order = (ai: WorldAi) => books.get(ai.id)?.order ?? 0;
+  const story = ais.find((ai) => ai.id === STORY_AI) ?? storyAi();
+  const rest = ais
+    .filter((ai) => ai.id !== STORY_AI && books.get(ai.id)?.enabled !== false)
+    .sort((a, b) => order(a) - order(b) || a.id.localeCompare(b.id));
+  return [story, ...rest].map((ai): AiFunction => {
+    const name = ai.name.trim() || ai.name;
+    return {
+      id: ai.id, name, when: ai.when, where: ai.where,
+      does: ai.job?.trim() || null, takes: ai.takes?.trim() || null,
+      returns: (ai.returns ?? []).map((f) => ({
+        name: f.name, type: f.type,
+        ...(f.options?.length ? { options: f.options } : {}), ...(f.min !== undefined ? { min: f.min } : {}), ...(f.max !== undefined ? { max: f.max } : {}),
+        to: f.to?.kind ?? "returned",
+      })),
+      makes: ai.makes,
+      role: ai.model.role,
+      model: ai.model.pin?.trim() || null,
+      call: ai.when.kind === "called" && ai.run !== "code" ? `callAi(${JSON.stringify(name)}, input)` : null,
+      definition: ai,
+    };
+  });
 }
 
 const reactionEvaluator = new ReactionEvaluator();
@@ -181,7 +167,7 @@ export interface AiCallStep {
 }
 
 function readSession(card: Record<string, unknown>, session: WorldSession | null | undefined): WorldSession {
-  if (session && session.state) return { version: 1, state: session.state, history: Array.isArray(session.history) ? session.history : [] };
+  if (session && session.state) return { ...session, version: 1, state: session.state, history: Array.isArray(session.history) ? session.history : [] };
   return { version: 1, state: startSession({ world: gameCard(card, WORLD_CARD_MAX_BYTES) }).state, history: [] };
 }
 
@@ -302,7 +288,8 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
   if (history.length > WORLD_SESSION_MAX_LINES) history = history.slice(history.length - WORLD_SESSION_MAX_LINES);
   return {
     ...step, done: true, call: null, answer, events,
-    session: { version: 1, state: manager.getSnapshot(), history },
+    // The rest of the session (which scenarios are open, what was written behind the scenes) goes back as it came.
+    session: { ...step.session, version: 1, state: manager.getSnapshot(), history },
   };
 }
 

@@ -55,7 +55,7 @@ const LOCAL_ACCOUNT_USERNAME = "local";
 
 export const localAuthRoutes = new Hono();
 
-async function ensureLocalUser(): Promise<string> {
+export async function ensureLocalUser(): Promise<string> {
   const existing = await db
     .select({ id: user.id })
     .from(user)

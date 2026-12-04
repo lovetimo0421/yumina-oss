@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { LANGUAGE_OPTIONS } from "@/lib/languages";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 export interface LanguageSelectDialogProps {
   open: boolean;
@@ -19,6 +20,7 @@ export function LanguageSelectDialog({
   title,
   allowSkip,
 }: LanguageSelectDialogProps) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("editor");
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -42,11 +44,11 @@ export function LanguageSelectDialog({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-50 modal-backdrop"
-        onClick={onClose}
+        className="fixed inset-0 z-50 modal-backdrop" data-leaving={leaving || undefined}
+        onClick={dismiss}
       />
       {/* Container */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-leaving={leaving || undefined}>
         {/* Card */}
         <div
           ref={contentRef}

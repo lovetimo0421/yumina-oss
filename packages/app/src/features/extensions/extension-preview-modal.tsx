@@ -12,6 +12,7 @@ import { useExtensionReviews, ExtensionReviewList } from "@/edition/slots";
 import { useFeature } from "@/edition/edition";
 import { ExtensionIcon } from "./extension-icon";
 import { useLocalizedExtension, useLocalizedExtensionDetail } from "./use-localized-extension";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 /** The session-memory extension bills its background updates (owner promised a
  *  token-usage warning on first activation — community thread, 2026-08-28).
@@ -44,6 +45,7 @@ function ExtensionPreviewContent({
   extension: ExtensionSummary;
   onClose: () => void;
 }) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation(["extensions", "common"]);
   const localized = useLocalizedExtension(extension);
   const { requireAuth } = useAuthGuard();
@@ -75,7 +77,7 @@ function ExtensionPreviewContent({
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     modalRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") dismiss();
       const modal = modalRef.current;
       if (e.key !== "Tab" || !modal?.contains(document.activeElement)) return;
       const focusable = [...modal.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')];
@@ -140,8 +142,8 @@ function ExtensionPreviewContent({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto overscroll-contain px-3 py-[calc(env(safe-area-inset-top,0px)+2.5rem)] md:p-4">
-      <div className="absolute inset-0 modal-backdrop" onClick={onClose} />
+    <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto overscroll-contain px-3 py-[calc(env(safe-area-inset-top,0px)+2.5rem)] md:p-4" data-leaving={leaving || undefined}>
+      <div className="absolute inset-0 modal-backdrop" onClick={dismiss} />
 
       <div
         ref={modalRef}
@@ -166,7 +168,7 @@ function ExtensionPreviewContent({
             {/* Close button */}
             <div className="absolute top-3 right-3 z-10 md:top-4 md:right-4">
               <button
-                onClick={onClose}
+                onClick={dismiss}
                 aria-label={t("common:action.close", { defaultValue: "Close" })}
                 className="rounded-full p-2 bg-black/40 backdrop-blur-md border border-white/10 text-white/70 hover:text-white hover:bg-black/60 transition-all"
               >

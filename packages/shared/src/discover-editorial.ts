@@ -100,6 +100,7 @@ export interface EditorialWorld {
   creatorId: string; creatorName: string | null; creatorUsername: string | null; creatorImage: string | null;
   thumbnailUrl: string | null; landscapeCoverUrl: string | null;
   coverCrop: unknown | null; galleryCoverCrop: unknown | null; landscapeCoverCrop: unknown | null;
+  landscapeCoverPhoneUrl?: string | null; landscapeCoverPhoneCrop?: unknown | null;
   language: string | null; languageGroupId: string | null; isPrimaryVariant: boolean;
   isPublished: boolean | null; status: string | null; visibility: string | null;
   isNsfw: boolean | null; ageRating: string | null; blurCover: boolean | null;

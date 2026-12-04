@@ -60,7 +60,8 @@
   },
   "play": {
     "contextRaised": "上下文已设置为 {{value}} tokens",
-    "startFailed": "启动会话失败"
+    "startFailed": "启动会话失败",
+    "clubCheckFailed": "暂时无法确认会员身份，请稍后再试"
   },
   "view": {
     "retry": "重试",

@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS worlds (
     tags JSONB NOT NULL DEFAULT '[]', gallery_images JSONB DEFAULT '[]',
     announcement TEXT, total_tokens INTEGER DEFAULT 0, approx_time TEXT,
     source_world_id TEXT,
-    custom_ui_loc INTEGER, has_audio BOOLEAN, cover_crop JSONB, gallery_cover_crop JSONB, landscape_cover_url TEXT, landscape_cover_crop JSONB,
+    custom_ui_loc INTEGER, has_audio BOOLEAN, cover_crop JSONB, gallery_cover_crop JSONB, landscape_cover_url TEXT, landscape_cover_crop JSONB, landscape_cover_phone_url TEXT, landscape_cover_phone_crop JSONB,
     created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(),
     CONSTRAINT worlds_tags_max CHECK (jsonb_array_length(tags) <= 10)
 );
@@ -103,6 +103,8 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS cover_crop JSONB;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS gallery_cover_crop JSONB;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_url TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_crop JSONB;
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_url TEXT;
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS landscape_cover_phone_crop JSONB;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS multilanguage_overview JSONB;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS favorite_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS review_count INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,55 @@
+/* A game's opening screen (play-opening.tsx). */
+.play-opening {
+  background: #0e0f12;
+}
+/* A load that finishes within a few frames never shows it: it waits, then fades in. */
+.play-opening--arriving {
+  animation: motion-fade-in 220ms linear 180ms both;
+}
+.play-opening--leaving {
+  animation: motion-fade-out 380ms var(--ease-exit) both;
+  pointer-events: none;
+}
+.play-opening-spill {
+  opacity: 0.22;
+  filter: blur(56px) saturate(1.1);
+}
+.play-opening-vignette {
+  background: radial-gradient(90% 70% at 50% 42%, transparent, rgba(14, 15, 18, 0.86) 78%);
+}
+.play-opening-art {
+  box-shadow: 0 22px 50px -14px rgba(0, 0, 0, 0.8), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.play-opening-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+/* The one moving thing, and the one gold thing: a light travelling along a hairline. */
+.play-opening-line {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.play-opening-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #c9a25e, transparent);
+  animation: play-opening-travel 1.5s var(--ease-move) infinite;
+}
+@keyframes play-opening-travel {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-opening--arriving, .play-opening--leaving { animation-duration: 1ms; animation-delay: 0s; }
+  .play-opening-line::after { animation: none; left: 29%; }
+}

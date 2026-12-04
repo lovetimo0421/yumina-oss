@@ -128,6 +128,7 @@ test("cover: a new portrait, desktop cover or blur setting is shown again", () =
   const live = card();
   assert.equal(diffForReview(live, { ...live, thumbnailUrl: "users/u/cover2.png" }).coverChanged, true);
   assert.equal(diffForReview(live, withSchema(live, (s) => { s.landscapeCover = "users/u/wide2.png"; })).coverChanged, true);
+  assert.equal(diffForReview(live, withSchema(live, (s) => { s.landscapeCoverPhone = "users/u/phone.png"; })).coverChanged, true);
   assert.equal(diffForReview(live, { ...live, blurCover: false }).coverChanged, true);
   assert.equal(diffForReview(live, { ...live, thumbnailUrl: " users/u/cover.png " }).coverChanged, false);
 });

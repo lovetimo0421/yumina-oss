@@ -18,6 +18,8 @@ export interface LibraryItem {
   worldGalleryCoverCrop?: CoverCropSettings | null;
   worldLandscapeCoverUrl?: string | null;
   worldLandscapeCoverCrop?: CoverCropSettings | null;
+  worldLandscapeCoverPhoneUrl?: string | null;
+  worldLandscapeCoverPhoneCrop?: CoverCropSettings | null;
   worldStatus: string;
   worldTags: string[];
   worldIsNsfw: boolean;

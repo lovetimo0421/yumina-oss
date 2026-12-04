@@ -50,12 +50,20 @@ export interface WorldArtwork {
   galleryCoverCrop?: CoverCropSettings | null;
   landscapeCoverUrl?: string | null;
   landscapeCoverCrop?: CoverCropSettings | null;
+  /** Optional wide artwork the creator made for phone-width screens. */
+  landscapeCoverPhoneUrl?: string | null;
+  landscapeCoverPhoneCrop?: CoverCropSettings | null;
 }
 
 /** One source-selection contract for Discover, Library and author previews.
- * A legacy fallback is displayable, but is not confirmation of a wide crop. */
-export function selectWorldArtwork(world: WorldArtwork, shape: "portrait" | "landscape") {
+ * A legacy fallback is displayable, but is not confirmation of a wide crop.
+ * `phone`: a wide placement drawn on a phone-width screen shows the creator's
+ * phone artwork when there is one; otherwise exactly what a wide screen shows. */
+export function selectWorldArtwork(world: WorldArtwork, shape: "portrait" | "landscape", options: { phone?: boolean } = {}) {
   const portrait = shape === "portrait";
+  if (!portrait && options.phone && world.landscapeCoverPhoneUrl) {
+    return { src: world.landscapeCoverPhoneUrl, crop: resolveDiscoveryCoverCrop(world.landscapeCoverPhoneCrop), dedicated: true };
+  }
   const dedicated = portrait ? !!world.thumbnailUrl : !!world.landscapeCoverUrl;
   return {
     src: (portrait ? world.thumbnailUrl : world.landscapeCoverUrl || world.thumbnailUrl) || null,
@@ -67,8 +75,8 @@ export function selectWorldArtwork(world: WorldArtwork, shape: "portrait" | "lan
 /** Profile cards share the editor's 16:9 frame. Keep the dedicated artwork's
  * authoring hint for callers that inspect its composition; legacy crops retain
  * their stored framing without inventing a confirmation or mutating data. */
-export function selectProfileWorldArtwork(world: WorldArtwork) {
-  const artwork = selectWorldArtwork(world, "landscape");
+export function selectProfileWorldArtwork(world: WorldArtwork, options: { phone?: boolean } = {}) {
+  const artwork = selectWorldArtwork(world, "landscape", options);
   if (!artwork.dedicated) return artwork;
   return { ...artwork, crop: { ...artwork.crop, aspect: DISCOVER_COVER_ASPECTS.gallery } };
 }

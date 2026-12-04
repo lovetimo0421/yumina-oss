@@ -54,7 +54,7 @@ export type JoinFix =
   | { kind: "birth-year" }
   | { kind: "adult" }
   | { kind: "role"; key: "pickRole" | "roleTaken" }
-  | { kind: "message"; key: "closed" | "full" | "kicked" | "blocked" | "failed" };
+  | { kind: "message"; key: "closed" | "full" | "kicked" | "blocked" | "card-unavailable" | "failed" };
 
 export function joinErrorFix(code: string): JoinFix {
   switch (code) {
@@ -79,6 +79,8 @@ export function joinErrorFix(code: string): JoinFix {
       return { kind: "message", key: "kicked" };
     case "blocked":
       return { kind: "message", key: "blocked" };
+    case "card-unavailable":
+      return { kind: "message", key: "card-unavailable" };
     default:
       return { kind: "message", key: "failed" };
   }
@@ -365,7 +367,8 @@ export function roundState(input: {
 
 // ── Rules tables (rooms a card's own UI hosts) ─────────────────────────
 
-const TABLE_CODE = /^[A-Za-z0-9]{4,12}$/;
+// The game server takes 2–10 letters and digits (game-server room-manager CODE_RE).
+const TABLE_CODE = /^[A-Za-z0-9]{2,10}$/;
 
 /** Where a friend lands to sit at a rules table: the card's page carrying the table code. */
 export function tableInvitePath(worldId: string, roomId: string): string | null {

@@ -4756,6 +4756,21 @@
       "outputJson": "回一個 JSON 物件（形狀寫在它的任務裡），原樣交回介面。要固定欄位就點 + 加。",
       "piecesHint": "每個片段只在條件成立時加進提示詞。"
     },
+    "aiBand": {
+      "short": {
+        "turns": "每 {{n}} 回合",
+        "after": "在另一個 AI 之後",
+        "conditions": "滿足條件時",
+        "closed": "情境結束時",
+        "quiet": "冷場時",
+        "button": "按鈕觸發",
+        "game": "在遊戲裡"
+      },
+      "answers": "回答玩家",
+      "behind": "幕後",
+      "called": "被呼叫時",
+      "inCode": "寫在程式碼裡"
+    },
     "aiType": {
       "ui": "介面型",
       "turn": "回合型",
@@ -5705,7 +5720,8 @@
       "contextHint": "這裡的 AI 每回合讀到的東西",
       "addPack": "用現成玩法",
       "background": "聊天背景",
-      "contextHintNoChat": "這裡的 AI 讀到的東西"
+      "contextHintNoChat": "這裡的 AI 讀到的東西",
+      "multiplayer": "連線"
     },
     "gate": {
       "members": "{{count}} 個成員"
@@ -6772,8 +6788,10 @@
     "multiplayer": {
       "title": "連線",
       "mode": "玩法",
-      "story": "一起講故事",
-      "rules": "按規則對局",
+      "story": "標準",
+      "storySub": "大家一起講故事",
+      "rules": "自訂",
+      "rulesSub": "卡裡的程式寫玩法",
       "seats": "人數",
       "seatsMin": "最少",
       "seatsMax": "最多",
@@ -6781,25 +6799,38 @@
       "roleName": "角色名",
       "roleNote": "備註",
       "rolePicture": "角色圖",
-      "playersSee": "玩家看到的",
       "fromEntries": "從角色和世界選",
       "moveUp": "上移",
       "moveDown": "下移",
       "add": "新增",
       "rolesRequired": "必須選角色",
       "rulesFile": "規則檔案",
-      "noRulesFile": "還沒有規則檔案",
-      "askAssistant": "讓助手寫",
-      "askRules": "幫這張卡寫連線規則檔案 rules.js（按規則對局，{{min}}–{{max}} 人），寫好後把它設為連線的規則檔案。",
+      "noRules": "不用",
+      "noGameCode": "卡裡還沒有連線玩法",
+      "fileMissing": "找不到 {{file}}",
+      "askAssistant": "讓助手做",
+      "askCustom": "給這張卡做連線玩法（自訂，{{min}}–{{max}} 人）。先看這張卡是什麼遊戲：回合制的用規則檔，要即時操作的用即時房間。做好後把連線設成自訂。",
       "aiSeats": "空座位由 AI 坐",
       "aiName": "AI 名字",
       "aiModelDefault": "預設模型",
       "aiModelUnknown": "不在 Yumina 的模型列表裡。",
-      "facts": "房主付錢 · 只能邀請 · 分級跟卡走",
       "mark": "連線 {{seats}} 人",
-      "markRules": "連線 · 規則 {{seats}} 人",
+      "markRules": "連線 · 自訂 {{seats}} 人",
       "rulesTag": "連線規則",
-      "seatAi": "座位 AI"
+      "seatAi": "AI 座位",
+      "game": "玩法",
+      "turnBased": "回合制",
+      "realtime": "即時",
+      "rolesShort": "角色",
+      "roleCount": "{{count}} 個角色",
+      "noRolesShort": "不分角色",
+      "aiCount": "{{count}} 個 AI 座位",
+      "moreSettings": "更多設定",
+      "selfTest": "自己測",
+      "selfTestRoom": "房間 {{code}}",
+      "selfTestRejoin": "2 號重新進房",
+      "selfTestSeat": "{{n}} 號",
+      "selfTestWaiting": "等 1 號開房間"
     },
     "rowMenu": {
       "revert": "撤回改動",
@@ -7031,7 +7062,25 @@
     "areaDeleteTitle": "刪除區域「{{name}}」？",
     "areaDeleteBody": "只刪掉這圈虛線框，裡面的便簽和圖片都留在畫布上。",
     "noteDeleteTitle": "刪除這張便簽？",
-    "noteDeleteBody": "上面寫的字和貼的圖會一起拿掉，Ctrl+Z 撤銷不回來。圖片本身還在卡片的素材裡。"
+    "noteDeleteBody": "上面寫的字和貼的圖會一起拿掉，Ctrl+Z 撤銷不回來。圖片本身還在卡片的素材裡。",
+    "aiWhen": {
+      "label": "什麼時候",
+      "reply": "玩家每次說話後",
+      "turns": "每隔幾回合",
+      "after": "另一個 AI 回覆之後",
+      "conditions": "某個數值滿足條件時",
+      "module-closed": "某個情境結束時",
+      "quiet": "玩家冷場時",
+      "ui": "介面叫它時",
+      "custom": "寫在你自己的程式碼裡",
+      "addAnother": "再加一個 AI"
+    },
+    "aiSection": {
+      "runsOn": "用什麼跑",
+      "when": "什麼時候",
+      "knows": "知道什麼",
+      "does": "做什麼"
+    }
   },
   "modules": {
     "title": "情境",

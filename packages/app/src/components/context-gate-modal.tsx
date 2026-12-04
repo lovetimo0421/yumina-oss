@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Info, X } from "lucide-react";
 import { formatTokensCompact, roundUpToThousand } from "@/lib/context-budget";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 export interface WorldContextRequirement {
   requiredTokens: number;
@@ -44,6 +45,7 @@ interface ContextGateModalProps {
  * - hard: even the every-turn content doesn't fit — raising is the default.
  */
 export function ContextGateModal({ worldName, gate, onIgnore, onRaise, onUpgrade, onClose }: ContextGateModalProps) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("chat");
   const { requirement, effective, planCap } = gate;
 
@@ -105,11 +107,11 @@ export function ContextGateModal({ worldName, gate, onIgnore, onRaise, onUpgrade
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-      <div className="absolute inset-0 modal-backdrop" onClick={onClose} />
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" data-leaving={leaving || undefined}>
+      <div className="absolute inset-0 modal-backdrop" onClick={dismiss} />
       <div className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-gold/35 bg-card p-5 shadow-[0_24px_80px_rgba(0,0,0,0.35)] sm:p-6">
         <button
-          onClick={onClose}
+          onClick={dismiss}
           className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full text-sub/50 transition-colors hover:bg-gold/10 hover:text-action-primary focus:outline-none focus:ring-2 focus:ring-gold/50"
           aria-label={t("contextGate.close")}
         >

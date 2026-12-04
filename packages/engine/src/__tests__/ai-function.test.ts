@@ -50,6 +50,15 @@ describe("AI functions: every AI in a work, in one shape", () => {
     ]);
     expect(ais.find((a) => a.id === "ratking")!.model).toBe("chatty-model");
     expect(ais.find((a) => a.id === "books")!.when).toEqual({ kind: "turns", every: 5 });
+    // Each also says what it makes, the role its model is chosen by, and carries the whole definition.
+    expect(ais.map((a) => [a.id, a.makes, a.role])).toEqual([
+      ["story", "words", "narrator"], ["ratking", "words", "narrator"], ["fortune", "fields", "decider"], ["books", "words", "decider"], ["judge", "words", "decider"],
+    ]);
+    expect(fortune.definition).toMatchObject({
+      knows: { lore: "card", values: ["tipsiness"], recent: 4 }, cooldownSec: 60,
+      onFail: { retries: 1, lines: ["The mushroom dozes."], anyAllowed: true }, model: { role: "decider" },
+    });
+    expect(ais.find((a) => a.id === "ratking")!.definition.model).toEqual({ role: "narrator", pin: "chatty-model" });
   });
 
   it("calls an AI by name: its job, what it sees and the fields it must answer with are in the prompt", () => {
@@ -113,5 +122,12 @@ describe("AI functions: every AI in a work, in one shape", () => {
     expect(done.answer).toMatchObject({ text: "Great luck", fallback: false });
     expect(() => startAiCall({ card, ai: "Nobody" })).toThrow(/No AI named "Nobody"/);
     expect(() => startAiCall({ card, ai: "Dice judge" })).toThrow(/No AI named/);   // not placed: off
+  });
+
+  it("hands back the rest of the session untouched: what the AIs behind the scenes wrote survives a call", () => {
+    const runs = { workers: [{ bookId: "books", index: 1, at: "2026-12-03T00:00:00.000Z", status: "ready" as const, text: "Two ales sold." }] };
+    const opened = startAiCall({ card, ai: "Fortune Mushroom", input: "Will it rain?", now: 1_000 });
+    const step = continueAiCall(startAiCall({ card, ai: "Fortune Mushroom", input: "Will it rain?", session: { ...opened.session, runs }, now: 1_000 }), '{"fortune":"Great luck","number":7,"omen":"x"}');
+    expect(step.session.runs).toEqual(runs);
   });
 });

@@ -2,6 +2,7 @@ import "../test/database-fixture.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, before, mock, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { rulesPublicTables, user, worlds, worldTesters } from "../db/schema.js";
 import { rulesTablesSql } from "../db/rules-tables.js";
@@ -79,7 +80,7 @@ test("only the host lists a table, only on a published card, and it shows to oth
   assert.equal(seen.length, 1);
   assert.deepEqual({ ...seen[0], createdAt: "" }, {
     code: "WOLF1", hostName: "Hana", hostImage: null, phase: "lobby", seated: 1, minSeats: 2, maxSeats: 4,
-    online: 1, ai: 0, watchers: 0, takeable: 0, joinable: true, you: false, createdAt: "",
+    online: 1, ai: 0, watchers: 0, takeable: 0, joinable: true, you: false, createdAt: "", live: false,
   });
   const hostView = await listPublicTables(ids.host, card.pub);
   assert.equal(Array.isArray(hostView) && hostView[0]!.you, true);
@@ -87,6 +88,28 @@ test("only the host lists a table, only on a published card, and it shows to oth
   live = [table("TEST1", card.draft, ids.author)];
   assert.deepEqual(await setTablePublic(ids.author, card.draft, "TEST1", true), { ok: false, error: "card-not-published", status: 409 });
   assert.deepEqual(await listPublicTables(ids.tester, card.draft), [], "a draft never lists tables");
+  await db.delete(rulesPublicTables);
+});
+
+test("a realtime card's live room lists the same way, and leaves the list when locked or full", async () => {
+  fakeGameServer();
+  const [rt] = await db.insert(worlds).values({ creatorId: ids.author, name: "Tanks", status: "published", isPublished: true, schema: schema({ enabled: true, mode: "rules", minSeats: 2, maxSeats: 3 }) }).returning();
+  const room = (extra: Partial<LiveTable> = {}) => table("TANK1", rt!.id, ids.host, { roomId: "live:TANK1", name: null, minSeats: 1, maxSeats: 16, ...extra });
+  assert.equal(parseRulesTableCode("live:tank1"), "live:TANK1");
+  live = [room()];
+  assert.deepEqual(await tableVisibility(ids.host, rt!.id, "live:TANK1"), { listed: false, host: true, canList: true });
+  assert.deepEqual(await setTablePublic(ids.host, rt!.id, "live:TANK1", true), { ok: true, listed: true });
+  const seen = await listPublicTables(ids.ann, rt!.id);
+  assert.ok(Array.isArray(seen));
+  assert.deepEqual({ code: seen[0]!.code, live: seen[0]!.live, maxSeats: seen[0]!.maxSeats, joinable: seen[0]!.joinable }, { code: "TANK1", live: true, maxSeats: 3, joinable: true }, "seats come from the card's setting");
+  live = [room({ phase: "play" })];
+  assert.equal((await listPublicTables(ids.ann, rt!.id) as unknown[]).length, 1, "a game going still takes people");
+  live = [room({ locked: true })];
+  assert.deepEqual(await listPublicTables(ids.ann, rt!.id), [], "locked: nobody new gets in");
+  const seats = [ids.host, ids.tester, ids.rude].map((u) => ({ id: u, ai: false, online: true, user: u }));
+  live = [room({ seats })];
+  assert.deepEqual(await listPublicTables(ids.ann, rt!.id), [], "full at the card's maximum");
+  assert.equal((await listPublicTables(ids.host, rt!.id) as unknown[]).length, 1, "but its people still see it");
   await db.delete(rulesPublicTables);
 });
 
@@ -126,6 +149,14 @@ test("blocks and the adult gate hide tables", async () => {
   assert.deepEqual(await listPublicTables(ids.ann, card.pub), [], "a host Ann blocked");
   assert.deepEqual(await listPublicTables(ids.ann, card.adult), [], "Ann has no birth year on file");
   await db.delete(rulesPublicTables);
+});
+
+test("someone blocked by the card's creator (or blocking them) gets no ticket to its rooms", async () => {
+  await db.insert(userBlocks).values({ blockerId: ids.author, blockedId: ids.rude });
+  assert.deepEqual(await checkRulesTicket(ids.rude, card.pub), { error: "world-not-found", status: 404 });
+  assert.deepEqual(await checkRulesTicket(ids.rude, card.pub, undefined, { live: true }), { error: "world-not-found", status: 404 });
+  assert.equal(await checkRulesTicket(ids.ann, card.pub), null);
+  await db.delete(userBlocks).where(eq(userBlocks.blockerId, ids.author));
 });
 
 test("when the game server can't be asked, nothing is unlisted", async () => {

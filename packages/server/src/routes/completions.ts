@@ -77,7 +77,14 @@ const MAX_MESSAGES = 50;
 const REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high"]);
 const MAX_CONTENT_CHARS = 50_000;
 const DEFAULT_MAX_TOKENS = 2048;
-const MAX_MAX_TOKENS = 8192;
+/** A card's own AI call may write this much (visible output; thinking gets its
+ *  headroom on top). Raised from 8192 on 2026-12-03: a card asking a model to
+ *  write a whole program (AI 坦克乱斗's bot writer) got cut off mid-code. */
+const MAX_MAX_TOKENS = 32768;
+/** Past this, a long reply is allowed only when the wallet covers it: credits
+ *  are taken after the stream, up to the balance, so a near-empty wallet must
+ *  not get a 32K-token reply at the platform's expense. */
+const FREE_MAX_TOKENS = 8192;
 
 /** The model for a side call that names none: the player's story model, else
  *  the cheap background default (the one a card's own AIs fall back to). */
@@ -306,10 +313,15 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
   // expensive prompt at platform expense. Prompt-only estimate. Unlike the story
   // turn gate (messages.ts), this stays uncalibrated: a side call's prompt is
   // its own shape, so the story turn's cache-aware rate says little about it.
+  let affordableOutputTokens = Infinity;
   if (walletBalance !== Infinity) {
     const promptChars = imagePromptChars(providerMessages) + responseFormatChars;
     const rates = await getModelCostRates(model, estimateTokensFromChars(promptChars));
-    if (!isZeroCostRates(rates) && estimateCreditsFromChars(rates, promptChars, 0) >= walletBalance) {
+    const promptCredits = estimateCreditsFromChars(rates, promptChars, 0);
+    if (!isZeroCostRates(rates) && rates.outputPricePerM > 0) {
+      affordableOutputTokens = Math.floor(((walletBalance - promptCredits) / 1000) * 1_000_000 / rates.outputPricePerM);
+    }
+    if (!isZeroCostRates(rates) && promptCredits >= walletBalance) {
       recordWallHit({ userId: currentUser.id, balance: walletBalance, model, endpoint: "side-completion", stage: "prompt_too_long" });
       return c.json({
         error: "Not enough mushies for this call — the prompt is too long for your remaining balance.",
@@ -331,7 +343,10 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
   }
 
   // ── Stream ──
-  const maxTokens = Math.min(body.maxTokens ?? DEFAULT_MAX_TOKENS, MAX_MAX_TOKENS);
+  const requestedMaxTokens = Math.min(body.maxTokens ?? DEFAULT_MAX_TOKENS, MAX_MAX_TOKENS);
+  const maxTokens = requestedMaxTokens > FREE_MAX_TOKENS
+    ? Math.max(FREE_MAX_TOKENS, Math.min(requestedMaxTokens, affordableOutputTokens))
+    : requestedMaxTokens;
   // The card's code picks this temperature: an author value, clamped like every other.
   const temperature = clampToRange(body.temperature ?? 1.0, AUTHOR_SAMPLING_LIMITS.temperature);
   const abortController = new AbortController();
@@ -354,7 +369,17 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
     let providerRequestId: string | undefined;
     let streamAborted = false;
     let generationDone = false;
+    // A reasoning model can think for minutes without a byte of output (and
+    // only streams its thoughts when the card asked for a reasoning level).
+    // Proxies drop an idle SSE response after ~100s and the card's sandbox
+    // gives up on a silent call, so send a textless `ping` frame now and then.
+    // Readers that don't know the event skip it.
+    const keepAlive = setInterval(() => {
+      stream.writeSSE({ event: "ping", data: "{}" }).catch(() => {});
+    }, 15_000);
+    stream.onAbort(() => clearInterval(keepAlive));
 
+    try {
     try {
       for await (const chunk of resolved.provider.generateStream({
         // Stateful custom adapters must not share one actor's private context
@@ -472,6 +497,9 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
         usage: { promptTokens, completionTokens },
       }),
     });
+    } finally {
+      clearInterval(keepAlive);
+    }
   });
 });
 

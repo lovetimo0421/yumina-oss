@@ -147,3 +147,24 @@ test("a data line with no space after the colon still parses", () => {
   r.reader.end();
   assert.equal(r.done, "tight");
 });
+
+test("reasoning frames signal activity without leaking into the text", () => {
+  const deltas: string[] = [];
+  let pings = 0;
+  let done: string | null = null;
+  const reader = createSideCallStreamReader({
+    onDelta: (t) => deltas.push(t),
+    onDone: (t) => {
+      done = t;
+    },
+    onError: () => {},
+    onActivity: () => pings++,
+  });
+  reader.push(`event: reasoning\ndata: ${JSON.stringify({ content: "thinking…" })}\n\n`);
+  reader.push(`event: reasoning\ndata: ${JSON.stringify({ content: "more" })}\n\n`);
+  reader.push(`event: text\ndata: ${JSON.stringify({ content: "hi" })}\n\nevent: done\ndata: ${JSON.stringify({ content: "hi" })}\n\n`);
+  reader.end();
+  assert.equal(pings, 2);
+  assert.deepEqual(deltas, ["hi"]);
+  assert.equal(done, "hi");
+});

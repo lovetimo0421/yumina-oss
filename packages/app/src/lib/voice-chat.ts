@@ -19,6 +19,7 @@
  * the card's vocabulary hint, and the text comes back as kind:"transcript".
  */
 import { getGameIdentityClient } from "@/lib/game-identity";
+import { selfTestTicketField } from "@/features/story-room/self-test";
 import { useAudioStore } from "@/stores/audio";
 import { wavBlob } from "@/lib/wav";
 
@@ -64,6 +65,7 @@ const MU_TABLE = (() => {
 export class VoiceChat {
   private ws: WebSocket | null = null;
   private roomId: string | null = null;
+  private worldId: string | null = null;
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private stream: MediaStream | null = null;
@@ -103,8 +105,10 @@ export class VoiceChat {
   }
 
   // ── 连接语音房间(和游戏房间同一个 roomId,要先在 /ws 里入座)──
-  async join(roomId: string): Promise<{ ok: boolean; reason?: string }> {
+  async join(roomId: string, worldId?: string | null): Promise<{ ok: boolean; reason?: string }> {
     this.roomId = roomId;
+    // A card's own rooms (rules tables, live rooms) are tied to the card: the ticket names it.
+    this.worldId = /^(rules|live):/.test(roomId) ? worldId ?? null : null;
     this.destroyed = false;
     await this.audio();
     return this.connect();
@@ -116,7 +120,7 @@ export class VoiceChat {
     const req = (path: string, body: unknown) => fetch(`${apiBase}/api/game/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
     let res: Response;
     try {
-      res = await req("ticket", { roomId });
+      res = await req("ticket", this.worldId ? { roomId, worldId: this.worldId, ...selfTestTicketField(roomId) } : { roomId });
       if (res.status === 401) {
         const guest = await getGameIdentityClient().then((c) => c?.markGuestVisit() ?? null);
         res = await req("guest-ticket", { roomId, guestToken: guest?.guestToken });
@@ -155,12 +159,15 @@ export class VoiceChat {
           this.emit({ t: "voice", kind: m.t, userId: m.userId, name: m.name, on: m.on });
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         clearTimeout(timer);
         done({ ok: false, reason: "closed" });
         if (this.ws !== ws || this.destroyed) return;
         this.ws = null;
         this.emit({ t: "voice", kind: "disconnected" });
+        // Refused (not in the game room, a bad ticket) or replaced by this
+        // account's other tab: trying again can't help, and each try is a ticket.
+        if (ev.code === 4003 || ev.code === 4004) return;
         // 断了就悄悄重连:语音是在游戏房间旁边的,游戏连着它就该连着
         const delay = Math.min(10_000, 1000 * 2 ** this.retry++);
         setTimeout(() => { if (!this.destroyed && this.roomId) void this.connect(); }, delay);

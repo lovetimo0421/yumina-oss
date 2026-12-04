@@ -5316,9 +5316,18 @@ html[data-mobile-notification-page] #root { display: none; }
      safe-area/layout coordinates. Never leave an uncovered compositor seam. */
   box-shadow: 0 1px 0 var(--color-card);
 }
-.notification-section-heading { box-shadow: 0 -1px 0 var(--color-card); }
+/* The full-screen page is solid card colour: a heading overlaps the bar above it by a pixel so no seam shows.
+   On the glass panel that pixel would be a dark line, so it stays on the page only. */
 .notification-page .notification-section-heading {
   top: calc(var(--notification-controls-height, 108px) - 1px);
+  box-shadow: 0 -1px 0 var(--color-card);
+}
+/* The notification panel is tall and scrolls: the sheet's fade to solid card colour made its top the page
+   behind and its bottom grey (owner, 12/3). One even tint, the same blur and amber hairline. */
+:root .app-glass-sheet.notification-glass {
+  background:
+    linear-gradient(to bottom, rgba(255, 251, 235, 0.035), rgba(254, 243, 199, 0.02)),
+    color-mix(in srgb, var(--color-card) 74%, transparent);
 }
 
 html[data-mobile-page-scroll] {
@@ -6229,7 +6238,7 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
    darkened, with one faint hairline at its right edge. In full screen the sidebar is not on the page at all. */
 @media (min-width: 768px) {
   /* the game starts exactly where the sidebar ends: the usual 8px gap showed as a dark seam between the two */
-  .app-shell-root[data-play-page="true"]:has(> .desktop-sidebar-rail) .app-shell-content { padding-left: var(--sidebar-collapsed-width); }
+  .app-shell-root[data-play-page="true"]:not([data-sidebar-away]):has(> .desktop-sidebar-rail) .app-shell-content { padding-left: var(--sidebar-collapsed-width); }
   .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail { overflow: hidden; box-shadow: 1px 0 0 rgba(253, 230, 138, 0.07); }
   .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail::before {
     content: ""; position: absolute; inset: -24px; z-index: 0; pointer-events: none;

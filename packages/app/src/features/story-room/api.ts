@@ -162,6 +162,7 @@ export type JoinErrorCode =
   | "room-full"
   | "kicked"
   | "blocked"
+  | "card-unavailable"
   | "birth-year-required"
   | "adult-required"
   | "limited-content-only"

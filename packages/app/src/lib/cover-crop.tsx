@@ -100,6 +100,15 @@ export function CroppedImage({
   const [targetAspect, setTargetAspect] = useState<number | null>(null);
   const [boxWidth, setBoxWidth] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // The placeholder is for a picture that is taking its time. One that is cached or arrives within a few
+  // frames never shows it: drawing it for an instant and fading it away read as a flash under the cover.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!placeholder) return;
+    const timer = window.setTimeout(() => setSlow(true), 160);
+    return () => window.clearTimeout(timer);
+  }, [src, placeholder]);
   // When a /cdn-cgi/image/ transform URL 404s (transformations toggled off),
   // fall back to the untransformed original instead of a broken cover.
   const [fallbackSrc, setFallbackSrc] = useState<string | null>(null);
@@ -121,6 +130,14 @@ export function CroppedImage({
     return previewUrl ? url?.replace(",onerror=redirect", "") : url;
   };
   const sized = width ? posterUrl(width) : undefined;
+  // A big picture (a card's page, a hero) can take seconds on a slow connection. A 32px copy of it is about
+  // 1 KB and arrives almost at once; blurred up, it holds the place in the picture's own colours until the
+  // real one fades in over it. Only through the resizer, and only for large slots: a grid of small cards
+  // would double its request count for a wait that is short anyway.
+  // (`animated` is true for every cover behind the resizer, since each may have a motion preview; posterUrl
+  // already asks for a still in that case, so it is not a reason to skip.)
+  const tinyUrl = placeholder && width && width >= 800 ? posterUrl(32) : undefined;
+  const blurUp = tinyUrl?.includes("/cdn-cgi/image/") ? tinyUrl : undefined;
   const resolvedSrc = fallbackSrc ?? sized ?? resolveImageUrl(src) ?? src;
   // Width descriptors, not 1x/2x: with "2x" every screen above 100% zoom
   // (most laptops run at 125–150%) took the double-size file, ~300–450KB a
@@ -280,11 +297,19 @@ export function CroppedImage({
       {placeholder && (
         <div
           aria-hidden="true"
+          // Set here, not by class: `.skeleton-shimmer` declares `position: relative` further down the
+          // stylesheet, which beat `absolute` and left this layer with no height, so it was never seen.
+          style={{ position: "absolute", inset: 0 }}
           className={cn(
-            "skeleton-shimmer pointer-events-none absolute inset-0 bg-white/[0.03] transition-opacity duration-500",
-            loaded ? "opacity-0" : "opacity-100",
+            "skeleton-shimmer pointer-events-none bg-white/[0.03] transition-opacity duration-300",
+            loaded || !slow ? "opacity-0" : "opacity-100",
           )}
-        />
+        >
+          {blurUp && slow && (
+            <img aria-hidden="true" alt="" src={blurUp} decoding="async"
+              className="motion-fade-in absolute inset-0 h-full w-full scale-110 object-cover blur-xl" />
+          )}
+        </div>
       )}
       <img
         {...imgProps}

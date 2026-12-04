@@ -210,7 +210,12 @@ test("story rooms read the card's multiplayer setting, story mode only", () => {
   const rules = storyRoomCard({ enabled: true, mode: "rules", roles: [{ id: "a", name: "A" }], rolesRequired: true });
   assert.deepEqual([rules.enabled, rules.roles, rules.rolesRequired], [false, [], false]);
   const story = storyRoomCard({ enabled: true, mode: "story", minSeats: 3, maxSeats: 40, roles: [{ id: "a", name: "A", note: "n" }], rolesRequired: true });
-  assert.deepEqual(story, { enabled: true, minSeats: 3, maxSeats: 12, roles: [{ id: "a", name: "A", note: "n" }], rolesRequired: true });
+  // One role everyone must take: the host and one player, never more.
+  assert.deepEqual(story, { enabled: true, minSeats: 2, maxSeats: 2, roles: [{ id: "a", name: "A", note: "n" }], rolesRequired: true });
+  const open = storyRoomCard({ enabled: true, mode: "story", minSeats: 3, maxSeats: 40, roles: [{ id: "a", name: "A" }] });
+  assert.deepEqual([open.minSeats, open.maxSeats], [3, 12], "roles not required: seats as set (12 at most)");
+  const three = storyRoomCard({ enabled: true, mode: "story", maxSeats: 6, roles: ["a", "b", "c"].map((id) => ({ id, name: id })), rolesRequired: true });
+  assert.equal(three.maxSeats, 4, "three required roles seat the host and three players");
 });
 
 test("adult gate: birth year, 18+, non-safe level, not Limited-only", () => {

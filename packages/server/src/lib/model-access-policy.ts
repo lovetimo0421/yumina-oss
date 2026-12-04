@@ -31,6 +31,7 @@ export const MODEL_ACCESS_POLICY: Record<string, ModelAccessPolicy> = {
   "routes/messages.ts": self("routes/messages.ts"),
   "routes/completions.ts": self("routes/completions.ts"),
   "routes/realtime-video.ts": self("routes/realtime-video.ts"),
+  "lib/ai-gateway/generate.ts": { kind: "byok-only" }, // character turns for games: this install's own keys (routes/local-ai.ts)
   "lib/rules-room.ts": self("lib/rules-room.ts"), // AI seats in a multiplayer rules room
   "lib/session-compaction.ts": self("lib/session-compaction.ts"),
   "lib/session-memory.ts": self("lib/session-memory.ts"),
@@ -66,6 +67,7 @@ export const MODEL_ACCESS_POLICY: Record<string, ModelAccessPolicy> = {
   "lib/tts/voice-describe.ts": { kind: "platform-model" }, // a voice description for a character: VOICE_DESCRIBE_MODEL, the platform pays, per-account window
 
   // ── Player's own key only ──
+  "routes/local-ai.ts": { kind: "byok-only" }, // the game API on a self-hosted install: the owner's own keys, forcePrivate
   "lib/memory-extractor.ts": { kind: "byok-only" },
 
   // ── Transport / key resolution ──

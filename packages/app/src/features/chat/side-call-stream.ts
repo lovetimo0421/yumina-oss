@@ -25,6 +25,10 @@ export interface SideCallStreamHandlers {
   onDone: (fullText: string) => void;
   /** Generation failed. Fires at most once, and never after onDone. */
   onError: (message: string) => void;
+  /** The model is alive but not producing text yet (a reasoning or keep-alive
+   *  `ping` frame). Lets
+   *  the caller keep an idle timer from firing during a long think. */
+  onActivity?: () => void;
 }
 
 export interface SideCallStreamReader {
@@ -95,6 +99,11 @@ export function createSideCallStreamReader(
       // fall back to what actually streamed if a future server build drops it.
       const full = typeof payload.content === "string" ? payload.content : accumulated;
       settleDone(full);
+      return;
+    }
+
+    if (name === "reasoning" || name === "ping") {
+      handlers.onActivity?.();
       return;
     }
 

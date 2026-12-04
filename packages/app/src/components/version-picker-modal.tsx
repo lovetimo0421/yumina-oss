@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Globe, Play, X } from "lucide-react";
 import { LANGUAGE_SHORT, variantRowLabels } from "@/lib/languages";
 import type { LanguageVariant } from "@/lib/languages";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 
 interface VersionPickerModalProps {
@@ -21,6 +22,7 @@ export function VersionPickerModal({
   variants,
   worldName,
 }: VersionPickerModalProps) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("editor");
   const { t: tChat, i18n } = useTranslation("chat");
   const contentRef = useRef<HTMLDivElement>(null);
@@ -69,7 +71,7 @@ export function VersionPickerModal({
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") dismiss();
     };
     document.addEventListener("keydown", handler);
     contentRef.current?.focus();
@@ -79,10 +81,10 @@ export function VersionPickerModal({
   if (!open || variants.length === 0) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center" data-leaving={leaving || undefined}>
       <div
         className="absolute inset-0 modal-backdrop animate-in fade-in duration-150"
-        onClick={onClose}
+        onClick={dismiss}
       />
       <div
         ref={contentRef}
@@ -100,7 +102,7 @@ export function VersionPickerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={dismiss}
             className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-muted-foreground"
           >
             <X className="h-4 w-4" />

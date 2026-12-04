@@ -1,5 +1,7 @@
 # Yumina engine
 
+`npm install @yumina.io/engine`. Inside this repository the package is named `@yumina/engine`; on npm it is published as `@yumina.io/engine`.
+
 The part of Yumina that runs a card: variables and state, lore matching, prompt assembly, reply parsing and behaviors. It is plain TypeScript. It has no database, no network calls and no UI framework, and it depends only on `zod` and `js-tiktoken`.
 
 ## License

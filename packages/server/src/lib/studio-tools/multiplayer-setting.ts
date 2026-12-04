@@ -62,7 +62,7 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
   if (raw.enabled === undefined && Object.keys(stored).length > 0 && !wasOn) notes.push("multiplayer stays off: pass enabled: true to turn it on");
   next.enabled = enabled;
 
-  if (raw.mode !== undefined && raw.mode !== "story" && raw.mode !== "rules") errors.push('multiplayer.mode must be "story" (friends share one story; the card\'s AI narrates each round) or "rules" (a rules file runs the game)');
+  if (raw.mode !== undefined && raw.mode !== "story" && raw.mode !== "rules") errors.push('multiplayer.mode must be "story" (friends share one story; the card\'s AI narrates each round) or "rules" (自定义: the card\'s own code runs the game, a rules file for a turn-based table or a live room for a realtime one)');
   const mode = raw.mode === "rules" || raw.mode === "story" ? raw.mode : stored.mode === "rules" ? "rules" : "story";
   next.mode = mode;
 
@@ -85,19 +85,33 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
     if (mode === "rules" && Array.isArray(raw.roles) && raw.roles.length > 0) {
       errors.push("multiplayer.roles are for story mode; in rules mode the rules file decides who is who");
     } else if (!Array.isArray(raw.roles)) {
-      errors.push("multiplayer.roles must be a list of { name, id?, entryId?, note? }");
+      errors.push("multiplayer.roles must be a list of { name, id?, entryId?, note?, image? }");
     } else if (raw.roles.length > MAX_ROLES) {
       errors.push(`multiplayer.roles takes at most ${MAX_ROLES} roles`);
     } else {
       const entryIds = new Set((draft.entries ?? []).map((e) => e.id));
+      // A role the card already has (same id, else same linked entry, else
+      // same name) keeps its id and its picture: renaming one role through
+      // here must not strip the creator's pictures or re-key every role.
+      const before = (Array.isArray(stored.roles) ? stored.roles : []).filter(isObject);
+      const claimed = new Set<Record<string, unknown>>();
+      const match = (r: Record<string, unknown>, name: string) => {
+        const id = typeof r.id === "string" ? r.id.trim() : "";
+        const found = (id && before.find((b) => b.id === id))
+          || (typeof r.entryId === "string" && r.entryId && before.find((b) => b.entryId === r.entryId && !claimed.has(b)))
+          || before.find((b) => b.name === name && !claimed.has(b));
+        if (found) claimed.add(found);
+        return found || null;
+      };
       const roles: Record<string, unknown>[] = [];
       const ids = new Set<string>();
       raw.roles.forEach((r, i) => {
-        if (!isObject(r)) { errors.push(`multiplayer.roles[${i}] must be an object { name, id?, entryId?, note? }`); return; }
+        if (!isObject(r)) { errors.push(`multiplayer.roles[${i}] must be an object { name, id?, entryId?, note?, image? }`); return; }
         const name = typeof r.name === "string" ? r.name.trim() : "";
         if (!name) { errors.push(`multiplayer.roles[${i}] needs a name`); return; }
         if (name.length > 40) { errors.push(`multiplayer.roles[${i}].name must be at most 40 characters`); return; }
-        let id = typeof r.id === "string" && r.id.trim() ? r.id.trim().slice(0, 64) : slug(name, i);
+        const was = match(r, name);
+        let id = typeof r.id === "string" && r.id.trim() ? r.id.trim().slice(0, 64) : typeof was?.id === "string" ? was.id : slug(name, i);
         if (ids.has(id)) {
           if (typeof r.id === "string" && r.id.trim()) { errors.push(`multiplayer.roles has the id "${id}" twice`); return; }
           let n = 2;
@@ -113,6 +127,15 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
         if (typeof r.note === "string" && r.note.trim()) {
           if (r.note.trim().length > 200) { errors.push(`multiplayer.roles[${i}].note must be at most 200 characters`); return; }
           role.note = r.note.trim();
+        }
+        // image: a picture URL; null clears it; left out keeps the one it had.
+        if (r.image === null || r.image === "") {
+          /* cleared: the linked character's portrait shows instead */
+        } else if (r.image !== undefined) {
+          if (typeof r.image !== "string" || r.image.trim().length > 500) { errors.push(`multiplayer.roles[${i}].image must be a picture URL (at most 500 characters), or null to clear it`); return; }
+          role.image = r.image.trim();
+        } else if (typeof was?.image === "string" && was.image) {
+          role.image = was.image;
         }
         roles.push(role);
       });
@@ -138,14 +161,19 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
   } else if (typeof next.rulesFile === "string") {
     next.rulesFile = cleanPath(next.rulesFile);
   }
+  // Custom mode (mode "rules"): the card's own code runs the game. A rules
+  // file is for turn-based tables the server judges; a realtime game uses a
+  // live room from the interface code and needs no file.
   if (mode === "rules" && enabled) {
     const files = draft.rootComponent?.files ?? {};
     const path = typeof next.rulesFile === "string" ? next.rulesFile : "";
-    if (!path) {
-      errors.push("rules mode needs a rules file: write it first as an interface file (write_custom_ui, e.g. rules.js; see load_skill(\"multiplayer\")), check it with check_rules, then pass multiplayer.rulesFile");
-    } else if (typeof files[path] !== "string") {
+    if (path && typeof files[path] !== "string") {
       const js = Object.keys(files).filter((f) => /\.(m?js|cjs)$/.test(f));
-      errors.push(`rules mode needs its rules file first: "${path}" is not one of the card's interface files${js.length ? ` (JS files: ${js.slice(0, 8).join(", ")})` : ""}. Write it with write_custom_ui, check it with check_rules, then set multiplayer`);
+      errors.push(`"${path}" is not one of the card's interface files${js.length ? ` (JS files: ${js.slice(0, 8).join(", ")})` : ""}. Write the rules file with write_custom_ui, check it with check_rules, then set multiplayer.rulesFile`);
+    // The same look as the Studio's 联机 block (cardOpensRooms): bundled
+    // libraries don't count as the card's own room code.
+    } else if (!path && !Object.entries(files).some(([file, code]) => !file.startsWith("_bundles/") && typeof code === "string" && usesRoomApi(code))) {
+      errors.push("custom multiplayer (mode \"rules\") needs the card's own multiplayer code first: a rules file for a turn-based table (then pass multiplayer.rulesFile), or a live room (api.room.join(\"live:\" + code)) in the interface for a realtime game. See load_skill(\"multiplayer\")");
     }
   }
 
@@ -199,6 +227,15 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
     ? "multiplayer off"
     : read.mode === "story"
       ? `multiplayer on: story mode, ${read.minSeats}-${read.maxSeats} seats${read.roles.length ? `, ${read.roles.length} roles${read.rolesRequired ? " (picking one is required)" : ""}` : ""}`
-      : `multiplayer on: rules mode (${read.rulesFile}), ${read.minSeats}-${read.maxSeats} seats${read.ai.model ? `, AI seats play on ${read.ai.model}` : ""}. Run check_rules after every change to the rules file`;
+      : read.rulesFile
+        ? `multiplayer on: custom mode with the rules file ${read.rulesFile}, ${read.minSeats}-${read.maxSeats} seats${read.ai.model ? `, AI seats play on ${read.ai.model}` : ""}. Run check_rules after every change to the rules file`
+        : `multiplayer on: custom mode run by the card's live room code, ${read.minSeats}-${read.maxSeats} seats`;
   return { ok: true, value: next, notes, summary };
+}
+
+/** Interface code that opens a multiplayer room itself (a live room or a table). */
+export function usesRoomApi(code: string): boolean {
+  // `api.room.join(` (also `room?.join?.(`), or a room id literal such as "live:" + code
+  // (cards often keep api.room in a variable).
+  return /\.room\s*\??\.\s*join\s*(?:\?\.\s*)?\(|["'`](?:live|rules):/.test(code);
 }

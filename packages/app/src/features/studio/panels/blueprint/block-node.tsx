@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { MultiplayerBlockBody } from "./multiplayer-group";
 import { GenerateActions, assetOf } from "./generate-actions";
 import { putCoverFromAsset as putCover } from "../../lib/media-placement";
 import { AI_LINEUP_EVENT } from "./ai-lineup-card";
@@ -92,6 +93,7 @@ import {
   PLAIN_ROW_H,
   TRAY_H,
   AI_ROW_H,
+  AI_BAND_H,
   PREVIEW_DESKTOP_W,
   PREVIEW_H,
   SCENE_BARE_HINT_H,
@@ -110,7 +112,7 @@ import {
   FACE_STRIP_H,
 } from "./board";
 import type { TrayItem } from "./starter-board";
-import type { PlaceAis } from "./place-ais";
+import { aiBands, type PlaceAis } from "./place-ais";
 import type { AiVoice, ReceiveChip } from "./ai-roster";
 import type { AiRowType } from "./add-ai";
 import { formatTokens, type RowCost } from "@/features/editor/lib/context-budget";
@@ -202,6 +204,8 @@ const BLOCK_STYLE: Record<Block["kind"], { accent: string; chip: string; band: s
   tray: { accent: "border-white/10", chip: "bg-white/[0.06] text-muted-foreground", band: "bg-transparent", icon: Plus },
   // The AIs answering here wear the pink every AI on the board wears.
   ais: { accent: "border-pink-400/45", chip: "bg-pink-400/15 text-pink-300", band: "bg-white/[0.025]", icon: Bot },
+  // The card's own, under its face: the same neutral as the card.
+  multiplayer: { accent: "border-zinc-300/45", chip: "bg-zinc-300/20 text-zinc-100", band: "bg-white/[0.025]", icon: UsersRound },
 };
 
 /** Minimap dots — the map stays readable as coloured slabs. */
@@ -219,6 +223,7 @@ export const BLOCK_MINI: Record<Block["kind"], string> = {
   scene: KIND_STYLE.component.mini,
   tray: "#3f3f46",
   ais: "#f472b6",
+  multiplayer: KIND_STYLE.world.mini,
 };
 
 /** Module tints — a row wears its module's colour so membership reads without
@@ -516,10 +521,14 @@ export type BlockNodeData = {
   };
   /** kind === "context" */
   context?: { rows: ContextRowView[] };
+  /** kind === "multiplayer": the card's 联机 under its face. */
+  multiplayerBlock?: { onOpenFile: (file: string, line: number) => void; onOpenSettings: () => void };
   /** kind === "ais": who answers in this frame. */
   ais?: PlaceAis & {
     /** The row whose settings are open in the column, lit like a selected row. */
     openKey: string | null;
+    /** In a playtest: the AIs that ran on the turn just played (the lineup card's keys). */
+    ran?: ReadonlySet<string>;
     /** Open a row's settings in the column; `bookId` names a situation's AI,
      *  none the card's own. */
     onToggle: (key: string, memory?: boolean, bookId?: string) => void;
@@ -1140,15 +1149,28 @@ function removeRow(ais: AisData, row: AiRowOf): void {
   else ais.onRemoveOther?.(row.key);
 }
 
-function AisBody({ data }: { data: BlockNodeData }) {
+/** Exported for the preview harness (preview/ai-rows-main.tsx), which draws it with a sample card. */
+export function AisBody({ data }: { data: BlockNodeData }) {
   const { t } = useTranslation("editor");
   const ais = data.ais!;
   // Right-click: open it, or remove it. One menu at a time, beside its row.
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  // Rows by their place in a turn. A card with one kind of AI (most have only the story AI) draws no headings.
+  const bands = aiBands(ais.rows);
+  const showBands = bands.length >= 2;
+  // Who answers the player speaks in the order shown: number them once there are two.
+  const answering = bands.find((g) => g.band === "answers")?.rows.filter((r) => !r.away && !r.off) ?? [];
   return (
     <div className="group/ais relative" style={{ paddingBlock: BLOCK_BODY_PAD }}>
 
-      {ais.rows.map((row) => {
+      {bands.map((group) => (
+        <div key={group.band} data-ai-band={group.band}>
+          {showBands && (
+            <div className="flex items-end px-2.5 pb-1 text-[10.5px] font-semibold leading-none text-muted-foreground/70" style={{ height: AI_BAND_H }}>
+              {t(`blueprint.aiBand.${group.band}`)}
+            </div>
+          )}
+          {group.rows.map((row) => {
         // Every row opens in the column: an AI on its own settings, the card's
         // own AI on its judge — the same place every object on the board opens.
         const open = (memory?: boolean) => ais.onToggle(row.key, memory, row.bookId ?? undefined);
@@ -1176,16 +1198,24 @@ function AisBody({ data }: { data: BlockNodeData }) {
               setMenu({ key: row.key, x: e.clientX, y: e.clientY });
             }}
             className={cn(
-              "group/airow nodrag flex w-full cursor-pointer flex-col justify-center gap-1 px-2.5 text-left transition-colors hover:bg-white/[0.06]",
+              "group/airow nodrag flex w-full cursor-pointer flex-col justify-center px-2.5 text-left transition-colors hover:bg-white/[0.06]",
               (row.away || row.off) && "opacity-55",
               isOpen && "bg-pink-400/[0.08] shadow-[inset_3px_0_0_#f472b6]",
             )}
             style={{ height: AI_ROW_H }}
           >
-            <div className="flex min-w-0 items-center gap-2" title={row.job}>
-              <Bot className="h-3.5 w-3.5 shrink-0 text-pink-300" />
-              <span className="min-w-0 truncate text-[12.5px] font-semibold text-foreground/90">{row.name}</span>
-              <span data-ai-type={row.type} className={cn("shrink-0 rounded px-1.5 text-[10.5px] font-semibold leading-[18px]", AI_TYPE_CHIP[row.type])}>{t(`blueprint.aiType.${row.type}`)}</span>
+            {/* One line: who, and when. What it reads and answers is in its settings and on hover. */}
+            <div className="flex min-w-0 items-center gap-2" title={[row.job, row.receives ? `${t("blueprint.placeAis.gets")} ${row.receives}` : "", row.returns ?? ""].filter(Boolean).join("\n")}>
+              {answering.length >= 2 && answering.includes(row)
+                ? <span data-ai-order className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-white/10 text-[9.5px] font-bold text-foreground/70">{answering.indexOf(row) + 1}</span>
+                : <Bot className="h-3.5 w-3.5 shrink-0 text-pink-300" />}
+              <span data-ai-type={row.type} className="min-w-0 truncate text-[12.5px] font-semibold text-foreground/90">{row.name}</span>
+              {row.short && <span data-ai-short className="min-w-0 truncate text-[11.5px] text-muted-foreground">{row.short}</span>}
+              {/* In a playtest: this one ran on the turn just played. The same mark the lineup card gives it. */}
+              {(ais.ran?.has(row.key) || (row.key === "narrator" && ais.ran?.has("|narrator"))) && (
+                <span data-ai-ran="" className="shrink-0 rounded bg-emerald-500/20 px-1 text-[9px] font-bold leading-[16px] text-emerald-300">{t("blueprint.lineup.ran")}</span>
+              )}
+              {row.type === "script" && <span data-ai-in-code className={cn("shrink-0 rounded px-1.5 text-[10.5px] font-semibold leading-[18px]", AI_TYPE_CHIP.script)}>{t("blueprint.aiBand.inCode")}</span>}
               {row.off && <span className="shrink-0 text-[10.5px] text-muted-foreground">{t("blueprint.placeAis.off")}</span>}
               <span className="flex-1" />
               {removal && (
@@ -1219,16 +1249,12 @@ function AisBody({ data }: { data: BlockNodeData }) {
                 </button>
               )}
             </div>
-            {/* What it is handed and what it answers, read off the card: the
-                question every AI on the board has to answer at a glance. */}
-            <div data-ai-io className="min-w-0 truncate pl-[22px] text-[11px] leading-4 text-muted-foreground" title={row.receives ? [row.when, `${t("blueprint.placeAis.gets")} ${row.receives}`, row.returns].filter(Boolean).join(" ") : row.job}>
-              {row.receives ? <>{row.when && <span className="text-foreground/70">{row.when} · </span>}<span className="text-muted-foreground/60">{t("blueprint.placeAis.gets")}</span> {row.receives}</> : row.job}
-              {row.returns && <span data-ai-returns className="ml-1.5 font-mono text-[10.5px] text-muted-foreground/70">{row.returns}</span>}
-            </div>
           </div>
           </div>
         );
-      })}
+          })}
+        </div>
+      ))}
       {menu && (() => {
         const row = ais.rows.find((r) => r.key === menu.key);
         if (!row) return null;
@@ -2590,6 +2616,7 @@ function BlockNodeInner({ data, selected }: NodeProps<BlockFlowNode>) {
         <>
           {block.kind === "card" && data.card && <CardBody data={data} />}
           {block.kind === "background" && data.background && <BackgroundBody data={data} />}
+          {block.kind === "multiplayer" && data.multiplayerBlock && <MultiplayerBlockBody readOnly={data.readOnly} {...data.multiplayerBlock} />}
           {block.kind === "opening" && block.head && data.opening && <OpeningBody data={data} />}
           {block.kind === "frontend" && data.frontend && <FrontendBody data={data} />}
           {block.kind === "context" && data.context && <><ContextBody data={data} /><RowInlineEditor data={data} objId={block.id} /></>}

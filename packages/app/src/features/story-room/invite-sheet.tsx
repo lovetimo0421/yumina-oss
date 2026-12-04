@@ -86,10 +86,11 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
     ? snapshot.members.map((m) => ({ key: m.userId, name: m.name, image: memberPicture(m, snapshot.roles), roleName: m.roleName, host: m.role === "host", online: m.online }))
     : null;
 
-  // A rules table's host may list it on the card's page (tables start private).
+  // A table's host may list it on the card's page (tables and live rooms start private).
   const [tableVis, setTableVis] = useState<TableVisibility | null>(null);
   const [savingPublic, setSavingPublic] = useState(false);
-  const tableCode = target.kind === "table" ? target.code : null;
+  // The listing key: a rules table's code, or "live:" + a live room's code.
+  const tableCode = target.kind === "table" ? (target.live ? `live:${target.code}` : target.code) : null;
   useEffect(() => {
     if (!tableWorldId || !tableCode) return;
     let alive = true;
@@ -109,7 +110,7 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
 
   // How the table pays for AI (game-rt rules/room.ts): the host switches it;
   // a seated player agrees to their share; everyone sees what they paid here.
-  const tableBilling = useRulesBilling((s) => (tableCode && s.billing?.roomId === `rules:${tableCode}` ? s.billing : null));
+  const tableBilling = useRulesBilling((s) => (tableCode && !tableCode.startsWith("live:") && s.billing?.roomId === `rules:${tableCode}` ? s.billing : null));
   const billingSend = useRulesBilling((s) => s.send);
   const [savingMode, setSavingMode] = useState(false);
   const setCostMode = async (mode: RulesCostMode) => {
@@ -226,8 +227,8 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
               className="mt-3 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-left transition-colors hover:border-[#C9A25E]/45 disabled:opacity-60"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground">{t("storyRoom.tablePublic")}</span>
-                <span className="block text-[11px] text-white/55">{t("storyRoom.tablePublicHint")}</span>
+                <span className="block text-sm font-semibold text-foreground">{tableCode?.startsWith("live:") ? t("storyRoom.roomPublic") : t("storyRoom.tablePublic")}</span>
+                <span className="block text-[11px] text-white/55">{tableCode?.startsWith("live:") ? t("storyRoom.roomPublicHint") : t("storyRoom.tablePublicHint")}</span>
               </span>
               <span className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", tableVis.listed ? "bg-[#C9A25E]" : "bg-white/15")}>
                 <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", tableVis.listed ? "left-[1.125rem]" : "left-0.5")} />

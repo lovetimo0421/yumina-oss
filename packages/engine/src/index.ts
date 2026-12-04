@@ -754,7 +754,7 @@ export {
   prepareGameTurn, finishGameTurn, runGameTurn, characterMemory, applyGameRecap, recapEntry,
 } from "./game/turn.js";
 export {
-  GAME_RECAP_FILL, GAME_RECAP_FOLD_SHARE, GAME_RECAP_KEEP_NEWEST, GAME_RECAP_MAX_UNCOVERED, GAME_RECAP_MAX_TURNS_PER_CALL, GAME_RECAP_MAX_CHARS,
+  GAME_RECAP_FILL, GAME_RECAP_FOLD_SHARE, GAME_RECAP_KEEP_NEWEST, GAME_RECAP_MAX_UNCOVERED, GAME_RECAP_MAX_TURNS_PER_CALL,
   gameRecapDue, buildGameRecapPrompt, readGameRecap, recapApplies, uncoveredTurns, recapPromptText,
 } from "./game/recap.js";
 export type { GameRecap, GameRecapDue, RecapTurn, RecapPressure } from "./game/recap.js";
@@ -783,3 +783,197 @@ export type { AiCallAnswer } from "./room/ai-call.js";
 // Every AI in a work as one kind of thing: a function the card declares and code calls by name.
 export { STORY_AI, worldAis, startAiCall, continueAiCall, runAiCall } from "./game/ai-function.js";
 export type { AiWhen, AiReturn, AiFunction, AiCallInput, AiModelCall, AiCallStep } from "./game/ai-function.js";
+
+// The standard memory (Story Summary, Session Memory, layered summaries): the database-free core.
+// Hosts add storage, model calls and billing around it.
+export {
+  STORY_COMPACTION_TRIGGER_TOKENS,
+  STORY_COMPACTION_MIN_TRIGGER_TOKENS,
+  STORY_COMPACTION_MAX_TRIGGER_TOKENS,
+  STORY_COMPACTION_RECENT_TAIL_TOKENS,
+  STORY_COMPACTION_MIN_RECENT_TAIL_TOKENS,
+  STORY_COMPACTION_MAX_RECENT_TAIL_TOKENS,
+  STORY_COMPACTION_DEFAULT_CONTEXT_TOKENS,
+  STORY_COMPACTION_OVERFLOW_MIN_CHUNK_TOKENS,
+  STORY_COMPACTION_MIN_CHUNK_TOKENS,
+  STORY_COMPACTION_TARGET_CHUNK_TOKENS,
+  STORY_SUMMARY_MAX_CHARS,
+  STORY_COMPACTION_SOFT_CALL_BUDGET,
+  STORY_COMPACTION_MAX_MESSAGES_PER_RUN,
+  STORY_COMPACTION_MAX_EPISODE_CHUNKS_PER_RUN,
+  STORY_COMPACTION_MAX_PROVIDER_ATTEMPTS_PER_RUN,
+  STORY_COMPACTION_BUDGET_ERROR,
+  STORY_COMPACTION_HARD_BUDGET_ERROR,
+  LEGACY_STORY_COMPACTION_BUDGET_ERROR,
+  STORY_COMPACTION_ATTEMPT_BUDGET_ERROR,
+  isStoryCompactionSoftBudgetError,
+  createStoryCompactionAttemptBudget,
+  resolveStoryCompactionBudgetDecision,
+  resolveStoryCompactionBudgetWindowStart,
+  estimateTextTokens,
+  normalizeSessionSummaryMode,
+  normalizeSessionSummaryTriggerTokens,
+  normalizeSessionSummaryRecentTailTokens,
+  resolveThresholdTriggerTokens,
+  getStoryCompactionTargets,
+  estimateMessageTokens,
+  estimateMessagesTokens,
+  normalizeStorySummaryText,
+  StorySummaryTooLongError,
+  storySummaryEmptyOutputMessage,
+  finalizeStorySummaryOutput,
+  summarizeStoryEpisodeTranscripts,
+  hasStorySummary,
+  formatStorySummaryForPrompt,
+  formatMessagesForStoryCompaction,
+  selectCompactionWindow,
+  selectForcedManualCompactionWindow,
+  splitMessagesIntoCompactionChunks,
+  selectStoryCompactionRunSlice,
+  getStoryCompactionProgress,
+} from "./memory/session-compaction-core.js";
+export type {
+  StoryMessageSizing,
+  StoryMessageRow,
+  CompactionWindow,
+  StoryCompactionProgress,
+  StoryCompactionBudgetDecision,
+  StoryCompactionAttemptBudget,
+} from "./memory/session-compaction-core.js";
+export {
+  SUMMARYCEPTION_SNIPPETS_PER_LAYER,
+  SUMMARYCEPTION_SNIPPETS_PER_PROMOTION,
+  SUMMARYCEPTION_MAX_LAYERS,
+  STALE_SNIPPET_PREFIX,
+  LEGACY_SNIPPET_PREFIX,
+  isStaleSnippet,
+  staleSnippetMessageIds,
+  markSnippetStale,
+  pickLayerToShrink,
+  isMergeableSnippet,
+  normalizeSessionSummaryImplementation,
+  assembleSummaryceptionText,
+  formatSummaryceptionForPrompt,
+  assembleRecapContext,
+  endAtLastSentence,
+} from "./memory/summaryception-core.js";
+export type {
+  SummaryceptionSnippetLike,
+} from "./memory/summaryception-core.js";
+export {
+  MAX_MEMORY_CHARS,
+  MEMORY_TARGET_CHARS,
+  MEMORY_WRITE_TARGET_CHARS,
+  MEMORY_RECOVERY_TARGET_CHARS,
+  MEMORY_RECOVERY_TARGET_TOKENS,
+  MAX_MEMORY_OUTPUT_TOKENS,
+  MAX_PINNED_MEMORY_CHARS,
+  emptySessionMemory,
+  hasUncertainMemoryCoverage,
+  isTruncatedMemoryOutput,
+  classifyMemoryOutput,
+  MEMORY_UPDATE_MIN_TURNS,
+  MEMORY_UPDATE_MIN_CHARS,
+  MEMORY_BATCH_MAX_CHARS,
+  selectPendingMemoryBatch,
+  memoryBatchTurnLimit,
+  shouldUpdateSessionMemory,
+  generateCompleteMemory,
+  memoryBudgetInstruction,
+  TruncatedSessionMemoryError,
+  normalizePinnedMemory,
+  clampMemoryText,
+  normalizeSessionMemory,
+  hasSessionMemory,
+  isDegenerateSessionMemoryText,
+  DegenerateSessionMemoryError,
+  generateHealthySessionMemory,
+  sanitizeSessionMemoryForGeneration,
+  selectLaggedIncrementalTurn,
+  selectLaggedRebuildWindow,
+  formatPinnedNotesForPrompt,
+  formatSessionMemoryForPrompt,
+} from "./memory/session-memory-core.js";
+export type {
+  MemoryTranscriptRow,
+  LaggedIncrementalTurn,
+  LaggedRebuildWindow,
+} from "./memory/session-memory-core.js";
+export {
+  getMemorySystemSettings,
+  shouldUseRawHistoryMessage,
+} from "./memory/memory-systems-core.js";
+export type {
+  SessionMemorySystemRow,
+  MemorySystemSettings,
+  MessageCompactionFlags,
+} from "./memory/memory-systems-core.js";
+export {
+  withStoryMergeBudget,
+  STORY_MERGE_TARGET_TOKENS,
+  STORY_MERGE_RECOVERY_TARGET_TOKENS,
+  recoverStoryMerge,
+  buildEpisodeSummaryPrompt,
+} from "./memory/story-summary-prompts.js";
+export {
+  memoryPromptWithBudget,
+} from "./memory/session-memory-prompts.js";
+export {
+  buildSummaryLanguageInstruction,
+  detectSummaryLanguageFromText,
+  resolveSummaryOutputLanguage,
+  correctSummaryLanguageOnce,
+} from "./memory/summary-language.js";
+export type { MemoryPromptMessage } from "./memory/story-summary-prompts.js";
+export { StorySummaryTruncatedError } from "./memory/story-summary-errors.js";
+export {
+  SESSION_SUMMARY_LANGUAGES,
+  SESSION_SUMMARY_LANGUAGE_PROMPT_NAMES,
+  normalizeSessionSummaryLanguage,
+} from "./memory/types.js";
+export type {
+  SessionSummaryMode,
+  SessionSummaryImplementation,
+  SessionMemory,
+  SessionSummaryLanguage,
+} from "./memory/types.js";
+// An AI as a first-class item of the card: the shape, and the way there and back.
+export { WORLD_AIS_VERSION, storyAi, defaultAiRole, readAis, stationsToAis, aisToStations, migrateV21ToV22, aiRoundTripDiff } from "./world/ais.js";
+export { AI_ROLES, AI_PRODUCTS } from "./types/index.js";
+export type { WorldAi, WorldAiWhen, WorldAiKnows, WorldAiSource } from "./types/index.js";
+export { worldAiSchema, worldAiWhenSchema, worldAiSourceSchema, aiOutputFieldSchema, aiPromptPieceSchema } from "./world/schema.js";
+
+// Run scopes: a module's activation span as one run, folded into a summary once it closes; the
+// wires one module reads another through; what a behind-the-scenes AI wrote. Database-free.
+export {
+  DEFAULT_SUBSCRIPTION_LIMIT,
+  advanceRunMemories,
+  applyRunTransitions,
+  attachRunSummary,
+  buildContextInputBlocks,
+  buildInputBlocksFor,
+  closeInactiveRunMemories,
+  detectRunTransitions,
+  ensureActiveRunMemories,
+  foldClosedRuns,
+  formatRunMemoryBlock,
+  invalidateRunMemoryText,
+  promptHistory,
+  rebuildRunMemories,
+  restoreRunMemories,
+  scopeRowsToOwnRuns,
+  scopeRowsToRuns,
+} from "./room/run-scopes.js";
+export type {
+  ContextInputSources,
+  FoldResult,
+  FoldableRow,
+  RunMemories,
+  RunRecord,
+  RunTransitions,
+  WorkerOutput,
+} from "./room/run-scopes.js";
+
+// Behind-the-scenes AIs: which ones a turn wakes, why, and what each is asked.
+export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerPersona } from "./room/workers.js";
+export type { WorkerCause } from "./room/workers.js";

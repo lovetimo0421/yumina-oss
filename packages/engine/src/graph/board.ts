@@ -97,7 +97,10 @@ export type BlockKind =
   /** The AIs that answer in this frame — the card's narrator and the AIs
    *  that live on the card, or a situation's own. Never built here: the
    *  canvas adds one to the card and to every situation. Carries no rows. */
-  | "ais";
+  | "ais"
+  /** 联机: how friends play this card together. Never built here: the canvas
+   *  adds it under the card's face once the card's multiplayer is on. */
+  | "multiplayer";
 
 export interface BlockSlot {
   portId: string;
@@ -154,6 +157,7 @@ export const blockId = {
   card: "block:card",
   background: "block:background",
   tray: "block:tray",
+  multiplayer: "block:multiplayer",
   opening: (entryId: string) => `block:opening:${entryId}`,
   lore: (trigger: EntryTrigger, ownerId?: string) => own(ownerId, `lore:${trigger}`),
   /** A lore column on a board grouped by section. The tails never collide

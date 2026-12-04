@@ -13,8 +13,9 @@
  * shot: a `<shot>…</shot>` the card's AI wrote itself is used as-is, otherwise a small director
  * model writes one from the reply.
  */
-import { createFalClient } from "@fal-ai/client";
-import { wma, type WmaRealtimeSession } from "@fal-ai/client/realtime";
+// Types only: the client itself (about 340 KB of source) is fetched when a live film starts.
+import type { createFalClient } from "@fal-ai/client";
+import type { WmaRealtimeSession } from "@fal-ai/client/realtime";
 import { useChatStore } from "@/stores/chat";
 import { useAudioStore } from "@/stores/audio";
 import { useUserProfileStore } from "@/stores/user-profile";
@@ -845,6 +846,7 @@ export class RealtimeVideoController {
       this.falRun = crypto.randomUUID();
       this.falTicks = 0;
       this.addCredits((await post<{ credits?: number }>("fal-meter", { sessionId: this.sessionId, run: this.falRun, tick: 0 })).credits);
+      const [{ createFalClient }, { wma }] = await Promise.all([import("@fal-ai/client"), import("@fal-ai/client/realtime")]);
       const fal = createFalClient({ proxyUrl: `${apiBase}/api/realtime-video/fal-proxy` });
       this.fal = fal;
       // First frame: an uploaded image (sent to fal storage), or the cover when publicly reachable.

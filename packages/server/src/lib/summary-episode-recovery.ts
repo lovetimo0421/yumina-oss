@@ -1,11 +1,8 @@
 import type { billBackgroundUsage } from "./background-billing.js";
 
-export class StorySummaryTruncatedError extends Error {
-  constructor() {
-    super("Summary model reached its output limit before completing the story summary; no summary was saved");
-    this.name = "StorySummaryTruncatedError";
-  }
-}
+// The error class lives in the engine with the rest of the standard memory core.
+import { StorySummaryTruncatedError } from "@yumina/engine";
+export { StorySummaryTruncatedError };
 
 export interface EpisodeCheckpoint {
   text: string;

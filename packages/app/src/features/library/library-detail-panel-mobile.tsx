@@ -103,7 +103,8 @@ export function LibraryDetailPanelMobile({
   userId,
 }: LibraryDetailPanelProps) {
   const { t } = useTranslation("library");
-  const previewArtwork = selectWorldArtwork(selectedItem, "landscape");
+  // This panel only renders at phone widths (library-detail-panel.tsx).
+  const previewArtwork = selectWorldArtwork(selectedItem, "landscape", { phone: true });
   const artworkSrc = previewArtwork.src;
   const cardMacros = useCardTextMacros();
   const { t: tCommon } = useTranslation("common");
@@ -449,6 +450,7 @@ export function LibraryDetailPanelMobile({
         {multiplayer && (
           <PlayWithFriendsButton
             mp={multiplayer}
+            worldId={selectedItem.id}
             onPlay={handlePlay}
             loading={playLoading}
             className="col-span-2 min-h-12 order-last"

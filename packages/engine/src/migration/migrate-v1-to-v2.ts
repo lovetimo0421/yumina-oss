@@ -1,4 +1,5 @@
 import type { RootComponent, WorldDefinition } from "../types/index.js";
+import { WORLD_AIS_VERSION, aisToStations } from "../world/ais.js";
 
 /**
  * World schema migration.
@@ -17,9 +18,21 @@ import type { RootComponent, WorldDefinition } from "../types/index.js";
  *          from multiple books are split deterministically so the books no
  *          longer share the same mutable folder object.
  *
+ * v21→v22: (not saved yet) a card lists its AIs in `ais` instead of on its
+ *          modules; see world/ais.ts. Every reader here still looks at the
+ *          modules, so a card that arrives with `ais` is read back into that
+ *          shape. A card's `version` is not a reliable sign of which shape it
+ *          has (exported cards carry numbers of their authors' own), so the
+ *          list itself is what is checked.
+ *
  * Current version: 21.0.0
  */
-export function migrateWorldDefinition(raw: WorldDefinition): WorldDefinition {
+export function migrateWorldDefinition(input: WorldDefinition): WorldDefinition {
+  let raw = input;
+  if (Array.isArray((raw as { ais?: unknown }).ais)) {
+    raw = aisToStations(raw) as WorldDefinition;
+    if (raw.version === WORLD_AIS_VERSION) raw = { ...raw, version: "21.0.0" };
+  }
   const version = raw.version ? parseFloat(raw.version) : 0;
 
   if (version >= 21.0) {

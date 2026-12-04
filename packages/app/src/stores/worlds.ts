@@ -16,6 +16,8 @@ export interface WorldItem {
   galleryCoverCrop?: CoverCropSettings | null;
   landscapeCoverUrl?: string | null;
   landscapeCoverCrop?: CoverCropSettings | null;
+  landscapeCoverPhoneUrl?: string | null;
+  landscapeCoverPhoneCrop?: CoverCropSettings | null;
   isPublished: boolean | null;
   visibility?: string | null;
   status?: string | null;

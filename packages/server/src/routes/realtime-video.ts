@@ -18,6 +18,7 @@
  * flag and the player's own switch, and every spend is charged in mushies.
  */
 
+import { clubLockFor } from "../lib/club-lock.js";
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { and, desc, eq, lt } from "drizzle-orm";
@@ -147,11 +148,13 @@ realtimeVideoRoutes.all("/realtime-video/fal-proxy", async (c) => {
 async function loadWorldSchema(userId: string, sessionId: string) {
   const db = await readOwn(userId);
   const [row] = await db
-    .select({ schema: worlds.schema, name: worlds.name, thumbnailUrl: worlds.thumbnailUrl })
+    .select({ schema: worlds.schema, name: worlds.name, thumbnailUrl: worlds.thumbnailUrl, worldId: worlds.id })
     .from(playSessions)
     .innerJoin(worlds, eq(worlds.id, playSessions.worldId))
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)))
     .limit(1);
+  // A club world the player no longer holds is not filmed on: the same lock as its turns.
+  if (row && await clubLockFor(userId, row.worldId)) return null;
   return row ?? null;
 }
 

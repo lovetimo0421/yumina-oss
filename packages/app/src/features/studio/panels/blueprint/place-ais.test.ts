@@ -301,3 +301,30 @@ test("every AI says what it is handed and what it gives back, as the server buil
   const noneToAi = { ...withVars, settings: { variablesToAi: "none" } } as unknown as WorldDefinition;
   assert.doesNotMatch(placeAis(noneToAi, undefined, t).rows[0]!.receives ?? "", /getsState/);
 });
+
+test("AIs are grouped by their place in a turn; a card with one kind of AI draws no headings", async () => {
+  const { aiBands, aiBandHeads, placeAis } = await import("./place-ais");
+  const t = ((key: string) => key) as unknown as Parameters<typeof placeAis>[2];
+  const entry = { id: "e", name: "e", content: "You are the narrator.", role: "character", section: "system-presets", position: 0, alwaysSend: true, keywords: [], conditions: [], conditionLogic: "all", enabled: true };
+  const base = { id: "w", name: "W", version: "21.0.0", description: "", author: "", entries: [entry], variables: [], rules: [], reactions: [], components: [], audioTracks: [], settings: {} };
+  const simple = placeAis(base as never, undefined, t);
+  assert.deepEqual(simple.rows.map((r) => r.band), ["answers"]);
+  assert.equal(aiBandHeads(simple.rows), 0);
+
+  const grown = placeAis({
+    ...base,
+    worldbooks: [
+      { id: "fortune", name: "Fortune", activation: { mode: "always" }, host: "card", order: 0, station: { kind: "worker", trigger: { on: "ui" }, task: "Tell a fortune." } },
+      { id: "books", name: "Bookkeeper", activation: { mode: "always" }, host: "card", order: 1, station: { kind: "worker", trigger: { on: "turns", every: 5 }, task: "Keep the ledger." } },
+      { id: "voice", name: "Yumina", activation: { mode: "always" }, host: "card", order: 2, station: { kind: "narrator" } },
+    ],
+    rootComponent: { id: "r", name: "r", entryFile: "index.tsx", updatedAt: "2026-12-02T00:00:00.000Z", files: { "index.tsx": "export default function A(){ api.ai.complete({ messages: [] }); return <Chat /> }" } },
+  } as never, undefined, t);
+  // In turn order whatever order the card stores them in: who answers, who works behind, who waits to be called.
+  assert.deepEqual(aiBands(grown.rows).map((g) => [g.band, g.rows.map((r) => r.type)]), [
+    ["answers", ["turn", "turn"]],
+    ["behind", ["turn"]],
+    ["called", ["ui", "script"]],
+  ]);
+  assert.equal(aiBandHeads(grown.rows), 3);
+});

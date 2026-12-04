@@ -10,16 +10,24 @@
  * in the oldest turns, and the next prompt carries the recap in front of the
  * rest. A turn is either in the recap or still sent word for word.
  *
- * The recap has the same three headings as the chat Story Summary on
- * yumina.io (Story So Far / Major Open Threads / Important Past Events) and
- * follows the same evidence rules, so a player's memory reads the same
- * whether they met the character in a chat or inside a game.
+ * The recap is written the way the chat Story Summary on yumina.io is: the
+ * same evidence rules, the same three headings and writing instruction
+ * (memory/story-summary-prompts.ts), the same language handling
+ * (memory/summary-language.ts) and the same clean-up and size cap
+ * (memory/session-compaction-core.ts). A player's memory reads the same
+ * whether they met the character in a chat or inside a game. Only two things
+ * here are a game's own: which turns a call takes in, and how a turn's game
+ * actions are written out for the model.
  *
  * The engine makes no model call. gameRecapDue says when one is wanted,
  * buildGameRecapPrompt writes it, applyGameRecap stores the answer.
  */
 import type { ChatMessage } from "../prompts/prompt-builder.js";
 import { NARRATIVE_EVIDENCE_RULES, stripNarrativeReasoning } from "../memory/narrative-evidence.js";
+import { normalizeStorySummaryText } from "../memory/session-compaction-core.js";
+import { isDegenerateSessionMemoryText } from "../memory/session-memory-core.js";
+import { withStoryMergeBudget } from "../memory/story-summary-prompts.js";
+import { buildSummaryLanguageInstruction, resolveSummaryOutputLanguage } from "../memory/summary-language.js";
 
 /** A recap call is wanted once a turn is this full (TurnPrompt.fill): before anything is left out. */
 export const GAME_RECAP_FILL = 0.85;
@@ -31,8 +39,6 @@ export const GAME_RECAP_KEEP_NEWEST = 4;
 export const GAME_RECAP_MAX_UNCOVERED = 96;
 /** The most turns one recap call reads; more wait for the next call. */
 export const GAME_RECAP_MAX_TURNS_PER_CALL = 40;
-/** A recap is cut here when a model overruns its writing target. */
-export const GAME_RECAP_MAX_CHARS = 8000;
 
 /** What a character remembers of turns no longer sent word for word. */
 export interface GameRecap {
@@ -134,44 +140,54 @@ function transcript(turns: RecapTurn[]): string {
   return lines.join("\n");
 }
 
-/** The messages for one recap call. `language` is the reply language of the game ("en", "zh-Hans", a language name). */
-export function buildGameRecapPrompt(due: GameRecapDue, opts: { gameName?: string; characterName?: string; language?: string } = {}): ChatMessage[] {
+/**
+ * The messages for one recap call: the Story Summary's rules, language handling and writing
+ * instruction, around a game's transcript.
+ * `language` is the reply language of the game ("en", "zh-Hans"); without one, or with one the
+ * summaries do not know, the language is read from the turns themselves.
+ * `targetTokens` is for a host whose recap call has a small output limit; without it the Story
+ * Summary's own target applies.
+ */
+export function buildGameRecapPrompt(
+  due: GameRecapDue,
+  opts: { gameName?: string; characterName?: string; language?: string; targetTokens?: number } = {},
+): ChatMessage[] {
   const who = opts.characterName?.trim() || due.character;
-  return [
+  const turns = transcript(due.turns);
+  const language = resolveSummaryOutputLanguage({ configured: opts.language, sourceText: turns, worldLanguage: opts.language });
+  return withStoryMergeBudget<ChatMessage>([
     {
       role: "system",
       content: [
         `You keep the memory of ${who}, a character${opts.gameName ? ` in the game ${opts.gameName}` : " in a game"}, about their time with the player.`,
         NARRATIVE_EVIDENCE_RULES,
-        "Rewrite the whole memory as a selective continuity snapshot. Do not append to or copy the previous memory.",
-        "Write exactly these three headings, in this order:",
-        "## Story So Far: a few concise sentences. Combine earlier events into their lasting causes and consequences; end with where things stand between the character and the player now.",
-        "## Major Open Threads: concise bullets for consequential unresolved promises, goals and risks, with names and current status.",
-        "## Important Past Events: only what still affects the two of them, without repeating the other sections.",
+        "Return only the summary in the fixed Markdown format. Do not explain your work.",
+        // The one line the Story Summary has no words for: a game answers a character's actions.
         "Lines in [square brackets] come from the game. Something the game refused or reported as not happening did not happen: never record it as done. What the game applied is a fact.",
-        "Aim for about 600 tokens in all. Shorter is better when continuity is preserved. Remove resolved details, copied dialogue, repetition and static lore. Do not invent facts. Finish all three headings and every sentence.",
-        opts.language ? `Write the memory in this language: ${opts.language}. Keep the three headings in English.` : "Write the memory in the language the conversation is in. Keep the three headings in English.",
+        buildSummaryLanguageInstruction(language, { keepEnglishHeadings: true, autoSourceLabel: "the turns" }),
       ].join("\n"),
     },
     {
       role: "user",
       content: [
-        due.previous ? `The memory so far:\n${due.previous}` : "There is no memory yet.",
-        `What happened next (${due.turns.length} turn${due.turns.length === 1 ? "" : "s"}, oldest first):\n${transcript(due.turns)}`,
-        "Write the new memory now.",
+        due.previous ? `[Previous Story Summary]\n${due.previous}` : "[Previous Story Summary]\nNone",
+        `[What happened next: ${due.turns.length} turn${due.turns.length === 1 ? "" : "s"}, oldest first]\n${turns}`,
+        "Return exactly:\n## Story So Far\n...\n\n## Major Open Threads\n- ...\n\n## Important Past Events\n- ...",
       ].join("\n\n"),
     },
-  ];
+  ], false, { targetTokens: opts.targetTokens });
 }
 
-/** The model's answer as a recap, or null when it is not usable (empty, or without the first heading). */
+/**
+ * The model's answer as a recap, or null when it is not usable: empty, without the first heading,
+ * or one line repeated over and over. Cleaned and capped as a Story Summary is.
+ */
 export function readGameRecap(due: GameRecapDue, rawText: string): GameRecap | null {
-  let text = stripNarrativeReasoning(rawText).trim();
-  const start = text.search(/##\s*Story So Far/i);
+  const answer = stripNarrativeReasoning(rawText);
+  const start = answer.search(/##\s*Story So Far/i);
   if (start < 0) return null;
-  text = text.slice(start).trim();
-  if (text.length < 40) return null;
-  if (text.length > GAME_RECAP_MAX_CHARS) text = text.slice(0, GAME_RECAP_MAX_CHARS).replace(/\s+\S*$/, "");
+  const text = normalizeStorySummaryText(answer.slice(start));
+  if (text.length < 40 || isDegenerateSessionMemoryText(text)) return null;
   return { text, through: due.through, turns: due.covered };
 }
 

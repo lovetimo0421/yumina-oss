@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import ReactCrop, { type PercentCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
-import { Check, Maximize2, Minimize2, Move, RotateCcw, X, Play, Pause } from "lucide-react";
+import { Check, FolderOpen, Maximize2, Minimize2, Move, RotateCcw, Trash2, Upload, X, Play, Pause } from "lucide-react";
 import {
   DEFAULT_COVER_CROP,
   MAX_CROP_SIZE,
@@ -32,11 +32,18 @@ interface CoverCropDialogProps {
   initialLandscapeCrop?: CoverCropSettings | null;
   /** Display legacy wide framing without confirming it until the wide view is saved. */
   fallbackLandscapeCrop?: CoverCropSettings | null;
+  /** The optional wide image made for phones; when set, the mobile view frames it instead of the wide image. */
+  phoneSrc?: string;
+  initialPhoneCrop?: CoverCropSettings | null;
+  initialDevice?: GalleryDevice;
+  /** Present = the mobile view offers the phone image slot. */
+  phoneActions?: { upload: () => void; pick?: () => void; remove: () => void };
   onCancel: () => void;
   onSave: (value: {
     activeMode: CropMode;
     coverCrop?: CoverCropSettings;
     landscapeCoverCrop?: CoverCropSettings;
+    landscapeCoverPhoneCrop?: CoverCropSettings;
   }) => void;
 }
 
@@ -100,29 +107,37 @@ export function CoverCropDialog({
   initialCoverCrop,
   initialLandscapeCrop,
   fallbackLandscapeCrop,
+  phoneSrc,
+  initialPhoneCrop,
+  initialDevice = "desktop",
+  phoneActions,
   onCancel,
   onSave,
 }: CoverCropDialogProps) {
   const { t } = useTranslation("coverEditor");
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   const [mode, setMode] = useState<CropMode>(initialMode);
-  const [galleryDevice, setGalleryDevice] = useState<GalleryDevice>("desktop");
+  const [galleryDevice, setGalleryDevice] = useState<GalleryDevice>(initialDevice);
   // Keep absent and explicit crops distinct, and never clamp an untouched view.
   const [coverCrop, setCoverCrop] = useState<CoverCropSettings | undefined>(initialCoverCrop ?? undefined);
   const [landscapeCoverCrop, setLandscapeCoverCrop] = useState<CoverCropSettings | undefined>(initialLandscapeCrop ?? undefined);
+  const [phoneCrop, setPhoneCrop] = useState<CoverCropSettings | undefined>(initialPhoneCrop ?? undefined);
   const [imageFailed, setImageFailed] = useState(false);
   const [sourceAspect, setSourceAspect] = useState<number | null>(null);
   const { viewportRef, mediaWidth } = useCropViewport(sourceAspect);
   const activeTargetAspect = getTargetAspect(mode, galleryDevice);
-  const activeSrc = mode === "gallery" ? landscapeSrc : src;
+  // The mobile view frames the phone image when the card has one.
+  const editingPhone = mode === "gallery" && galleryDevice === "mobile" && !!phoneSrc;
+  const activeSrc = editingPhone ? phoneSrc : mode === "gallery" ? landscapeSrc : src;
   const [motionPlaying, setMotionPlaying] = useState(false);
   const hasMotion = isMotionCoverRef(activeSrc);
   useEffect(() => setMotionPlaying(false), [activeSrc]);
   const galleryCrop = landscapeCoverCrop ?? fallbackLandscapeCrop ?? undefined;
-  const activeCrop = mode === "cover"
-    ? { ...clampCoverCrop(coverCrop ?? DEFAULT_COVER_CROP), fit: "cover" as const }
+  const activeCrop = mode === "cover" || editingPhone
+    ? { ...clampCoverCrop((editingPhone ? phoneCrop : coverCrop) ?? DEFAULT_COVER_CROP), fit: "cover" as const }
     : editableGalleryCrop(galleryCrop, galleryDevice, sourceAspect);
-  const previewGalleryCrop = mode === "gallery" ? updateGalleryCrop(galleryCrop, galleryDevice, activeCrop) : galleryCrop;
+  const previewGalleryCrop = mode === "gallery" && !editingPhone ? updateGalleryCrop(galleryCrop, galleryDevice, activeCrop) : galleryCrop;
+  const previewPhoneCrop = editingPhone ? activeCrop : phoneCrop;
   const wholeImage = false;
   const safeSourceAspect = sourceAspect ?? activeTargetAspect;
   const activePercentCrop = useMemo(
@@ -156,16 +171,18 @@ export function CoverCropDialog({
   }, []);
   const setActiveCrop = useCallback(
     (next: CoverCropSettings | ((current: CoverCropSettings) => CoverCropSettings)) => {
+      const wide = mode === "gallery" && !editingPhone;
       const apply = (current: CoverCropSettings | undefined) => {
-        const previous = mode === "gallery" ? editableGalleryCrop(current ?? fallbackLandscapeCrop, galleryDevice, sourceAspect) : clampCoverCrop(current ?? DEFAULT_COVER_CROP);
+        const previous = wide ? editableGalleryCrop(current ?? fallbackLandscapeCrop, galleryDevice, sourceAspect) : clampCoverCrop(current ?? DEFAULT_COVER_CROP);
         const value = typeof next === "function" ? next(previous) : next;
         const frame = clampCoverCropForAspect(value, sourceAspect ?? activeTargetAspect, activeTargetAspect);
-        return mode === "gallery" ? updateGalleryCrop(current ?? fallbackLandscapeCrop, galleryDevice, frame) : frame;
+        return wide ? updateGalleryCrop(current ?? fallbackLandscapeCrop, galleryDevice, frame) : frame;
       };
       if (mode === "cover") setCoverCrop(apply);
+      else if (editingPhone) setPhoneCrop(apply);
       else setLandscapeCoverCrop(apply);
     },
-    [mode, galleryDevice, sourceAspect, activeTargetAspect, fallbackLandscapeCrop],
+    [mode, editingPhone, galleryDevice, sourceAspect, activeTargetAspect, fallbackLandscapeCrop],
   );
 
   const handlePercentCropChange = useCallback(
@@ -253,12 +270,18 @@ export function CoverCropDialog({
             <div className="flex flex-wrap gap-2" role="group" aria-label={t("extra.crop.galleryDevice")}>
               {(["desktop", "mobile"] as const).map(device => <button key={device} type="button"
                 disabled={saving} aria-pressed={galleryDevice === device}
-                onClick={() => setGalleryDevice(device)}
+                onClick={() => { if (device !== galleryDevice && phoneSrc) { setSourceAspect(null); setImageFailed(false); } setGalleryDevice(device); }}
                 className={`rounded-lg border px-3 py-2 text-xs font-medium ${galleryDevice === device ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"}`}>
                 {t(`extra.crop.gallery${device === "desktop" ? "Desktop" : "Mobile"}`)}
               </button>)}
             </div>
             <p className="text-xs text-muted-foreground">{t("extra.crop.galleryHint")}</p>
+            {galleryDevice === "mobile" && phoneActions && <div className="flex flex-wrap items-center gap-2" data-phone-cover>
+              <span className="text-xs font-medium text-foreground">{t("extra.crop.phoneImage")}</span>
+              <button type="button" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50" onClick={phoneActions.upload}><Upload className="h-3.5 w-3.5" />{t(phoneSrc ? "overview.changeCover" : "overview.uploadCover")}</button>
+              {phoneActions.pick && <button type="button" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50" onClick={phoneActions.pick}><FolderOpen className="h-3.5 w-3.5" />{t("overview.fromAssets")}</button>}
+              {phoneSrc && <button type="button" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50" onClick={phoneActions.remove}><Trash2 className="h-3.5 w-3.5" />{t("common:action.remove", "Remove")}</button>}
+            </div>}
           </div>}
 
           {hasMotion && <button type="button" onClick={() => setMotionPlaying(value => !value)} aria-pressed={motionPlaying}
@@ -364,7 +387,7 @@ export function CoverCropDialog({
               <div className="space-y-3 rounded-lg border border-border bg-card p-3">
                 <WorldCoverPreviews motion={hasMotion ? motionPlaying : undefined} placements={placements} details={details} src={src} landscapeSrc={landscapeSrc}
                   coverCrop={mode === "cover" ? activeCrop : coverCrop}
-                  landscapeCoverCrop={previewGalleryCrop} />
+                  landscapeCoverCrop={previewGalleryCrop} phoneSrc={phoneSrc} phoneCrop={previewPhoneCrop} />
               </div>
             </div>
           </div>
@@ -380,7 +403,9 @@ export function CoverCropDialog({
           </button>
           <button
             disabled={saving || sourceAspect === null || imageFailed}
-            onClick={() => onSave({ activeMode: mode, coverCrop: mode === "cover" ? activeCrop : coverCrop, landscapeCoverCrop: mode === "gallery" ? previewGalleryCrop : landscapeCoverCrop })}
+            onClick={() => onSave({ activeMode: mode, coverCrop: mode === "cover" ? activeCrop : coverCrop,
+              landscapeCoverCrop: mode === "gallery" && !editingPhone ? previewGalleryCrop : landscapeCoverCrop,
+              landscapeCoverPhoneCrop: editingPhone ? activeCrop : phoneCrop })}
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
             <Check className="h-4 w-4" />

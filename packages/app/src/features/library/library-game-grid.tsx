@@ -379,6 +379,8 @@ export function LibraryGameGrid({
         galleryCoverCrop: li.worldGalleryCoverCrop ?? null,
         landscapeCoverUrl: li.worldLandscapeCoverUrl ?? null,
         landscapeCoverCrop: li.worldLandscapeCoverCrop ?? null,
+        landscapeCoverPhoneUrl: li.worldLandscapeCoverPhoneUrl ?? null,
+        landscapeCoverPhoneCrop: li.worldLandscapeCoverPhoneCrop ?? null,
         isPublished: true,
         isNsfw: li.worldIsNsfw,
         // Pass through the variant's actual allow_edit so disabled-fork

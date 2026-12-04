@@ -40,6 +40,10 @@ export interface PlaceAiRow {
   type: AiRowType;
   /** Not in play: put nowhere (stored before every AI had to live somewhere). */
   off?: boolean;
+  /** Its place in a turn (set by placeAis). */
+  band?: AiBand;
+  /** A few words beside its name on the board: when it acts. Empty for an AI that simply answers the player. */
+  short?: string;
   /** What it does: 回复玩家, 冷场时主动说话, 幕后 · 每 3 回合. */
   job: string;
   /** What it remembers. */
@@ -77,6 +81,36 @@ export interface PlaceAis {
   /** A situation with AIs of its own, where the narrator can be kept. */
   canKeepNarrator: boolean;
   keepsNarrator: boolean;
+}
+
+/**
+ * An AI's place in a turn, which is how the block groups its rows:
+ * it answers the player (in the order shown), it works behind the scenes
+ * (after a reply, every few turns, when a scenario ends, on a condition), or
+ * it waits to be called (a button, the interface code, the card's game).
+ */
+export type AiBand = "answers" | "behind" | "called";
+export const AI_BANDS: readonly AiBand[] = ["answers", "behind", "called"];
+
+export function aiBandOf(row: Pick<PlaceAiRow, "key" | "bookId" | "type" | "band">, books: readonly Worldbook[] = []): AiBand {
+  if (row.band) return row.band;
+  if (row.key === "narrator") return "answers";
+  if (row.type === "ui" || row.type === "custom" || row.type === "script" || row.type === "game") return "called";
+  const station = row.bookId ? resolveStation(books.find((b) => b.id === row.bookId)) : null;
+  return station?.kind === "narrator" ? "answers" : "behind";
+}
+
+/** The rows by band, in turn order, empty bands left out. Rows keep their order inside a band. */
+export function aiBands(rows: readonly PlaceAiRow[], books: readonly Worldbook[] = []): Array<{ band: AiBand; rows: PlaceAiRow[] }> {
+  return AI_BANDS
+    .map((band) => ({ band, rows: rows.filter((r) => aiBandOf(r, books) === band) }))
+    .filter((g) => g.rows.length > 0);
+}
+
+/** How many band headings the block draws: none while every AI is in one band (a card with only its story AI stays one line). */
+export function aiBandHeads(rows: readonly PlaceAiRow[], books: readonly Worldbook[] = []): number {
+  const n = aiBands(rows, books).length;
+  return n >= 2 ? n : 0;
 }
 
 const byOrder = (a: Worldbook, b: Worldbook) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id);
@@ -525,7 +559,34 @@ export function gameAiRows(world: WorldDefinition, t: Translate): PlaceAiRow[] {
 }
 
 /** The AIs in one frame: `place` undefined is the card itself. */
+/** The AIs of a place ("card" when undefined, or a scenario's id), each with its place in a turn. */
 export function placeAis(world: WorldDefinition, place: string | undefined, t: Translate): PlaceAis {
+  const books = world.worldbooks ?? [];
+  const found = placeAisRows(world, place, t);
+  return { ...found, rows: found.rows.map((row) => ({ ...row, band: aiBandOf(row, books), short: shortOf(row, books, t) })) };
+}
+
+/** When an AI acts, in a few words. The whole of what it reads and answers stays in its settings and its hover. */
+function shortOf(row: PlaceAiRow, books: readonly Worldbook[], t: Translate): string {
+  if (row.away || row.off) return row.job;
+  // A call in the code is named by its file already; the tag beside it says the rest.
+  if (row.type === "script") return "";
+  if (row.type === "game") return String(t("blueprint.aiBand.short.game"));
+  if (row.type === "platform") return row.job;
+  if (row.key === "narrator") return "";
+  const station = resolveStation(books.find((b) => b.id === row.bookId));
+  if (!station || station.kind === "narrator") return "";
+  const on = station.trigger?.on;
+  if (on === "turns") return String(t("blueprint.aiBand.short.turns", { n: station.trigger && "every" in station.trigger ? station.trigger.every : 1 }));
+  if (on === "after") return String(t("blueprint.aiBand.short.after"));
+  if (on === "conditions") return String(t("blueprint.aiBand.short.conditions"));
+  if (on === "module-closed") return String(t("blueprint.aiBand.short.closed"));
+  if (on === "quiet") return String(t("blueprint.aiBand.short.quiet"));
+  if (on === "ui") return String(t("blueprint.aiBand.short.button"));
+  return "";
+}
+
+function placeAisRows(world: WorldDefinition, place: string | undefined, t: Translate): PlaceAis {
   const books = world.worldbooks ?? [];
   const calls = world.rootComponent?.files ? extractAiCallsFromFiles(world.rootComponent.files) : [];
   const narrator = (job: string, away?: boolean): PlaceAiRow => ({

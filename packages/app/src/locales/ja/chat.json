@@ -78,7 +78,8 @@
   },
   "play": {
     "contextRaised": "コンテキストを {{value}} トークンに設定しました",
-    "startFailed": "セッションを開始できませんでした"
+    "startFailed": "セッションを開始できませんでした",
+    "clubCheckFailed": "クラブのメンバー確認ができませんでした。少し待ってからもう一度お試しください。"
   },
   "view": {
     "retry": "再試行",

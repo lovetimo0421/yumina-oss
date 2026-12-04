@@ -24,6 +24,7 @@ import {
 import { collectInnerImages, coverKey, explicitWordInCard } from "./world-ai-review-media.js";
 import { cardFullText, keywordPassages, minorWordInCard } from "./world-ai-review-core.js";
 import { coversSideBySide } from "./world-ai-review-image.js";
+import { labelApprovedGroup } from "./world-game-label.js";
 import {
   asRestoredBaseline,
   chooseReviewScope, nothingToRead, summarizeChanges, updateReviewInput,
@@ -120,6 +121,7 @@ async function loadPrecedent(groupKey: string, editions: Edition[]): Promise<Rev
   const rows = await db.execute(sql`
     SELECT s.decision, s.ai_review AS ai, w.age_rating AS "ageRating", w.target_audience AS "targetAudience",
       w.blur_cover AS "blurCover", w.thumbnail_url AS "thumbnailUrl", w.schema->>'landscapeCover' AS "landscapeCover",
+      w.schema->>'landscapeCoverPhone' AS "landscapeCoverPhone",
       (w.status = 'published' AND w.is_published) AS "live"
     FROM world_review_submissions s
     JOIN worlds w ON w.id = s.world_id
@@ -130,11 +132,11 @@ async function loadPrecedent(groupKey: string, editions: Edition[]): Promise<Rev
       AND (s.decision = 'rejected'
         OR (s.decision = 'approved' AND s.decided_by IS NOT NULL AND s.decided_by <> w.creator_id AND u.role = 'admin'))
     ORDER BY s.decided_at DESC LIMIT 1`);
-  const prior = rows.rows[0] as { live: boolean; decision: string; ai: unknown; ageRating: string; targetAudience: string; blurCover: boolean | null; thumbnailUrl: string | null; landscapeCover: string | null } | undefined;
+  const prior = rows.rows[0] as { live: boolean; decision: string; ai: unknown; ageRating: string; targetAudience: string; blurCover: boolean | null; thumbnailUrl: string | null; landscapeCover: string | null; landscapeCoverPhone: string | null } | undefined;
   // A card taken down since is no precedent.
   if (!prior || prior.decision !== "approved" || !prior.live || !isFinishedReview(prior.ai)) return {};
-  const landscapeOf = (e: Edition) => {
-    const v = (e.schema as { landscapeCover?: unknown } | null)?.landscapeCover;
+  const landscapeOf = (e: Edition, key: "landscapeCover" | "landscapeCoverPhone" = "landscapeCover") => {
+    const v = (e.schema as Record<string, unknown> | null)?.[key];
     return typeof v === "string" && v ? v : null;
   };
   const flagged = new Set(prior.ai.reasons);
@@ -145,8 +147,9 @@ async function loadPrecedent(groupKey: string, editions: Edition[]): Promise<Rev
     keepLimited: flagged.has("should_be_limitless") && prior.ageRating === "all" && now.every((e) => e.ageRating === "all"),
     keepAudience: flagged.has("audience_mismatch") && now.every((e) => e.targetAudience === prior.targetAudience),
     keepClearCover: flagged.has("cover_needs_blur") && prior.blurCover !== true
-      // Both covers (portrait and desktop) exactly as the admin saw them.
-      && now.every((e) => e.blurCover !== true && e.thumbnailUrl === prior.thumbnailUrl && landscapeOf(e) === (prior.landscapeCover || null)),
+      // Every cover (portrait, desktop, phone) exactly as the admin saw them.
+      && now.every((e) => e.blurCover !== true && e.thumbnailUrl === prior.thumbnailUrl && landscapeOf(e) === (prior.landscapeCover || null)
+        && landscapeOf(e, "landscapeCoverPhone") === (prior.landscapeCoverPhone || null)),
   };
 }
 
@@ -186,34 +189,44 @@ async function wasLiveBefore(e: Edition): Promise<boolean> {
   }
 }
 
-/** The portrait cover, with the desktop (16:9) cover beside it when there is one. */
-async function loadCovers(e: Edition): Promise<{ cover: Buffer | null; coverError?: string; landscapeRef: string | null }> {
-  let cover: Buffer | null = null;
+/** The wide covers in the schema: desktop (16:9) and the optional phone one. */
+function wideCoverRefs(e: Edition): { landscape: string | null; phone: string | null } {
+  const ref = (key: "landscapeCover" | "landscapeCoverPhone") => {
+    const v = (e.schema as Record<string, unknown> | null)?.[key];
+    return typeof v === "string" && v ? v : null;
+  };
+  return { landscape: ref("landscapeCover"), phone: ref("landscapeCoverPhone") };
+}
+
+/** The portrait cover, with the desktop (16:9) and phone covers beside it when there are some. */
+async function loadCovers(e: Edition): Promise<{ cover: Buffer | null; coverError?: string; wideRefs: string[] }> {
+  const parts: Buffer[] = [];
   let coverError: string | undefined;
   if (e.thumbnailUrl) {
-    try { cover = await loadCoverJpeg(await coverKey(e.thumbnailUrl, e.creatorId)); }
+    try { parts.push(await loadCoverJpeg(await coverKey(e.thumbnailUrl, e.creatorId))); }
     catch (error) { coverError = error instanceof Error ? error.message.slice(0, 160) : String(error); }
   }
-  // The desktop (16:9) cover is shown on listings too: judged with the portrait one.
-  const landscapeRef = typeof (e.schema as { landscapeCover?: unknown } | null)?.landscapeCover === "string"
-    ? (e.schema as { landscapeCover: string }).landscapeCover : null;
-  if (landscapeRef && landscapeRef !== e.thumbnailUrl) {
-    try {
-      const landscape = await loadCoverJpeg(await coverKey(landscapeRef, e.creatorId));
-      cover = cover ? await coversSideBySide(cover, landscape) : landscape;
-    } catch (error) { coverError = `desktop cover: ${error instanceof Error ? error.message.slice(0, 140) : String(error)}`; }
+  // The wide covers are shown on listings too: judged with the portrait one.
+  const refs = wideCoverRefs(e);
+  const wideRefs = [refs.landscape, refs.phone].filter((r): r is string => !!r);
+  const seen = new Set([e.thumbnailUrl]);
+  for (const [label, ref] of [["desktop cover", refs.landscape], ["phone cover", refs.phone]] as const) {
+    if (!ref || seen.has(ref)) continue;
+    seen.add(ref);
+    try { parts.push(await loadCoverJpeg(await coverKey(ref, e.creatorId))); }
+    catch (error) { coverError = `${label}: ${error instanceof Error ? error.message.slice(0, 140) : String(error)}`; }
   }
-  return { cover, coverError, landscapeRef };
+  const cover = parts.length > 1 ? await coversSideBySide(...parts) : parts[0] ?? null;
+  return { cover, coverError, wideRefs };
 }
 
 async function reviewChanges(e: Edition, live: ReviewSide, changes: UpdateChanges, editions: number, precedent: ReviewPrecedent): Promise<WorldAiReview> {
   // The cover only when it (or its blur) changed; pictures only the live card doesn't have.
   const covers = changes.coverChanged ? await loadCovers(e) : { cover: null, coverError: undefined };
-  const landscapeRef = typeof (e.schema as { landscapeCover?: unknown } | null)?.landscapeCover === "string"
-    ? (e.schema as { landscapeCover: string }).landscapeCover : null;
+  const { landscape, phone } = wideCoverRefs(e);
   const inner = await collectInnerImages({
     schema: e.schema, gallery: e.galleryImages, coverRef: e.thumbnailUrl, ownerId: e.creatorId,
-    excludeRefs: landscapeRef ? [landscapeRef] : [],
+    excludeRefs: [landscape, phone].filter((r): r is string => !!r),
     known: { schema: live.schema, gallery: live.galleryImages },
   });
   const summary = summarizeChanges(changes, inner.seen + inner.unseen);
@@ -237,10 +250,10 @@ async function reviewChanges(e: Edition, live: ReviewSide, changes: UpdateChange
 }
 
 async function reviewWholeCard(e: Edition, editions: number, precedent: ReviewPrecedent): Promise<WorldAiReview> {
-  const { cover, coverError, landscapeRef } = await loadCovers(e);
+  const { cover, coverError, wideRefs } = await loadCovers(e);
   const inner = await collectInnerImages({
     schema: e.schema, gallery: e.galleryImages, coverRef: e.thumbnailUrl, ownerId: e.creatorId,
-    excludeRefs: landscapeRef ? [landscapeRef] : [],
+    excludeRefs: wideRefs,
   });
   const input: WorldReviewInput = {
     name: e.name, description: e.description ?? "", tags: Array.isArray(e.tags) ? e.tags.map(String) : [],
@@ -423,6 +436,8 @@ export async function runWorldAiReview(
         return toHuman({ ...merged, outcome: "human", reasons: ["ai_failed"], models: [...merged.models, { model: "system", error: error instanceof Error ? error.message.slice(0, 200) : String(error) }] });
       }
       clearGroupNotifications("new_review_pending", groupKey).catch(() => {});
+      // Is it a real game, for the Games tab of Featured. In the background; it never holds the review.
+      labelApprovedGroup(groupKey);
       return "approved";
     }
     return toHuman(failedReview("The card kept changing while it was being checked."));

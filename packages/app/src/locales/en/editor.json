@@ -4815,6 +4815,21 @@
       "outputJson": "One JSON object, in the shape its job describes, handed back to the interface as it is. Click + for fixed fields instead.",
       "piecesHint": "Each piece is added to the prompt only while its condition holds."
     },
+    "aiBand": {
+      "short": {
+        "turns": "every {{n}} turns",
+        "after": "after another AI",
+        "conditions": "on a condition",
+        "closed": "when a scenario ends",
+        "quiet": "when it is quiet",
+        "button": "on a button",
+        "game": "in the game"
+      },
+      "answers": "Answers the player",
+      "behind": "Behind the scenes",
+      "called": "When called",
+      "inCode": "in your code"
+    },
     "aiType": {
       "ui": "UI-based",
       "turn": "Turn-based",
@@ -5768,7 +5783,8 @@
       "contextHint": "what the AI here reads each turn",
       "addPack": "Use a ready-made system",
       "background": "Chat background",
-      "contextHintNoChat": "What the AIs here read"
+      "contextHintNoChat": "What the AIs here read",
+      "multiplayer": "Multiplayer"
     },
     "gate": {
       "members_one": "{{count}} member",
@@ -6845,8 +6861,10 @@
     "multiplayer": {
       "title": "Multiplayer",
       "mode": "Mode",
-      "story": "Story together",
-      "rules": "Play by rules",
+      "story": "Standard",
+      "storySub": "Tell one story together",
+      "rules": "Custom",
+      "rulesSub": "The card's code runs the game",
       "seats": "Players",
       "seatsMin": "Minimum",
       "seatsMax": "Maximum",
@@ -6854,25 +6872,40 @@
       "roleName": "Role name",
       "roleNote": "Note",
       "rolePicture": "Picture",
-      "playersSee": "What players see",
       "fromEntries": "From Character and world",
       "moveUp": "Move up",
       "moveDown": "Move down",
       "add": "Add",
       "rolesRequired": "Must pick a role",
       "rulesFile": "Rules file",
-      "noRulesFile": "No rules file yet",
+      "noRules": "None",
+      "noGameCode": "The card has no multiplayer game yet",
+      "fileMissing": "Can't find {{file}}",
       "askAssistant": "Ask the assistant",
-      "askRules": "Write this card's multiplayer rules file, rules.js (play by rules, {{min}}–{{max}} players), then set it as the multiplayer rules file.",
+      "askCustom": "Make this card playable with friends (custom multiplayer, {{min}}–{{max}} players). Look at what kind of game it is first: a rules file for turn-based play, a live room for realtime play. Then set multiplayer to custom.",
       "aiSeats": "AI takes empty seats",
       "aiName": "AI name",
       "aiModelDefault": "Default model",
       "aiModelUnknown": "Not in Yumina's model list.",
-      "facts": "Host pays · Invite only · Rating follows the card",
       "mark": "Multiplayer {{seats}}",
-      "markRules": "Multiplayer · rules {{seats}}",
+      "markRules": "Multiplayer · custom {{seats}}",
       "rulesTag": "multiplayer rules",
-      "seatAi": "Seat AI"
+      "seatAi": "AI seats",
+      "game": "Game",
+      "turnBased": "turn-based",
+      "realtime": "realtime",
+      "rolesShort": "Roles",
+      "roleCount_one": "{{count}} role",
+      "roleCount_other": "{{count}} roles",
+      "noRolesShort": "No roles",
+      "aiCount_one": "{{count}} AI seat",
+      "aiCount_other": "{{count}} AI seats",
+      "moreSettings": "More settings",
+      "selfTest": "Test it yourself",
+      "selfTestRoom": "Room {{code}}",
+      "selfTestRejoin": "Rejoin player 2",
+      "selfTestSeat": "Player {{n}}",
+      "selfTestWaiting": "Waiting for player 1 to open a room"
     },
     "rowMenu": {
       "revert": "Revert changes",
@@ -7104,7 +7137,25 @@
     "areaDeleteTitle": "Delete the area \"{{name}}\"?",
     "areaDeleteBody": "Only the outline goes. The notes and pictures inside stay on the board.",
     "noteDeleteTitle": "Delete this note?",
-    "noteDeleteBody": "What is written and pinned on it goes with it, and Ctrl+Z can't bring it back. The pictures stay in the card's library."
+    "noteDeleteBody": "What is written and pinned on it goes with it, and Ctrl+Z can't bring it back. The pictures stay in the card's library.",
+    "aiWhen": {
+      "label": "When",
+      "reply": "Every time the player speaks",
+      "turns": "Every few turns",
+      "after": "After another AI replies",
+      "conditions": "When a value meets a condition",
+      "module-closed": "When a scenario ends",
+      "quiet": "When the player goes quiet",
+      "ui": "When the interface calls it",
+      "custom": "Written in your own code",
+      "addAnother": "Add another AI"
+    },
+    "aiSection": {
+      "runsOn": "Runs on",
+      "when": "When",
+      "knows": "Knows",
+      "does": "Does"
+    }
   },
   "modules": {
     "title": "Scenarios",

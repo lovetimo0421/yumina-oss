@@ -622,6 +622,8 @@ users.get("/:id/recent-played", optionalAuthMiddleware, async (c) => {
       galleryCoverCrop: coverCropCols.galleryCoverCrop,
       landscapeCoverUrl: worlds.landscapeCoverUrl,
       landscapeCoverCrop: worlds.landscapeCoverCrop,
+      landscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl,
+      landscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
       ageRating: worlds.ageRating,
       isNsfw: worlds.isNsfw,
       blurCover: worlds.blurCover,
@@ -646,6 +648,8 @@ users.get("/:id/recent-played", optionalAuthMiddleware, async (c) => {
     galleryCoverCrop: r.galleryCoverCrop,
     landscapeCoverUrl: resolveImageCdn(r.landscapeCoverUrl),
     landscapeCoverCrop: r.landscapeCoverCrop,
+    landscapeCoverPhoneUrl: resolveImageCdn(r.landscapeCoverPhoneUrl),
+    landscapeCoverPhoneCrop: r.landscapeCoverPhoneCrop,
     ageRating: r.ageRating,
     isNsfw: r.isNsfw,
     lastPlayedAt: r.lastPlayedAt,
@@ -693,6 +697,8 @@ users.get("/:id/library", optionalAuthMiddleware, async (c) => {
       worldGalleryCoverCrop: coverCropCols.galleryCoverCrop,
       worldLandscapeCoverUrl: worlds.landscapeCoverUrl,
       worldLandscapeCoverCrop: worlds.landscapeCoverCrop,
+      worldLandscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl,
+      worldLandscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
       worldTags: worlds.tags,
       worldAgeRating: worlds.ageRating,
       worldIsNsfw: worlds.isNsfw,
@@ -734,6 +740,7 @@ users.get("/:id/library", optionalAuthMiddleware, async (c) => {
     worldDescription: listDescription(item.worldDescription),
     worldThumbnailUrl: resolveImageCdn(item.worldThumbnailUrl),
     worldLandscapeCoverUrl: resolveImageCdn(item.worldLandscapeCoverUrl),
+    worldLandscapeCoverPhoneUrl: resolveImageCdn(item.worldLandscapeCoverPhoneUrl),
   }));
 
   return c.json({ data: resolved, total, limit, offset });

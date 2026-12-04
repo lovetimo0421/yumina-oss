@@ -4,7 +4,7 @@ import type { Room } from "./api";
 /** What the one invite sheet is open for: a story room, or a rules table a card's own UI hosts. */
 export type InviteTarget =
   | { kind: "story"; room: Room }
-  | { kind: "table"; worldId: string; code: string };
+  | { kind: "table"; worldId: string; code: string; /** A card's live room (`live:CODE`): no AI bill. */ live?: boolean };
 
 interface InviteSheetState {
   target: InviteTarget | null;

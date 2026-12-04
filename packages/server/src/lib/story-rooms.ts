@@ -350,13 +350,19 @@ export function roleDecision<R extends { id: string; name: string }>(input: {
 export function storyRoomCard(raw: unknown) {
   const setting = normaliseMultiplayer(raw);
   const story = setting?.mode === "story";
+  const roles = story ? setting.roles : [];
+  const rolesRequired = story ? setting.rolesRequired : false;
+  // Everyone but the host must take a role: there are no more seats than roles
+  // (+ the host), or the last seats could never be filled.
+  const roleSeats = rolesRequired && roles.length ? roles.length + 1 : STORY_ROOM_MAX_SEATS;
+  const maxSeats = Math.min(setting?.maxSeats ?? STORY_ROOM_MAX_SEATS, STORY_ROOM_MAX_SEATS, roleSeats);
   return {
     /** Story rooms open only on a card whose author turned on story multiplayer. */
     enabled: !!setting && story,
-    minSeats: setting?.minSeats ?? 2,
-    maxSeats: Math.min(setting?.maxSeats ?? STORY_ROOM_MAX_SEATS, STORY_ROOM_MAX_SEATS),
-    roles: story ? setting.roles : [],
-    rolesRequired: story ? setting.rolesRequired : false,
+    minSeats: Math.min(setting?.minSeats ?? 2, maxSeats),
+    maxSeats,
+    roles,
+    rolesRequired,
   };
 }
 
@@ -413,12 +419,13 @@ export async function isBlockedWithAnyMember(userId: string, memberIds: readonly
 
 // ── Join decision ────────────────────────────────────────────────────────
 
-export type StoryRoomJoinError = "closed" | "room-full" | "kicked" | "blocked" | AdultGateFailure;
+export type StoryRoomJoinError = "closed" | "room-full" | "kicked" | "blocked" | "card-unavailable" | AdultGateFailure;
 export const JOIN_ERROR_STATUS: Record<StoryRoomJoinError, 403 | 409 | 410> = {
   closed: 410,
   "room-full": 409,
   kicked: 403,
   blocked: 403,
+  "card-unavailable": 403,
   "birth-year-required": 403,
   "adult-required": 403,
   "limited-content-only": 403,

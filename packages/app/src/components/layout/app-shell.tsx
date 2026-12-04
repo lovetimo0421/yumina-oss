@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useImmersiveMode } from "@/hooks/use-fullscreen";
 import { useBrowseEngagement } from "@/hooks/use-browse-engagement";
 import { useLocation } from "@tanstack/react-router";
@@ -13,7 +13,7 @@ import { useSyncLanguage } from "@/hooks/use-sync-language";
 import { useCreatePageStore } from "@/stores/create-page";
 import { useUiStore, FONT_SIZE_SCALE } from "@/stores/ui";
 import { setWorldAudioEnabled, useAudioStore } from "@/stores/audio";
-import { getAssetCdnUrl } from "@/lib/asset-url";
+import { getAssetCdnUrl, cardImageUrl } from "@/lib/asset-url";
 import { PlaySessionPickerHost } from "@/hooks/use-play-with-language";
 import { PersistentChat } from "./persistent-chat";
 import { InviteSheetHost } from "@/features/story-room/invite-sheet";
@@ -117,9 +117,14 @@ function normalizeWallpaperChoice(value: unknown, fallback: WallpaperChoice): Wa
 }
 
 function getWallpaperSrc(choice: WallpaperChoice) {
-  if (choice === "library-canvas") return "/libary-bg.jpg";
-  if (choice === "starry-night") return "/starry-night-bg.jpg";
-  if (choice.startsWith("@asset:")) return getAssetCdnUrl(choice.slice(7));
+  if (choice === "library-canvas") return "/libary-bg.webp";
+  if (choice === "starry-night") return "/starry-night-bg.webp";
+  // A person's own picture can be a multi-megabyte photo. Behind a dark overlay it never needs more than
+  // 2560 px, so it goes through the resizer (which also picks WebP or AVIF); elsewhere the original is used.
+  if (choice.startsWith("@asset:")) {
+    const original = getAssetCdnUrl(choice.slice(7));
+    return cardImageUrl(original, 2560) ?? original;
+  }
   return choice;
 }
 
@@ -139,7 +144,24 @@ function getAtmosphereClass(pathname: string) {
   return "atmosphere-subtle";
 }
 
+const InsideAppShell = createContext(false);
+
+/**
+ * The app's frame: menu, top bar and the page inside. One frame stays up for the whole visit: the root
+ * route mounts it around every page that has one (routes/__root.tsx), and a page that asks for it again
+ * from inside gets its content only. Before, Discover, the /app pages and profile addresses each mounted
+ * their own, so moving between them tore the menu down and built it again.
+ */
 export function AppShell({ children }: AppShellProps) {
+  if (useContext(InsideAppShell)) return <>{children}</>;
+  return (
+    <InsideAppShell.Provider value>
+      <AppShellFrame>{children}</AppShellFrame>
+    </InsideAppShell.Provider>
+  );
+}
+
+function AppShellFrame({ children }: AppShellProps) {
   const location = useLocation();
   const atmosphereClass = getAtmosphereClass(location.pathname);
   const isPickerActive = useCreatePageStore((s: { isPickerActive: boolean }) => s.isPickerActive);
@@ -446,6 +468,28 @@ export function AppShell({ children }: AppShellProps) {
   // top of its exit button, which then could not be clicked at all.
   const studioTakeover = useUiStore((s) => s.studioTakeover);
   const hideSidebar = isAdminPage || (theaterMode && isPlayPage) || studioTakeover;
+  // Full screen on a game: the sidebar is slid away, not taken off the page, so it can slide back (motion.css).
+  const sidebarAway = theaterMode && isPlayPage && !isAdminPage && !studioTakeover;
+  // The game's frame changes width in one step when the sidebar goes or comes back (animating the width would
+  // lay the game out again on every frame). The step is hidden by starting the frame stretched to the width it
+  // had a moment ago and easing it to its new one: transform only, so the game is laid out once.
+  const awayBefore = useRef(sidebarAway);
+  useLayoutEffect(() => {
+    if (awayBefore.current === sidebarAway) return;
+    awayBefore.current = sidebarAway;
+    if (!isPlayPage || typeof window === "undefined" || !window.matchMedia("(min-width: 768px)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const main = document.querySelector<HTMLElement>(".app-shell-main");
+    const rail = document.querySelector<HTMLElement>(".desktop-sidebar-rail");
+    const now = main?.getBoundingClientRect().width ?? 0;
+    const step = rail?.offsetWidth ?? 0;
+    if (!main || !now || !step || typeof main.animate !== "function") return;
+    const before = sidebarAway ? now - step : now + step;
+    main.animate(
+      [{ transform: `scaleX(${(before / now).toFixed(5)})`, transformOrigin: "100% 50%" }, { transform: "none", transformOrigin: "100% 50%" }],
+      sidebarAway ? { duration: 200, easing: "cubic-bezier(0.3, 0, 0.8, 0.15)" } : { duration: 300, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" },
+    );
+  }, [sidebarAway, isPlayPage]);
   const desktopSidebarOffset = getDesktopSidebarOffset(
     location.pathname,
     hideSidebar,
@@ -491,6 +535,7 @@ export function AppShell({ children }: AppShellProps) {
     <div
       className="app-shell-root relative overflow-hidden bg-background"
       data-play-page={isPlayPage ? "true" : undefined}
+      data-sidebar-away={sidebarAway ? "true" : undefined}
       data-clouded-glass-texture="cloudy"
       style={appShellRootStyle}
     >
@@ -564,7 +609,7 @@ export function AppShell({ children }: AppShellProps) {
 
       <ShellBackdrop src={backdropSrc} />
 
-      {!hideSidebar && <Sidebar />}
+      {(!hideSidebar || sidebarAway) && <Sidebar />}
 
       <div
         className={`app-shell-content relative z-10 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${hideSidebar ? "" : "transition-[padding-left] duration-200 ease-out"}`}

@@ -82,7 +82,7 @@ function normalizeLoreUiBindings(raw: unknown): LoreUiBinding[] {
 }
 
 const PORTRAIT_ART_KEYS = ["avatar", "coverCrop", "galleryCoverCrop"] as const;
-const LANDSCAPE_ART_KEYS = ["landscapeCover", "landscapeCoverCrop"] as const;
+const LANDSCAPE_ART_KEYS = ["landscapeCover", "landscapeCoverCrop", "landscapeCoverPhone", "landscapeCoverPhoneCrop"] as const;
 
 /** Replacing a card's contents from a file keeps the card's own artwork.
  *  Creators build cards from one base file, so the file carries the base
@@ -1370,7 +1370,7 @@ interface EditorState {
    * 3-way merges (server + local) instead of bailing — that bail was the bug
    * where the agent's changes didn't show until a reload. (`force` is vestigial.)
    */
-  refreshWorldSchema: (force?: boolean, options?: { source: "cover-upload"; target?: "portrait" | "landscape" } | { source: "remote-save" }) => Promise<void>;
+  refreshWorldSchema: (force?: boolean, options?: { source: "cover-upload"; target?: "portrait" | "landscape" | "landscapePhone" } | { source: "remote-save" }) => Promise<void>;
   /**
    * Another tab, device or person saved this world (the live stream's
    * "saved" event). Applies their change set on top of what this editor has,
@@ -3122,6 +3122,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           if (coverTarget === "landscape") {
             merged.landscapeCover = draft.landscapeCover;
             merged.landscapeCoverCrop = draft.landscapeCoverCrop;
+          } else if (coverTarget === "landscapePhone") {
+            merged.landscapeCoverPhone = draft.landscapeCoverPhone;
+            merged.landscapeCoverPhoneCrop = draft.landscapeCoverPhoneCrop;
           } else {
             merged.avatar = draft.avatar;
             merged.coverCrop = draft.coverCrop;

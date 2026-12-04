@@ -651,3 +651,34 @@ test("人不够也开始: the host starts below the card's minimum; the AI keeps
   const reopened = (await json(await call("/api/story-rooms", ids.host, "POST", { sessionId: sessions.short }))).data;
   assert.equal(reopened.minSeats, 2);
 });
+
+test("who joins follows who may play the card; its creator hosting a draft brings anyone; multiplayer off lets nobody new in", async () => {
+  // Bea's draft: the host is not its creator, so his room only takes people who may play it.
+  const schemaOf = (id: string) => ({ id, name: "Draft", entries: [], variables: [], settings: { multiplayer: storyOn } });
+  const [draft] = await db.insert(worlds).values({ creatorId: ids.bea, name: "Draft", status: "draft", schema: schemaOf("w-draft") }).returning();
+  const sid = `${p}-s-draft`;
+  await db.insert(playSessions).values({ id: sid, userId: ids.host, worldId: draft!.id });
+  const opened = await json(await call("/api/story-rooms", ids.host, "POST", { sessionId: sid }));
+  const code = opened.data.code as string;
+  const refused = await call(`/api/story-rooms/${code}/join`, ids.dan, "POST", {});
+  assert.equal(refused.status, 403);
+  assert.equal((await json(refused)).error, "card-unavailable");
+  assert.equal((await call(`/api/story-rooms/${code}/join`, ids.bea, "POST", {})).status, 200, "its creator may play it");
+
+  // Bea hosts her own draft: friends come in to try it.
+  const own = `${p}-s-draft-own`;
+  await db.insert(playSessions).values({ id: own, userId: ids.bea, worldId: draft!.id });
+  const hers = await json(await call("/api/story-rooms", ids.bea, "POST", { sessionId: own }));
+  assert.equal((await call(`/api/story-rooms/${hers.data.code}/join`, ids.dan, "POST", {})).status, 200);
+
+  // Someone the creator blocked stays out of her rooms, whoever hosts.
+  await db.insert(userBlocks).values({ blockerId: ids.bea, blockedId: ids.minor });
+  const blockedJoin = await call(`/api/story-rooms/${hers.data.code}/join`, ids.minor, "POST", {});
+  assert.equal(blockedJoin.status, 403);
+  await db.delete(userBlocks).where(eq(userBlocks.blockerId, ids.bea));
+
+  // Multiplayer switched off: nobody new.
+  await db.update(worlds).set({ schema: { ...schemaOf("w-draft"), settings: {} } }).where(eq(worlds.id, draft!.id));
+  const late = await call(`/api/story-rooms/${hers.data.code}/join`, ids.eve, "POST", {});
+  assert.equal(late.status, 410);
+});

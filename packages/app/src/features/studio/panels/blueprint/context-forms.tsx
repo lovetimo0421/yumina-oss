@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { historyModeSettings, historyWindowOf, type HistoryMode } from "@/features/editor/lib/history-mode";
 import { contextPreviewCounts } from "./entry-delivery";
 import { StoryAiSettings } from "./story-ai-settings";
-import { AiTypePicker } from "./ai-contract";
+import { CardAiWhen } from "./ai-contract";
 
 /**
  * The history window: 全部 / 最新 N 条 / 摘要 + 最新 N 条, the count, and the
@@ -233,10 +233,7 @@ export function CardNarratorForm() {
             other AI call on the card. */}
         <StoryAiSettings showAll />
       </div>
-      <AiTypePicker value="turn" card />
-      <Field label={t("blueprint.aiForm.runWhen")}>
-        <p className="studio-control rounded-lg border px-2.5 py-1.5 text-xs text-foreground/80">{t("blueprint.aiForm.run.reply")}</p>
-      </Field>
+      <CardAiWhen />
       <Field label={t("blueprint.aiForm.where")}>
         <p className="studio-control rounded-lg border px-2.5 py-1.5 text-xs text-foreground/80">{t("blueprint.aiForm.whereCard")}</p>
       </Field>

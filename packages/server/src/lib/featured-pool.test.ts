@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FEATURED_POOL_RULES as RULES, featuredLineup, featuredPoolDecisions, featuredTab, type FeaturedPoolOverride } from "@yumina/shared";
-import { cautiousRate, computePoolState, dealRows, playedOthers, type PoolWorldInput } from "./featured-pool.js";
+import { FEATURED_POOL_GAMES, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TABS, featuredLineup, featuredPoolDecisions, featuredTab, featuredTabTakes, type FeaturedPoolOverride } from "@yumina/shared";
+import { cautiousRate, computePoolState, dealRows, gameLabelCandidates, playedOthers, type GameLabelCandidateRow, type PoolWorldInput } from "./featured-pool.js";
 
 const NOW = new Date("2026-11-24T08:00:00Z");
-const world = (id: string, over: Partial<PoolWorldInput> = {}): PoolWorldInput => ({ id, creatorId: `creator-${id}`, groupId: id, tags: [], publishedAt: new Date("2026-01-01T00:00:00Z"), players: 100, stayed: 60, wide: false, ...over });
+const world = (id: string, over: Partial<PoolWorldInput> = {}): PoolWorldInput => ({ id, creatorId: `creator-${id}`, groupId: id, tags: [], publishedAt: new Date("2026-01-01T00:00:00Z"), players: 100, stayed: 60, wide: false, isGame: false, ...over });
 /** Sixty weak worlds that pull the average down and forty good ones from forty creators, best first. */
 const catalogue = (extra: PoolWorldInput[] = []) => [
   ...Array.from({ length: 60 }, (_, i) => world(`weak-${i}`, { stayed: 20 })),
@@ -50,7 +50,7 @@ test("a creator can have four worlds in the pool, their best four, and more are 
 test("across every tab together the pool proposes a creator's best five worlds, and no more", () => {
   // Nine good worlds from one studio, spread over three tabs, best first.
   const tagsFor = (i: number) => i % 3 === 0 ? ["动漫"] : i % 3 === 1 ? ["游戏"] : ["角色卡"];
-  const studio = Array.from({ length: 9 }, (_, i) => world(`studio-${i}`, { creatorId: "studio", stayed: 99 - i, tags: tagsFor(i) }));
+  const studio = Array.from({ length: 9 }, (_, i) => world(`studio-${i}`, { creatorId: "studio", stayed: 99 - i, tags: tagsFor(i), isGame: i % 3 === 1 }));
   const state = compute(catalogue(studio));
   const proposed = new Set(Object.values(state.tabs).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)));
   assert.deepEqual([...proposed].sort(), ["studio-0", "studio-1", "studio-2", "studio-3", "studio-4"]);
@@ -103,15 +103,68 @@ test("tabs take worlds by tag and are held to the same average as the language",
   assert.equal(state.tabs.games!.ranked.length, 0);
 });
 
-test("an anime world stays on Anime even when its creator also tagged it a game", () => {
+test("Games takes only worlds the AI labelled a game, whatever their tags", () => {
   const state = compute(catalogue([
+    // Tagged every way a creator tags a text roleplay, and labelled not a game.
     world("anime-sim", { tags: ["动漫", "模拟器", "游戏"], stayed: 90 }),
-    world("real-game", { tags: ["游戏"], stayed: 80 }),
-    world("sim-only", { tags: ["模拟器"], stayed: 70 }),
+    world("sim-only", { tags: ["模拟器", "RPG"], stayed: 85 }),
+    // Real games: one tagged Anime (it now shows on both), one with no game tag at all.
+    world("anime-game", { tags: ["动漫", "游戏"], stayed: 80, isGame: true }),
+    world("untagged-game", { tags: [], stayed: 70, isGame: true }),
   ]));
-  assert.deepEqual(state.tabs.games!.ranked.map(w => w.worldId), ["real-game", "sim-only"]);
-  assert.deepEqual(state.tabs.anime!.ranked.map(w => w.worldId), ["anime-sim"]);
+  assert.deepEqual(state.version, 5);
+  assert.deepEqual(state.tabs.games!.ranked.map(w => w.worldId), ["anime-game", "untagged-game"]);
+  assert.deepEqual(state.tabs.games!.funnel, { published: 2, played: 2, good: 2, kept: 2 });
+  assert.deepEqual(state.tabs.anime!.ranked.map(w => w.worldId), ["anime-sim", "anime-game"]);
   assert.ok(state.tabs.all!.ranked.some(w => w.worldId === "anime-sim"), "All takes every world");
+  assert.ok(!("isGame" in state.tabs.games!.ranked[0]!), "the stored pool keeps its shape");
+});
+
+test("a world is on Games by its label alone; the other topic tabs still go by tags", () => {
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: ["游戏", "模拟器", "RPG", "Strategy", "联机"] }), false, "unchecked is not a game");
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: ["游戏"], isGame: null }), false);
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: ["游戏"], isGame: false }), false);
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: [], isGame: true }), true);
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: ["动漫"], isGame: true }), true, "no anime exclusion for a real game");
+  assert.equal(featuredTabTakes("anime", { tags: ["动漫"], isGame: false }), true);
+  assert.equal(featuredTabTakes("roleplays", { tags: ["游戏"], isGame: true }), false);
+  assert.deepEqual([...FEATURED_POOL_TABS], ["all", "rising", "anime", "games", "roleplays", "literature"]);
+});
+
+test("the Games lineup is the hand-picked worlds, then only labelled games from the pool", () => {
+  const games = Array.from({ length: 3 }, (_, i) => world(`game-${i}`, { stayed: 95 - i, isGame: true }));
+  const roleplay = world("simulator-roleplay", { tags: ["模拟器", "游戏"], stayed: 99 });
+  const ranked = compute(catalogue([...games, roleplay])).tabs.games!.ranked;
+  const { lineup, review } = featuredTab({ tab: FEATURED_POOL_GAMES, ranked, studioPicks: ["editors-choice"], decisions: featuredPoolDecisions([], "en"), lookup: () => undefined });
+  assert.deepEqual(lineup.map(e => e.worldId), ["editors-choice"], "nothing from the pool before an admin approves it");
+  assert.deepEqual(review.map(e => e.worldId), ["game-0", "game-1", "game-2"]);
+  assert.ok(!review.some(e => e.worldId === "simulator-roleplay"));
+});
+
+test("the daily compute labels the worlds that could be on Games, unlabelled or changed since, most played first", () => {
+  const at = (iso: string) => new Date(iso);
+  const row = (id: string, over: Partial<GameLabelCandidateRow> = {}): GameLabelCandidateRow => ({ id, groupId: id, lang: "en", safe: true, players: 100, stayed: 60, changedAt: at("2026-11-01T00:00:00Z"), ...over });
+  const rows = [
+    ...Array.from({ length: 10 }, (_, i) => row(`weak-${i}`, { stayed: 10 })),
+    row("good-unlabelled", { players: 200, stayed: 150 }),
+    row("good-fresh-label"),
+    row("good-changed-since", { changedAt: at("2026-12-01T00:00:00Z") }),
+    row("too-few", { players: RULES.minPlayers - 1, stayed: RULES.minPlayers - 1 }),
+    row("below-line", { stayed: 20 }),
+    row("no-language", { lang: null }),
+    // Two translations of one card: asked about once, the more played first.
+    row("pair-en", { groupId: "pair", players: 50, stayed: 40 }),
+    row("pair-ja", { groupId: "pair", lang: "ja", players: 80, stayed: 60 }),
+  ];
+  const labels = new Map([
+    ["good-fresh-label", { checkedAt: at("2026-11-15T00:00:00Z") }],
+    ["good-changed-since", { checkedAt: at("2026-11-15T00:00:00Z") }],
+  ]);
+  assert.deepEqual(gameLabelCandidates(rows, labels), [["good-unlabelled"], ["good-changed-since"], ["pair-ja", "pair-en"]]);
+  // A Limitless world is held to the line of the one pool it is in.
+  const spicy = [...rows, row("spicy", { safe: false, stayed: 45 })];
+  assert.ok(gameLabelCandidates(spicy, labels).flat().includes("spicy"));
+  assert.deepEqual(gameLabelCandidates([], labels), []);
 });
 
 test("the lineup is every hand-picked world, then the best of the pool, twenty in all", () => {

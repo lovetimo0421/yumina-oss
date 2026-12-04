@@ -457,6 +457,28 @@ export const workerTriggerSchema = z.discriminatedUnion("on", [
   z.object({ on: z.literal("ui") }),
 ]);
 
+/** An instruction an AI is given only while its conditions hold. */
+export const aiPromptPieceSchema = z.object({
+  conditions: z.array(conditionSchema).max(10),
+  conditionLogic: z.enum(["all", "any"]).optional(),
+  text: z.string().max(2000),
+});
+
+/** One field of an AI's answer, and where it goes. */
+export const aiOutputFieldSchema = z.object({
+  name: z.string().min(1).max(60),
+  type: z.enum(["text", "number", "choice", "list"]),
+  options: z.array(z.string().max(200)).max(60).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  hint: z.string().max(400).optional(),
+  to: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("say") }),
+    z.object({ kind: z.literal("variable"), variableId: z.string().min(1).max(200), op: z.enum(["set", "add", "push"]).optional() }),
+    z.object({ kind: z.literal("event"), name: z.string().max(120).optional() }),
+  ]).optional(),
+});
+
 export const moduleStationSchema = z.object({
   kind: z.enum(["narrator", "worker", "custom"]),
   model: z.string().max(200).optional(),
@@ -478,24 +500,8 @@ export const moduleStationSchema = z.object({
     history: z.number().int().min(0).max(60).optional(),
     ownThread: z.boolean().optional(),
   }).optional(),
-  pieces: z.array(z.object({
-    conditions: z.array(conditionSchema).max(10),
-    conditionLogic: z.enum(["all", "any"]).optional(),
-    text: z.string().max(2000),
-  })).max(20).optional(),
-  output: z.array(z.object({
-    name: z.string().min(1).max(60),
-    type: z.enum(["text", "number", "choice", "list"]),
-    options: z.array(z.string().max(200)).max(60).optional(),
-    min: z.number().optional(),
-    max: z.number().optional(),
-    hint: z.string().max(400).optional(),
-    to: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("say") }),
-      z.object({ kind: z.literal("variable"), variableId: z.string().min(1).max(200), op: z.enum(["set", "add", "push"]).optional() }),
-      z.object({ kind: z.literal("event"), name: z.string().max(120).optional() }),
-    ]).optional(),
-  })).max(20).optional(),
+  pieces: z.array(aiPromptPieceSchema).max(20).optional(),
+  output: z.array(aiOutputFieldSchema).max(20).optional(),
   say: z.string().max(80).optional(),
   onError: z.object({
     timeoutSec: z.number().int().min(5).max(120).optional(),
@@ -507,6 +513,74 @@ export const moduleStationSchema = z.object({
   maxTokens: z.number().int().min(50).max(4000).optional(),
   temperature: z.number().min(0).max(1.5).optional(),
   answer: z.enum(["text", "json"]).optional(),
+});
+
+// ── An AI as a first-class item of the card (see WorldAi in types/index.ts). ──
+// Not part of worldDefinitionSchema yet: cards are still saved with stations.
+
+const aiRefSchema = z.string().min(1).max(128);
+/** A role or a product: a short lowercase word, so a later one still parses. */
+const aiWordSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+
+export const worldAiWhenSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("player-speaks") }),
+  // An empty `ai` is an AI whose author has not picked whom it follows yet: it never runs, and it is
+  // kept, so an unfinished draft loses nothing when it is saved (one stored draft was like this, 2026-12-03).
+  z.object({ kind: z.literal("after"), ai: z.union([aiRefSchema, z.literal("")]) }),
+  z.object({ kind: z.literal("turns"), every: z.number().int().min(1).max(100) }),
+  z.object({ kind: z.literal("conditions"), conditions: z.array(conditionSchema), logic: z.enum(["all", "any"]).optional() }),
+  z.object({ kind: z.literal("scenario-ends"), scenario: aiRefSchema }),
+  z.object({ kind: z.literal("quiet"), seconds: z.number().int().min(15).max(3600) }),
+  z.object({ kind: z.literal("called") }),
+  z.object({ kind: z.literal("never") }),
+]);
+
+export const worldAiSourceSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("memories"), from: aiRefSchema, as: contextAsSchema, limit: z.number().int().min(1).max(20).optional() }),
+  z.object({ kind: z.literal("notes"), from: aiRefSchema, as: contextAsSchema, limit: z.number().int().min(1).max(20).optional() }),
+  z.object({ kind: z.literal("values"), from: aiRefSchema, as: contextAsSchema }),
+  z.object({ kind: z.literal("transcript"), from: aiRefSchema, limit: z.number().int().min(1).max(MODULE_TRANSCRIPT_MAX), as: contextAsSchema }),
+]);
+
+export const worldAiSchema = z.object({
+  id: aiRefSchema,
+  name: z.string().max(200),
+  when: worldAiWhenSchema,
+  where: aiRefSchema.nullable(),
+  run: z.literal("code").optional(),
+  job: z.string().max(4000).optional(),
+  takes: z.string().max(600).optional(),
+  knows: z.object({
+    lore: z.enum(["play", "card", "own"]),
+    values: z.array(z.string().max(200)).max(40).optional(),
+    recent: z.number().int().min(0).max(60).optional(),
+    thread: z.boolean().optional(),
+    memory: z.object({
+      pool: z.string().min(1).max(64).optional(),
+      own: z.boolean().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+      onLeave: z.enum(["archive", "keep"]).optional(),
+      archiveNote: z.string().max(2000).optional(),
+    }).optional(),
+    sources: z.array(worldAiSourceSchema).max(12).optional(),
+    pieces: z.array(aiPromptPieceSchema).max(20).optional(),
+  }),
+  makes: aiWordSchema,
+  returns: z.array(aiOutputFieldSchema).max(20).optional(),
+  wordsTo: z.string().max(80).optional(),
+  onFail: z.object({
+    timeoutSec: z.number().int().min(5).max(120).optional(),
+    retries: z.number().int().min(0).max(3).optional(),
+    lines: z.array(z.string().max(1000)).max(30).optional(),
+    anyAllowed: z.boolean().optional(),
+  }).optional(),
+  cooldownSec: z.number().int().min(0).max(3600).optional(),
+  model: z.object({
+    role: aiWordSchema,
+    pin: z.string().max(200).optional(),
+    maxTokens: z.number().int().min(50).max(4000).optional(),
+    temperature: z.number().min(0).max(1.5).optional(),
+  }),
 });
 
 /** A situation can also be a door the player opens by saying a word — a
@@ -704,6 +778,8 @@ export const worldDefinitionSchema = z.object({
   galleryCoverCrop: coverCropSettingsSchema.optional(),
   landscapeCover: z.string().optional(),
   landscapeCoverCrop: coverCropSettingsSchema.optional(),
+  landscapeCoverPhone: z.string().optional(),
+  landscapeCoverPhoneCrop: coverCropSettingsSchema.optional(),
   entries: z.array(worldEntrySchema).default([]),
   variables: z.array(variableSchema).default([]),
   rules: z.array(ruleSchema).default([]),

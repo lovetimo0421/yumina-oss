@@ -6,6 +6,7 @@ import { MAX_PLAYTHROUGH_TITLE, MAX_PLAYTHROUGH_NOTE } from "@yumina/shared";
 import { createPlaythrough } from "@/lib/playthroughs";
 import { feedback } from "@/lib/feedback";
 import { FieldError } from "@/components/ui/field-error";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 interface SharePlaythroughModalProps {
   open: boolean;
@@ -35,6 +36,7 @@ export function SharePlaythroughModal({
   const [titleError, setTitleError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const { leaving, dismiss } = useDismissMotion(open, onClose);
   if (!open) return null;
 
   const handleShare = async () => {
@@ -68,8 +70,8 @@ export function SharePlaythroughModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[95] flex items-center justify-center">
-      <div className="absolute inset-0 modal-backdrop animate-in fade-in duration-150" onClick={onClose} />
+    <div className="fixed inset-0 z-[95] flex items-center justify-center" data-leaving={leaving || undefined}>
+      <div className="absolute inset-0 modal-backdrop animate-in fade-in duration-150" onClick={dismiss} />
       <div className="relative z-10 mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.07] bg-[#1B1C22] shadow-[0_24px_70px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-200">
         {/* gold top accent — same motif as the card-page Author's Note */}
         <div className="h-1 w-full bg-gradient-to-r from-primary/60 via-amber-400/70 to-transparent" />
@@ -88,7 +90,7 @@ export function SharePlaythroughModal({
               </p>
             </div>
             <button
-              onClick={onClose}
+              onClick={dismiss}
               aria-label={t("share.close")}
               className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-muted-foreground"
             >
@@ -141,7 +143,7 @@ export function SharePlaythroughModal({
 
           <div className="flex justify-end gap-2">
             <button
-              onClick={onClose}
+              onClick={dismiss}
               className="rounded-lg border border-white/10 px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
             >
               {t("share.cancel")}

@@ -86,14 +86,14 @@
     },
     "help": {
       "dotnet": "Yumina.Games：.NET Standard 2.0，不依賴其他套件。Unity、Godot .NET、MonoGame，以及 BepInEx / MelonLoader / SMAPI 模組都能用。",
-      "javascript": "@yumina/games：網頁遊戲、Electron 和 Node 18+ 都能用，不依賴其他套件。",
+      "javascript": "@yumina.io/games：網頁遊戲、Electron 和 Node 18+ 都能用，不依賴其他套件。",
       "godot": "把 addons/yumina 複製進專案，純 GDScript，Godot 4 直接能用。",
       "http": "其他語言直接呼叫 API：標準 OAuth 2.1 登入，加一個對話端點。",
       "link": "只能寫檔案或呼叫本機位址的模組（Lua、Python、柏德之門 3 腳本擴充…）：玩家裝一個小程式 Yumina Link，模組透過它說話。"
     },
     "install": {
       "dotnet": "怎麼拿到工具包：從本站 /downloads/games-sdk/dotnet/ 下載 Yumina.Games.dll（星露谷模組再加 Yumina.Games.Stardew.dll），起步工程裡也有附。NuGet 之後再上。",
-      "javascript": "怎麼拿到工具包：@yumina/games 還沒發到 npm。在那之前，向 Yumina 要這個包。",
+      "javascript": "怎麼拿到工具包：@yumina.io/games 還沒發到 npm。在那之前，向 Yumina 要這個包。",
       "godot": "怎麼拿到插件：addons/yumina 還沒上 Godot 資源庫。在那之前，向 Yumina 要這個文件夾。",
       "http": "不用裝任何東西：能發 HTTPS 請求的語言都行。完整說明在文檔裡。",
       "link": "怎麼拿到 Yumina Link：還沒公開發布。在那之前，向 Yumina 要這個小程序，跟你的模組一起發。"

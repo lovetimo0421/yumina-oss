@@ -10,9 +10,10 @@ import { CoverCropDialog } from "./cover-crop-dialog-preview";
 import { AssetPicker } from "../asset-picker";
 import type { CoverCropSettings } from "@/lib/cover-crop";
 
-interface ConfirmedArtworkCrops { activeMode: "cover" | "gallery"; coverCrop?: CoverCropSettings; landscapeCoverCrop?: CoverCropSettings }
+interface ConfirmedArtworkCrops { activeMode: "cover" | "gallery"; coverCrop?: CoverCropSettings; landscapeCoverCrop?: CoverCropSettings; landscapeCoverPhoneCrop?: CoverCropSettings }
 
-type Shape = "portrait" | "landscape";
+/** landscapePhone: the optional wide image phones show instead of the mobile crop (server cover target of the same name). */
+type Shape = "portrait" | "landscape" | "landscapePhone";
 const apiBase = import.meta.env.VITE_API_URL || "";
 
 /** Author uploads remain ordinary world edits. Editorial crop staging lives in Admin → Manage. */
@@ -67,8 +68,20 @@ export function DiscoverCoverFields() {
         if (!draft.landscapeCover && draft.avatar) setField("landscapeCover", draft.avatar);
         setField("landscapeCoverCrop", value.landscapeCoverCrop);
       }
+      if (value.landscapeCoverPhoneCrop && draft.landscapeCoverPhone) setField("landscapeCoverPhoneCrop", value.landscapeCoverPhoneCrop);
       if (!await useEditorStore.getState().saveDraft()) throw new Error(t("extra.crop.saveFailed"));
       setCrop(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t("overview.coverFromAssetFailed")); }
+    finally { setBusy(false); }
+  }
+  /** Phones go back to the mobile crop of the wide image. */
+  async function removePhoneCover() {
+    setBusy(true); setError(null);
+    try {
+      setField("landscapeCoverPhone", undefined);
+      setField("landscapeCoverPhoneCrop", undefined);
+      if (!await useEditorStore.getState().saveDraft()) throw new Error(t("extra.crop.saveFailed"));
+      setCrop("landscapePhone");
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("overview.coverFromAssetFailed")); }
     finally { setBusy(false); }
   }
@@ -96,9 +109,15 @@ export function DiscoverCoverFields() {
     <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" hidden onChange={event => { const image=event.currentTarget.files?.[0]; event.currentTarget.value=""; if (image) void upload(image); }}/>
     {picker && worldId && <AssetPicker mediaUsage="public" worldId={worldId} filterType="media" onSelect={ref => void fromAsset(ref,picker)}
       onUploadFile={async image => { target.current=picker; setPicker(null); await upload(image); }} onClose={() => setPicker(null)}/>}
-    {crop && <CoverCropDialog src={draft.avatar} landscapeSrc={draft.landscapeCover || draft.avatar} initialMode={crop === "portrait" ? "cover" : "gallery"}
+    {/* A new phone image starts the dialog afresh on it: its old crop belongs to the old image. */}
+    {crop && <CoverCropDialog key={draft.landscapeCoverPhone ?? ""} src={draft.avatar} landscapeSrc={draft.landscapeCover || draft.avatar} initialMode={crop === "portrait" ? "cover" : "gallery"}
       initialCoverCrop={draft.coverCrop} initialLandscapeCrop={draft.landscapeCover ? draft.landscapeCoverCrop : undefined}
       fallbackLandscapeCrop={!draft.landscapeCover ? draft.galleryCoverCrop : undefined} saving={busy} error={error ?? undefined}
+      phoneSrc={draft.landscapeCoverPhone || undefined} initialPhoneCrop={draft.landscapeCoverPhoneCrop}
+      initialDevice={crop === "landscapePhone" ? "mobile" : "desktop"}
+      phoneActions={{ upload: () => { target.current = "landscapePhone"; file.current?.click(); },
+        pick: worldId ? () => { setCrop(null); setPicker("landscapePhone"); } : undefined,
+        remove: () => void removePhoneCover() }}
       details={{title:draft.name,description:draft.description,creatorName:creator?.name,creatorImage:creator?.image}}
       onSave={value => void saveCrop(value)} onCancel={() => { if (!busy) setCrop(null); }}/>}
   </section>;

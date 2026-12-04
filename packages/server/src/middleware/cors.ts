@@ -53,7 +53,7 @@ export function isBearerApiPath(path: string): boolean {
 
 export const bearerCorsMiddleware = cors({
   origin: "*",
-  allowHeaders: ["Content-Type", "Authorization", "X-Own-Key"],
+  allowHeaders: ["Content-Type", "Authorization", "X-Own-Key", "X-Yumina-Game"],
   allowMethods: ["GET", "POST", "OPTIONS"],
   credentials: false,
   maxAge: 86400,

@@ -49,13 +49,14 @@ export const editorialWorldSelection = {
   creatorId: worlds.creatorId, creatorName: user.name, creatorUsername: user.username, creatorImage: user.image,
   thumbnailUrl: worlds.thumbnailUrl, landscapeCoverUrl: worlds.landscapeCoverUrl,
   coverCrop: worlds.coverCrop, galleryCoverCrop: worlds.galleryCoverCrop, landscapeCoverCrop: worlds.landscapeCoverCrop,
+  landscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl, landscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
   language: worlds.language, languageGroupId: worlds.languageGroupId, isPrimaryVariant: worlds.isPrimaryVariant,
   isPublished: worlds.isPublished, status: worlds.status, visibility: worlds.visibility,
   isNsfw: worlds.isNsfw, ageRating: worlds.ageRating, blurCover: worlds.blurCover,
   messageCount: aggregatedCounters.messageCount, gamePath: worlds.gamePath,
 };
 async function resolveArtwork(rows: Omit<EditorialWorld, "totalPlaytimeSeconds">[]): Promise<EditorialWorld[]> {
-  return withWorldPlaytime((await overlayDiscoverArtwork(rows)).map(w => ({ ...w, thumbnailUrl: resolveImageCdn(w.thumbnailUrl), landscapeCoverUrl: resolveImageCdn(w.landscapeCoverUrl), creatorImage: resolveImageCdn(w.creatorImage) })));
+  return withWorldPlaytime((await overlayDiscoverArtwork(rows)).map(w => ({ ...w, thumbnailUrl: resolveImageCdn(w.thumbnailUrl), landscapeCoverUrl: resolveImageCdn(w.landscapeCoverUrl), landscapeCoverPhoneUrl: resolveImageCdn(w.landscapeCoverPhoneUrl), creatorImage: resolveImageCdn(w.creatorImage) })));
 }
 export async function editorialWorldsForConfig(database: Database, config: DiscoverEditorialConfig): Promise<EditorialWorld[]> {
   const ids = [...new Set([...config.featured, ...config.hero].flatMap(c => c.slots.map(s => s.worldId)))];

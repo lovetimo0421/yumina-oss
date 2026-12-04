@@ -10,7 +10,8 @@ import { rulesPublicTables, user, worlds } from "../db/schema.js";
 import { resolveImageCdn } from "./cdn-url.js";
 import { isBlockedWithAnyMember } from "./story-rooms.js";
 import { canJoinAdultWorld, isAdultWorld } from "./adult-world-gate.js";
-import { readRulesMultiplayer, rulesPlayAccessSql } from "./rules-room.js";
+import { rulesPlayAccessSql } from "./rules-room.js";
+import { normaliseMultiplayer } from "@yumina/shared";
 
 /** Tables one person may have listed at once. The game server already caps
  *  live tables per host (3); two listed is plenty for a host, and keeps one
@@ -20,11 +21,17 @@ const LIST_MAX = 40;
 const SHOW_MAX = 12;
 const CODE_RE = /^[A-Z0-9]{2,10}$/;
 
+/** A table's key in the API: a rules table's code ("AB12"), or a live room's
+ *  ("live:AB12", a realtime card's room, game-rt live/room.ts). */
 export function parseRulesTableCode(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const code = raw.trim().toUpperCase().replace(/^RULES:/, "");
-  return CODE_RE.test(code) ? code : null;
+  const upper = raw.trim().toUpperCase();
+  const live = upper.startsWith("LIVE:");
+  const code = upper.replace(/^(RULES|LIVE):/, "");
+  return CODE_RE.test(code) ? (live ? `live:${code}` : code) : null;
 }
+
+const roomIdOf = (key: string) => (key.startsWith("live:") ? key : `rules:${key}`);
 
 /** A table as the game server reports it (game-server rules/tables-endpoint.ts). */
 export interface LiveTable {
@@ -39,6 +46,8 @@ export interface LiveTable {
    *  never sent to players); `takeable`: someone not at the table could take it now. */
   seats: Array<{ id: string; ai: boolean; online: boolean; user?: string; takeable?: boolean }>;
   watchers: number;
+  /** Live rooms: the host locked it (no newcomers). */
+  locked?: boolean;
 }
 
 function tablesEndpoint(): string | null {
@@ -98,6 +107,8 @@ export interface PublicTable {
   /** The viewer already sits here (a card's lobby offers "back to your table"). */
   you: boolean;
   createdAt: string;
+  /** A realtime card's room (`live:` + code) rather than a rules table. */
+  live: boolean;
 }
 
 /** Pure: one listed table as the page shows it, or null when it is gone/over. */
@@ -106,9 +117,32 @@ export function presentTable(
   live: LiveTable | undefined,
   host: { name: string | null; image: string | null } | undefined,
   viewerId: string,
+  /** The card's seat range: a live room has none of its own. */
+  cardSeats?: { min: number; max: number },
 ): PublicTable | null {
   if (!live || live.worldId !== row.worldId || live.phase === "over") return null;
   const seated = live.seats.length;
+  const isLive = row.roomId.startsWith("live:");
+  if (isLive) {
+    // A live room: anyone may walk in while the host keeps it open and there
+    // is room; the card decides what a newcomer mid-game does.
+    const max = cardSeats?.max ?? live.maxSeats;
+    const you = live.seats.some((s) => s.user === viewerId);
+    // Locked or full: nobody new gets in, so it isn't shown to strangers.
+    if ((live.locked || seated >= max) && !you) return null;
+    return {
+      code: row.roomId.slice("live:".length),
+      hostName: host?.name ?? "",
+      hostImage: host?.image ? resolveImageCdn(host.image) : null,
+      phase: live.phase,
+      seated, minSeats: cardSeats?.min ?? live.minSeats, maxSeats: max,
+      online: seated, ai: 0, watchers: 0, takeable: 0,
+      joinable: !live.locked && seated < max,
+      you,
+      createdAt: row.createdAt.toISOString(),
+      live: true,
+    };
+  }
   const takeable = live.phase === "play" ? live.seats.filter((s) => s.takeable).length : 0;
   return {
     code: row.roomId.slice("rules:".length),
@@ -125,6 +159,7 @@ export function presentTable(
     joinable: (live.phase === "lobby" && seated < live.maxSeats) || takeable > 0,
     you: live.seats.some((s) => !s.ai && s.user === viewerId),
     createdAt: row.createdAt.toISOString(),
+    live: false,
   };
 }
 
@@ -143,7 +178,9 @@ export async function listPublicTables(viewerId: string, worldId: string): Promi
     multiplayer: sql<unknown>`${worlds.schema} #> '{settings,multiplayer}'`,
     mayPlay: rulesPlayAccessSql(viewerId),
   }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
-  if (!world || !readRulesMultiplayer(world.multiplayer)) return { error: "not-found", status: 404 };
+  // Any custom (自定义) multiplayer card: a rules table, or a realtime card's live rooms.
+  const mp = normaliseMultiplayer(world?.multiplayer);
+  if (!world || !mp || mp.mode !== "rules") return { error: "not-found", status: 404 };
   if (world.status !== "published" || !world.mayPlay) return [];
   if (isAdultWorld(world)) {
     const [account] = await db.select({ birthYear: user.birthYear, preferences: user.preferences, limitedContentOnly: user.limitedContentOnly })
@@ -172,7 +209,7 @@ export async function listPublicTables(viewerId: string, worldId: string): Promi
   const hostById = new Map(hosts.map((h) => [h.id, h]));
   const out: PublicTable[] = [];
   for (const row of kept) {
-    const table = presentTable(row, live.get(row.roomId), hostById.get(row.hostId), viewerId);
+    const table = presentTable(row, live.get(row.roomId), hostById.get(row.hostId), viewerId, { min: mp.minSeats, max: mp.maxSeats });
     if (!table) continue;
     const people = live.get(row.roomId)!.seats.map((s) => s.user).filter((id): id is string => !!id && id !== viewerId);
     if (await isBlockedWithAnyMember(viewerId, [row.hostId, ...people].filter((id) => id !== viewerId))) continue;
@@ -185,7 +222,7 @@ export type TableVisibility = { listed: boolean; host: boolean; canList: boolean
 
 /** What the invite sheet shows the host: is this table listed, may it be. */
 export async function tableVisibility(userId: string, worldId: string, code: string): Promise<TableVisibility> {
-  const roomId = `rules:${code}`;
+  const roomId = roomIdOf(code);
   const [[row], [world], live] = await Promise.all([
     db.select().from(rulesPublicTables).where(eq(rulesPublicTables.roomId, roomId)).limit(1),
     db.select({ status: worlds.status }).from(worlds).where(eq(worlds.id, worldId)).limit(1),
@@ -203,7 +240,7 @@ export type SetPublicResult =
 /** The host lists or unlists their table. Only the host the game server
  *  names, only on a published card, at most MAX_PUBLIC_TABLES_PER_HOST. */
 export async function setTablePublic(userId: string, worldId: string, code: string, listed: boolean): Promise<SetPublicResult> {
-  const roomId = `rules:${code}`;
+  const roomId = roomIdOf(code);
   if (!listed) {
     // The host who listed it, or whoever hosts it now (a host who left passes
     // the table, and its listing, on).

@@ -53,11 +53,15 @@ export async function imagesToReviewGrids(buffers: Buffer[], perGrid = 16): Prom
   return { grids, failed };
 }
 
-/** Portrait and desktop covers side by side, judged together as the cover. */
-export async function coversSideBySide(portrait: Buffer, landscape: Buffer): Promise<Buffer> {
+/** Portrait, desktop and phone covers side by side, judged together as the cover. */
+export async function coversSideBySide(...covers: Buffer[]): Promise<Buffer> {
   const height = 768;
-  const [a, b] = await Promise.all([portrait, landscape].map((x) => sharp(x).resize({ height, withoutEnlargement: false }).png().toBuffer({ resolveWithObject: true })));
-  return sharp({ create: { width: a!.info.width + b!.info.width + 16, height, channels: 3, background: "#ffffff" } })
-    .composite([{ input: a!.data, left: 0, top: 0 }, { input: b!.data, left: a!.info.width + 16, top: 0 }])
+  const gap = 16;
+  const parts = await Promise.all(covers.map((x) => sharp(x).resize({ height, withoutEnlargement: false }).png().toBuffer({ resolveWithObject: true })));
+  const width = parts.reduce((sum, p) => sum + p.info.width, 0) + gap * (parts.length - 1);
+  let left = 0;
+  const layers = parts.map((p) => { const layer = { input: p.data, left, top: 0 }; left += p.info.width + gap; return layer; });
+  return sharp({ create: { width, height, channels: 3, background: "#ffffff" } })
+    .composite(layers)
     .jpeg({ quality: 86 }).toBuffer();
 }

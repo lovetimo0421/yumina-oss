@@ -34,6 +34,7 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/engine/package.json packages/engine/
 COPY packages/server/package.json packages/server/
 COPY packages/app/package.json packages/app/
+COPY packages/games/package.json packages/games/
 RUN pnpm install --frozen-lockfile
 
 # ---- Build ----------------------------------------------------------------

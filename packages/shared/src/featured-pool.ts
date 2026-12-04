@@ -51,27 +51,30 @@ export const FEATURED_POOL_RULES = {
 export const FEATURED_POOL_ALL = "all";
 export const FEATURED_POOL_RISING = "rising";
 export const FEATURED_POOL_RISING_LABELS = { en: "Rising", zh: "新晋", "zh-Hant": "新晉", es: "En alza", ja: "新着注目" } as const;
+/** The Games tab. Its worlds are not chosen by tags: creators tag nearly every
+ * world "Simulator" or "Game", and the tab filled with text roleplays (Blue
+ * Lock: Egoist Simulator, idol simulators, marriage stories). An AI check
+ * labels each world game or not (lib/world-game-label.ts on the server), and
+ * only worlds it labels a game, played through game mechanics and an interface
+ * built for them, can enter the tab. Unchecked worlds stay out. */
+export const FEATURED_POOL_GAMES = "games";
 /** Tags (canonical values, see constants/tags.ts) that put a world in a tab.
- * "All" takes every world. A tab that is not listed has no pool of its own and
- * shows only its hand-picked lineup. */
+ * "All" takes every world, Games takes what the AI labels a game. A tab that
+ * is not listed in FEATURED_POOL_TOPIC_TABS has no pool of its own and shows
+ * only its hand-picked lineup. */
 export const FEATURED_POOL_TAB_TAGS: Readonly<Record<string, readonly string[]>> = {
   anime: ["动漫"],
-  games: ["游戏", "模拟器", "RPG", "Strategy", "联机"],
   roleplays: ["角色卡", "Roleplay", "角色聊天"],
   literature: ["小说", "名著"],
 };
-/** Tags that keep a world off a tab even when it carries one of the tab's own.
- * Creators tag nearly every world "Simulator" or "Game", so Games filled with
- * anime simulators: 21 of its 37 qualifying English worlds were tagged Anime.
- * An anime world belongs on Anime. */
-export const FEATURED_POOL_TAB_EXCLUDES: Readonly<Record<string, readonly string[]>> = {
-  games: ["动漫"],
-};
-/** Whether a world's tags put it on a tag tab. */
-export function featuredTabTakes(tab: string, tags: readonly string[]): boolean {
-  return tags.some(tag => (FEATURED_POOL_TAB_TAGS[tab] ?? []).includes(tag)) && !tags.some(tag => (FEATURED_POOL_TAB_EXCLUDES[tab] ?? []).includes(tag));
+/** The tabs with a pool of their own besides All and Rising, in the order they show. */
+export const FEATURED_POOL_TOPIC_TABS = ["anime", FEATURED_POOL_GAMES, "roleplays", "literature"] as const;
+/** Whether a world belongs on a topic tab: its tags, or for Games the AI's game label. */
+export function featuredTabTakes(tab: string, world: { tags: readonly string[]; isGame?: boolean | null }): boolean {
+  if (tab === FEATURED_POOL_GAMES) return world.isGame === true;
+  return world.tags.some(tag => (FEATURED_POOL_TAB_TAGS[tab] ?? []).includes(tag));
 }
-export const FEATURED_POOL_TABS = [FEATURED_POOL_ALL, FEATURED_POOL_RISING, ...Object.keys(FEATURED_POOL_TAB_TAGS)] as const;
+export const FEATURED_POOL_TABS = [FEATURED_POOL_ALL, FEATURED_POOL_RISING, ...FEATURED_POOL_TOPIC_TABS] as const;
 
 export type FeaturedPoolAudience = "safe" | "sensitive";
 
@@ -107,7 +110,8 @@ export interface FeaturedPoolTab {
   left: string[];
 }
 export interface FeaturedPoolState {
-  version: 4;
+  /** 5: Games takes worlds by the AI game label instead of tags. */
+  version: 5;
   computedAt: string;
   /** Share of all openers in this language who stayed: the line a world has to reach. */
   average: number;
@@ -235,8 +239,10 @@ export interface FeaturedPoolWorldFacts {
   stayed: number;
   /** Published within `risingDays`. */
   isNew: boolean;
-  /** tab id → whether the world belongs to the tab at all (its tags, or its age for Rising). */
+  /** tab id → whether the world belongs to the tab at all (its tags, its age for Rising, the game label for Games). */
   belongs: Record<string, boolean>;
+  /** The AI's game label, which decides Games; null when the world has not been checked yet. */
+  game?: { isGame: boolean; reason: string | null; checkedAt: string } | null;
 }
 export interface FeaturedPoolAdminWorld {
   id: string;

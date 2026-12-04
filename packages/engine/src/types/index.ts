@@ -890,6 +890,128 @@ export interface AiOnError {
   randomChoice?: boolean;
 }
 
+// ── An AI as a first-class item of the card ──────────────────────────────
+//
+// The same thing a `station` on a worldbook says today, as one entry of a
+// list on the card (`ais`), with the card's own story AI in it. Cards are not
+// saved in this shape yet: `world/ais.ts` converts both ways, and `worldAis`
+// (game/ai-function.ts) reads either.
+
+/** When an AI acts. */
+export type WorldAiWhen =
+  /** It answers the player's message. */
+  | { kind: "player-speaks" }
+  /** Right after another AI has answered the player; "story" is the card's own. */
+  | { kind: "after"; ai: string }
+  /** Every N player turns. */
+  | { kind: "turns"; every: number }
+  /** When these conditions start to hold. */
+  | { kind: "conditions"; conditions: Condition[]; logic?: "all" | "any" }
+  /** When a scenario ends; "*" is whichever one just did. */
+  | { kind: "scenario-ends"; scenario: string }
+  /** When nothing has happened for this many seconds. */
+  | { kind: "quiet"; seconds: number }
+  /** When the work's interface or code calls it by name. */
+  | { kind: "called" }
+  /** Declared, with no moment to act yet. */
+  | { kind: "never" };
+
+/** Something an AI is shown that another part of the card made. `from` is a
+ *  scenario or AI id, "card" for the card itself, or "*" for all of them. */
+export type WorldAiSource =
+  /** The summaries of a scenario's finished runs. */
+  | { kind: "memories"; from: string; as?: "history" | "lore"; limit?: number }
+  /** What another AI last wrote. */
+  | { kind: "notes"; from: string; as?: "history" | "lore"; limit?: number }
+  /** The current values of a scenario's (or the card's) variables. */
+  | { kind: "values"; from: string; as?: "history" | "lore" }
+  /** The last N messages spoken in a scenario. */
+  | { kind: "transcript"; from: string; limit: number; as?: "history" | "lore" };
+
+/** What an AI knows when it acts. */
+export interface WorldAiKnows {
+  /** Which lore it reads besides its own instructions: "play" is everything in
+   *  play right now, "card" the lore the card always sends, "own" nothing else. */
+  lore: "play" | "card" | "own";
+  /** Variables whose current values it is shown. */
+  values?: string[];
+  /** How many recent messages it reads when it is called. */
+  recent?: number;
+  /** It keeps its own past calls and answers, a thread of its own. */
+  thread?: boolean;
+  /** The conversation it remembers when it answers the player. */
+  memory?: {
+    /** A named memory shared with the AIs that name the same one. Absent: the card's whole conversation. */
+    pool?: string;
+    /** Only what was said while it was the one answering: a memory of its own. */
+    own?: boolean;
+    /** At most this many recent messages. */
+    limit?: number;
+    /** When its scenario ends: fold what was said into one summary, or keep it. */
+    onLeave?: "archive" | "keep";
+    /** What the summary should record. */
+    archiveNote?: string;
+  };
+  /** What it is shown from the rest of the card. */
+  sources?: WorldAiSource[];
+  /** Instructions added only while their conditions hold. */
+  pieces?: AiPromptPiece[];
+}
+
+/** The roles every host maps to a model: the narrator answers the player, the
+ *  decider works behind the story (judges, keeps records, picks), the voice
+ *  speaks, the painter makes pictures. A card may name another; a host that
+ *  does not know it uses the role for what the AI makes (defaultAiRole). */
+export const AI_ROLES = ["narrator", "decider", "voice", "painter"] as const;
+
+/** What an AI can make. "fields" is a structured answer: choices and changes
+ *  to the world, each sent where the card says. */
+export const AI_PRODUCTS = ["words", "fields", "speech", "picture", "video"] as const;
+
+/** One AI of a card. */
+export interface WorldAi {
+  /** "story" is the card's own AI, the one that answers the player. */
+  id: string;
+  name: string;
+  when: WorldAiWhen;
+  /** Where it lives: "card", a scenario's id (its own id: the scenario of the
+   *  same id is this AI's), or null when it is not placed anywhere (off). */
+  where: string | null;
+  /** "code": the card's own code makes the model call; this entry only declares it. */
+  run?: "code";
+  /** Its job, in the author's words. Its longer instructions are the entries of the module with its id. */
+  job?: string;
+  /** What a caller hands it, in the author's words. */
+  takes?: string;
+  knows: WorldAiKnows;
+  /** One of AI_PRODUCTS, or something a later host knows how to make. */
+  makes: string;
+  /** The fields it answers with, and where each goes. */
+  returns?: AiOutputField[];
+  /** Where its words go: "story" (the default), "none", or a channel the interface listens to. */
+  wordsTo?: string;
+  /** What to do when the model is slow or answers in the wrong shape. */
+  onFail?: {
+    timeoutSec?: number;
+    retries?: number;
+    /** Lines to use instead, one picked at random. */
+    lines?: string[];
+    /** Answer the fields anyway with something allowed. */
+    anyAllowed?: boolean;
+  };
+  /** Seconds before it may act again. */
+  cooldownSec?: number;
+  /** Whose settings it runs on. */
+  model: {
+    /** The role a host picks its model by. */
+    role: string;
+    /** A model the author asks for by name. A host that cannot run it uses the role. */
+    pin?: string;
+    maxTokens?: number;
+    temperature?: number;
+  };
+}
+
 /** Where a station's context comes from. `from` is a worldbook id, or `"*"`
  *  for "every module that does this" — every archiving module for `memory`,
  *  every other worker for `worker`. The wildcard is what makes a head
@@ -1210,6 +1332,9 @@ export interface WorldDefinition {
   /** Separate landscape artwork for wide Discover placements. */
   landscapeCover?: string;
   landscapeCoverCrop?: CoverCropSettings;
+  /** Optional wide artwork made for phone-width screens; falls back to landscapeCover. */
+  landscapeCoverPhone?: string;
+  landscapeCoverPhoneCrop?: CoverCropSettings;
   entries: WorldEntry[];
   variables: Variable[];
   rules: Rule[];

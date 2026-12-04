@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, BookOpenText, Dices, ImagePlus, Loader2, Plus, UserRound, UserRoundPlus, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenText, Code2, Columns2, ImagePlus, Loader2, Plus, Settings2, UserRound, UserRoundPlus, Users, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AssetPicker } from "@/features/editor/asset-picker";
 import { resolveImageUrl } from "@/lib/asset-url";
@@ -13,12 +13,16 @@ import { STUDIO_ASK_EVENT, type StudioAskDetail } from "@/features/studio/lib/bl
 import { cn } from "@/lib/utils";
 import { feedback } from "@/lib/feedback";
 import { requestRoomOnNextPlay } from "@/features/story-room/room-store";
+import { rememberPendingHost } from "@/features/story-room/pending-table";
 import { Check, DraftInput, Field, Group, Row, Stepper, Switch, rowControl } from "./controls";
 import { ModelIdInput } from "./story-ai-settings";
 import {
   addAiName,
   addRole,
+  cardOpensRooms,
   clampSeatRange,
+  startingMode,
+  roomCodeSpots,
   defaultRulesFile,
   moveRole,
   multiplayerForm,
@@ -33,6 +37,8 @@ import {
   type MultiplayerForm,
 } from "./multiplayer-form";
 import { MULTIPLAYER_MAX_SEATS, MULTIPLAYER_MIN_SEATS } from "@yumina/shared";
+import { MULTIPLAYER_BODY_H } from "./board";
+import { openSelfTest } from "@/features/studio/self-test-view";
 
 /** The card's 联机 chip on the board opens the card settings here. A flag,
  *  not only an event: the group may not be mounted yet when it is asked. */
@@ -49,9 +55,11 @@ const iconButton = "shrink-0 rounded p-0.5 text-muted-foreground transition-colo
 /**
  * 联机: whether friends can play this card together, and how.
  *
- * Off unless the author turns it on. Story mode shares one story among the
- * players (seats, the roles they can take); rules mode runs the card's own
- * rules file at a table, empty seats taken by AI. Written into
+ * Off unless the author turns it on. Two modes: 标准 (mode "story") shares one
+ * story among the players (seats, the roles they can take); 自定义 (mode
+ * "rules") hands the game to the card's own code: a rules file the server
+ * runs for turn-based tables (empty seats taken by AI), or a live room the
+ * interface opens for a realtime game, or both. Written into
  * settings.multiplayer through the draft, so it saves and undoes with the rest.
  */
 export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
@@ -80,6 +88,7 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
     setSettings("multiplayer", multiplayerSetting({ ...multiplayerForm(current), ...patch }, current));
   };
   const rulesFiles = useMemo(() => rulesFileChoices(files), [files]);
+  // Custom mode picks rules.js when the card has one; a realtime card has none.
   const pickRules = (patch: Partial<MultiplayerForm>) => {
     const next = { ...form, ...patch };
     write(next.mode === "rules" && !next.rulesFile ? { ...patch, rulesFile: defaultRulesFile(files) } : patch);
@@ -89,15 +98,15 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
     <div ref={ref} data-insp-multiplayer="" className="scroll-mt-3">
       <Group
         title={t("blueprint.multiplayer.title")}
-        right={<Switch checked={form.enabled} label={t("blueprint.multiplayer.title")} onChange={(enabled) => pickRules({ enabled })} />}
+        right={<Switch checked={form.enabled} label={t("blueprint.multiplayer.title")} onChange={(enabled) => pickRules(enabled && !raw ? { enabled, mode: startingMode(files) } : { enabled })} />}
       >
         {form.enabled && (
           <>
             <div role="radiogroup" aria-label={t("blueprint.multiplayer.mode")} className="grid grid-cols-2 gap-2 pb-1" data-mp-mode="">
               {([
-                { value: "story", label: t("blueprint.multiplayer.story"), Icon: BookOpenText },
-                { value: "rules", label: t("blueprint.multiplayer.rules"), Icon: Dices },
-              ] as const).map(({ value, label, Icon }) => {
+                { value: "story", label: t("blueprint.multiplayer.story"), sub: t("blueprint.multiplayer.storySub"), Icon: BookOpenText },
+                { value: "rules", label: t("blueprint.multiplayer.rules"), sub: t("blueprint.multiplayer.rulesSub"), Icon: Code2 },
+              ] as const).map(({ value, label, sub, Icon }) => {
                 const on = form.mode === value;
                 return (
                   <button
@@ -107,12 +116,13 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
                     aria-checked={on}
                     onClick={() => pickRules({ mode: value })}
                     className={cn(
-                      "flex flex-col items-start gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                      "flex flex-col items-start gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
                       on ? "border-[rgba(240,198,116,0.55)] bg-[rgba(240,198,116,0.09)]" : "border-white/[0.08] bg-white/[0.02] hover:border-white/20",
                     )}
                   >
                     <Icon className={cn("h-4 w-4", on ? "text-[#f5d48a]" : "text-foreground/45")} />
                     <span className={cn("text-[12.5px] font-semibold", on ? "text-[#f5d48a]" : "text-foreground/80")}>{label}</span>
+                    <span className="text-[11px] leading-snug text-foreground/50">{sub}</span>
                   </button>
                 );
               })}
@@ -136,8 +146,8 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
             </Row>
             {form.mode === "story"
               ? <StoryRoles form={form} entries={entries} write={write} />
-              : <RulesTable form={form} rulesFiles={rulesFiles} write={write} />}
-            <TryTable story={form.mode === "story"} />
+              : <CustomGame form={form} rulesFiles={rulesFiles} opensRooms={cardOpensRooms(files)} write={write} />}
+            <TryTable story={form.mode === "story"} noGame={form.mode === "rules" && !hasGame(form, files)} className="mt-3" />
           </>
         )}
       </Group>
@@ -290,7 +300,7 @@ function StoryRoles({ form, entries, write }: { form: MultiplayerForm; entries: 
   );
 }
 
-function RulesTable({ form, rulesFiles, write }: { form: MultiplayerForm; rulesFiles: string[]; write: (patch: Partial<MultiplayerForm>) => void }) {
+function CustomGame({ form, rulesFiles, opensRooms, write }: { form: MultiplayerForm; rulesFiles: string[]; opensRooms: boolean; write: (patch: Partial<MultiplayerForm>) => void }) {
   const { t } = useTranslation("editor");
   const [aiName, setAiName] = useState("");
   const worldId = useEditorStore((s) => s.serverWorldId ?? s.worldDraft.id);
@@ -298,7 +308,7 @@ function RulesTable({ form, rulesFiles, write }: { form: MultiplayerForm; rulesF
   const askAssistant = () => {
     useStudioStore.getState().setAssistantMode("build");
     window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
-      detail: { prompt: t("blueprint.multiplayer.askRules", { min: form.minSeats, max: form.maxSeats }), requestId: crypto.randomUUID(), ...(worldId ? { worldId } : {}) },
+      detail: { prompt: t("blueprint.multiplayer.askCustom", { min: form.minSeats, max: form.maxSeats }), requestId: crypto.randomUUID(), ...(worldId ? { worldId } : {}) },
     }));
   };
   const addName = () => {
@@ -306,120 +316,323 @@ function RulesTable({ form, rulesFiles, write }: { form: MultiplayerForm; rulesF
     write({ aiNames: addAiName(form.aiNames, aiName) });
     setAiName("");
   };
-  let rulesControl: ReactNode;
-  if (choices.length === 0) {
-    rulesControl = (
-      <div data-mp-rules-empty="" className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-2.5 py-2 text-[11.5px] text-foreground/60">
-        <span className="min-w-0 flex-1">{t("blueprint.multiplayer.noRulesFile")}</span>
-        <button
-          type="button"
-          onClick={askAssistant}
-          data-mp-ask-rules=""
-          className="shrink-0 rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
-        >
-          {t("blueprint.multiplayer.askAssistant")}
-        </button>
-      </div>
-    );
-  } else {
-    rulesControl = (
-      <Row label={t("blueprint.multiplayer.rulesFile")}>
-        <select
-          aria-label={t("blueprint.multiplayer.rulesFile")}
-          value={form.rulesFile ?? ""}
-          onChange={(e) => write({ rulesFile: e.target.value || null })}
-          data-mp-rules-file=""
-          className={cn(rowControl, "font-mono")}
-        >
-          {!form.rulesFile && <option value="">—</option>}
-          {choices.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
-      </Row>
-    );
-  }
+  // Nothing in the card opens a room yet: 「和好友一起玩」 would have nothing to open.
+  const empty = !form.rulesFile && !opensRooms;
   return (
     <>
-      {rulesControl}
-      <Field label={t("blueprint.multiplayer.aiSeats")}>
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1">
-            {form.aiNames.map((n) => (
-              <span key={n} data-mp-ai-name={n} className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] py-px pl-2 pr-1 text-[11px] text-foreground/80">
-                {n}
-                <button type="button" aria-label={t("blueprint.insp.delete")} onClick={() => write({ aiNames: removeAiName(form.aiNames, n) })} className={iconButton}><X className="h-3 w-3" /></button>
-              </span>
-            ))}
-            {form.aiNames.length < MAX_AI_NAMES && (
-              <span className="flex min-w-[7rem] flex-1 items-center gap-1">
-                <input
-                  value={aiName}
-                  onChange={(e) => setAiName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") addName(); }}
-                  placeholder={t("blueprint.multiplayer.aiName")}
-                  aria-label={t("blueprint.multiplayer.aiName")}
-                  data-mp-ai-name-new=""
-                  className={cn(small, "min-w-0 flex-1")}
-                />
-                <button type="button" aria-label={t("blueprint.multiplayer.add")} disabled={!aiName.trim()} onClick={addName} className={cn(iconButton, "p-1")}>
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </span>
-            )}
-          </div>
-          <ModelIdInput
-            value={form.aiModel ?? ""}
-            onCommit={(aiModel) => write({ aiModel: aiModel ?? null })}
-            placeholder={t("blueprint.multiplayer.aiModelDefault")}
-            unknownLabel={t("blueprint.multiplayer.aiModelUnknown")}
-            data-mp-ai-model=""
-          />
+      {empty && (
+        <div data-mp-custom-empty="" className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-2.5 py-2 text-[11.5px] text-foreground/60">
+          <span className="min-w-0 flex-1">{t("blueprint.multiplayer.noGameCode")}</span>
+          <button
+            type="button"
+            onClick={askAssistant}
+            data-mp-ask-rules=""
+            className="shrink-0 rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
+          >
+            {t("blueprint.multiplayer.askAssistant")}
+          </button>
         </div>
-      </Field>
+      )}
+      {choices.length > 0 && (
+        <Row label={t("blueprint.multiplayer.rulesFile")}>
+          <select
+            aria-label={t("blueprint.multiplayer.rulesFile")}
+            value={form.rulesFile ?? ""}
+            onChange={(e) => write({ rulesFile: e.target.value || null })}
+            data-mp-rules-file=""
+            className={cn(rowControl, "font-mono")}
+          >
+            <option value="">{t("blueprint.multiplayer.noRules")}</option>
+            {choices.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+        </Row>
+      )}
+      {form.rulesFile && !rulesFiles.includes(form.rulesFile) && (
+        <p className="text-[11.5px] text-red-300/90" data-mp-file-missing={form.rulesFile}>{t("blueprint.multiplayer.fileMissing", { file: form.rulesFile })}</p>
+      )}
+      {form.rulesFile && (
+        <Field label={t("blueprint.multiplayer.aiSeats")}>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1">
+              {form.aiNames.map((n) => (
+                <span key={n} data-mp-ai-name={n} className="flex items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.04] py-px pl-2 pr-1 text-[11px] text-foreground/80">
+                  {n}
+                  <button type="button" aria-label={t("blueprint.insp.delete")} onClick={() => write({ aiNames: removeAiName(form.aiNames, n) })} className={iconButton}><X className="h-3 w-3" /></button>
+                </span>
+              ))}
+              {form.aiNames.length < MAX_AI_NAMES && (
+                <span className="flex min-w-[7rem] flex-1 items-center gap-1">
+                  <input
+                    value={aiName}
+                    onChange={(e) => setAiName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") addName(); }}
+                    placeholder={t("blueprint.multiplayer.aiName")}
+                    aria-label={t("blueprint.multiplayer.aiName")}
+                    data-mp-ai-name-new=""
+                    className={cn(small, "min-w-0 flex-1")}
+                  />
+                  <button type="button" aria-label={t("blueprint.multiplayer.add")} disabled={!aiName.trim()} onClick={addName} className={cn(iconButton, "p-1")}>
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              )}
+            </div>
+            <ModelIdInput
+              value={form.aiModel ?? ""}
+              onCommit={(aiModel) => write({ aiModel: aiModel ?? null })}
+              placeholder={t("blueprint.multiplayer.aiModelDefault")}
+              unknownLabel={t("blueprint.multiplayer.aiModelUnknown")}
+              data-mp-ai-model=""
+            />
+          </div>
+        </Field>
+      )}
     </>
   );
 }
 
-const apiBase = import.meta.env.VITE_API_URL || "";
+const apiBase = import.meta.env?.VITE_API_URL || "";
 
-/** Opens a real table on the saved card, the way a player would: a new play
- *  session, and for story mode the room with its invite sheet. */
-function TryTable({ story }: { story: boolean }) {
+/** A new play session on the saved card (saving first), its id. */
+async function newSession(): Promise<{ worldId: string; sessionId: string } | null> {
+  const editor = useEditorStore.getState();
+  if ((editor.isDirty || !editor.serverWorldId) && !(await editor.saveDraft())) return null;
+  const worldId = useEditorStore.getState().serverWorldId;
+  if (!worldId) return null;
+  const res = await fetch(`${apiBase}/api/sessions`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ worldId }),
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  const { data } = (await res.json()) as { data: { id: string } };
+  return { worldId, sessionId: data.id };
+}
+
+/** 「开一桌」: a real table on the saved card, the way a player would open
+ *  one: a new play session, and for story mode the room with its invite sheet. */
+function useOpenTable() {
   const { t } = useTranslation("common");
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const open = async () => {
+  const open = async (story: boolean) => {
     setBusy(true);
     try {
-      const editor = useEditorStore.getState();
-      if ((editor.isDirty || !editor.serverWorldId) && !(await editor.saveDraft())) return;
-      const worldId = useEditorStore.getState().serverWorldId;
-      if (!worldId) return;
-      const res = await fetch(`${apiBase}/api/sessions`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ worldId }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      const { data } = (await res.json()) as { data: { id: string } };
+      const made = await newSession();
+      if (!made) return;
       if (story) requestRoomOnNextPlay();
-      void navigate({ to: "/app/chat/$sessionId", params: { sessionId: data.id } });
+      else rememberPendingHost(made.worldId);
+      void navigate({ to: "/app/chat/$sessionId", params: { sessionId: made.sessionId } });
     } catch {
       feedback.error(t("chat:play.startFailed", "Couldn't start the session"));
     } finally {
       setBusy(false);
     }
   };
+  return { busy, open };
+}
+
+/** 「自己测」: two windows of the card side by side, both the creator. */
+function useSelfTest() {
+  const { t } = useTranslation("common");
+  const [busy, setBusy] = useState(false);
+  const open = async () => {
+    setBusy(true);
+    try {
+      const one = await newSession();
+      const two = one && await newSession();
+      if (!one || !two) return;
+      openSelfTest({ worldId: one.worldId, sessions: [one.sessionId, two.sessionId], name: useEditorStore.getState().worldDraft.name ?? "" });
+    } catch {
+      feedback.error(t("chat:play.startFailed", "Couldn't start the session"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, open };
+}
+
+const goldButton = "inline-flex items-center justify-center gap-2 rounded-lg border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-3 py-2 text-[12.5px] font-semibold text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)] disabled:opacity-50";
+const plainButton = "inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[12.5px] font-semibold text-foreground/80 transition-colors hover:border-white/25 hover:text-foreground disabled:opacity-50";
+
+/** 「开一桌」, and for a custom card 「自己测」 beside it. */
+/** A custom-mode card has something to play: its rules file exists, or its
+ *  interface opens a room. Without it 「开一桌」 would open plain single play. */
+function hasGame(form: MultiplayerForm, files: Record<string, string> | undefined): boolean {
+  return (!!form.rulesFile && typeof files?.[form.rulesFile] === "string") || cardOpensRooms(files);
+}
+
+function TryTable({ story, noGame = false, className }: { story: boolean; noGame?: boolean; className?: string }) {
+  const { t } = useTranslation("common");
+  const { t: te } = useTranslation("editor");
+  const table = useOpenTable();
+  const self = useSelfTest();
   return (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => void open()}
-      data-mp-try=""
-      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-3 py-2 text-[12.5px] font-semibold text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)] disabled:opacity-50"
-    >
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Users className="h-3.5 w-3.5" />}
-      {story ? t("storyRoom.tab.openRoom") : t("storyRoom.tab.openTable")}
-    </button>
+    <div className={cn("flex gap-2", className)}>
+      <button type="button" disabled={table.busy || noGame} onClick={() => void table.open(story)} data-mp-try="" className={cn(goldButton, "flex-1 disabled:opacity-40")}>
+        {table.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Users className="h-3.5 w-3.5" />}
+        {story ? t("storyRoom.tab.openRoom") : t("storyRoom.tab.openTable")}
+      </button>
+      {/* Two windows side by side: a desktop thing. */}
+      {!story && (
+        <button type="button" disabled={self.busy || noGame} onClick={() => void self.open()} data-mp-self-test="" className={cn(plainButton, "hidden flex-1 disabled:opacity-40 md:inline-flex")}>
+          {self.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Columns2 className="h-3.5 w-3.5" />}
+          {te("blueprint.multiplayer.selfTest")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The board's 联机 block, under the card's face: the mode, the seats, what
+ * runs the game (the code, one click from it), and the way to try it. The
+ * rest (roles, AI seats) stays in the card settings, one click away.
+ */
+export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
+  readOnly?: boolean;
+  onOpenFile: (file: string, line: number) => void;
+  onOpenSettings: () => void;
+}) {
+  const { t } = useTranslation("editor");
+  const raw = useEditorStore((s) => s.worldDraft.settings?.multiplayer);
+  const files = useEditorStore((s) => s.worldDraft.rootComponent?.files);
+  const entries = useEditorStore((s) => s.worldDraft.entries);
+  const setSettings = useEditorStore((s) => s.setSettings);
+  const worldId = useEditorStore((s) => s.serverWorldId ?? s.worldDraft.id);
+  const form = useMemo(() => multiplayerForm(raw), [raw]);
+  const spots = useMemo(() => roomCodeSpots(files), [files]);
+  const write = (patch: Partial<MultiplayerForm>) => {
+    const current = useEditorStore.getState().worldDraft.settings?.multiplayer;
+    const next = { ...multiplayerForm(current), ...patch };
+    if (next.mode === "rules" && next.rulesFile === null && patch.mode === "rules") next.rulesFile = defaultRulesFile(files);
+    setSettings("multiplayer", multiplayerSetting(next, current));
+  };
+  const story = form.mode === "story";
+  const askAssistant = () => {
+    useStudioStore.getState().setAssistantMode("build");
+    window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
+      detail: { prompt: t("blueprint.multiplayer.askCustom", { min: form.minSeats, max: form.maxSeats }), requestId: crypto.randomUUID(), ...(worldId ? { worldId } : {}) },
+    }));
+  };
+  const portraitOf = (id: string | undefined) => (id ? (entries as Entry[]).find((e) => e.id === id)?.portrait : undefined);
+  const chip = "nodrag inline-flex max-w-full items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-foreground/80 transition-colors hover:border-white/25 hover:text-foreground";
+  return (
+    // Its own clicks stay its own: the board would otherwise select the block
+    // under them, which undid the settings button's selection.
+    <div data-mp-block="" onClick={(e) => e.stopPropagation()} className="flex flex-col gap-2.5 px-2.5 pb-2.5 pt-2" style={{ height: MULTIPLAYER_BODY_H }}>
+      <div className="flex items-center gap-2">
+        <div role="radiogroup" aria-label={t("blueprint.multiplayer.mode")} className="nodrag flex shrink-0 rounded-lg border border-white/10 p-0.5">
+          {([
+            { value: "story", label: t("blueprint.multiplayer.story"), Icon: BookOpenText },
+            { value: "rules", label: t("blueprint.multiplayer.rules"), Icon: Code2 },
+          ] as const).map(({ value, label, Icon }) => {
+            const on = form.mode === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                disabled={readOnly}
+                onClick={() => write({ mode: value })}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
+                  on ? "bg-[rgba(240,198,116,0.14)] text-[#f5d48a]" : "text-foreground/55 hover:text-foreground",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        <span className="flex-1" />
+        <span className="text-[11px] text-foreground/50">{t("blueprint.multiplayer.seats")}</span>
+        <span className={cn("nodrag flex items-center gap-1", readOnly && "pointer-events-none opacity-60")} aria-disabled={readOnly || undefined}>
+          <Stepper
+            label={t("blueprint.multiplayer.seatsMin")}
+            value={form.minSeats}
+            min={MULTIPLAYER_MIN_SEATS}
+            max={MULTIPLAYER_MAX_SEATS}
+            onChange={(n) => { if (readOnly) return; const r = clampSeatRange(n, form.maxSeats, "min"); write({ minSeats: r.min, maxSeats: r.max }); }}
+          />
+          <span className="text-xs text-foreground/45">–</span>
+          <Stepper
+            label={t("blueprint.multiplayer.seatsMax")}
+            value={form.maxSeats}
+            min={MULTIPLAYER_MIN_SEATS}
+            max={MULTIPLAYER_MAX_SEATS}
+            onChange={(n) => { if (readOnly) return; const r = clampSeatRange(form.minSeats, n, "max"); write({ minSeats: r.min, maxSeats: r.max }); }}
+          />
+        </span>
+      </div>
+
+      <div className="flex min-h-[30px] items-center gap-2">
+        <span className="w-14 shrink-0 text-[11px] text-foreground/50">{story ? t("blueprint.multiplayer.rolesShort") : t("blueprint.multiplayer.game")}</span>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {story ? (
+            form.roles.length ? (
+              <button type="button" onClick={onOpenSettings} className={chip} data-mp-block-roles="">
+                <span className="flex -space-x-1.5">
+                  {form.roles.slice(0, 6).map((r) => {
+                    const ref = r.image ?? portraitOf(r.entryId);
+                    const src = ref ? resolveImageUrl(ref) : undefined;
+                    return src
+                      ? <img key={r.id} src={src} alt="" title={r.name} draggable={false} className="h-5 w-5 rounded border border-[#1a1b20] object-cover" />
+                      : <span key={r.id} title={r.name} className="flex h-5 w-5 items-center justify-center rounded border border-[#1a1b20] bg-white/10 text-[10px]">{Array.from(r.name)[0]}</span>;
+                  })}
+                </span>
+                {t("blueprint.multiplayer.roleCount", { count: form.roles.length })}
+              </button>
+            ) : (
+              <button type="button" onClick={onOpenSettings} className={chip} data-mp-block-roles="">{t("blueprint.multiplayer.noRolesShort")}</button>
+            )
+          ) : !hasGame(form, files) ? (
+            <>
+              {form.rulesFile ? (
+                <span className="truncate text-[11.5px] text-red-300/90" data-mp-file-missing={form.rulesFile}>{t("blueprint.multiplayer.fileMissing", { file: form.rulesFile })}</span>
+              ) : (
+                <span className="text-[11.5px] text-foreground/60">{t("blueprint.multiplayer.noGameCode")}</span>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={askAssistant}
+                  data-mp-ask-rules=""
+                  className="nodrag rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
+                >
+                  {t("blueprint.multiplayer.askAssistant")}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {form.rulesFile && (
+                <button type="button" onClick={() => onOpenFile(form.rulesFile!, 1)} className={chip} data-mp-block-file={form.rulesFile} title={t("blueprint.multiplayer.rulesFile")}>
+                  <span className="truncate font-mono">{form.rulesFile}</span>
+                  <span className="shrink-0 text-foreground/45">{t("blueprint.multiplayer.turnBased")}</span>
+                </button>
+              )}
+              {spots.filter((s) => s.file !== form.rulesFile).slice(0, 2).map((s) => (
+                <button key={s.file} type="button" onClick={() => onOpenFile(s.file, s.line)} className={chip} data-mp-block-file={s.file}>
+                  <span className="truncate font-mono">{s.file}:{s.line}</span>
+                  <span className="shrink-0 text-foreground/45">{t("blueprint.multiplayer.realtime")}</span>
+                </button>
+              ))}
+              {form.rulesFile && form.aiNames.length > 0 && (
+                <button type="button" onClick={onOpenSettings} className={chip}>{t("blueprint.multiplayer.aiCount", { count: form.aiNames.length })}</button>
+              )}
+            </>
+          )}
+        </div>
+        <button type="button" onClick={onOpenSettings} aria-label={t("blueprint.multiplayer.moreSettings")} title={t("blueprint.multiplayer.moreSettings")} className="nodrag shrink-0 rounded p-1 text-foreground/45 transition-colors hover:text-foreground">
+          <Settings2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {!readOnly && <TryTable story={story} noGame={!story && !hasGame(form, files)} className="nodrag mt-auto" />}
+    </div>
   );
 }

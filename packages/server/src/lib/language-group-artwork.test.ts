@@ -71,3 +71,24 @@ test("someone else cannot push their card's covers into a group", async () => {
   assert.deepEqual(await shareArtworkWithLanguageSiblings(source.id, crypto.randomUUID()), []);
   assert.equal((await g.read(ja.id)).thumbnailUrl, null);
 });
+
+test("the phone wide cover travels with the wide cover it was made for", async () => {
+  const g = await group();
+  const phoneCrop = { x: 0, y: 6, zoom: 1, fit: "cover" };
+  const source = await g.seed({ thumbnailUrl: "tall.webp", schema: { ...base, landscapeCover: "wide.webp", landscapeCoverCrop: crop, landscapeCoverPhone: "phone.webp", landscapeCoverPhoneCrop: phoneCrop } });
+  const empty = await g.seed({ language: "ja" });
+  const sameWide = await g.seed({ language: "ko", schema: { ...base, landscapeCover: "wide.webp" } });
+  const ownWide = await g.seed({ language: "es", schema: { ...base, landscapeCover: "own-wide.webp" } });
+  const ownPhone = await g.seed({ language: "zh", schema: { ...base, landscapeCoverPhone: "own-phone.webp" } });
+  const filled = await shareArtworkWithLanguageSiblings(source.id, g.creatorId);
+  assert.ok(filled.includes(empty.id) && filled.includes(sameWide.id));
+  const a = await g.read(empty.id);
+  assert.equal(a.landscapeCoverUrl, "wide.webp");
+  assert.equal(a.landscapeCoverPhoneUrl, "phone.webp");
+  assert.deepEqual(a.landscapeCoverPhoneCrop, phoneCrop);
+  assert.equal((await g.read(sameWide.id)).landscapeCoverPhoneUrl, "phone.webp");
+  const b = await g.read(ownWide.id);
+  assert.equal(b.landscapeCoverUrl, "own-wide.webp");
+  assert.equal(b.landscapeCoverPhoneUrl, null, "a translation with its own banner keeps it on phones");
+  assert.equal((await g.read(ownPhone.id)).landscapeCoverPhoneUrl, "own-phone.webp", "its own phone cover is never replaced");
+});

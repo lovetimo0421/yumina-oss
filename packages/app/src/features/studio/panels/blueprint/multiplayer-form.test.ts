@@ -123,3 +123,31 @@ test("AI seat names: trimmed, no repeats, removable", () => {
   assert.deepEqual(names, ["Ann", "Bo"]);
   assert.deepEqual(removeAiName(names, "Ann"), ["Bo"]);
 });
+
+test("cardOpensRooms: interface code that joins a room", async () => {
+  const { cardOpensRooms } = await import("./multiplayer-form");
+  assert.equal(cardOpensRooms({ "index.tsx": 'await api.room.join("live:" + code)' }), true);
+  assert.equal(cardOpensRooms({ "index.tsx": "export default () => null" }), false);
+  assert.equal(cardOpensRooms({ "_bundles/x.tsx": "api.room.join(x)" }), false);
+  assert.equal(cardOpensRooms(undefined), false);
+});
+
+test("cardOpensRooms: api.room kept in a variable, optional calls", async () => {
+  const { cardOpensRooms } = await import("./multiplayer-form");
+  assert.equal(cardOpensRooms({ "index.tsx": 'const room = api.room; room.join("live:" + code)' }), true);
+  assert.equal(cardOpensRooms({ "index.tsx": "await api.room?.join?.(id)" }), true);
+});
+
+test("roomCodeSpots: the file and line the board's 联机 block jumps to", async () => {
+  const { roomCodeSpots } = await import("./multiplayer-form");
+  assert.deepEqual(roomCodeSpots({ "index.tsx": 'a\nb\napi.room.join("live:" + c)', "x.tsx": "nothing", "_bundles/y.tsx": "api.room.join(z)" }), [{ file: "index.tsx", line: 3 }]);
+  assert.deepEqual(roomCodeSpots(undefined), []);
+});
+
+test("startingMode: 自定义 when the card already has multiplayer code", async () => {
+  const { startingMode } = await import("./multiplayer-form");
+  assert.equal(startingMode({ "rules.js": "export default {}" }), "rules");
+  assert.equal(startingMode({ "index.tsx": 'api.room.join("live:" + c)' }), "rules");
+  assert.equal(startingMode({ "index.tsx": "export default () => null" }), "story");
+  assert.equal(startingMode(undefined), "story");
+});

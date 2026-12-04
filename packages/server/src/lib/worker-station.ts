@@ -1,17 +1,22 @@
 import { stationSampling } from "./station-sampling.js";
 import { and, desc, eq, gte, lte, ne, or, sql } from "drizzle-orm";
 import {
-  checkConditions,
+  buildWorkerPrompt,
   computeActiveWorldbookIds,
-  isAnyModule,
+  MAX_WORKER_TOKENS,
   MODULE_TRANSCRIPT_MAX,
   resolveInputs,
   resolveStation,
-  workerModules,
+  workerCauseText,
+  workerPersona,
   type GameState,
+  type WorkerCause,
   type WorldDefinition,
   type Worldbook,
 } from "@yumina/engine";
+// Which workers a turn wakes and what each is asked live in the engine (room/workers.ts), so a
+// game that embeds it runs the same ones. Here: the slot in the session, the rows, the model call.
+export { dueWorkers, type WorkerCause } from "@yumina/engine";
 import { db } from "../db/index.js";
 import { messages, playSessions } from "../db/schema.js";
 import type { ChatMessage } from "./llm/types.js";
@@ -41,92 +46,7 @@ import {
  * player's turn never waited on any of it.
  */
 
-const MAX_WORKER_TOKENS = 900;
-
-/** Why a worker ran, kept for the creator staring at an empty briefing. */
-export type WorkerCause =
-  | { on: "module-closed"; bookId: string; runIndex: number }
-  | { on: "conditions" }
-  | { on: "turns"; turn: number }
-  | { on: "after"; bookId: string };
-
-const causeText = (cause: WorkerCause): string =>
-  cause.on === "module-closed"
-    ? `module-closed:${cause.bookId}#${cause.runIndex}`
-    : cause.on === "turns"
-      ? `turns:${cause.turn}`
-      : cause.on === "after"
-        ? `after:${cause.bookId}`
-        : "conditions";
-
-/**
- * Which workers this transition should wake.
- *
- * Rising edge only, for the same reason a run opens once: a condition that is
- * true for ten turns is one event, not ten. `turns` fires on the multiple, so
- * "every 5" means turns 5, 10, 15 and nothing in between.
- */
-export function dueWorkers(args: {
-  worldDef: WorldDefinition;
-  prevState: GameState;
-  nextState: GameState;
-  closedRecords: readonly RunRecord[];
-  turnCount?: number;
-  /** The module whose AI answered this turn, when one did. */
-  answeredBy?: string | null;
-}): Array<{ book: Worldbook; cause: WorkerCause }> {
-  const books = args.worldDef.worldbooks;
-  const workers = workerModules(books);
-  if (workers.length === 0) return [];
-
-  const prevActive = computeActiveWorldbookIds(books, args.prevState);
-  const nextActive = computeActiveWorldbookIds(books, args.nextState);
-  const due: Array<{ book: Worldbook; cause: WorkerCause }> = [];
-
-  for (const book of workers) {
-    // A worker's own activation is still its master switch: a chronicler that
-    // belongs to chapter two should not write during chapter one.
-    if (!nextActive.has(book.id)) continue;
-    const trigger = resolveStation(book)?.trigger;
-    if (!trigger) continue;
-
-    if (trigger.on === "module-closed") {
-      if (isAnyModule(trigger.from)) {
-        // One chronicler for every dungeon: it runs once per module that
-        // closed this turn, not once for the turn, because two dungeons
-        // finishing together are two things to write up. `cause` names which,
-        // so the worker's prompt is about that one.
-        for (const record of args.closedRecords) {
-          if (record.bookId === book.id) continue;
-          due.push({ book, cause: { on: "module-closed", bookId: record.bookId, runIndex: record.runIndex } });
-        }
-        continue;
-      }
-      const hit = args.closedRecords.find((r) => r.bookId === trigger.from);
-      if (hit) due.push({ book, cause: { on: "module-closed", bookId: hit.bookId, runIndex: hit.runIndex } });
-      continue;
-    }
-    if (trigger.on === "conditions") {
-      const was = checkConditions(args.prevState, trigger.conditions, trigger.conditionLogic ?? "all");
-      const is = checkConditions(args.nextState, trigger.conditions, trigger.conditionLogic ?? "all");
-      if (!was && is) due.push({ book, cause: { on: "conditions" } });
-      continue;
-    }
-    if (trigger.on === "turns") {
-      const turn = args.turnCount ?? 0;
-      if (turn > 0 && turn % trigger.every === 0) due.push({ book, cause: { on: "turns", turn } });
-      continue;
-    }
-    if (trigger.on === "after") {
-      if (args.answeredBy && args.answeredBy === trigger.from) due.push({ book, cause: { on: "after", bookId: trigger.from } });
-      continue;
-    }
-    // A worker whose activation just came on but has no trigger stays quiet:
-    // "run when I say" is a trigger too, and it is the one the creator wrote.
-    void prevActive;
-  }
-  return due;
-}
+const causeText = workerCauseText;
 
 /** Append a pending record and hand back its identity, so a late result can
  *  find its own slot even after other workers have written theirs. */
@@ -258,37 +178,6 @@ export async function loadRowsForInputs(
   return rows;
 }
 
-/** The worker's own entries are its character; the creator's task is the job. */
-function buildWorkerPrompt(args: {
-  worldName: string | null | undefined;
-  book: Worldbook;
-  persona: string;
-  task: string;
-  context: string;
-  languageInstruction: string;
-}): ChatMessage[] {
-  return [
-    {
-      role: "system",
-      content: [
-        `You are a background module of an interactive-fiction card. You never address the player.`,
-        `Your output is written into ANOTHER module's context, so write only what that module should know.`,
-        args.persona ? `Who you are:\n${args.persona}` : "",
-        `Your task: ${args.task}`,
-        "Write plain prose. No headings, no lists, no JSON, no meta-commentary about being an AI.",
-        "Do not invent events that are not in the material below.",
-        args.languageInstruction,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    },
-    {
-      role: "user",
-      content: `World: ${args.worldName ?? "(unnamed)"}\nModule: ${args.book.name}\n\nMaterial you may use:\n${args.context || "(nothing yet)"}`,
-    },
-  ];
-}
-
 async function runWorkerNow(args: {
   sessionId: string;
   userId: string;
@@ -339,12 +228,7 @@ async function runWorkerNow(args: {
       .join("\n\n");
     const material = context;
 
-    const persona = (args.worldDef.entries ?? [])
-      .filter((e) => e.worldbookId === args.book.id && e.enabled !== false && e.role !== "greeting")
-      .map((e) => e.content)
-      .filter(Boolean)
-      .join("\n\n")
-      .slice(0, 8000);
+    const persona = workerPersona(args.worldDef, args.book.id);
 
     const model = applyModelRedirect(
       await worldAiModel(args.userId, station.model, session.summaryModel),

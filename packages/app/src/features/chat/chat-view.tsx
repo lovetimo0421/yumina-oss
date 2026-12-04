@@ -75,6 +75,7 @@ import {
   getImmersiveExitLayout,
   scheduleMobileExitAutoCollapse,
 } from "./immersive-exit-layout";
+import { PlayOpeningScreen, PlayOpeningVeil } from "./play-opening";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -957,12 +958,7 @@ export function ChatView({
 
   if (!session || hasSessionMismatch) {
     return (
-      <div className="flex h-full w-full min-w-0 flex-1 items-center justify-center text-muted-foreground">
-        <div className="flex flex-col items-center gap-2">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
-          <p className="text-sm">{t("view.loadingSession")}</p>
-        </div>
-      </div>
+      <PlayOpeningScreen />
     );
   }
 
@@ -1021,6 +1017,7 @@ export function ChatView({
       data-message-button-color={buttonColor}
       data-admin-review-preview={moderationGroupKey ? "true" : undefined}
     >
+      <PlayOpeningVeil />
       {fullScreenMode && !theaterMode && (
         <FullscreenFloatingBar
           settingsCatalog={settingsCatalog}

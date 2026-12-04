@@ -4682,6 +4682,21 @@
       "outputJson": "JSON オブジェクトを1つ返し（形は役目に書く）、そのままインターフェースに渡します。決まった項目にするなら + で追加。",
       "piecesHint": "各断片は条件を満たす間だけプロンプトに加わります。"
     },
+    "aiBand": {
+      "short": {
+        "turns": "{{n}} ターンごと",
+        "after": "別の AI のあと",
+        "conditions": "条件を満たしたとき",
+        "closed": "シナリオ終了時",
+        "quiet": "静かなとき",
+        "button": "ボタンで",
+        "game": "ゲーム内"
+      },
+      "answers": "プレイヤーに答える",
+      "behind": "舞台裏",
+      "called": "呼び出されたとき",
+      "inCode": "コード内"
+    },
     "aiType": {
       "ui": "UI 型",
       "turn": "ターン型",
@@ -5631,7 +5646,8 @@
       "contextHint": "ここの AI が毎ターン読むもの",
       "addPack": "既製の仕組みを使う",
       "background": "チャット背景",
-      "contextHintNoChat": "ここの AI が読むもの"
+      "contextHintNoChat": "ここの AI が読むもの",
+      "multiplayer": "マルチプレイ"
     },
     "gate": {
       "members": "メンバー {{count}} 件"
@@ -6698,8 +6714,10 @@
     "multiplayer": {
       "title": "マルチプレイ",
       "mode": "遊び方",
-      "story": "みんなで物語",
-      "rules": "ルールで対戦",
+      "story": "スタンダード",
+      "storySub": "みんなで一つの物語",
+      "rules": "カスタム",
+      "rulesSub": "カードのコードで遊び方を作る",
       "seats": "人数",
       "seatsMin": "最少",
       "seatsMax": "最大",
@@ -6707,25 +6725,38 @@
       "roleName": "役の名前",
       "roleNote": "メモ",
       "rolePicture": "画像",
-      "playersSee": "プレイヤーの見え方",
       "fromEntries": "キャラクターと世界から選ぶ",
       "moveUp": "上へ",
       "moveDown": "下へ",
       "add": "追加",
       "rolesRequired": "役を必ず選ぶ",
       "rulesFile": "ルールファイル",
-      "noRulesFile": "ルールファイルはまだありません",
-      "askAssistant": "アシスタントに書いてもらう",
-      "askRules": "このカードのマルチプレイ用ルールファイル rules.js を書いてください（ルールで対戦、{{min}}–{{max}} 人）。書けたらマルチプレイのルールファイルに設定してください。",
+      "noRules": "使わない",
+      "noGameCode": "カードにまだマルチプレイの遊びがありません",
+      "fileMissing": "{{file}} が見つかりません",
+      "askAssistant": "アシスタントに頼む",
+      "askCustom": "このカードをみんなで遊べるようにして（カスタム、{{min}}–{{max}} 人）。まずどんなゲームか確認して、ターン制ならルールファイル、リアルタイムならライブルームを使って。できたらマルチプレイをカスタムに設定して。",
       "aiSeats": "空席には AI が座る",
       "aiName": "AI の名前",
       "aiModelDefault": "既定のモデル",
       "aiModelUnknown": "Yumina のモデル一覧にありません。",
-      "facts": "ホストが支払い · 招待のみ · 年齢区分はカードのまま",
       "mark": "マルチ {{seats}} 人",
-      "markRules": "マルチ · ルール {{seats}} 人",
+      "markRules": "マルチ · カスタム {{seats}} 人",
       "rulesTag": "マルチのルール",
-      "seatAi": "席の AI"
+      "seatAi": "AI 席",
+      "game": "遊び方",
+      "turnBased": "ターン制",
+      "realtime": "リアルタイム",
+      "rolesShort": "役",
+      "roleCount_other": "{{count}} 個の役",
+      "noRolesShort": "役なし",
+      "aiCount_other": "AI 席 {{count}}",
+      "moreSettings": "その他の設定",
+      "selfTest": "ひとりでテスト",
+      "selfTestRoom": "ルーム {{code}}",
+      "selfTestRejoin": "2 番を入り直す",
+      "selfTestSeat": "{{n}} 番",
+      "selfTestWaiting": "1 番がルームを開くのを待っています"
     },
     "rowMenu": {
       "revert": "変更を戻す",
@@ -6957,7 +6988,25 @@
     "areaDeleteTitle": "エリア「{{name}}」を削除しますか？",
     "areaDeleteBody": "消えるのは枠だけです。中の付箋や画像はボードに残ります。",
     "noteDeleteTitle": "この付箋を削除しますか？",
-    "noteDeleteBody": "書いた内容と貼った画像も一緒に消え、Ctrl+Z では戻せません。画像そのものはカードの素材に残ります。"
+    "noteDeleteBody": "書いた内容と貼った画像も一緒に消え、Ctrl+Z では戻せません。画像そのものはカードの素材に残ります。",
+    "aiWhen": {
+      "label": "いつ",
+      "reply": "プレイヤーが話すたび",
+      "turns": "数ターンごと",
+      "after": "別の AI が返信したあと",
+      "conditions": "数値が条件を満たしたとき",
+      "module-closed": "シナリオが終わったとき",
+      "quiet": "プレイヤーが黙っているとき",
+      "ui": "画面から呼ばれたとき",
+      "custom": "自分のコードで書く",
+      "addAnother": "AI をもう一つ追加"
+    },
+    "aiSection": {
+      "runsOn": "動かすモデル",
+      "when": "いつ",
+      "knows": "知っていること",
+      "does": "すること"
+    }
   },
   "modules": {
     "title": "シチュエーション",

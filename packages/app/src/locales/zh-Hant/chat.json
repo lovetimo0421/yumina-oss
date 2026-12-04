@@ -39,7 +39,8 @@
   },
   "play": {
     "contextRaised": "上下文已設定為 {{value}} tokens",
-    "startFailed": "啟動會話失敗"
+    "startFailed": "啟動會話失敗",
+    "clubCheckFailed": "暫時無法確認會員身分，請稍後再試"
   },
   "view": {
     "retry": "重試",

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { storyRoomApi, type FriendRoom } from "./api";
 import { seatRange } from "./room-logic";
 import { requestRoomOnNextPlay } from "./room-store";
+import { rememberPendingHost } from "./pending-table";
 
 /** "联机 · 2–6 人" on a card its author opened for playing together. */
 export function MultiplayerBadge({ mp, className, onClick }: { mp: MultiplayerSettings | null | undefined; className?: string; onClick?: () => void }) {
@@ -34,17 +35,20 @@ export function MultiplayerBadge({ mp, className, onClick }: { mp: MultiplayerSe
 }
 
 /**
- * The card page's second play button. Story mode: starts play like Play and
- * the chat that opens next opens the room with its invite sheet. Rules mode:
- * just starts play (the card's own interface seats the table).
+ * The card page's second play button. Standard mode (story): starts play like
+ * Play and the chat that opens next opens the room with its invite sheet.
+ * Custom mode (rules): starts play and tells the card's own code the player
+ * came to host (`api.room.pendingHost()`), so it opens its lobby.
  */
 export function PlayWithFriendsButton({
   mp,
+  worldId,
   onPlay,
   loading,
   className,
 }: {
   mp: MultiplayerSettings | null | undefined;
+  worldId?: string | null;
   onPlay: () => void | Promise<void>;
   loading?: boolean;
   className?: string;
@@ -57,6 +61,7 @@ export function PlayWithFriendsButton({
       disabled={loading}
       onClick={() => {
         if (mp.mode === "story") requestRoomOnNextPlay();
+        else rememberPendingHost(worldId);
         void onPlay();
       }}
       className={cn(

@@ -4849,6 +4849,7 @@
       "phone": "Portrait cards · 2:3",
       "desktop": "Gallery display",
       "galleryDesktop": "Desktop banner · 21:9",
+      "phoneImage": "Phone image",
       "galleryMobile": "Mobile and gallery cards · 16:9",
       "galleryDevice": "Gallery view",
       "galleryHint": "Adjust each view separately. Desktop banners appear in story previews and Library details. Mobile previews and landscape cards use the mobile crop.",

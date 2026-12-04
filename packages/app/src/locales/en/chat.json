@@ -60,7 +60,8 @@
   },
   "play": {
     "contextRaised": "Context set to {{value}} tokens",
-    "startFailed": "Couldn't start the session"
+    "startFailed": "Couldn't start the session",
+    "clubCheckFailed": "Couldn't confirm your club membership right now. Please try again in a moment."
   },
   "view": {
     "retry": "Retry",

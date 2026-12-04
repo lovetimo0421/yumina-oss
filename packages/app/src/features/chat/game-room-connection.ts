@@ -1,7 +1,10 @@
 import { holdReload } from "@/lib/reload-safety";
+import { selfTestTicketField } from "@/features/story-room/self-test";
 import { getGameIdentityClient, type GuestIdentity } from "@/lib/game-identity";
 
 const INPUT_MIN_INTERVAL_MS = 90;
+/** Live-room messages per second (game-rt cuts a socket past 120 frames/s). */
+const MESSAGES_PER_SECOND = 60;
 type CommandResult = { ok: boolean; body?: unknown };
 export interface JoinResult {
   ok: boolean;
@@ -35,8 +38,11 @@ export class GameRoomConnection {
   constructor(private onFrame: (frame: Record<string, unknown>) => void, private options: ConnectionOptions = {}) {}
 
   /** One bounded, cancellable attempt; a stale attempt cannot replace a new socket.
-   *  `worldId` names the card for a `rules:` table (its rules file runs there). */
-  join(roomId: string, opts: { worldId?: string } = {}): Promise<JoinResult> {
+   *  `worldId` names the card for a `rules:` table (its rules file runs there)
+   *  and for a `live:` room (a card's realtime room, game-rt live/room.ts).
+   *  `roomWorldId`: the room is another language version's of this card (an
+   *  invite from it); the server checks the two are one card. */
+  join(roomId: string, opts: { worldId?: string; roomWorldId?: string } = {}): Promise<JoinResult> {
     this.destroy();
     const epoch = this.epoch;
     this.releaseReloadHold = holdReload("game-room");
@@ -66,8 +72,9 @@ export class GameRoomConnection {
       });
       void (async () => {
         try {
-          const rules = roomId.startsWith("rules:");
-          let response = await request("ticket", rules ? { roomId, worldId: opts.worldId } : { roomId });
+          // Rules tables and live rooms belong to one card and seat accounts only.
+          const rules = roomId.startsWith("rules:") || roomId.startsWith("live:");
+          let response = await request("ticket", rules ? { roomId, worldId: opts.worldId, ...(opts.roomWorldId && opts.roomWorldId !== opts.worldId ? { roomWorldId: opts.roomWorldId } : {}), ...selfTestTicketField(roomId) } : { roomId });
           if (!alive()) return;
           // Rules tables seat accounts only: the ticket carries the card's age gate.
           if (response.status === 401 && rules) { fail("sign-in-required"); return; }
@@ -143,6 +150,21 @@ export class GameRoomConnection {
     try { this.ws.send(JSON.stringify({ t: "input", seq: ++this.inputSeq, body: this.pendingInput })); } catch { /* close handles transport failure */ }
     this.pendingInput = null;
   }
+  /** A live room's message: sent as is, never merged with the next one (unlike
+   *  sendInput). At most MESSAGES_PER_SECOND go out; past that it returns false
+   *  and drops the message, so a runaway card loop can't get the socket cut. */
+  sendMessage(to: unknown, data: unknown): boolean {
+    if (this.ws?.readyState !== 1) return false;
+    const now = Date.now();
+    this.msgTokens = Math.min(MESSAGES_PER_SECOND, this.msgTokens + ((now - this.msgAt) * MESSAGES_PER_SECOND) / 1000);
+    this.msgAt = now;
+    if (this.msgTokens < 1) return false;
+    this.msgTokens--;
+    try { this.ws.send(JSON.stringify({ t: "input", seq: ++this.inputSeq, body: to === undefined || to === null ? { data } : { to, data } })); } catch { return false; }
+    return true;
+  }
+  private msgTokens = MESSAGES_PER_SECOND;
+  private msgAt = 0;
   sendCommand(name: string, body?: unknown): Promise<CommandResult> {
     if (this.ws?.readyState !== 1) return Promise.resolve({ ok: false, body: { reason: "not-connected" } });
     if (this.pendingCmds.size >= 64) return Promise.resolve({ ok: false, body: { reason: "busy" } });

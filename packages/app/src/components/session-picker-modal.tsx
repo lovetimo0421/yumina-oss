@@ -42,6 +42,7 @@ import {
   writeSaveSort,
   type SaveSort,
 } from "./session-picker-list";
+import { useDismissMotion } from "../hooks/use-dismiss-motion";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -168,6 +169,7 @@ function SessionPickerModalImpl({
 
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
+  const { leaving, dismiss } = useDismissMotion(open, onClose);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -675,10 +677,10 @@ function SessionPickerModalImpl({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center" data-leaving={leaving || undefined}>
       <div
         className={SESSION_MODAL_BACKDROP_CLASS}
-        onClick={() => { if (!deleteLockRef.current) onClose(); }}
+        onClick={() => { if (!deleteLockRef.current) dismiss(); }}
       />
 
       <div
@@ -731,7 +733,7 @@ function SessionPickerModalImpl({
             <WorldPersonaIconMenu worldId={showVersionPicker ? newSessionVersionId : world.id} disabled={mutationBlocked} />
             <button
               type="button"
-              onClick={onClose}
+              onClick={dismiss}
               disabled={deletingSelected || deletingId !== null}
               aria-label={t("common:action.close")}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-muted-foreground"

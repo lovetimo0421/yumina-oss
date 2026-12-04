@@ -59,7 +59,8 @@
   },
   "play": {
     "contextRaised": "컨텍스트가 {{value}} 토큰으로 설정됐어요",
-    "startFailed": "플레이를 시작하지 못했어요"
+    "startFailed": "플레이를 시작하지 못했어요",
+    "clubCheckFailed": "지금은 클럽 멤버십을 확인할 수 없어요. 잠시 후 다시 시도해 주세요."
   },
   "view": {
     "retry": "다시 시도",

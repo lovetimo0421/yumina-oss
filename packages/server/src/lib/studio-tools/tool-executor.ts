@@ -1857,8 +1857,8 @@ function applyRootComponentWrite(draft: WorldDefinition, action: string, id: str
   const isFilename = id.includes(".");
   const targetFile = (isFilename && id in draft.rootComponent.files)
     ? id                              // existing file like "homepage.tsx"
-    : isFilename && id.endsWith(".tsx")
-      ? id                            // new file like "helpers.tsx" — will be created
+    : isFilename && /\.(tsx|ts|jsx|js)$/.test(id)
+      ? id                            // new file like "helpers.tsx" / "rules.ts" — will be created
       : draft.rootComponent.entryFile; // default: write to entry file
 
   // Never let a code write land in a file the interface document regenerates:

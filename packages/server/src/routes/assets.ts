@@ -16,7 +16,7 @@ import { resolveImageCdn } from "../lib/cdn-url.js";
 import type { AppEnv } from "../lib/types.js";
 import { normalizeAssetMimeType } from "../lib/asset-mime.js";
 import { ALLOWED_MIME_TYPES, uploadTypeRefusal } from "../lib/asset-upload-types.js";
-import { applyWorldCover, applyWorldGallery } from "../lib/pending-edit.js";
+import { applyWorldCover, applyWorldGallery, WORLD_COVER_TARGETS, type WorldCoverTarget } from "../lib/pending-edit.js";
 import { shareArtworkWithLanguageSiblings } from "../lib/language-group-artwork.js";
 import { discardDirectImageUpload, publishStoredImage } from "../lib/image-resize.js";
 import { validateImageUploadSize } from "../lib/image-upload-policy.js";
@@ -357,15 +357,15 @@ assetRoutes.post("/worlds/:worldId/thumbnail", async (c) => {
 assetRoutes.post("/worlds/:worldId/thumbnail/confirm", async (c) => {
   const currentUser = c.get("user");
   const worldId = c.req.param("worldId");
-  const body = await c.req.json<{ key: string; target?: "portrait" | "landscape"; processingMode?: "async" }>();
+  const body = await c.req.json<{ key: string; target?: WorldCoverTarget; processingMode?: "async" }>();
 
   if (!body.key || !body.key.startsWith(`worlds/${worldId}/thumbnail/`)) {
     return c.json({ error: "Invalid thumbnail key" }, 400);
   }
 
-  if (body.target !== undefined && body.target !== "portrait" && body.target !== "landscape") return c.json({ error: "Invalid cover target" }, 400);
+  if (body.target !== undefined && !WORLD_COVER_TARGETS.includes(body.target)) return c.json({ error: "Invalid cover target" }, 400);
   const discoverPreview = (await discoverAccess(currentUser.id)).enabled;
-  if (body.target === "landscape" && !discoverPreview) return c.json({ error: "Discover preview access required" }, 403);
+  if ((body.target === "landscape" || body.target === "landscapePhone") && !discoverPreview) return c.json({ error: "Discover preview access required" }, 403);
 
   // For a published world the cover is a material change: hold it for re-review
   // instead of overwriting the live cover. applyWorldCover authorizes the
@@ -395,11 +395,11 @@ assetRoutes.post("/worlds/:worldId/thumbnail/from-asset", async (c) => {
 
   const currentUser = c.get("user");
   const worldId = c.req.param("worldId");
-  const body = await c.req.json<{ assetId: string; target?: "portrait" | "landscape"; processingMode?: "async" }>();
+  const body = await c.req.json<{ assetId: string; target?: WorldCoverTarget; processingMode?: "async" }>();
 
-  if (body.target !== undefined && body.target !== "portrait" && body.target !== "landscape") return c.json({ error: "Invalid cover target" }, 400);
+  if (body.target !== undefined && !WORLD_COVER_TARGETS.includes(body.target)) return c.json({ error: "Invalid cover target" }, 400);
   const discoverPreview = (await discoverAccess(currentUser.id)).enabled;
-  if (body.target === "landscape" && !discoverPreview) return c.json({ error: "Discover preview access required" }, 403);
+  if ((body.target === "landscape" || body.target === "landscapePhone") && !discoverPreview) return c.json({ error: "Discover preview access required" }, 403);
   if (!body.assetId) {
     return c.json({ error: "assetId is required" }, 400);
   }

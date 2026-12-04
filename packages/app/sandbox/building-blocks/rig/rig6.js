@@ -364,6 +364,10 @@ class Rig {
     const bpitch = clamp(P.ParamBodyAngleY || 0, -10, 10) / 10 * k.bpitch * DEG;
     const breath = P.ParamBreath || 0;
     const hp = A.head_pivot, bp = A.body_pivot, F = k.focal;
+    // the nod's own pivot height, when one is given (the VTube Studio export's: about the ears, where a head nods,
+    // not the neck's base that the turn and tilt use; at the base looking up barely moved the face and looking down
+    // dropped it three times as far, 2026-12-03)
+    const dP = k.pitchAt != null ? k.pitchAt - hp[1] : 0;
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
     const cby = Math.cos(byaw), sby = Math.sin(byaw), cbp = Math.cos(bpitch), sbp = Math.sin(bpitch), cbr = Math.cos(broll), sbr = Math.sin(broll);
     const chestTop = A.chin, unit = A.unit;
@@ -404,7 +408,7 @@ class Rig {
           // yaw about the vertical axis, then pitch, then roll in the picture plane; weak perspective
           let X = x - hp[0], Y = y - hp[1], Zc = z;
           let x1 = X * cy + Zc * sy, z1 = -X * sy + Zc * cy;
-          let y1 = Y * cp - z1 * sp; z1 = Y * sp + z1 * cp;
+          const Yp = Y - dP; let y1 = Yp * cp - z1 * sp + dP; z1 = Yp * sp + z1 * cp;
           const s = F / (F - z1 + z);              // nearer parts grow a touch
           const x2 = (x1 * cr - y1 * sr) * s, y2 = (x1 * sr + y1 * cr) * s;
           x += hw * (x2 + hp[0] - x); y += hw * (y2 + hp[1] - y);

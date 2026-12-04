@@ -148,7 +148,7 @@ test("first-paint canvas and splash survive the critical HTML style cascade", ()
     assert.equal(computed("#app-splash").backgroundColor, "rgba(0, 0, 0, 0)");
     assert.equal(computed("#app-splash").position, "absolute", "startup must not seed a fixed black browser edge");
     assert.equal(computed("html").backgroundRepeat, "repeat-y");
-    assert.ok(computed("html").getPropertyValue("--reading-canvas-image").includes("libary-bg.jpg"));
+    assert.ok(computed("html").getPropertyValue("--reading-canvas-image").includes("libary-bg.webp"));
   } finally { dom.window.close(); }
 });
 

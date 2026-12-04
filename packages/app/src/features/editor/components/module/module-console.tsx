@@ -193,179 +193,19 @@ export function StationModelFields({ book, onChange }: { book: Worldbook; onChan
   );
 }
 
-export function ModuleConsole({
-  book,
-  otherBooks,
-  onChange,
-  summary = true,
-  showMemory = true,
-  showModel = true,
-  kindControl = true,
-  triggerPicker = true,
-  fold,
-}: {
-  book: Worldbook;
-  /** Every other module on the card — the sources a wire can point at. */
-  otherBooks: Worldbook[];
-  onChange: (patch: Partial<Worldbook>) => void;
-  /** Whether to price what reaches this module's turn. The canvas inspector
-   *  wants the numbers; the module page lists the objects themselves and
-   *  does not. */
-  summary?: boolean;
-  /** Studio gives memory its own canvas node and inspector. Other editors keep it inline. */
-  showMemory?: boolean;
-  /** False when the host shows the model and its settings itself (the
-   *  canvas AI form puts them first). */
-  showModel?: boolean;
-  /** The switch between a plain situation, one with its own AI and a
-   *  background writer. Off where the AI itself is being edited: there the
-   *  question is already answered. */
-  kindControl?: boolean;
-  /** The worker's 「什么时候跑」 list. Off where the AI's own form asks it,
-   *  with every way an AI can run in one list; the details stay here. */
-  triggerPicker?: boolean;
-  /** The host's fold, for the model and the activity log. */
-  fold?: FoldRender;
-}) {
+/** An AI a button calls or one that speaks up in a silence never reads wires (see ModuleConsole). */
+export function stationReadsWires(station: ModuleStation | undefined): boolean {
+  return !(station?.kind === "worker" && (station.trigger?.on === "ui" || station.trigger?.on === "quiet"));
+}
+
+/** What an AI reads from other modules: the count, and the editor behind 「Edit」. */
+export function StationInputs({ book, otherBooks, onChange }: { book: Worldbook; otherBooks: Worldbook[]; onChange: (patch: Partial<Worldbook>) => void }) {
   const { t } = useTranslation("editor");
-  const kind = kindOf(book);
-  const station = book.station;
-  // A worker's "when a condition holds" trigger carries its own conditions
-  // (WorkerTrigger, read by dueWorkers) — not the module's activation. The
-  // editor for them lives here, on the trigger, or it lives nowhere.
-  const variables = useEditorStore((s) => s.worldDraft.variables);
-  const conditionVariables = useMemo(() => variables.filter((v) => !v.internal), [variables]);
-  // The inputs editor used to sit in a "History" fold at the bottom, below
-  // memory and activity, where a creator setting up "when it runs" never
-  // saw it. It answers the same question as the trigger and the task —
-  // what this AI works from — so it opens from that group.
   const [inputsOpen, setInputsOpen] = useState(false);
-
-  // Only arrangements that can never work — a wire whose source produces
-  // nothing, a worker with no job. Silence is this feature's failure mode, so
-  // the console says the thing the play session never will.
-  const problems = useMemo(
-    () => diagnoseStation(book, [book, ...otherBooks]),
-    [book, otherBooks],
-  );
-
-  // An AI a button calls (server lib/ai-call.ts) or one that speaks up in a
-  // silence (lib/quiet-station.ts) never reads wires: what it sees is its
-  // 回答格式, or the story itself. Offering wires there let a creator wire in
-  // a dungeon's memories that never arrived.
-  const readsWires = !(station?.kind === "worker" && (station.trigger?.on === "ui" || station.trigger?.on === "quiet"));
-  // With the picker hidden, only some triggers have anything left to set.
-  const triggerHasDetail = ["conditions", "module-closed", "after", "turns", "quiet"].includes(station?.trigger?.on ?? "");
-
-  const patchStation = (patch: Partial<ModuleStation>) => {
-    if (!station) return;
-    onChange({ station: { ...station, ...patch } });
-  };
-
-  const setKind = (next: Kind) => {
-    if (next === "content") {
-      // Dropping the station keeps the module and its entries; only the
-      // machinery goes. Nothing a creator wrote in a field is worth a
-      // confirmation dialog they will click through anyway.
-      onChange({ station: undefined });
-      return;
-    }
-    onChange({
-      station: {
-        ...(station ?? {}),
-        kind: next,
-        ...(next === "narrator" && !station?.onClose ? { onClose: "archive" as const } : {}),
-      },
-    });
-  };
-
+  const station = book.station;
+  if (!station || !stationReadsWires(station)) return null;
   return (
-    <div className="space-y-2">
-      {/* One switch, not a taxonomy.
-          This used to be a three-way pick — 内容 / 叙述工位 / 后台工位 — put in
-          front of a creator whose module was four seconds old. It asked for an
-          architecture decision before they had written a single entry, in words
-          that mean nothing outside this file, and the answer for almost every
-          module on almost every card is the first one.
-          So the default is silent, and the only question left is the one that
-          actually changes what the player experiences. A worker stays off that
-          switch — it is the rare, deliberate one — but it was reachable ONLY
-          from the blueprint canvas, which is experimental and which a phone
-          cannot draw. One quiet line under the switch is the whole difference
-          between rare and unavailable. */}
-      {!kindControl ? null : kind === "worker" ? (
-        <div className={CARD}>
-          <div className="flex items-center justify-between gap-2">
-            <span className={LABEL}>{t("blueprint.station.isWorker")}</span>
-            <button
-              type="button"
-              onClick={() => setKind("content")}
-              className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {t("blueprint.station.stopBeingWorker")}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <label className={cn(CARD, "block cursor-pointer")}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={cn(LABEL, "flex items-center gap-1.5")}>{t("blueprint.station.takeOver")}<InfoTip text={t("blueprint.station.takeOverHint")} /></span>
-              <input
-                type="checkbox"
-                checked={kind === "narrator"}
-                onChange={(e) => setKind(e.target.checked ? "narrator" : "content")}
-                className="h-4 w-4 shrink-0 accent-amber-500"
-              />
-            </div>
-          </label>
-          {kind === "content" && (
-            <button
-              type="button"
-              onClick={() => setKind("worker")}
-              className="px-0.5 text-left text-[10px] leading-relaxed text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
-            >
-              {t("blueprint.station.makeWorker")}
-            </button>
-          )}
-        </>
-      )}
-
-      {problems.length > 0 && (
-        <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-2">
-          {problems.map((d, i) => (
-            <div key={i} className="flex items-start gap-1.5">
-              <AlertTriangle
-                className={cn(
-                  "mt-px h-3 w-3 shrink-0",
-                  d.level === "error" ? "text-rose-400" : "text-amber-400",
-                )}
-              />
-              <span className="text-[10px] leading-relaxed text-foreground/80">
-                {t(`blueprint.station.problem.${d.code}` as never, d.params ?? {})}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Always, not only for stations. A plain module still has to answer
-          "what does this contribute to the turn" — it is the same question,
-          and hiding it behind the switch is what made a module unreadable. */}
-      {showMemory && summary && <ModuleContextSummary book={book} />}
-
-      {station && (
-        <>
-          {showModel && (fold ?? modelFold)({
-            id: `model:${book.id}`,
-            defaultOpen: Boolean(station.model) || (!answersWithPlayerSettings(station) && stationParamsCustom(station)),
-            label: answersWithPlayerSettings(station)
-              ? <>{t("blueprint.station.model")}<span className="ml-2 font-normal text-muted-foreground">{station.model || t("blueprint.station.modelInherit")}</span></>
-              : <>{t("blueprint.station.modelAndParams")}<span className="ml-2 font-normal text-muted-foreground">{station.model || t("blueprint.station.modelDefault")}</span></>,
-            children: <StationModelFields book={book} onChange={onChange} />,
-          })}
-
-          {readsWires && <div className={CARD} data-testid="station-inputs-entry">
+    <div className={CARD} data-testid="station-inputs-entry">
             <div className="flex items-center justify-between gap-2">
               <span className={LABEL}>{t("blueprint.station.inputs")}</span>
               <button
@@ -383,11 +223,32 @@ export function ModuleConsole({
                 : t("blueprint.station.inputsNone")}
             </p>
             {inputsOpen && <ModuleContextWires book={book} otherBooks={otherBooks} onChange={onChange} />}
-          </div>}
+          </div>
+  );
+}
 
-          {station.kind === "worker" && (
-            <>
-              {(triggerPicker || triggerHasDetail) && <div className={CARD}>
+/**
+ * The detail a way of running needs: every how many turns, after which AI, on
+ * which condition. With `triggerPicker` it also asks which way; hosts that ask
+ * that themselves (the canvas AI form) show only the detail, right under it.
+ */
+export function StationTriggerDetail({ book, otherBooks, onChange, triggerPicker = false, bare = false }: {
+  book: Worldbook; otherBooks: Worldbook[]; onChange: (patch: Partial<Worldbook>) => void; triggerPicker?: boolean;
+  /** No card around it: it sits under the host's own control. */
+  bare?: boolean;
+}) {
+  const { t } = useTranslation("editor");
+  const variables = useEditorStore((s) => s.worldDraft.variables);
+  const conditionVariables = useMemo(() => variables.filter((v) => !v.internal), [variables]);
+  const station = book.station;
+  if (!station || station.kind !== "worker") return null;
+  const triggerHasDetail = ["conditions", "module-closed", "after", "turns", "quiet"].includes(station.trigger?.on ?? "");
+  if (!triggerPicker && !triggerHasDetail) return null;
+  const patchStation = (patch: Partial<ModuleStation>) => onChange({ station: { ...station, ...patch } });
+  const CARD_CLASS = CARD;
+  const card = bare ? "space-y-1.5" : CARD_CLASS;
+  return (
+    <div className={card} data-station-trigger-detail="">
                 {triggerPicker && <span className={LABEL}>{t("blueprint.station.trigger")}</span>}
                 {triggerPicker && <select
                   value={station.trigger?.on ?? ""}
@@ -521,19 +382,190 @@ export function ModuleConsole({
                     <span className={HINT}>{t("blueprint.station.quietSecondsUnit")}</span>
                   </label>
                 )}
-              </div>}
+              </div>
+  );
+}
 
-              <div className={CARD}>
-                <span className={cn(LABEL, "flex items-center gap-1.5")}>{t("blueprint.station.task")}<InfoTip text={t("blueprint.station.taskHint")} /></span>
+/** What a behind-the-scenes AI is asked to do. */
+export function StationTask({ book, onChange, bare = false }: { book: Worldbook; onChange: (patch: Partial<Worldbook>) => void; bare?: boolean }) {
+  const { t } = useTranslation("editor");
+  const station = book.station;
+  if (!station || station.kind !== "worker") return null;
+  const patchStation = (patch: Partial<ModuleStation>) => onChange({ station: { ...station, ...patch } });
+  return (
+    <div className={bare ? "space-y-1.5" : CARD} data-station-task="">
+                {!bare && <span className={cn(LABEL, "flex items-center gap-1.5")}>{t("blueprint.station.task")}<InfoTip text={t("blueprint.station.taskHint")} /></span>}
                 <DebouncedTextarea
                   value={station.task ?? ""}
                   onCommit={(v) => patchStation({ task: v.trim() ? v : undefined })}
                   syncKey={book.id}
                   rows={3}
                   placeholder={t("blueprint.station.taskPlaceholder")}
+                  aria-label={t("blueprint.station.task")}
                   className={cn(INPUT, "resize-y")}
                 />
               </div>
+  );
+}
+
+export function ModuleConsole({
+  book,
+  otherBooks,
+  onChange,
+  summary = true,
+  showMemory = true,
+  showModel = true,
+  kindControl = true,
+  triggerPicker = true,
+  fold,
+  hide,
+}: {
+  book: Worldbook;
+  /** Every other module on the card — the sources a wire can point at. */
+  otherBooks: Worldbook[];
+  onChange: (patch: Partial<Worldbook>) => void;
+  /** Whether to price what reaches this module's turn. The canvas inspector
+   *  wants the numbers; the module page lists the objects themselves and
+   *  does not. */
+  summary?: boolean;
+  /** Studio gives memory its own canvas node and inspector. Other editors keep it inline. */
+  showMemory?: boolean;
+  /** False when the host shows the model and its settings itself (the
+   *  canvas AI form puts them first). */
+  showModel?: boolean;
+  /** The switch between a plain situation, one with its own AI and a
+   *  background writer. Off where the AI itself is being edited: there the
+   *  question is already answered. */
+  kindControl?: boolean;
+  /** The worker's 「什么时候跑」 list. Off where the AI's own form asks it,
+   *  with every way an AI can run in one list; the details stay here. */
+  triggerPicker?: boolean;
+  /** The host's fold, for the model and the activity log. */
+  fold?: FoldRender;
+  /** Parts the host draws itself, under its own headings (the canvas AI form). */
+  hide?: { inputs?: boolean; trigger?: boolean; task?: boolean };
+}) {
+  const { t } = useTranslation("editor");
+  const kind = kindOf(book);
+  const station = book.station;
+  // Only arrangements that can never work — a wire whose source produces
+  // nothing, a worker with no job. Silence is this feature's failure mode, so
+  // the console says the thing the play session never will.
+  const problems = useMemo(
+    () => diagnoseStation(book, [book, ...otherBooks]),
+    [book, otherBooks],
+  );
+
+  const setKind = (next: Kind) => {
+    if (next === "content") {
+      // Dropping the station keeps the module and its entries; only the
+      // machinery goes. Nothing a creator wrote in a field is worth a
+      // confirmation dialog they will click through anyway.
+      onChange({ station: undefined });
+      return;
+    }
+    onChange({
+      station: {
+        ...(station ?? {}),
+        kind: next,
+        ...(next === "narrator" && !station?.onClose ? { onClose: "archive" as const } : {}),
+      },
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      {/* One switch, not a taxonomy.
+          This used to be a three-way pick — 内容 / 叙述工位 / 后台工位 — put in
+          front of a creator whose module was four seconds old. It asked for an
+          architecture decision before they had written a single entry, in words
+          that mean nothing outside this file, and the answer for almost every
+          module on almost every card is the first one.
+          So the default is silent, and the only question left is the one that
+          actually changes what the player experiences. A worker stays off that
+          switch — it is the rare, deliberate one — but it was reachable ONLY
+          from the blueprint canvas, which is experimental and which a phone
+          cannot draw. One quiet line under the switch is the whole difference
+          between rare and unavailable. */}
+      {!kindControl ? null : kind === "worker" ? (
+        <div className={CARD}>
+          <div className="flex items-center justify-between gap-2">
+            <span className={LABEL}>{t("blueprint.station.isWorker")}</span>
+            <button
+              type="button"
+              onClick={() => setKind("content")}
+              className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t("blueprint.station.stopBeingWorker")}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <label className={cn(CARD, "block cursor-pointer")}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={cn(LABEL, "flex items-center gap-1.5")}>{t("blueprint.station.takeOver")}<InfoTip text={t("blueprint.station.takeOverHint")} /></span>
+              <input
+                type="checkbox"
+                checked={kind === "narrator"}
+                onChange={(e) => setKind(e.target.checked ? "narrator" : "content")}
+                className="h-4 w-4 shrink-0 accent-amber-500"
+              />
+            </div>
+          </label>
+          {kind === "content" && (
+            <button
+              type="button"
+              onClick={() => setKind("worker")}
+              className="px-0.5 text-left text-[10px] leading-relaxed text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+            >
+              {t("blueprint.station.makeWorker")}
+            </button>
+          )}
+        </>
+      )}
+
+      {problems.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-2">
+          {problems.map((d, i) => (
+            <div key={i} className="flex items-start gap-1.5">
+              <AlertTriangle
+                className={cn(
+                  "mt-px h-3 w-3 shrink-0",
+                  d.level === "error" ? "text-rose-400" : "text-amber-400",
+                )}
+              />
+              <span className="text-[10px] leading-relaxed text-foreground/80">
+                {t(`blueprint.station.problem.${d.code}` as never, d.params ?? {})}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Always, not only for stations. A plain module still has to answer
+          "what does this contribute to the turn" — it is the same question,
+          and hiding it behind the switch is what made a module unreadable. */}
+      {showMemory && summary && <ModuleContextSummary book={book} />}
+
+      {station && (
+        <>
+          {showModel && (fold ?? modelFold)({
+            id: `model:${book.id}`,
+            defaultOpen: Boolean(station.model) || (!answersWithPlayerSettings(station) && stationParamsCustom(station)),
+            label: answersWithPlayerSettings(station)
+              ? <>{t("blueprint.station.model")}<span className="ml-2 font-normal text-muted-foreground">{station.model || t("blueprint.station.modelInherit")}</span></>
+              : <>{t("blueprint.station.modelAndParams")}<span className="ml-2 font-normal text-muted-foreground">{station.model || t("blueprint.station.modelDefault")}</span></>,
+            children: <StationModelFields book={book} onChange={onChange} />,
+          })}
+
+          {!hide?.inputs && <StationInputs book={book} otherBooks={otherBooks} onChange={onChange} />}
+
+          {station.kind === "worker" && (
+            <>
+              {!hide?.trigger && <StationTriggerDetail book={book} otherBooks={otherBooks} onChange={onChange} triggerPicker={triggerPicker} />}
+
+              {!hide?.task && <StationTask book={book} onChange={onChange} />}
             </>
           )}
           {/* What this AI reads from other modules, and who reads it — after

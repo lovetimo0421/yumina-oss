@@ -22,6 +22,7 @@ export const KIND_INK: Record<Block["kind"], string> = {
   scene: "text-[oklch(0.78_0.1_20)]",
   tray: "text-muted-foreground",
   ais: "text-[oklch(0.78_0.11_330)]",
+  multiplayer: "text-zinc-300",
 };
 
 /** The icon's square: the same hue at 14%, so the kind reads from across the
@@ -41,4 +42,5 @@ export const KIND_CHIP: Record<Block["kind"], string> = {
   scene: "bg-[oklch(0.78_0.1_20/0.14)]",
   tray: "bg-white/[0.06]",
   ais: "bg-[oklch(0.78_0.11_330/0.14)]",
+  multiplayer: "bg-white/[0.08]",
 };

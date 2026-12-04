@@ -4813,6 +4813,7 @@
       "phone": "直式卡片 · 2:3",
       "desktop": "圖庫展示",
       "galleryDesktop": "桌面橫幅 · 21:9",
+      "phoneImage": "手機圖片",
       "galleryMobile": "手機及圖庫卡片 · 16:9",
       "galleryDevice": "圖庫檢視",
       "galleryHint": "兩個檢視可分別調整。桌面橫幅用於故事預覽和書庫詳情；手機預覽和橫向卡片使用手機裁剪。",

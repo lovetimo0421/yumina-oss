@@ -48,11 +48,14 @@ export function WorldCoverPreview({ src, crop, shape, details = {}, motion, gall
   </div>;
 }
 
-export function WorldCoverPreviews({ src, landscapeSrc, coverCrop, landscapeCoverCrop, details, placements = [], motion }: {
+export function WorldCoverPreviews({ src, landscapeSrc, coverCrop, landscapeCoverCrop, phoneSrc, phoneCrop, details, placements = [], motion }: {
   src?: string | null;
   landscapeSrc?: string | null;
   coverCrop?: CoverCropSettings | null;
   landscapeCoverCrop?: CoverCropSettings | null;
+  /** The optional wide image made for phones: phones show it instead of the mobile crop. */
+  phoneSrc?: string | null;
+  phoneCrop?: CoverCropSettings | null;
   details?: CoverPreviewDetails;
   placements?: CoverPlacementPreview[];
   motion?: boolean;
@@ -66,7 +69,8 @@ export function WorldCoverPreviews({ src, landscapeSrc, coverCrop, landscapeCove
     </div>
     <div>
       <p className="mb-2 text-[11px] font-medium text-muted-foreground">{t("extra.crop.galleryMobile")}</p>
-      {landscapeSrc ? <WorldCoverPreview src={landscapeSrc} crop={landscapeCoverCrop} shape="landscape" details={details} motion={motion} />
+      {phoneSrc ? <WorldCoverPreview src={phoneSrc} crop={phoneCrop} shape="landscape" details={details} motion={motion} />
+        : landscapeSrc ? <WorldCoverPreview src={landscapeSrc} crop={landscapeCoverCrop} shape="landscape" details={details} motion={motion} />
         : <div className="flex aspect-video items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 px-3 text-center text-xs text-muted-foreground">{t("overview.landscapeNeeded")}</div>}
     </div>
     {landscapeSrc && <div>

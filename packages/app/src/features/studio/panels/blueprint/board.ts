@@ -53,7 +53,12 @@ export const TRAY_H = 52;
 /** 「AI」: a row is two lines — its name and its type, then what it is
  *  handed and what it answers (or, for an AI the card configures, its job).
  *  What it remembers is the frame's Context block, not the row. */
-export const AI_ROW_H = 44;
+export const AI_ROW_H = 34;
+/** A band heading in the AI block (Answers the player / Behind the scenes / When called). */
+export const AI_BAND_H = 24;
+/** The card's 联机 block (multiplayer-group.tsx): the mode and seats, what
+ *  runs the game, and the buttons to try it. */
+export const MULTIPLAYER_BODY_H = 128;
 /** Context is one of the things its AI knows, a line or two among them: it
  *  takes the room its rows need. (It had a 160px floor so it would not read
  *  as a footnote at the bottom of the tile, 10/7; it no longer stands
@@ -136,6 +141,8 @@ export interface BlockChrome {
   contextRows?: number;
   /** 「这里的 AI」: how many AIs answer in this frame, the narrator counted. */
   aiRows?: number;
+  /** Band headings the AI block draws above its rows (place-ais.ts aiBandHeads). */
+  aiBands?: number;
   /** Scene block: previewed at desktop width, two columns wide. */
   sceneWide?: boolean;
   /** Scene block with nothing of its own to preview — no scene file, on a
@@ -231,7 +238,7 @@ export function blockHeight(block: Block, chrome: BlockChrome): number {
     const editor = chrome.expandedIds?.has(block.id) ? Math.max(openRowEditorHeight(block.id), chrome.editorHeights?.get(block.id) ?? 0) : 0;
     return body + editor;
   }
-  if (block.kind === "ais") return BLOCK_BODY_PAD * 2 + Math.max(1, chrome.aiRows ?? 1) * AI_ROW_H;
+  if (block.kind === "ais") return BLOCK_BODY_PAD * 2 + Math.max(1, chrome.aiRows ?? 1) * AI_ROW_H + (chrome.aiBands ?? 0) * AI_BAND_H;
   if (chrome.collapsed) return h;
 
   switch (block.kind) {
@@ -242,6 +249,8 @@ export function blockHeight(block: Block, chrome: BlockChrome): number {
     case "card":
     case "background":
       return h + FACE_BODY_H;
+    case "multiplayer":
+      return h + MULTIPLAYER_BODY_H;
     // The card's own opening shows its text; a module's openings are a list
     // like its lore, and fall through to the list sizing below.
     case "opening":

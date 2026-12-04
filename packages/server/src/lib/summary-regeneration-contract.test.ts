@@ -8,7 +8,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const compaction = read("./session-compaction.ts");
 
 test("summary safety caps leave room to complete output above soft writing targets", () => {
-  const episodePrompt = read("./story-summary-prompts.ts");
+  const episodePrompt = read("../../../engine/src/memory/story-summary-prompts.ts");
   assert.match(episodePrompt, /writing targets, not strict quotas/);
   assert.match(compaction, /const MAX_EPISODE_SUMMARY_TOKENS = 2_048;/);
   assert.match(compaction, /const MAX_MERGE_SUMMARY_TOKENS = 4_096;/);

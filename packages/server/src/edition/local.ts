@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { AUTH_MODE, env } from "../lib/env.js";
 import { storageKind } from "../lib/s3.js";
+import { localAiRoutes } from "../routes/local-ai.js";
 import type { Edition, EditionFeatures, EditionInfo, EditionName } from "./types.js";
 
 /** Every platform feature off. This is the open-source edition. */
@@ -52,7 +53,11 @@ export function buildInfo(edition: EditionName, features: EditionFeatures): Edit
 export const localEdition: Edition = {
   name: "local",
   info: () => buildInfo("local", LOCAL_FEATURES),
-  mountPublicApiRoutes(_app: Hono) {},
+  mountPublicApiRoutes(app: Hono) {
+    // The game API on the owner's own keys (routes/local-ai.ts). Before the broad /api/* session
+    // check: a game on this machine has no cookie, and the router decides who may call.
+    app.route("/api/ai/v1", localAiRoutes);
+  },
   mountApiRoutes(_app: Hono) {},
   mountRootRoutes(_app: Hono) {},
   startBackgroundJobs() {},

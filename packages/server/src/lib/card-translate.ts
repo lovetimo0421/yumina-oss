@@ -25,8 +25,12 @@
  *  - DanMachi: 31 CSS class modifiers in ternaries (" here" -> " здесь") were translated -> class-name contexts
  *    recognised; 609 entries' keywords in one call failed -> batches, then filtered (card-translate-keywords.ts);
  *    pin notes listed ordinary words ("off, floor, next") -> only values a rule writes as values.
+ *
+ * 2026-12-03 (a zh->en version kept 蛛丝堡 / 舞台·蛛丝堡 / 伯瓦根): lore folder names and situation names were never
+ * sent (ids stay; a situation name code calls stays), and names a custom part only shows ({ name: '伯瓦根' }) were
+ * frozen as lookup keys -> they take the glossary's form when nothing matches on them (card-translate-tsx.ts).
  */
-import { applyDisplayStrings, checkTsxRewrite, comparedValues, extractDisplayStrings, hasVisibleProse, retargetExtrasLang, retargetLang, type DisplayString } from "./card-translate-tsx.js";
+import { applyDisplayStrings, applyNameRenames, checkTsxRewrite, comparedValues, displayedNameRenames, extractDisplayStrings, hasVisibleProse, nameFieldValues, retargetExtrasLang, retargetLang, type DisplayString } from "./card-translate-tsx.js";
 import { lostValues, valueNote } from "./card-translate-literals.js";
 import { cleanKeywords, keywordPrompt } from "./card-translate-keywords.js";
 import { CardPatternRunner } from "./card-translate-regex/runner.js";
@@ -402,6 +406,23 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   for (const v of [...lit.values, ...lit.keys]) if (v.length <= 40) logic.add(v);
   // Names the interface builds its patterns from: the code keeps reading them, so its rewrite must keep them too.
   for (const v of lit.built ?? []) if (v.length <= 40) logic.add(v);
+  // Situations (worldbooks) and their AIs can be called by name from code (ctx.callAi("神谕"), matched by id, station
+  // name or situation name in findCalledAi / calledSpeaker). A name the card's code or data spells as a quoted value is
+  // logic: the situation keeps it and the code keeps calling it. Prose (lore, rules text, notes) does not count.
+  const folders: any[] = Array.isArray(S.entryFolders) ? S.entryFolders : [];
+  const books: any[] = Array.isArray(S.worldbooks) ? S.worldbooks : [];
+  const refText = !books.length ? "" : (() => {
+    const c = JSON.parse(JSON.stringify({ ...S, entries: undefined, entryFolders: undefined, graphLayout: undefined }));
+    for (const b of Array.isArray(c.worldbooks) ? c.worldbooks : []) if (b && typeof b === "object") { delete b.name; delete b.description; delete b.note; if (b.station && typeof b.station === "object") delete b.station.name; }
+    for (const v of Array.isArray(c.variables) ? c.variables : []) if (v && typeof v === "object") { delete v.name; delete v.description; delete v.behaviorRules; }
+    if (c.settings && typeof c.settings === "object") { delete c.settings.systemPrompt; delete c.settings.greeting; }
+    return JSON.stringify(c);
+  })();
+  const quotedInCard = (n: string) => {
+    const j = JSON.stringify(n).slice(1, -1);
+    return [`"${j}"`, `\\"${j}\\"`, `'${j}'`, `\`${j}\``].some((q) => refText.includes(q));
+  };
+  for (const b of books) for (const n of [b?.name, b?.station?.name]) if (typeof n === "string" && n.trim() && n.length <= 40 && quotedInCard(n)) logic.add(n);
   // Values a variable lists that a code regex reads: kept in prose like the rest, but not interface logic.
   const codeMatched = [...lit.values, ...lit.keys, ...lit.listed];
   const state = new Set<string>([...logic, ...[...lit.listed].filter((v) => v.length <= 40)]);
@@ -409,13 +430,28 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   // A one-letter value ("A" for a grade) would match every English article; such values are left to the TSX check.
   const stateValues = [...state].filter((w) => /[A-Za-z一-鿿가-힣Ѐ-ӿ]/.test(w) && (unspaced(w) || w.length >= 2) && !JS_WORDS.has(w) && valueRe(w).test(proseBlob)).slice(0, 200);
 
+  // The interface document's texts and custom parts (card-translate-uidoc.ts).
+  const ui = uiDoc ? uiDocTexts(uiDoc) : { leaves: [], custom: [] };
+  // Interface code whose shown names may be translated: the card's own script files (not those compiled from the
+  // document) and the document's custom parts, each part wrapped so it parses as a component.
+  const ownCode = files.filter(([file]) => !docOwned.has(file) && /\.(?:tsx|ts|jsx|js|mjs)$/i.test(file));
+  const customCode = ui.custom.map((c) => CUSTOM_HEAD + c.code + CUSTOM_TAIL);
+  // Names the interface lists in data rows ({ name: "伯瓦根" }), so the glossary gives the form they are shown in.
+  const shownNames = [...new Set([...ownCode.map(([, c]) => c), ...customCode].flatMap(nameFieldValues))]
+    .filter((n) => n.trim().length > 0 && n.length <= 40 && inScript(src, n)).slice(0, 200);
+  // A variable's own values are state: a shown name equal to one stays as written.
+  const varValues = new Set<string>();
+  const leavesOf = (x: unknown, depth = 0): void => { if (typeof x === "string") varValues.add(x); else if (x && typeof x === "object" && depth < 6) Object.values(x).forEach((y) => leavesOf(y, depth + 1)); };
+  for (const v of variables) { leavesOf(v.defaultValue); leavesOf(v.options); }
+  const nameKeep = new Set<string>([...state, ...varValues]);
+
   // 1. Glossary
   onProgress?.("glossary", 0, 1);
   let glossary: Record<string, string> = {};
   try {
     const r = await call([
       { role: "system", content: "You build a translation glossary. Reply with JSON only." },
-      { role: "user", content: `List every proper noun in this ${LANG_NAME[src]} roleplay card (people, places, groups, items, invented terms) and give the ${LANG_NAME[tgt]} form a professional translator of web fiction would use, consistently. Return {"terms":{"source":"target"}}.\n\nTITLE: ${input.name}\nDESCRIPTION: ${input.description}\n${entries.map((e) => `## ${e.name}\n${e.content ?? ""}`).join("\n\n").slice(0, 24000)}` },
+      { role: "user", content: `List every proper noun in this ${LANG_NAME[src]} roleplay card (people, places, groups, items, invented terms) and give the ${LANG_NAME[tgt]} form a professional translator of web fiction would use, consistently. Return {"terms":{"source":"target"}}.\n\nTITLE: ${input.name}\nDESCRIPTION: ${input.description}\n${shownNames.length ? `NAMES SHOWN IN THE INTERFACE: ${shownNames.join(", ")}\n` : ""}${entries.map((e) => `## ${e.name}\n${e.content ?? ""}`).join("\n\n").slice(0, 24000)}` },
     ], { json: true, maxTokens: 16000 });
     glossary = (parseJsonObject(r.text).terms as Record<string, string>) ?? {};
   } catch { report.warnings.push("glossary step failed; names may be inconsistent"); }
@@ -467,6 +503,15 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   };
   variables.forEach((v, i) => { if (v.type === "string" || v.type === "json") walkDefault(i, v.defaultValue, []); });
   rules.forEach((r, i) => { put(`rule.${i}.name`, r.name); put(`rule.${i}.description`, r.description); (r.actions ?? []).forEach((a: any, j: number) => put(`rule.${i}.action.${j}.message`, a.message, true)); });
+  // Lore folders and situations (worldbooks): their names show in the Studio lore list and the canvas, and an AI
+  // situation's name is how its AI is introduced. Only names: a folder's id (entries point at it by folderId, and it
+  // is often the original name) and a situation's id stay; so does a situation name that is state or called by code.
+  folders.forEach((f, i) => { if (f && typeof f === "object") put(`folder.${i}.name`, f.name, true); });
+  books.forEach((b, i) => {
+    if (!b || typeof b !== "object") return;
+    if (typeof b.name === "string" && !state.has(b.name) && !state.has(b.name.trim())) put(`book.${i}.name`, b.name, true);
+    put(`book.${i}.description`, b.description);
+  });
   const greetIdx = entries.findIndex((e) => e.role === "greeting");
   const greetingIsEntry = greetIdx >= 0 && entries[greetIdx].content === settings.greeting;
   if (!greetingIsEntry) put("settings.greeting", settings.greeting, true);
@@ -474,7 +519,6 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   // The interface document's player-facing texts (card-translate-uidoc.ts). A text that is also a value the
   // rules or code compare stays, except a choice's title: its value is pinned to the original when written back.
   // Tags go once per distinct tag, so the filter chips still group the same cards.
-  const ui = uiDoc ? uiDocTexts(uiDoc) : { leaves: [], custom: [] };
   const uiTagKeys = new Map<string, string>();
   const uiKeyOf = (l: { path: Array<string | number>; text: string; tag?: boolean }) => {
     if (!l.tag) return `ui.${l.path.join(".")}`;
@@ -738,31 +782,52 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     if (!tsxOut[name]) { report.tsxKeptOriginal.push(name); report.issues.push(`interface file ${name} left in ${LANG_NAME[src]} (${last})`); }
     tDone++; onProgress?.("interface", tDone, tsxTodo.length);
   });
+  // Names the interface files only show ({ name: "伯瓦根" } rendered as {h.name}) take the glossary's form. The files
+  // read each other's data, so they are judged together; a file left in the source language keeps its names too.
+  const rootRenames = displayedNameRenames(ownCode.map(([, c]) => c), glossary, nameKeep);
+  if (rootRenames.size) for (const [file, code] of ownCode) {
+    if (report.tsxKeptOriginal.includes(file)) continue;
+    const base = tsxOut[file] ?? code;
+    const next = applyNameRenames(base, rootRenames);
+    if (next !== base && !checkTsxRewrite(code, next, logic, rootRenames).length) tsxOut[file] = next;
+  }
   report.tsxTranslated = Object.keys(tsxOut);
   // The document's custom parts are blocks of hand-written TSX: their display strings go through the same string
-  // pass as an interface file's, and are put back only if the code around them is unchanged.
+  // pass as an interface file's, and are put back only if the code around them is unchanged. Names a part only
+  // shows take the glossary's form, as in the files above.
   const customOut = new Map<string, string>();
-  for (const c of ui.custom) {
-    const wrapped = CUSTOM_HEAD + c.code + CUSTOM_TAIL;
-    if (!hasVisibleProse(wrapped, src)) continue;
+  for (const [ci, c] of ui.custom.entries()) {
+    const wrapped = customCode[ci]!;
     const where = `custom part ${String(getAt(uiDoc, [...c.path.slice(0, -1), "id"]) ?? c.path.join("."))}`;
-    const items = extractDisplayStrings(wrapped, src, logic);
-    if (!items.length) continue;
-    let last = "";
-    try {
-      const map = await translateStrings(items);
-      const missing = items.filter((i) => !(i.id in map)).length;
-      if (missing > items.length * 0.2) last = `${missing} of ${items.length} texts did not come back`;
-      else {
-        const next = applyDisplayStrings(wrapped, items, map);
-        const problems = checkTsxRewrite(wrapped, next, logic);
-        if (!problems.length && next.startsWith(CUSTOM_HEAD) && next.endsWith(CUSTOM_TAIL)) {
-          customOut.set(c.path.join("."), next.slice(CUSTOM_HEAD.length, next.length - CUSTOM_TAIL.length));
-          report.tsxPartial.push(`uiDoc ${where}`);
-          if (missing) report.warnings.push(`interface ${where}: ${missing} of ${items.length} texts left in ${LANG_NAME[src]}`);
-        } else last = problems[0] ?? "code changed";
-      }
-    } catch (e) { last = (e as Error).message; }
+    const items = hasVisibleProse(wrapped, src) ? extractDisplayStrings(wrapped, src, logic) : [];
+    const renames = displayedNameRenames([wrapped], glossary, nameKeep);
+    if (!items.length && !renames.size) continue;
+    let next = wrapped, last = "";
+    if (items.length) {
+      try {
+        const map = await translateStrings(items);
+        const missing = items.filter((i) => !(i.id in map)).length;
+        if (missing > items.length * 0.2) last = `${missing} of ${items.length} texts did not come back`;
+        else {
+          const shown = applyDisplayStrings(wrapped, items, map);
+          const problems = checkTsxRewrite(wrapped, shown, logic);
+          if (!problems.length) {
+            next = shown;
+            if (missing) report.warnings.push(`interface ${where}: ${missing} of ${items.length} texts left in ${LANG_NAME[src]}`);
+          } else last = problems[0]!;
+        }
+      } catch (e) { last = (e as Error).message; }
+    }
+    if (!last && renames.size) {
+      const withNames = applyNameRenames(next, renames);
+      if (!checkTsxRewrite(wrapped, withNames, logic, renames).length) next = withNames;
+    }
+    if (!last && next !== wrapped) {
+      if (next.startsWith(CUSTOM_HEAD) && next.endsWith(CUSTOM_TAIL)) {
+        customOut.set(c.path.join("."), next.slice(CUSTOM_HEAD.length, next.length - CUSTOM_TAIL.length));
+        report.tsxPartial.push(`uiDoc ${where}`);
+      } else last = "code changed";
+    }
     if (last) { report.tsxKeptOriginal.push(`uiDoc ${where}`); report.issues.push(`interface ${where} left in ${LANG_NAME[src]} (${last})`); }
   }
 
@@ -810,6 +875,14 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   (schema.rules ?? []).forEach((r: any, i: number) => {
     r.name = T(`rule.${i}.name`, r.name); r.description = T(`rule.${i}.description`, r.description);
     (r.actions ?? []).forEach((a: any, j: number) => { if (a.message != null) a.message = T(`rule.${i}.action.${j}.message`, a.message); });
+  });
+  // A name never ends up empty (a folder needs one); ids are not touched.
+  const named = (k: string, fallback: unknown) => (typeof out[k] === "string" && out[k]!.trim() ? out[k]!.trim() : fallback);
+  (schema.entryFolders ?? []).forEach((f: any, i: number) => { if (f && typeof f === "object") f.name = named(`folder.${i}.name`, f.name); });
+  (schema.worldbooks ?? []).forEach((b: any, i: number) => {
+    if (!b || typeof b !== "object") return;
+    b.name = named(`book.${i}.name`, b.name);
+    if (b.description != null) b.description = T(`book.${i}.description`, b.description);
   });
   schema.settings = schema.settings ?? {};
   if (greetingIsEntry) schema.settings.greeting = schema.entries[greetIdx].content;
@@ -876,6 +949,8 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
     if ((m = k.match(/^entry\.(\d+)\./))) { const i = Number(m[1]); return { field: entries[i]?.role === "greeting" ? "opening" : "entry", where: String(out[`entry.${i}.name`] ?? entries[i]?.name ?? "") }; }
     if ((m = k.match(/^var\.(\d+)\./))) { const i = Number(m[1]); return { field: "variable", where: String(out[`var.${i}.name`] ?? variables[i]?.name ?? variables[i]?.id ?? "") }; }
     if ((m = k.match(/^rule\.(\d+)\./))) { const i = Number(m[1]); return { field: "behavior", where: String(out[`rule.${i}.name`] ?? rules[i]?.name ?? "") }; }
+    if ((m = k.match(/^folder\.(\d+)\./))) return { field: "entry", where: String(folders[Number(m[1])]?.name ?? "") };
+    if ((m = k.match(/^book\.(\d+)\./))) return { field: "entry", where: String(books[Number(m[1])]?.name ?? "") };
     if ((m = k.match(/^ui\.pages\.(\d+)\./))) return { field: "interface", where: String(uiDoc?.pages?.[Number(m[1])]?.name ?? "uiDoc") };
     if (k.startsWith("ui.")) return { field: "interface", where: "uiDoc" };
     return { field: "entry", where: k };

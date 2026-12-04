@@ -4771,6 +4771,7 @@
       "phone": "Tarjetas verticales · 2:3",
       "desktop": "Vista de galería",
       "galleryDesktop": "Banner de escritorio · 21:9",
+      "phoneImage": "Imagen para móvil",
       "galleryMobile": "Móvil y tarjetas de galería · 16:9",
       "galleryDevice": "Vista de galería",
       "galleryHint": "Ajusta cada vista por separado. El banner de escritorio aparece en las vistas previas de historias y los detalles de la biblioteca. Las vistas móviles y las tarjetas horizontales usan el recorte móvil.",

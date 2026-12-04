@@ -52,7 +52,7 @@
   /* The place the desk stands in: the site's night painting, dimmed until it is depth and colour. */
   background-image:
     linear-gradient(rgba(13, 14, 20, 0.56), rgba(11, 12, 17, 0.74)),
-    url("/starry-night-bg.jpg");
+    url("/starry-night-bg.webp");
   background-size: cover;
   background-position: center;
   --color-amber-50: #fdf6e3;

@@ -94,7 +94,7 @@ export function FolderUploadDialog() {
         </div>
       </DialogContent>
     </Dialog>
-    {!open && !ready && <section aria-label={t("assets.uploadTask")} className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl">
+    {!open && !ready && <section aria-label={t("assets.uploadTask")} className="motion-sheet-enter fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl">
       <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm">{running && <Loader2 size={14} className="mr-2 inline animate-spin" />}{status}</span><button className={secondary} onClick={actions.show}>{t("assets.uploadDetails")}</button>{!running && <button onClick={actions.dismiss} aria-label={t("assets.importDone")} className="p-1"><X size={16} /></button>}</div>
       <p className="truncate text-xs text-muted-foreground">{plan.directories[0] ?? parentLabel}</p>
       <ProgressBar value={progress.percent} label={t("assets.totalProgress")} />

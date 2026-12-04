@@ -40,6 +40,29 @@
 }
 .motion-sheet-enter { animation: motion-sheet-enter var(--motion-enter) var(--ease-enter) both; }
 .motion-fade-in { animation: motion-fade-in var(--motion-fade) linear both; }
+/* The way out, for a sheet someone closes by hand: shorter than the way in, and it speeds up as it goes. */
+@keyframes motion-sheet-exit {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(0.75rem) scale(0.985); }
+}
+@keyframes motion-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.motion-sheet-exit { animation: motion-sheet-exit var(--motion-exit) var(--ease-exit) both; pointer-events: none; }
+.motion-fade-out { animation: motion-fade-out var(--motion-exit) linear both; pointer-events: none; }
+/* A hand-built window on its way out (hooks/use-dismiss-motion.ts): the whole layer fades, and the window
+   itself, its last child, settles a little as it goes. Stronger than a class, so it wins over whatever
+   entrance animation the window was given. */
+:root [data-leaving] { animation: motion-fade-out var(--motion-exit) linear both; pointer-events: none; }
+:root [data-leaving] > :last-child { animation: motion-sheet-exit var(--motion-exit) var(--ease-exit) both; }
+/* A small pop-over (a period picker, a tooltip, a zoom panel) opening from its button: the same 150 ms and
+   slight growth our menus use. Set the corner it grows from with an `origin-*` class. */
+@keyframes motion-pop-enter {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.motion-pop-enter { animation: motion-pop-enter var(--motion-fade) var(--ease-enter) both; }
 
 /* Every rule from here on starts at :root. This file is imported at the top of globals.css, so without the extra
    weight the older rules of the same weight further down would win. */
@@ -117,7 +140,7 @@
 
 /* Someone who asked their phone for less motion still sees what changed, without the travel. */
 @media (prefers-reduced-motion: reduce) {
-  .motion-sheet-enter { animation: motion-fade-in var(--motion-press) linear both; }
+  .motion-sheet-enter, .motion-pop-enter { animation: motion-fade-in var(--motion-press) linear both; }
   :root .mobile-nav-drawer,
   :root .mobile-nav-drawer--open,
   :root .mobile-nav-backdrop,
@@ -127,4 +150,50 @@
   :root :is(.mobile-nav-drawer__item, .mobile-nav-drawer__create, .mobile-nav-drawer__recent-open, .library-tab-button, .topbar-hit-target, .topbar-mobile-trigger, .topbar-profile-button, .mobile-nav-drawer__close, .hub-card, .hub-card-glow, .library-game-card-cover):active {
     transform: none;
   }
+}
+
+/* Full screen on a game, wide screens. The sidebar used to vanish the instant full screen began and pop back the
+   instant it ended, and on the way back the game's frame was narrowed over 200 ms, which laid the game out again
+   on every frame. Now the sidebar slides off to the left as it leaves (200 ms, speeding up) and slides back as it
+   returns (300 ms, slowing into place), the same pair the phone menu uses, and the frame's change of width is
+   eased with a transform (app-shell.tsx). It stays on the page while away, hidden and untouchable. */
+@media (min-width: 768px) {
+  :root .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail {
+    transition: transform var(--motion-enter) var(--ease-enter), opacity var(--motion-enter) var(--ease-enter), visibility 0s;
+  }
+  :root .app-shell-root[data-play-page="true"][data-sidebar-away] > .desktop-sidebar-rail {
+    transform: translateX(-100%); opacity: 0; visibility: hidden; pointer-events: none;
+    transition: transform var(--motion-exit) var(--ease-exit), opacity var(--motion-exit) var(--ease-exit), visibility 0s linear var(--motion-exit);
+  }
+}
+/* on a game the frame's width changes in one step (see above); the shell's own 200 ms padding slide would bring the per-frame layout back */
+:root .app-shell-root[data-play-page="true"] .app-shell-content { transition: none; }
+@media (max-width: 767px) { :root .app-shell-root[data-sidebar-away] > .desktop-sidebar-rail { display: none; } }
+@media (prefers-reduced-motion: reduce) { :root .app-shell-root[data-play-page="true"] > .desktop-sidebar-rail { transition: none; } }
+
+/* ── Menus ───────────────────────────────────────────────────────────────────────────────────────────────
+   Dropdown, context and select menus grew from their own centre over the library's default timing. A menu
+   belongs to the thing that opened it, so it grows from that corner (Radix gives the origin), arrives in the
+   fade time and leaves in the press time: quick, because a menu is asked for many times a session. */
+:root :is([data-radix-menu-content], [role="menu"], [role="listbox"])[data-state] {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-context-menu-content-transform-origin, var(--radix-select-content-transform-origin, 50% 0)));
+}
+:root :is([data-radix-menu-content], [role="menu"], [role="listbox"])[data-state="open"] { animation-duration: var(--motion-fade); animation-timing-function: var(--ease-enter); }
+:root :is([data-radix-menu-content], [role="menu"], [role="listbox"])[data-state="closed"] { animation-duration: var(--motion-press); animation-timing-function: var(--ease-exit); }
+
+/* ── Windows built by hand ───────────────────────────────────────────────────────────────────────────────
+   About fifty windows are built without the shared dialog, and two thirds of them simply appeared. Any of them
+   that has no motion of its own now arrives the way the shared sheet does: a card rises a little and fades in;
+   one that covers the whole screen only fades, since sliding a full-screen layer shows its edges. The animation
+   fills backwards only, so once it has run the window's own styles are in charge again (a drawer that hides
+   itself with a transform must not be pinned open by this). The rule has no weight at all (:where), so any
+   window that sets a motion of its own, in whatever stylesheet, keeps it. */
+:where([role="dialog"]:not([data-state]):not(.mobile-nav-drawer):not(.motion-sheet-enter):not([class*="animate-"]):not([class*="inset-0"])) {
+  animation: motion-sheet-enter var(--motion-enter) var(--ease-enter) backwards;
+}
+:where([role="dialog"]:not([data-state]):not(.mobile-nav-drawer):not(.motion-sheet-enter):not([class*="animate-"])[class*="inset-0"]) {
+  animation: motion-fade-in var(--motion-fade) linear backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root [role="dialog"]:not([data-state]), :root :is([data-radix-menu-content], [role="menu"], [role="listbox"])[data-state] { animation: none; }
 }

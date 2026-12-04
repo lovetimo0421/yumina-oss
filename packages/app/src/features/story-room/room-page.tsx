@@ -83,6 +83,8 @@ function fixKey(fix: JoinFix) {
       return "storyRoom.errKicked" as const;
     case "blocked":
       return "storyRoom.errBlocked" as const;
+    case "card-unavailable":
+      return "storyRoom.errCardUnavailable" as const;
     default:
       return "storyRoom.errFailed" as const;
   }

@@ -9,6 +9,10 @@
  * channel (lib/story-room-tee.ts). Live events ride lib/room-manager.ts on the
  * key `story-room:<roomId>`; ready/online presence lives in Redis (or memory).
  */
+import { clubLockAnswer, clubLockFor } from "../lib/club-lock.js";
+import { rulesPlayAccessSql } from "../lib/rules-room.js";
+import { mayPlayWorld } from "../lib/club-access.js";
+import { canEditWorld } from "../lib/world-collaborators.js";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
@@ -355,6 +359,10 @@ storyRoomRoutes.post("/", async (c) => {
     .limit(1);
   if (!session) return fail(c, "not-found", 404);
 
+  // A club world's room is opened only by someone the club lets play it (lib/club-lock.ts).
+  const clubLock = await clubLockFor(currentUser.id, session.worldId);
+  if (clubLock) return clubLockAnswer(c, clubLock);
+
   // Rooms open only where the card's author turned on story multiplayer.
   const world = await loadWorldInfo(session.worldId);
   const card = storyRoomCard(world?.multiplayer);
@@ -423,6 +431,22 @@ storyRoomRoutes.get("/:code", async (c) => {
   return c.json({ data: await snapshot(room, currentUser, membership) });
 });
 
+/**
+ * A room plays the host's session of the card, so who joins follows who may
+ * play the card: published to them (followers-only included), or its
+ * creator, an editor or a tester; and a club card's members. A host who can
+ * edit the card (its creator trying a draft with friends) brings anyone.
+ */
+async function mayJoinCardRoom(userId: string, worldId: string, hostUserId: string): Promise<boolean> {
+  const [row] = await db.select({ ok: rulesPlayAccessSql(userId), creatorId: worlds.creatorId }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  if (!row) return false;
+  // A block between the joiner and the card's creator hides the card's rooms, as it hides the card.
+  if (row.creatorId !== userId && (await getBlockStatus(userId, row.creatorId)).blocked) return false;
+  if (await canEditWorld(hostUserId, worldId)) return true;
+  if (!row.ok) return false;
+  return (await mayPlayWorld(db, userId, worldId, new Date())).allowed;
+}
+
 // POST /api/story-rooms/:code/join {roleId?}
 storyRoomRoutes.post("/:code/join", async (c) => {
   const currentUser = c.get("user");
@@ -433,6 +457,11 @@ storyRoomRoutes.post("/:code/join", async (c) => {
   if (requested !== undefined && (typeof requested !== "string" || !requested)) return fail(c, "roleId must be a string", 400);
   const membership = await loadMembership(room.id, currentUser.id);
   const alreadyActive = isActive(membership);
+  // Joining a club world's room is playing it: each player needs the club's rank, as the host did.
+  if (!alreadyActive) {
+    const clubLock = await clubLockFor(currentUser.id, room.worldId);
+    if (clubLock) return clubLockAnswer(c, clubLock);
+  }
 
   const activeRows = await loadRoleHolders(room.id);
   const memberIds = activeRows.map((r) => r.userId);
@@ -453,8 +482,13 @@ storyRoomRoutes.post("/:code/join", async (c) => {
     gate: adultWorld ? adultGateFailure(gateUser ?? { birthYear: null }) : null,
   });
   if (error) return fail(c, error, JOIN_ERROR_STATUS[error]);
+  if (!alreadyActive && !(await mayJoinCardRoom(currentUser.id, room.worldId, room.hostUserId))) {
+    return fail(c, "card-unavailable", JOIN_ERROR_STATUS["card-unavailable"]);
+  }
 
   const card = storyRoomCard(world?.multiplayer);
+  // The author turned multiplayer off: rooms already going play on, nobody new comes in.
+  if (!alreadyActive && !card.enabled) return fail(c, "closed", JOIN_ERROR_STATUS.closed);
   const currentRoleId = alreadyActive ? membership.roleId : null;
   const decided = roleDecision({
     roles: card.roles,
@@ -888,10 +922,22 @@ storyRoomRoutes.post("/:code/split-ok", async (c) => {
 // free seat (the card page's 公开房间), most people online first: quick-join takes the top one.
 storyRoomRoutes.get("/public/:worldId", async (c) => {
   const me = c.get("user").id;
+  const worldId = c.req.param("worldId");
+  // Listed only while the card is: published to this viewer, multiplayer
+  // still on, and past the adult gate. A card taken down or switched off
+  // takes its public rooms off the list with it.
+  const [listed] = await db
+    .select({ mayPlay: rulesPlayAccessSql(me), published: sql<boolean>`${worlds.status} = 'published'`, creatorId: worlds.creatorId })
+    .from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  const hidden = !listed || (listed.creatorId !== me && (await getBlockStatus(me, listed.creatorId)).blocked);
+  const world = !hidden && listed.mayPlay && listed.published ? await loadWorldInfo(worldId) : null;
+  const card = storyRoomCard(world?.multiplayer);
+  if (!world || !card.enabled) return c.json({ data: [] });
+  if (isAdultWorld(world) && adultGateFailure((await loadAdultGateUser(me)) ?? { birthYear: null })) return c.json({ data: [] });
   const rooms = await db
     .select()
     .from(storyRooms)
-    .where(and(eq(storyRooms.worldId, c.req.param("worldId")), eq(storyRooms.status, "open"), eq(storyRooms.isPublic, true)))
+    .where(and(eq(storyRooms.worldId, worldId), eq(storyRooms.status, "open"), eq(storyRooms.isPublic, true)))
     .orderBy(desc(storyRooms.createdAt))
     .limit(40);
   const out: PublicRoom[] = [];
@@ -899,6 +945,8 @@ storyRoomRoutes.get("/public/:worldId", async (c) => {
     const members = await loadMembers(room.id);
     if (members.some((m) => m.userId === me)) continue;
     if (members.length >= room.maxSeats) continue;
+    // Every role taken where one is required: quick join would only fail.
+    if (card.rolesRequired && card.roles.length && card.roles.every((r) => members.some((m) => m.roleId === r.id))) continue;
     if (await isBlockedWithAnyMember(me, members.map((m) => m.userId))) continue;
     const [last] = await db
       .select({ at: messages.createdAt })

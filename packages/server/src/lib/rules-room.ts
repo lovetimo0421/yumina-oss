@@ -1,6 +1,7 @@
 // Rules rooms (game-rt `rules:<CODE>` tables): the card's rules file, the
 // join gate, and the AI seat move. The game server runs the rules; this side
 // only serves the file, admits players and plays AI seats on the host's bill.
+import { getBlockStatus } from "./blocks.js";
 import { playerIdCardKey } from "./player-id.js";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
@@ -106,11 +107,13 @@ export interface RulesGateAccount {
 }
 
 /** Pure decision: can this account sit at a rules table for this world? */
-export function decideRulesTicket(userId: string, world: RulesGateWorld | null, account: RulesGateAccount | null): RulesTicketRefusal | null {
+export function decideRulesTicket(userId: string, world: RulesGateWorld | null, account: RulesGateAccount | null, opts: { live?: boolean } = {}): RulesTicketRefusal | null {
   if (!world) return { error: "world-not-found", status: 404 };
   const mayPlay = world.viewerMayPlay ?? (world.status === "published" || world.creatorId === userId);
   if (!mayPlay) return { error: "world-unavailable", status: 403 };
-  if (!readRulesMultiplayer(world.multiplayer)) return { error: "not-a-rules-world", status: 400 };
+  // A live room (`live:CODE`) runs the card's game in its host's browser: any
+  // card may open one, no rules file or setting needed.
+  if (!opts.live && !readRulesMultiplayer(world.multiplayer)) return { error: "not-a-rules-world", status: 400 };
   if (isAdultWorld(world)) {
     const gate = canJoinAdultWorld(account ?? { birthYear: null, preferences: null, limitedContentOnly: false });
     if (!gate.ok) return { error: gate.reason, status: 403 };
@@ -129,17 +132,20 @@ export function rulesPlayAccessSql(userId: string) {
 }
 
 /** Reads on the primary: this is an access check before a seat is granted. */
-export async function checkRulesTicket(userId: string, worldId: string, database?: DrizzleDB): Promise<RulesTicketRefusal | null> {
+export async function checkRulesTicket(userId: string, worldId: string, database?: DrizzleDB, opts: { live?: boolean } = {}): Promise<RulesTicketRefusal | null> {
   const reader = database ?? await readOwn(userId);
   const [world] = await reader.select({
     status: worlds.status, creatorId: worlds.creatorId, ageRating: worlds.ageRating, isNsfw: worlds.isNsfw,
     multiplayer: sql<unknown>`${worlds.schema} #> '{settings,multiplayer}'`,
     viewerMayPlay: rulesPlayAccessSql(userId),
   }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
-  if (!world) return decideRulesTicket(userId, null, null);
+  if (!world) return decideRulesTicket(userId, null, null, opts);
+  // A creator's rooms are their content: a block either way hides them, the
+  // way the card page itself 404s (routes/worlds.ts).
+  if (world.creatorId !== userId && (await getBlockStatus(userId, world.creatorId)).blocked) return decideRulesTicket(userId, null, null, opts);
   const [account] = await reader.select({ birthYear: user.birthYear, preferences: user.preferences, limitedContentOnly: user.limitedContentOnly })
     .from(user).where(eq(user.id, userId)).limit(1);
-  return decideRulesTicket(userId, world, account ?? null);
+  return decideRulesTicket(userId, world, account ?? null, opts);
 }
 
 // ── Rules source (GET /api/internal/rules-source/:worldId) ─────────────────
@@ -194,6 +200,22 @@ const rulesSplitSchema = z.object({
   /** What each agreeing account may still be charged: their own limit. */
   limits: z.record(z.string().min(1).max(128), z.number().min(0)).optional(),
 }).optional();
+
+/** A creator's second seat (自己测, routes/game.ts): the same person, so the
+ *  same account pays and agrees. */
+export const TEST_SEAT_SUFFIX = "~2";
+export const accountOfSeat = (id: string) => (id.endsWith(TEST_SEAT_SUFFIX) ? id.slice(0, -TEST_SEAT_SUFFIX.length) : id);
+function realAccounts<T extends { payerUserId: string; split?: { sharers: string[]; agreed: string[]; limits?: Record<string, number> } }>(input: T): T {
+  const payerUserId = accountOfSeat(input.payerUserId);
+  const sharers = input.split ? [...new Set(input.split.sharers.map(accountOfSeat))] : [];
+  const split = input.split && sharers.length >= 2 ? {
+    sharers,
+    agreed: [...new Set(input.split.agreed.map(accountOfSeat))],
+    ...(input.split.limits ? { limits: Object.fromEntries(Object.entries(input.split.limits).filter(([k]) => !k.endsWith(TEST_SEAT_SUFFIX))) } : {}),
+  } : undefined;
+  const { split: _old, ...rest } = input;
+  return { ...rest, payerUserId, ...(split ? { split } : {}) } as T;
+}
 
 export const rulesAiInputSchema = z.object({
   roomId: z.string().regex(/^rules:[A-Z0-9]{2,10}$/),
@@ -252,7 +274,8 @@ export type RulesAiOutcome =
 
 /** One AI seat move, billed to the table's host (or split) like a side call.
  *  As long as the card lets its AI seats write (ai.maxTokens), 300 by default. */
-export async function playRulesSeat(input: RulesAiInput, signal?: AbortSignal): Promise<RulesAiOutcome> {
+export async function playRulesSeat(raw: RulesAiInput, signal?: AbortSignal): Promise<RulesAiOutcome> {
+  const input = realAccounts(raw);
   const out = await callRulesModel({
     payer: input.payerUserId, split: input.split, worldId: input.worldId, conversationId: `${input.roomId}:${input.seat}`,
     messages: rulesAiMessages(input), maxTokens: "seat", json: true,
@@ -300,7 +323,8 @@ export function rulesTextMessages(input: Pick<RulesTextInput, "messages">): Chat
 }
 
 /** One game-master text call, billed to the table's host (or split). */
-export async function playRulesText(input: RulesTextInput, signal?: AbortSignal): Promise<RulesTextOutcome> {
+export async function playRulesText(raw: RulesTextInput, signal?: AbortSignal): Promise<RulesTextOutcome> {
+  const input = realAccounts(raw);
   const out = await callRulesModel({
     payer: input.payerUserId, split: input.split, worldId: input.worldId, conversationId: `${input.roomId}:gm`,
     messages: rulesTextMessages(input), maxTokens: input.maxTokens, json: false,

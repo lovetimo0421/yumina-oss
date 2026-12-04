@@ -72,6 +72,9 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // Card AI review (lib/world-ai-review.ts): two vision-model calls per card
   // submitted for review, platform key. A moderation cost, never the author's.
   "world-ai-review": "free-by-design",
+  // Games-tab label (lib/world-game-label.ts): one cheap text call per card that could be featured on
+  // Games, when it is approved or changes. Platform key, logged under system:game-label. Never the author's.
+  "world-game-label": "free-by-design",
   "source-digest": "billed",
   "side-completion": "billed",
   // AI seats at a rules room table (lib/rules-room.ts), billed to the table's host.

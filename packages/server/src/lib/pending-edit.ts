@@ -315,6 +315,9 @@ export async function holdMaterialEditIfNeeded(args: Parameters<typeof planMater
   return plan.reasons;
 }
 
+export type WorldCoverTarget = "portrait" | "landscape" | "landscapePhone";
+export const WORLD_COVER_TARGETS: readonly WorldCoverTarget[] = ["portrait", "landscape", "landscapePhone"];
+
 /**
  * Set a world's cover. For a PUBLISHED world the new cover is a material change,
  * so it is parked in the held edit (live cover keeps showing the approved image)
@@ -328,7 +331,8 @@ export async function applyWorldCover(args: {
   /** @deprecated Same as actorId (the acting user) — kept for older callers. */
   creatorId?: string;
   newKey: string;
-  target?: "portrait" | "landscape";
+  /** landscapePhone: the optional wide cover shown on phone-width screens. */
+  target?: WorldCoverTarget;
   discoverPreview?: boolean;
 }): Promise<
   | { ok: true; thumbnailUrl: string; held: boolean; previousUpdatedAt: string | null; updatedAt: string }
@@ -347,11 +351,12 @@ export async function applyWorldCover(args: {
     // its createdBy cascades with the user it names.
     const creatorId = state.creatorId;
     const previous = state.row.updatedAt ? new Date(String(state.row.updatedAt)) : null;
-    const targetKey = args.target === "landscape" ? (state.working.schema as Record<string, unknown>).landscapeCover : state.working.metadata.thumbnailUrl;
+    const wideField = args.target === "landscape" ? "landscapeCover" : args.target === "landscapePhone" ? "landscapeCoverPhone" : null;
+    const targetKey = wideField ? (state.working.schema as Record<string, unknown>)[wideField] : state.working.metadata.thumbnailUrl;
     if (targetKey === newKey) {
       // A lost upload response can be retried after the creator has cropped or
       // submitted this cover. Do not clear its crop or withdraw its review.
-      const liveKey = args.target === "landscape" ? (state.live.schema as Record<string, unknown>).landscapeCover : state.live.metadata.thumbnailUrl;
+      const liveKey = wideField ? (state.live.schema as Record<string, unknown>)[wideField] : state.live.metadata.thumbnailUrl;
       const revision = previous?.toISOString() ?? new Date().toISOString();
       return { ok: true as const, thumbnailUrl: resolved, held: state.status === "published" && liveKey !== newKey,
         previousUpdatedAt: previous?.toISOString() ?? null, updatedAt: revision };
@@ -361,13 +366,13 @@ export async function applyWorldCover(args: {
     // the one it holds, the new one is its own and the next save is not a
     // conflict with some "change from elsewhere".
     const tokens = { previousUpdatedAt: previous ? previous.toISOString() : null, updatedAt: updatedAt.toISOString() };
-    const landscape = args.target === "landscape";
+    const landscape = wideField !== null;
     const proposedSchema: Record<string, unknown> = { ...state.working.schema };
     // Crop coordinates belong to a particular image. Never carry them over to
     // a replacement, and never touch the other artwork slot.
-    if (landscape) {
-      proposedSchema.landscapeCover = newKey;
-      delete proposedSchema.landscapeCoverCrop;
+    if (wideField) {
+      proposedSchema[wideField] = newKey;
+      delete proposedSchema[`${wideField}Crop`];
     } else if (args.discoverPreview) {
       delete proposedSchema.coverCrop;
       delete proposedSchema.galleryCoverCrop;

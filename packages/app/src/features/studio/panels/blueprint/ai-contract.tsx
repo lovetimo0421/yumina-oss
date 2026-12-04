@@ -5,54 +5,66 @@ import { useEditorStore } from "@/stores/editor";
 import { DebouncedTextarea } from "@/features/editor/components/debounced-field";
 import { cn } from "@/lib/utils";
 import { Field, inputClass } from "./controls";
-import { requestAddAi, type AiType } from "./add-ai";
+import { requestAddAi } from "./add-ai";
 
-const TYPES: AiType[] = ["turn", "ui", "event", "custom"];
+/** Every way an AI can run, as one choice. `custom` is an AI the card's own code implements. */
+export type AiWhen = "reply" | "turns" | "after" | "conditions" | "module-closed" | "quiet" | "ui" | "custom";
+
+/** The same three groups the canvas draws an AI's rows under (place-ais.ts aiBandOf). */
+const WHEN_GROUPS: Array<{ band: "answers" | "behind" | "called"; options: AiWhen[] }> = [
+  { band: "answers", options: ["reply"] },
+  { band: "behind", options: ["turns", "after", "conditions", "module-closed", "quiet"] },
+  { band: "called", options: ["ui", "custom"] },
+];
 
 /**
- * 类型: what calls this AI — the player's turn, the player's screen, an
- * event in the card, or code written to a shape the creator declares — with
- * the chosen one said in a line, so the four read as choices rather than
- * jargon.
- *
- * The card's own AI is always the one replying to the player, and on a card
- * with nothing else it is the only AI there is: its switch shows every kind
- * too, and picking another adds an AI of that kind beside it (owner, 10/17:
- * the kinds were only to be found after adding a second AI by hand).
+ * When: the one question that says what kind of AI this is. It used to be two
+ * (a row of four types, then a list inside the type), and the types were
+ * names a creator had to learn first. Every way to run is one line here,
+ * under the heading the canvas files it under.
  */
-export function AiTypePicker({ value, onPick, card }: { value: AiType; onPick?: (type: AiType) => void; card?: boolean }) {
+export function AiWhenPicker({ value, onPick, bare }: { value: AiWhen; onPick: (when: AiWhen) => void; /** Under a heading that already says "When". */ bare?: boolean }) {
+  const { t } = useTranslation("editor");
+  const select = (
+    <select
+      value={value}
+      onChange={(e) => onPick(e.target.value as AiWhen)}
+      data-ai-when=""
+      aria-label={t("blueprint.aiWhen.label")}
+      className="w-full rounded-md border border-white/10 bg-background px-2 py-1.5 text-xs outline-none focus:border-pink-400/60"
+    >
+      {WHEN_GROUPS.map((group) => (
+        <optgroup key={group.band} label={t(`blueprint.aiBand.${group.band}`)}>
+          {group.options.map((option) => (
+            <option key={option} value={option}>{t(`blueprint.aiWhen.${option}`)}</option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+  return bare ? select : <Field label={t("blueprint.aiWhen.label")}>{select}</Field>;
+}
+
+/**
+ * The card's own AI always answers the player. Any other way to run is
+ * another AI, so its form says when it runs and offers to add one; the new
+ * AI's own When then says what it is (owner, 10/17: the other kinds must be
+ * findable from here).
+ */
+export function CardAiWhen() {
   const { t } = useTranslation("editor");
   return (
-    <Field label={t("blueprint.aiForm.type")}>
-      <div className="grid grid-cols-4 gap-1" role="radiogroup" data-ai-type-pick="">
-        {TYPES.map((k) => {
-          const adds = card && k !== value;
-          return (
-            <button
-              key={k}
-              type="button"
-              role={adds ? undefined : "radio"}
-              aria-checked={adds ? undefined : value === k}
-              data-ai-type-option={k}
-              data-ai-type-adds={adds ? "" : undefined}
-              title={adds ? t("blueprint.aiForm.addTyped", { type: t(`blueprint.aiType.${k}`) }) : card ? `${t(`blueprint.aiTypeHint.${k}`)} ${t("blueprint.aiForm.cardTypeHint")}` : t(`blueprint.aiTypeHint.${k}`)}
-              onClick={() => {
-                if (k === value) return;
-                if (card) requestAddAi(k);
-                else onPick?.(k);
-              }}
-              className={cn(
-                "flex items-center justify-center gap-1 rounded-md border px-1.5 py-1.5 text-[11.5px] font-semibold transition-colors",
-                value === k ? "border-pink-400/60 bg-pink-400/[0.12] text-foreground" : "border-white/10 text-muted-foreground hover:text-foreground",
-                adds && "border-dashed",
-              )}
-            >
-              {adds && <Plus className="h-3 w-3 shrink-0" />}
-              {t(`blueprint.aiType.${k}`)}
-            </button>
-          );
-        })}
-      </div>
+    <Field label={t("blueprint.aiWhen.label")}>
+      <p className="studio-control rounded-lg border px-2.5 py-1.5 text-xs text-foreground/80" data-card-ai-when="">{t("blueprint.aiWhen.reply")}</p>
+      <button
+        type="button"
+        data-card-ai-add=""
+        onClick={() => requestAddAi("turn")}
+        className="mt-1.5 flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <Plus className="h-3 w-3 shrink-0" />
+        {t("blueprint.aiWhen.addAnother")}
+      </button>
     </Field>
   );
 }

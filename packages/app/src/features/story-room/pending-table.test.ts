@@ -28,3 +28,12 @@ test("a bad code is ignored", () => {
   rememberPendingTable("w1", "x");
   assert.equal(takePendingTable("w1"), null);
 });
+
+test("pending host: read once, for this card or soon after for another version", async () => {
+  const { rememberPendingHost, takePendingHost } = await import("./pending-table");
+  rememberPendingHost("w1");
+  assert.equal(takePendingHost("w1"), true);
+  assert.equal(takePendingHost("w1"), false);
+  rememberPendingHost("w1");
+  assert.equal(takePendingHost("w2"), true);
+});

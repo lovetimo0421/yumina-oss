@@ -332,7 +332,7 @@ test("memory has its own inspector and changing its scope preserves station beha
     // A module with a station is an AI: its settings are who it talks to,
     // when it is there and what it remembers, all on one panel.
     assert.ok(container.querySelector("[data-ai-form]"));
-    assert.equal(container.querySelector<HTMLSelectElement>("[data-ai-run-when]")?.value, "reply");
+    assert.equal(container.querySelector<HTMLSelectElement>("[data-ai-when]")?.value, "reply");
     assert.ok([...container.querySelectorAll("button")].some(element => element.textContent === "blueprint.station.onClose_keep"), "its memory is set here");
     assert.equal(container.textContent?.includes("blueprint.station.takeOver"), false);
     assert.equal(container.querySelector("[data-make-own-ai]"), null, "it has one already");
@@ -344,10 +344,12 @@ test("an AI runs whenever its creator picks, and one going behind the scenes sto
   const dock = { id: "dock", name: "Dock", order: 0, activation: { mode: "always" as const }, station: { kind: "narrator" as const, onClose: "keep" as const } };
   const fresh = { id: "new", name: "New AI", order: 1, activation: { mode: "keywords" as const, keywords: [], exclusive: true }, station: { kind: "narrator" as const, onClose: "keep" as const } };
   await withInspector(world({ worldbooks: [dock, fresh] }), "module:new", {}, async ({ container, change }) => {
-    const runWhen = () => container.querySelector<HTMLSelectElement>("[data-ai-run-when]")!;
-    // Turn-based first: inside the type, only its own ways to run.
-    assert.deepEqual([...container.querySelectorAll("[data-ai-type-option]")].map(b => `${b.getAttribute("data-ai-type-option")}${b.getAttribute("aria-checked") === "true" ? "*" : ""}`), ["turn*", "ui", "event", "custom"]);
-    assert.deepEqual([...runWhen().options].map(o => o.value), ["reply", "turns", "after"]);
+    const runWhen = () => container.querySelector<HTMLSelectElement>("[data-ai-when]")!;
+    // One question, every way to run, under the three headings the canvas uses.
+    assert.equal(container.querySelector("[data-ai-type-option]"), null, "no row of types to learn first");
+    assert.deepEqual([...runWhen().querySelectorAll("optgroup")].map(g => g.label), ["blueprint.aiBand.answers", "blueprint.aiBand.behind", "blueprint.aiBand.called"]);
+    assert.deepEqual([...runWhen().options].map(o => o.value), ["reply", "turns", "after", "conditions", "module-closed", "quiet", "ui", "custom"]);
+    assert.equal(runWhen().value, "reply");
     await change(runWhen(), "after");
     const after = useEditorStore.getState().worldDraft.worldbooks?.[1];
     assert.deepEqual(after?.station?.trigger, { on: "after", from: "dock" }, "it follows the other AI that answers");
@@ -362,7 +364,7 @@ test("an AI runs whenever its creator picks, and one going behind the scenes sto
 test("on a card with no other AI, running after another one follows the card's own (dylerious, 11/24)", async () => {
   const only = { id: "new", name: "AI 2", order: 0, host: "card", activation: { mode: "always" as const }, station: { kind: "narrator" as const, onClose: "keep" as const } };
   await withInspector(world({ worldbooks: [only] }), "module:new", {}, async ({ container, change }) => {
-    const runWhen = () => container.querySelector<HTMLSelectElement>("[data-ai-run-when]")!;
+    const runWhen = () => container.querySelector<HTMLSelectElement>("[data-ai-when]")!;
     await change(runWhen(), "after");
     const after = useEditorStore.getState().worldDraft.worldbooks?.[0];
     assert.deepEqual(after?.station?.trigger, { on: "after", from: "core" }, "never an empty pick");
@@ -375,9 +377,9 @@ test("on a card with no other AI, running after another one follows the card's o
 
 test("an AI a button calls offers no wires: they never reach it, and it gets none when picked", async () => {
   const fresh = { id: "new", name: "New AI", order: 0, activation: { mode: "always" as const }, station: { kind: "narrator" as const, onClose: "keep" as const } };
-  await withInspector(world({ worldbooks: [fresh] }), "module:new", {}, async ({ container, click }) => {
+  await withInspector(world({ worldbooks: [fresh] }), "module:new", {}, async ({ container, change }) => {
     assert.ok(container.querySelector("[data-testid='station-inputs-entry']"), "one that answers the player reads wires");
-    await click(container.querySelector<HTMLButtonElement>("[data-ai-type-option='ui']")!);
+    await change(container.querySelector<HTMLSelectElement>("[data-ai-when]")!, "ui");
     const ui = useEditorStore.getState().worldDraft.worldbooks?.[0]?.station;
     assert.deepEqual(ui?.trigger, { on: "ui" });
     assert.equal(ui?.inputs, undefined, "no conversation wired in behind the creator's back");
@@ -554,20 +556,38 @@ test("a prompt piece's condition value is read as its variable keeps it, and a p
   });
 });
 
-test("the card's own AI shows every kind, and picking another adds that AI beside it", async () => {
+test("the card's own AI says when it runs and offers another AI, whose own When says what it is", async () => {
   await withInspector(world(), "ai:narrator", {}, async ({ container, click }) => {
-    const options = [...container.querySelectorAll("[data-ai-type-option]")];
-    assert.deepEqual(options.map(b => `${b.getAttribute("data-ai-type-option")}${b.hasAttribute("data-ai-type-adds") ? "+" : ""}`), ["turn", "ui+", "event+", "custom+"]);
+    assert.equal(container.querySelector("[data-card-ai-when]")?.textContent, "blueprint.aiWhen.reply");
+    assert.equal(container.querySelector("[data-ai-type-option]"), null);
     assert.equal(container.textContent?.includes("blueprint.insp.openContext"), false, "Context is its own block, not a link from here");
     const before = (a: Element | null, b: Element | null) => !!a && !!b && !!(a.compareDocumentPosition(b) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.ok(before(container.querySelector("[role='radiogroup'][aria-label='blueprint.storyAi.sampling']"), container.querySelector("[data-ai-type-pick]")), "who sets its settings comes first");
+    assert.ok(before(container.querySelector("[role='radiogroup'][aria-label='blueprint.storyAi.sampling']"), container.querySelector("[data-card-ai-when]")), "who sets its settings comes first");
     const asked: unknown[] = [];
     const onAdd = (e: Event) => asked.push((e as CustomEvent).detail);
     dom.window.addEventListener("yumina:studio-add-ai", onAdd);
-    await click(container.querySelector("[data-ai-type-option='custom']")!);
+    await click(container.querySelector("[data-card-ai-add]")!);
     dom.window.removeEventListener("yumina:studio-add-ai", onAdd);
-    assert.deepEqual(asked, [{ type: "custom" }]);
+    assert.deepEqual(asked, [{ type: "turn" }]);
     assert.deepEqual(useEditorStore.getState().worldDraft.worldbooks, [], "the card's own AI is left as it is");
+  });
+});
+
+test("an AI moves between every way to run from the one list, custom included", async () => {
+  const fresh = { id: "new", name: "New AI", order: 0, host: "card", activation: { mode: "always" as const }, station: { kind: "narrator" as const, onClose: "keep" as const } };
+  await withInspector(world({ worldbooks: [fresh] }), "module:new", {}, async ({ container, change }) => {
+    const when = () => container.querySelector<HTMLSelectElement>("[data-ai-when]")!;
+    const station = () => useEditorStore.getState().worldDraft.worldbooks?.[0]?.station;
+    await change(when(), "custom");
+    assert.equal(station()?.kind, "custom");
+    assert.equal(when().value, "custom");
+    await change(when(), "turns");
+    assert.equal(station()?.kind, "worker");
+    assert.deepEqual(station()?.trigger, { on: "turns", every: 3 });
+    await change(when(), "custom");
+    await change(when(), "reply");
+    assert.equal(station()?.kind, "narrator");
+    assert.equal(when().value, "reply");
   });
 });
 
@@ -582,7 +602,7 @@ test("a custom AI is declared as an interface: its call, what it is handed, what
     assert.ok(container.querySelector("[data-ai-custom]"), "its answer format is right there");
     assert.equal(container.querySelectorAll("[data-ai-call-snippet]").length, 1, "the call is written once");
     const first = container.querySelector("[data-ai-model-first] [data-station-params]");
-    assert.ok(first && first.compareDocumentPosition(container.querySelector("[data-ai-type-pick]")!) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "who sets its settings comes first");
+    assert.ok(first && first.compareDocumentPosition(container.querySelector("[data-ai-when]")!) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "who sets its settings comes first");
     assert.equal(container.querySelectorAll("[data-station-model-fields]").length, 1, "the model is shown once");
   });
 });

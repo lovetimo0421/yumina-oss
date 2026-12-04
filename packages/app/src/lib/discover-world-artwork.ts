@@ -50,12 +50,23 @@ export interface WorldArtwork {
   galleryCoverCrop?: CoverCropSettings | null;
   landscapeCoverUrl?: string | null;
   landscapeCoverCrop?: CoverCropSettings | null;
+  /** Optional wide artwork the creator made for phone-width screens. */
+  landscapeCoverPhoneUrl?: string | null;
+  landscapeCoverPhoneCrop?: CoverCropSettings | null;
 }
 
+/** Wide placements switch to the phone artwork at this width (the app's phone layout). */
+export const PHONE_ARTWORK_QUERY = "(max-width: 767px)";
+
 /** One source-selection contract for Discover, Library and author previews.
- * A legacy fallback is displayable, but is not confirmation of a wide crop. */
-export function selectWorldArtwork(world: WorldArtwork, shape: "portrait" | "landscape") {
+ * A legacy fallback is displayable, but is not confirmation of a wide crop.
+ * `phone`: a wide placement drawn on a phone-width screen shows the creator's
+ * phone artwork when there is one; otherwise exactly what a wide screen shows. */
+export function selectWorldArtwork(world: WorldArtwork, shape: "portrait" | "landscape", options: { phone?: boolean } = {}) {
   const portrait = shape === "portrait";
+  if (!portrait && options.phone && world.landscapeCoverPhoneUrl) {
+    return { src: world.landscapeCoverPhoneUrl, crop: resolveDiscoveryCoverCrop(world.landscapeCoverPhoneCrop), dedicated: true };
+  }
   const dedicated = portrait ? !!world.thumbnailUrl : !!world.landscapeCoverUrl;
   return {
     src: (portrait ? world.thumbnailUrl : world.landscapeCoverUrl || world.thumbnailUrl) || null,

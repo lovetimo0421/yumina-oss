@@ -91,6 +91,10 @@ export function scanWorldForAssets(world: ScanInput): DetectedAsset[] {
     push({ source: "thumbnail", raw: world.schema.landscapeCover,
       location: "schema.landscapeCover", resolvedUrl: resolveImageCdn(world.schema.landscapeCover) });
   }
+  if (typeof world.schema?.landscapeCoverPhone === "string" && world.schema.landscapeCoverPhone) {
+    push({ source: "thumbnail", raw: world.schema.landscapeCoverPhone,
+      location: "schema.landscapeCoverPhone", resolvedUrl: resolveImageCdn(world.schema.landscapeCoverPhone) });
+  }
 
   if (Array.isArray(world.galleryImages)) {
     world.galleryImages.forEach((g, i) => {

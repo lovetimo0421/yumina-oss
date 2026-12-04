@@ -12,7 +12,7 @@ export function AuthLayout({
       <div data-immersive-bg className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute inset-0 bg-[#0B0A10]" />
         <img
-          src="/starry-night-bg.jpg"
+          src="/starry-night-bg.webp"
           alt=""
           className="absolute inset-0 h-full w-full object-cover mix-blend-screen brightness-90 contrast-110 opacity-[0.55]"
           decoding="async"

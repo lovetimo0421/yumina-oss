@@ -111,4 +111,17 @@ describe("landscape artwork", () => {
       expect(detectMaterialChange(a, b)).toEqual({ changed: true, reasons: ["cover"] });
     }
   });
+  it("holds the phone wide artwork for review too", () => {
+    for (const [before, after] of [[undefined, "phone.jpg"], ["phone.jpg", "phone2.jpg"], ["phone.jpg", undefined]]) {
+      const a = snap({ schema: world({ landscapeCover: "wide.jpg", landscapeCoverPhone: before } as Partial<WorldDefinition>) });
+      const b = snap({ schema: world({ landscapeCover: "wide.jpg", landscapeCoverPhone: after } as Partial<WorldDefinition>) });
+      expect(detectMaterialChange(a, b)).toEqual({ changed: true, reasons: ["cover"] });
+    }
+  });
+
+  it("does not treat a phone crop change as material", () => {
+    const a = snap({ schema: world({ landscapeCoverPhone: "phone.jpg", landscapeCoverPhoneCrop: { x: 0, y: 0, zoom: 1 } } as Partial<WorldDefinition>) });
+    const b = snap({ schema: world({ landscapeCoverPhone: "phone.jpg", landscapeCoverPhoneCrop: { x: 10, y: 0, zoom: 1.2 } } as Partial<WorldDefinition>) });
+    expect(detectMaterialChange(a, b)).toEqual({ changed: false, reasons: [] });
+  });
 });

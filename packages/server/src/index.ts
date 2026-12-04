@@ -487,6 +487,11 @@ if (process.env.NODE_ENV === "production") {
     // which has no data: or blob:, and the unlock silently failed.
     "media-src https: data: blob:",
     "connect-src 'none'",
+    // A card may run work off the page in a Worker it builds from a Blob: heavy
+    // compute, or code another player shared (a tank's brain, api.works) that
+    // must not run as the player. A blob worker inherits this policy (no
+    // network) and has no page, no api bridge and no parent to post to.
+    "worker-src blob:",
     // The iframe carries allow-forms so a card's <form onSubmit> runs: without
     // it Chrome/Edge drop the submission before any handler fires, and a card
     // whose Send button is type="submit" can't send at all (Night City
@@ -568,6 +573,12 @@ if (process.env.NODE_ENV === "production") {
 
   // Cache static images (wallpapers, hero, logo) for 1 day with revalidation
   app.use("/*.jpg", async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    }
+  });
+  app.use("/*.webp", async (c, next) => {
     await next();
     if (!c.res.headers.has("Cache-Control")) {
       c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");

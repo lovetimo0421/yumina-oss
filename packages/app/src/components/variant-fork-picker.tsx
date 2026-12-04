@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { LANGUAGE_SHORT, variantRowLabels } from "@/lib/languages";
 import type { LanguageVariant } from "@/lib/languages";
 import i18n from "@/lib/i18n";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 
 interface VariantForkPickerProps {
@@ -51,6 +52,7 @@ export function VariantForkPicker({
   onEditOwn,
   loading,
 }: VariantForkPickerProps) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("library");
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -86,7 +88,7 @@ export function VariantForkPicker({
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") dismiss();
     };
     document.addEventListener("keydown", handler);
     contentRef.current?.focus();
@@ -111,10 +113,10 @@ export function VariantForkPicker({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center" data-leaving={leaving || undefined}>
       <div
         className="absolute inset-0 modal-backdrop animate-in fade-in duration-150"
-        onClick={onClose}
+        onClick={dismiss}
       />
       <div
         ref={contentRef}
@@ -136,7 +138,7 @@ export function VariantForkPicker({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={dismiss}
             className="rounded-sm p-1 text-muted-foreground hover:text-foreground transition-colors"
           >
             <X className="h-4 w-4" />

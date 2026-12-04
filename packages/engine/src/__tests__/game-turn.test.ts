@@ -3,7 +3,10 @@ import {
   GameTurnError, applyGameRecap, characterMemory, finishGameTurn, prepareGameTurn, runGameTurn,
   type GameSaveMemory, type GameTurnInput,
 } from "../game/turn.js";
-import { GAME_RECAP_FILL, GAME_RECAP_KEEP_NEWEST, buildGameRecapPrompt } from "../game/recap.js";
+import { GAME_RECAP_FILL, GAME_RECAP_KEEP_NEWEST, buildGameRecapPrompt, readGameRecap } from "../game/recap.js";
+import { withStoryMergeBudget } from "../memory/story-summary-prompts.js";
+import { buildSummaryLanguageInstruction } from "../memory/summary-language.js";
+import { STORY_SUMMARY_MAX_CHARS, normalizeStorySummaryText } from "../memory/session-compaction-core.js";
 
 const manifest = {
   version: 1,
@@ -195,6 +198,21 @@ describe("game turn: memory size and long-term memory", () => {
     // A save from before those turns existed: the recap's turns are not in it, so it is not used.
     const older: GameSaveMemory = { version: 1, turns: [], recaps: kept.recaps };
     expect(text(prepareGameTurn({ ...base, memory: older }))).not.toContain("lighthouse key");
+  });
+
+  it("writes the recap call from the Story Summary's own instruction, language rule and clean-up", () => {
+    const due = { character: "mira", previous: "", turns: [], through: "turn-x", covered: 1 };
+    const standard = buildGameRecapPrompt(due)[0]!.content;
+    expect(standard).toContain(withStoryMergeBudget([], false)[0]!.content);
+    expect(standard).toContain(buildSummaryLanguageInstruction("auto", { keepEnglishHeadings: true, autoSourceLabel: "the turns" }));
+    // A host with a small output limit names a smaller target; a known reply language is named to the model.
+    const hosted = buildGameRecapPrompt(due, { targetTokens: 600, language: "ja" })[0]!.content;
+    expect(hosted).toContain("Aim for about 600 tokens TOTAL");
+    expect(hosted).toContain(buildSummaryLanguageInstruction("ja", { keepEnglishHeadings: true, autoSourceLabel: "the turns" }));
+    expect(readGameRecap(due, "```markdown\n" + RECAP + "\n```")?.text).toBe(normalizeStorySummaryText(RECAP));
+    expect(readGameRecap(due, RECAP + "\n" + Array.from({ length: 3000 }, (_, i) => `- Event ${i}.`).join("\n"))?.text.length).toBeLessThanOrEqual(STORY_SUMMARY_MAX_CHARS);
+    // One line over and over is not a memory.
+    expect(readGameRecap(due, RECAP + "\n" + "- The key is still missing.\n".repeat(200))).toBeNull();
   });
 
   it("records what the game refused as not having happened", () => {

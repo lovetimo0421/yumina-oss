@@ -46,6 +46,19 @@ export type { SandboxEntry } from "./protocol";
 const warnedMissingEntries = new Set<string>();
 
 /** What a player asks of one reply's picture (api.illustrateMessage). */
+/** One work in a card's gallery (`api.works`). */
+export interface CardWork {
+  id: string;
+  name: string;
+  meta: unknown;
+  author: { name: string; image: string | null };
+  likes: number;
+  liked: boolean;
+  mine: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface IllustrateOptions {
   note?: string;
   fine?: boolean;
@@ -650,7 +663,7 @@ export interface SandboxedYuminaAPI {
        * enabled narrative prompts and player generation preferences. Native
        * lore defaults to matched against all supplied user messages; depth and
        * examples use this call's history, not saved chat or summary memory.
-       * Explicit maxTokens/temperature override preferences (8192-token cap).
+       * Explicit maxTokens/temperature override preferences (32768-token cap).
        * Caller system instructions/JSON protocol follow narrative presets. */
       context?: "session";
       /** With context:'session', allow only these native worldbooks plus
@@ -714,6 +727,21 @@ export interface SandboxedYuminaAPI {
      *  the spending limit) is answered in the platform's own prompt, never by a card.
      *  Platform events: "$ai" {paused} and "$host" {host, from}. */
     act: (action: unknown) => Promise<{ ok: boolean; body?: unknown }>;
+    /** Live rooms (`live:<CODE>`): realtime games (racing, shooting, party games) for any
+     *  card, no setting needed. The server only passes messages; the game runs in the
+     *  host's browser. `join("live:" + code)` resolves with `snap: { live: true, you, host,
+     *  seats, kept, locked }` (ids like "p1", never account ids). The first person in hosts;
+     *  when the host leaves, whoever has been in longest takes over.
+     *  `send(data, to?)`: JSON data (≤ 48 KB) to everyone else (default / "all"), "host",
+     *  a seat id or a list of them. Fire-and-forget, never merged; past 60 a second it is
+     *  dropped, so send state ~10–30 times a second, not every frame.
+     *  Arrives on onFrame as `{t:"event", name:"$msg", body:{from, data}}`. Also on onFrame:
+     *  `{t:"presence", seats}`, events "$host" {host, from}, "$kept" {data}, "$locked" {locked},
+     *  "$removed" {}. Host-only commands via sendCommand: "keep" {data} (≤ 32 KB, handed to
+     *  later joiners and a new host in `kept`), "lock" {locked}, "remove" {seatId}, "host" {seatId},
+     *  "phase" {phase: "lobby" | "play"} (what a public listing shows: waiting for people, or playing).
+     *  A live room can be public too: `setPublic(true, "live:" + code)` (below). */
+    send: (data: unknown, to?: string | string[]) => void;
     /** Subscribe to raw frames: snap | delta | event | presence | status. Returns unsubscribe. */
     onFrame: (cb: (frame: Record<string, unknown>) => void) => () => void;
     /** Table voice between the humans seated in the room (parent owns the mic).
@@ -722,7 +750,7 @@ export interface SandboxedYuminaAPI {
      *  onFrame as {t:"voice", kind: joined|join|leave|talk|mic|listen|speaking|transcript|...}. */
     voice: (action: string, value?: unknown) => Promise<{ ok: boolean; reason?: string }>;
     /** Open Yumina's invite sheet (link, short code, friends with one-tap invite).
-     *  - `{ roomId: "rules:CODE" }`: a rules table. The link is the card's page
+     *  - `{ roomId: "rules:CODE" }` or `{ roomId: "live:CODE" }`: a rules table or live room. The link is the card's page
      *    with `?table=CODE`; a friend who opens it and presses Play finds the
      *    code in `pendingTable()`.
      *  - no roomId: this chat's story room, opened on first use. Only on a card
@@ -730,26 +758,35 @@ export interface SandboxedYuminaAPI {
      *  Call it from a click. */
     invite: (opts?: { roomId?: string }) => Promise<{ ok: boolean; reason?: string }>;
     /** The table code this player was invited to, read once (null when none).
-     *  On load: `const code = await api.room.pendingTable(); if (code) await api.room.join("rules:" + code)`. */
+     *  On load: `const code = await api.room.pendingTable(); if (code) await api.room.join("rules:" + code)`
+     *  (or `"live:" + code` for a live room). */
     pendingTable: () => Promise<string | null>;
-    /** This card's public tables (rules mode), the ones hosts listed: draw your
+    /** True, read once, when the player started the card from 「和好友一起玩」 / 「开一桌」
+     *  (a card set to custom multiplayer): go straight to the card's own multiplayer
+     *  lobby and open a room. On load, check `pendingTable()` first (an invite wins). */
+    pendingHost: () => Promise<boolean>;
+    /** This card's public tables and live rooms (custom mode), the ones hosts listed: draw your
      *  own lobby from it instead of keeping a list yourself. Free seats first,
      *  then games in progress (joining one of those watches it; `takeable` counts
      *  seats a watcher can take over there, and makes `joinable` true).
      *  `const r = await api.room.listTables(); if (r.ok) for (const t of r.tables) ...`
-     *  then `api.room.join("rules:" + t.code)`. Only a published card has public tables. */
+     *  then `api.room.join((t.live ? "live:" : "rules:") + t.code)`. A live room is listed
+     *  only while it is open (not locked, not full); `joinable` means walk in now.
+     *  Only a published card has public tables. */
     listTables: () => Promise<
       | { ok: true; tables: Array<{
           code: string; hostName: string; hostImage: string | null;
           phase: "lobby" | "play"; seated: number; minSeats: number; maxSeats: number;
           online: number; ai: number; watchers: number; takeable: number; joinable: boolean; you: boolean; createdAt: string;
+          /** A live room (`live:` + code) rather than a rules table. */
+          live: boolean;
         }> }
       | { ok: false; reason: string }
     >;
     /** The host lists their table on the card's page (and in listTables) or
      *  takes it off. Tables start private. Only the table's host, only on a
      *  published card, at most two listed tables per person. `roomId` defaults
-     *  to the rules table this player joined. Reasons: not-host,
+     *  to the table or live room this player joined ("rules:CODE" / "live:CODE"). Reasons: not-host,
      *  card-not-published, too-many-public-tables, no-table. */
     setPublic: (listed: boolean, roomId?: string) => Promise<{ ok: true; listed: boolean } | { ok: false; reason: string }>;
   };
@@ -786,6 +823,31 @@ export interface SandboxedYuminaAPI {
     >;
     remove: (board: string, playerId: string) => Promise<{ ok: true; removed: number } | { ok: false; reason: string }>;
     reset: (board: string) => Promise<{ ok: true; removed: number } | { ok: false; reason: string }>;
+  };
+  /** The card's own gallery: what players make inside the card (a tank, a
+   *  level, a build) and share there for others to use and like. The card names
+   *  a `kind` and decides what a work is (`data`, any JSON ≤ 64 KB; `meta` ≤ 1 KB
+   *  shows in lists without loading `data`) and draws the gallery itself. Every
+   *  language version shares the gallery; an unpublished card keeps its own test
+   *  gallery. Signed-in players only (`reason: "sign-in"`).
+   *  - `list("tank", { sort: "new" | "top", mine?, limit?, offset? })` → works without data
+   *  - `get("tank", id)` → one work with its data
+   *  - `save("tank", { name, data, meta? }, id?)`: new (no id), or the player's own (id)
+   *  - `remove("tank", id)`: the maker, or the card's creator and editors (`canModerate` in list)
+   *  - `like("tank", id, true | false)`, `report("tank", id, reason?)` (reports from a few
+   *    people hide a work until the card's team removes or keeps it)
+   *  A work from someone else is their content: if it is code, never run it on
+   *  the page (it could act as the player); run it in a Worker with no access. */
+  works: {
+    list: (kind: string, opts?: { sort?: "new" | "top"; mine?: boolean; limit?: number; offset?: number }) => Promise<
+      | { ok: true; works: CardWork[]; more: boolean; canModerate: boolean }
+      | { ok: false; reason: string }
+    >;
+    get: (kind: string, id: string) => Promise<{ ok: true; work: CardWork & { data: unknown } } | { ok: false; reason: string }>;
+    save: (kind: string, work: { name: string; data: unknown; meta?: unknown }, id?: string) => Promise<{ ok: true; work: CardWork & { data: unknown } } | { ok: false; reason: string }>;
+    remove: (kind: string, id: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
+    like: (kind: string, id: string, liked: boolean) => Promise<{ ok: true; liked: boolean; likes: number } | { ok: false; reason: string }>;
+    report: (kind: string, id: string, reason?: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   };
   /** The story room on this chat (friends playing it together), or null:
    *  who is in it, who has acted this round. Platform chat UI reads it; a card may too. */
@@ -1163,27 +1225,46 @@ const streamingCalls = new Map<string, {
   onDelta: (text: string) => void;
   resolve: (fullText: string) => void;
   reject: (err: Error) => void;
+  /** Re-arms the idle timer; called on every chunk. */
+  touch: () => void;
 }>();
 
 function callParentStreaming(
   method: string,
   args: unknown[],
   onDelta: (text: string) => void,
-  timeoutMs = 120_000,
+  idleTimeoutMs = 120_000,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const callId = `stream-${++callCounter}`;
-    streamingCalls.set(callId, { onDelta, resolve, reject });
+    // An IDLE timeout, not a total one: a long reply that is still streaming
+    // (a model writing a few hundred lines of code takes minutes) must not be
+    // cut off — only a call that has gone silent for idleTimeoutMs fails.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const touch = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (streamingCalls.has(callId)) {
+          streamingCalls.delete(callId);
+          reject(new Error(`Streaming call '${method}' timed out`));
+        }
+      }, idleTimeoutMs);
+    };
+    streamingCalls.set(callId, {
+      onDelta,
+      resolve: (text) => {
+        if (timer) clearTimeout(timer);
+        resolve(text);
+      },
+      reject: (err) => {
+        if (timer) clearTimeout(timer);
+        reject(err);
+      },
+      touch,
+    });
     const msg: ApiCallMessage = { type: "api-call", callId, method, args };
     postToParentWindow(wrapMessage(msg));
-
-    // Timeout after 120s for LLM calls (much longer than regular API calls)
-    setTimeout(() => {
-      if (streamingCalls.has(callId)) {
-        streamingCalls.delete(callId);
-        reject(new Error(`Streaming call '${method}' timed out`));
-      }
-    }, timeoutMs);
+    touch();
   });
 }
 
@@ -1191,6 +1272,7 @@ function callParentStreaming(
 export function receiveStreamChunk(callId: string, delta: string, done: boolean, result?: unknown): void {
   const stream = streamingCalls.get(callId);
   if (!stream) return;
+  stream.touch();
   if (delta) stream.onDelta(delta);
   if (done) {
     streamingCalls.delete(callId);
@@ -1834,6 +1916,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       join: (roomId) => callParent("room.join", [roomId], 20_000),
       leave: () => postToParent("room.leave", []),
       sendInput: (body) => postToParent("room.input", [body]),
+      send: (data, to) => postToParent("room.send", [data, to ?? null]),
       sendCommand: (name, body) => callParent("room.cmd", [name, body]),
       act: (action) => callParent("room.cmd", ["act", { action }]),
       onFrame: (cb) => {
@@ -1844,6 +1927,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       voice: (action, value) => callParent("room.voice", [action, value], 20_000),
       invite: (opts) => callParent("room.invite", [opts ?? {}], 20_000),
       pendingTable: () => callParent("room.pendingTable", []),
+      pendingHost: () => callParent("room.pendingHost", []).then((v) => v === true),
       listTables: () => callParent("room.listTables", [], 15_000),
       setPublic: (listed, roomId) => callParent("room.setPublic", [listed === true, roomId ?? null], 15_000),
     },
@@ -1852,6 +1936,14 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       get: (board, opts) => callParent("leaderboard.get", [board, opts ?? {}], 15_000),
       remove: (board, playerId) => callParent("leaderboard.remove", [board, playerId], 15_000),
       reset: (board) => callParent("leaderboard.reset", [board], 15_000),
+    },
+    works: {
+      list: (kind, opts) => callParent("works.list", [kind, opts ?? {}], 15_000),
+      get: (kind, id) => callParent("works.get", [kind, id], 15_000),
+      save: (kind, work, id) => callParent("works.save", [kind, work, id ?? null], 20_000),
+      remove: (kind, id) => callParent("works.remove", [kind, id], 15_000),
+      like: (kind, id, liked) => callParent("works.like", [kind, id, liked === true], 15_000),
+      report: (kind, id, reason) => callParent("works.report", [kind, id, reason ?? null], 15_000),
     },
     storyRoom: state.storyRoom ?? null,
     storyRoomOffer: state.storyRoomOffer === true,

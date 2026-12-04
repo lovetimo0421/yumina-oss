@@ -4,6 +4,7 @@
  */
 import { env, PUBLIC_ORIGIN } from "./env.js";
 import { createProvider } from "./llm/provider-factory.js";
+import type { MessageContent } from "./llm/types.js";
 import { getObjectBuffer } from "./s3.js";
 import { isPublicCdnKey } from "./cdn-key-policy.js";
 import { recordUsageLog } from "./usage-log.js";
@@ -51,36 +52,63 @@ export async function loadCoverJpeg(key: string): Promise<Buffer> {
  * room for the thinking on top of the answer.
  */
 async function askModel(model: string, input: WorldReviewInput, userId: string): Promise<Record<string, unknown>> {
-  try {
-    return await askModelOnce(model, input, userId, false);
-  } catch (error) {
-    if (!/reasoning is mandatory/i.test(error instanceof Error ? error.message : String(error))) throw error;
-    return askModelOnce(model, input, userId, true);
-  }
-}
-
-async function askModelOnce(model: string, input: WorldReviewInput, userId: string, thinking: boolean): Promise<Record<string, unknown>> {
-  const provider = createProvider("openrouter", env.YUMINA_OPENROUTER_KEY);
-  const started = Date.now();
   const inner = input.innerImages ?? [];
   const text = reviewPromptText(input);
   const images = [...(input.cover ? [input.cover] : []), ...inner]
     .map((buf) => ({ type: "image_url" as const, image_url: { url: `data:image/jpeg;base64,${buf.toString("base64")}` } }));
+  return askJsonModel({
+    model, system: reviewSystemPrompt(input), user: images.length ? [{ type: "text", text }, ...images] : text,
+    usageUserId: userId, endpoint: "world-ai-review", maxTokens: 500,
+  });
+}
+
+/** What askJsonModel sends: one system prompt and one user turn (text, or text and pictures). */
+export interface JsonModelRequest {
+  model: string;
+  system: string;
+  user: MessageContent;
+  /** Whose row the spend is logged under in usage_logs. */
+  usageUserId: string;
+  /** Registered in USAGE_ENDPOINT_BILLING_POLICY (usage-log.ts). */
+  endpoint: "world-ai-review" | "world-game-label";
+  /** Room for the answer without thinking; a thinking retry gets eight times this. */
+  maxTokens: number;
+  timeoutMs?: number;
+}
+
+/**
+ * One internal JSON question on the platform's OpenRouter key: temperature 0,
+ * JSON mode, thinking off (or low, for endpoints that insist), one attempt.
+ * The card review and the game label both ask through this.
+ */
+export async function askJsonModel(request: JsonModelRequest): Promise<Record<string, unknown>> {
+  try {
+    return await askJsonModelOnce(request, false);
+  } catch (error) {
+    if (!/reasoning is mandatory/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    return askJsonModelOnce(request, true);
+  }
+}
+
+async function askJsonModelOnce(request: JsonModelRequest, thinking: boolean): Promise<Record<string, unknown>> {
+  const provider = createProvider("openrouter", env.YUMINA_OPENROUTER_KEY);
+  const started = Date.now();
+  const { model } = request;
   let out = "";
   let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined;
   for await (const chunk of provider.generateStream({
     model,
     messages: [
-      { role: "system", content: reviewSystemPrompt(input) },
-      { role: "user", content: images.length ? [{ type: "text", text }, ...images] : text },
+      { role: "system", content: request.system },
+      { role: "user", content: request.user },
     ],
-    maxTokens: thinking ? 4000 : 500,
+    maxTokens: thinking ? request.maxTokens * 8 : request.maxTokens,
     temperature: 0,
     responseFormat: { type: "json_object" },
     reasoningEffort: thinking ? "low" : "none",
     disableReasoning: !thinking,
     singleAttempt: true,
-    signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS),
+    signal: AbortSignal.timeout(request.timeoutMs ?? REVIEW_TIMEOUT_MS),
   })) {
     if (chunk.type === "text") out += chunk.content;
     if (chunk.type === "done" && chunk.usage) usage = chunk.usage;
@@ -88,7 +116,7 @@ async function askModelOnce(model: string, input: WorldReviewInput, userId: stri
   }
   if (usage) {
     void recordUsageLog({
-      userId, model, endpoint: "world-ai-review",
+      userId: request.usageUserId, model, endpoint: request.endpoint,
       promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, totalTokens: usage.totalTokens,
       apiKeyTier: "internal", generationTimeMs: Date.now() - started,
     }).catch(() => { /* logged inside */ });

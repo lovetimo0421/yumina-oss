@@ -2,6 +2,7 @@ import { listenForAppInstall } from "@/stores/app-install";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { rememberShareInvite } from "@/lib/share-invite";
 import { createRoot } from "react-dom/client";
+import i18n from "@/lib/i18n";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { registerAiReferrer, trackTikTokPageView } from "@/lib/analytics";
 import { PostHogProvider } from "@posthog/react";
@@ -128,7 +129,10 @@ const posthogOptions = {
   capture_dead_clicks: true,
 
   // Session replay: console logs + network timing visible in recordings
-  disable_session_recording: false,
+  // The recorder is a 243 KB script. Started with the page, it was fetched and run during first paint, when the
+  // phone is busiest. It starts once the page is idle instead (the `loaded` hook below, 4 s at the latest): the
+  // replay opens with a full snapshot of the page as it stands then, so only the first moments go unrecorded.
+  disable_session_recording: true,
   enable_recording_console_log: true,
   session_recording: {
     // Don't record cross-origin iframes (sandbox has opaque origin, can't record anyway)
@@ -174,7 +178,10 @@ const posthogOptions = {
   // introduced this error".
   // Structural type: @posthog/react passes its own PostHogInterface here,
   // which is not the posthog-js PostHog class — register() is all we need.
-  loaded: (ph: { register: (props: Record<string, string>) => void }) => {
+  loaded: (ph: { register: (props: Record<string, string>) => void; startSessionRecording?: () => void }) => {
+    const record = () => { try { ph.startSessionRecording?.(); } catch { /* replay is optional */ } };
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o: { timeout: number }) => void }).requestIdleCallback;
+    if (idle) idle(record, { timeout: 4000 }); else window.setTimeout(record, 2500);
     const release = import.meta.env.VITE_APP_RELEASE;
     if (release) ph.register({ app_release: release });
     // A visit that began in an AI assistant: ai_referrer on every event.
@@ -393,20 +400,32 @@ if (rootElement.firstElementChild) rootElement.replaceChildren();
 
 // PostHog only wraps the tree when a project token is configured; the
 // open-source edition ships without one and renders the router directly.
-createRoot(rootElement).render(
-  <StrictMode>
-    {isAnalyticsEnabled() ? (
-      <PostHogProvider
-        apiKey={import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN}
-        options={posthogOptions}
-      >
+// The words come first. The app used to draw while its translations were still arriving, so for a moment the top
+// bar read "nav.signIn" and the search box "search.hub". The first draw now waits for the common words, behind the
+// splash that is already on screen, and never longer than two and a half seconds: with no words at all the app
+// still starts, as it always has.
+function mountApp() {
+  createRoot(rootElement).render(
+    <StrictMode>
+      {isAnalyticsEnabled() ? (
+        <PostHogProvider
+          apiKey={import.meta.env.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN}
+          options={posthogOptions}
+        >
+          <RouterProvider router={router} />
+        </PostHogProvider>
+      ) : (
         <RouterProvider router={router} />
-      </PostHogProvider>
-    ) : (
-      <RouterProvider router={router} />
-    )}
-  </StrictMode>
-);
+      )}
+    </StrictMode>
+  );
+}
+const wordsReady = new Promise<void>((resolve) => {
+  const load = () => { void i18n.loadNamespaces(["common"]).then(() => resolve(), () => resolve()); };
+  if (i18n.isInitialized) load(); else i18n.on("initialized", load);
+  window.setTimeout(resolve, 2500);
+});
+void wordsReady.then(mountApp);
 
 // Delay clearing the chunk-reload guard until lazy routes have settled.
 // Must run AFTER initial route chunks load, not synchronously after render().

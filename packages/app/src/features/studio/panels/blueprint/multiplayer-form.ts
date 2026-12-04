@@ -195,3 +195,33 @@ export function addAiName(names: readonly string[], raw: string): string[] {
 export function removeAiName(names: readonly string[], name: string): string[] {
   return names.filter((n) => n !== name);
 }
+
+/** `api.room.join(` (also `room?.join?.(`), or a room id literal such as "live:" + code. */
+const ROOM_CODE_RE = /\.room\s*\??\.\s*join\s*(?:\?\.\s*)?\(|["'`](?:live|rules):/;
+
+/** Interface code that opens a multiplayer room itself: a live room (realtime)
+ *  or a rules table. A custom-mode card without it, and without a rules file,
+ *  has nothing for 「和好友一起玩」 to open. */
+export function cardOpensRooms(files: Record<string, string> | undefined): boolean {
+  if (!files) return false;
+  return Object.entries(files).some(([path, code]) => !path.startsWith("_bundles/") && typeof code === "string" && ROOM_CODE_RE.test(code));
+}
+
+/** Where the interface opens a room: the first line per file, for the board's
+ *  联机 block to jump to. */
+export function roomCodeSpots(files: Record<string, string> | undefined): Array<{ file: string; line: number }> {
+  if (!files) return [];
+  const out: Array<{ file: string; line: number }> = [];
+  for (const [file, code] of Object.entries(files)) {
+    if (file.startsWith("_bundles/") || typeof code !== "string") continue;
+    const m = ROOM_CODE_RE.exec(code);
+    if (m) out.push({ file, line: code.slice(0, m.index).split("\n").length });
+  }
+  return out.sort((a, b) => a.file.localeCompare(b.file));
+}
+
+/** 联机 turned on from the board: 自定义 when the card already has its own
+ *  multiplayer code (a rules.js or room code), else 标准. */
+export function startingMode(files: Record<string, string> | undefined): "story" | "rules" {
+  return defaultRulesFile(files) || cardOpensRooms(files) ? "rules" : "story";
+}

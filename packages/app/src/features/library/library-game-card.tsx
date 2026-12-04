@@ -7,6 +7,7 @@ import type { WorldItem } from "@/stores/worlds";
 import { CroppedImage } from "@/lib/cover-crop";
 import { HalloweenSticker } from "@/components/halloween-decor";
 import { ThanksgivingSticker } from "@/components/thanksgiving-decor";
+import { ClubCardMark } from "@/edition/slots";
 
 const CASTLE_ICON = "\u{1F3F0}";
 
@@ -96,6 +97,8 @@ export function LibraryGameCard({
       >
         <HalloweenSticker seed={item.id} className="halloween-sticker--inside" />
         <ThanksgivingSticker seed={item.id} className="thanksgiving-sticker--inside" />
+        {/* a club world: its rank and lock, or "Unlocked" for a member (hosted, through the seam) */}
+        <ClubCardMark worldId={item.id} />
         <div className="absolute inset-0 overflow-hidden">
           {item.thumbnailUrl ? (
             <CroppedImage

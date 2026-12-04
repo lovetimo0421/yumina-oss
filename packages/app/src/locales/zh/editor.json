@@ -4785,6 +4785,21 @@
       "outputJson": "回一个 JSON 对象（形状写在它的任务里），原样交回界面。要固定字段就点 + 加。",
       "piecesHint": "每个片段只在条件成立时加进提示词。"
     },
+    "aiBand": {
+      "short": {
+        "turns": "每 {{n}} 回合",
+        "after": "在另一个 AI 之后",
+        "conditions": "满足条件时",
+        "closed": "情境结束时",
+        "quiet": "冷场时",
+        "button": "按钮触发",
+        "game": "在游戏里"
+      },
+      "answers": "回答玩家",
+      "behind": "幕后",
+      "called": "被调用时",
+      "inCode": "写在代码里"
+    },
     "aiType": {
       "ui": "界面型",
       "turn": "回合型",
@@ -5734,7 +5749,8 @@
       "contextHint": "这里的 AI 每回合读到的东西",
       "addPack": "用现成玩法",
       "background": "聊天背景",
-      "contextHintNoChat": "这里的 AI 读到的东西"
+      "contextHintNoChat": "这里的 AI 读到的东西",
+      "multiplayer": "联机"
     },
     "gate": {
       "members": "{{count}} 个成员"
@@ -6801,8 +6817,10 @@
     "multiplayer": {
       "title": "联机",
       "mode": "玩法",
-      "story": "一起讲故事",
-      "rules": "按规则对局",
+      "story": "标准",
+      "storySub": "大家一起讲故事",
+      "rules": "自定义",
+      "rulesSub": "卡里的代码写玩法",
       "seats": "人数",
       "seatsMin": "最少",
       "seatsMax": "最多",
@@ -6810,25 +6828,38 @@
       "roleName": "角色名",
       "roleNote": "备注",
       "rolePicture": "角色图",
-      "playersSee": "玩家看到的",
       "fromEntries": "从角色和世界选",
       "moveUp": "上移",
       "moveDown": "下移",
       "add": "添加",
       "rolesRequired": "必须选角色",
       "rulesFile": "规则文件",
-      "noRulesFile": "还没有规则文件",
-      "askAssistant": "让助手写",
-      "askRules": "给这张卡写联机规则文件 rules.js（按规则对局，{{min}}–{{max}} 人），写好后把它设为联机的规则文件。",
+      "noRules": "不用",
+      "noGameCode": "卡里还没有联机玩法",
+      "fileMissing": "找不到 {{file}}",
+      "askAssistant": "让助手做",
+      "askCustom": "给这张卡做联机玩法（自定义，{{min}}–{{max}} 人）。先看这张卡是什么游戏：回合制的用规则文件，要实时操作的用实时房间。做好后把联机设成自定义。",
       "aiSeats": "空座位由 AI 坐",
       "aiName": "AI 名字",
       "aiModelDefault": "默认模型",
       "aiModelUnknown": "不在 Yumina 的模型列表里。",
-      "facts": "房主付钱 · 只能邀请 · 分级跟卡走",
       "mark": "联机 {{seats}} 人",
-      "markRules": "联机 · 规则 {{seats}} 人",
+      "markRules": "联机 · 自定义 {{seats}} 人",
       "rulesTag": "联机规则",
-      "seatAi": "座位 AI"
+      "seatAi": "AI 座位",
+      "game": "玩法",
+      "turnBased": "回合制",
+      "realtime": "实时",
+      "rolesShort": "角色",
+      "roleCount": "{{count}} 个角色",
+      "noRolesShort": "不分角色",
+      "aiCount": "{{count}} 个 AI 座位",
+      "moreSettings": "更多设置",
+      "selfTest": "自己测",
+      "selfTestRoom": "房间 {{code}}",
+      "selfTestRejoin": "2 号重新进房",
+      "selfTestSeat": "{{n}} 号",
+      "selfTestWaiting": "等 1 号开房间"
     },
     "rowMenu": {
       "revert": "撤回改动",
@@ -7060,7 +7091,25 @@
     "areaDeleteTitle": "删除区域「{{name}}」？",
     "areaDeleteBody": "只删掉这圈虚线框，里面的便签和图片都留在画布上。",
     "noteDeleteTitle": "删除这张便签？",
-    "noteDeleteBody": "上面写的字和贴的图会一起拿掉，Ctrl+Z 撤销不回来。图片本身还在卡片的素材里。"
+    "noteDeleteBody": "上面写的字和贴的图会一起拿掉，Ctrl+Z 撤销不回来。图片本身还在卡片的素材里。",
+    "aiWhen": {
+      "label": "什么时候",
+      "reply": "玩家每次说话后",
+      "turns": "每隔几回合",
+      "after": "另一个 AI 回复之后",
+      "conditions": "某个数值满足条件时",
+      "module-closed": "某个情境结束时",
+      "quiet": "玩家冷场时",
+      "ui": "界面叫它时",
+      "custom": "写在你自己的代码里",
+      "addAnother": "再加一个 AI"
+    },
+    "aiSection": {
+      "runsOn": "用什么跑",
+      "when": "什么时候",
+      "knows": "知道什么",
+      "does": "做什么"
+    }
   },
   "modules": {
     "title": "情境",

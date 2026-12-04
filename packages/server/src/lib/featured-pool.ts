@@ -7,11 +7,12 @@
  * share who stayed ten minutes is at or above the language's average. Worlds
  * go forward ordered by that share: a creator's best five across all of
  * Featured, and at most four of them on one tab. Rising is the same rule among
- * worlds published in the last 30 days. The hand-picked
+ * worlds published in the last 30 days. Games takes only worlds the AI labelled
+ * a game (world-game-label.ts); the other topic tabs go by tags. The hand-picked
  * lineup is added on top when a row is served (featuredLineup in shared).
  */
 import {
-  FEATURED_POOL_ALL, FEATURED_POOL_RISING, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TAB_TAGS, featuredTabTakes,
+  FEATURED_POOL_ALL, FEATURED_POOL_RISING, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TOPIC_TABS, featuredTabTakes,
   type FeaturedLineupEntry, type FeaturedPoolHeld, type FeaturedPoolState, type FeaturedPoolTab, type FeaturedPoolWorld,
 } from "@yumina/shared";
 
@@ -25,8 +26,10 @@ export interface PoolWorldInput {
   players: number;
   stayed: number;
   wide: boolean;
+  /** The AI labelled it a game (world_game_labels). Only these can be on Games; unchecked is false. */
+  isGame: boolean;
 }
-interface ScoredWorld extends FeaturedPoolWorld { tags: readonly string[]; isNew: boolean }
+interface ScoredWorld extends FeaturedPoolWorld { tags: readonly string[]; isNew: boolean; isGame: boolean }
 
 /**
  * The low end of where a rate plausibly sits given how few people it was
@@ -41,7 +44,7 @@ export function cautiousRate(hits: number, total: number, z = 1.28): number {
 }
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
-const strip = ({ tags: _tags, isNew: _isNew, ...world }: ScoredWorld): FeaturedPoolWorld => world;
+const strip = ({ tags: _tags, isNew: _isNew, isGame: _isGame, ...world }: ScoredWorld): FeaturedPoolWorld => world;
 
 const byScore = (a: ScoredWorld, b: ScoredWorld) => b.score - a.score || b.players - a.players;
 const qualifies = (world: ScoredWorld, average: number, minPlayers: number) => world.players >= minPlayers && world.stayed / world.players >= average;
@@ -94,7 +97,7 @@ export function computePoolState(options: { inputs: readonly PoolWorldInput[]; b
   // The average is everyone who opened anything, so a tab is held to the same line as the whole language.
   const players = inputs.reduce((sum, world) => sum + world.players, 0);
   const average = players > 0 ? inputs.reduce((sum, world) => sum + world.stayed, 0) / players : 0;
-  const worlds = inputs.map((input): ScoredWorld => ({ worldId: input.id, creatorId: input.creatorId, groupId: input.groupId, tags: input.tags,
+  const worlds = inputs.map((input): ScoredWorld => ({ worldId: input.id, creatorId: input.creatorId, groupId: input.groupId, tags: input.tags, isGame: input.isGame,
     isNew: !!input.publishedAt && now.getTime() - input.publishedAt.getTime() < RULES.risingDays * 86_400_000,
     players: input.players, stayed: input.stayed, wide: input.wide, score: round(cautiousRate(input.stayed, input.players)) }));
   const over = overTheCreatorTotal(worlds, average, blocked);
@@ -102,8 +105,53 @@ export function computePoolState(options: { inputs: readonly PoolWorldInput[]; b
     [FEATURED_POOL_ALL]: buildTab(worlds, average, blocked, over, before(FEATURED_POOL_ALL)),
     [FEATURED_POOL_RISING]: buildTab(worlds.filter(w => w.isNew), average, blocked, over, before(FEATURED_POOL_RISING), RULES.risingMinPlayers),
   };
-  for (const id of Object.keys(FEATURED_POOL_TAB_TAGS)) tabs[id] = buildTab(worlds.filter(w => featuredTabTakes(id, w.tags)), average, blocked, over, before(id));
-  return { version: 4, computedAt: now.toISOString(), average: round(average), tabs };
+  for (const id of FEATURED_POOL_TOPIC_TABS) tabs[id] = buildTab(worlds.filter(w => featuredTabTakes(id, w)), average, blocked, over, before(id));
+  return { version: 5, computedAt: now.toISOString(), average: round(average), tabs };
+}
+
+/** What the daily compute knows of a world when it decides which ones to have the AI label. */
+export interface GameLabelCandidateRow {
+  id: string;
+  groupId: string;
+  lang: string | null;
+  /** All-ages and not NSFW: it is in the safe audience's pool as well as the sensitive one. */
+  safe: boolean;
+  players: number;
+  stayed: number;
+  /** When the world last changed (updated or published), to tell a label that is out of date. */
+  changedAt: Date | null;
+}
+
+/**
+ * The worlds to label before Games is built: those that would be on Games if
+ * they were games (enough players, at or above the average of a pool that
+ * sees them) and that have no label or changed after it was given. Grouped by
+ * language group, since translations are labelled together, the most played
+ * group first, and in a group the most played world first.
+ */
+export function gameLabelCandidates(rows: readonly GameLabelCandidateRow[], labels: ReadonlyMap<string, { checkedAt: Date }>): string[][] {
+  const totals = new Map<string, { players: number; stayed: number }>();
+  const add = (key: string, row: GameLabelCandidateRow) => {
+    const total = totals.get(key) ?? { players: 0, stayed: 0 };
+    totals.set(key, { players: total.players + row.players, stayed: total.stayed + row.stayed });
+  };
+  for (const row of rows) {
+    if (!row.lang) continue;
+    add(`sensitive:${row.lang}`, row);
+    if (row.safe) add(`safe:${row.lang}`, row);
+  }
+  const average = (key: string) => { const total = totals.get(key); return total && total.players ? total.stayed / total.players : Infinity; };
+  const groups = new Map<string, GameLabelCandidateRow[]>();
+  for (const row of rows) {
+    if (!row.lang || row.players < RULES.minPlayers) continue;
+    const line = Math.min(average(`sensitive:${row.lang}`), row.safe ? average(`safe:${row.lang}`) : Infinity);
+    if (row.stayed / row.players < line) continue;
+    const label = labels.get(row.id);
+    if (label && !(row.changedAt && row.changedAt.getTime() > label.checkedAt.getTime())) continue;
+    groups.set(row.groupId, [...(groups.get(row.groupId) ?? []), row]);
+  }
+  return [...groups.values()].map(group => group.sort((a, b) => b.players - a.players))
+    .sort((a, b) => b[0]!.players - a[0]!.players).map(group => group.map(row => row.id));
 }
 
 /** Deterministic 0..1 stream from a string, so one viewer sees one order all day. */

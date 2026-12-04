@@ -59,7 +59,8 @@
   },
   "play": {
     "contextRaised": "Konteks diatur ke {{value}} token",
-    "startFailed": "Tidak bisa memulai sesi"
+    "startFailed": "Tidak bisa memulai sesi",
+    "clubCheckFailed": "Keanggotaan klubmu belum bisa dipastikan. Coba lagi sebentar lagi."
   },
   "view": {
     "retry": "Coba lagi",

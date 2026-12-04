@@ -174,3 +174,6 @@ export const HAS_VOICE_CLONE = false;
 export function askPackSettingsOnArrival(): void {}
 /** Nothing is sold in the local edition, so there is no purchase to thank for. */
 export function CelebrationHost() { return null; }
+
+/** Creator clubs are hosted: no world wears a club lock here. */
+export function ClubCardMark(_props: { worldId: string }) { return null; }

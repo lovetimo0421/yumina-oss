@@ -25,6 +25,7 @@ import {
   SESSION_MODAL_SURFACE_CLASS,
 } from "@/components/session-modal-styles";
 import { navigateFromSessionManager } from "./session-manager-navigation";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -85,6 +86,7 @@ function buildSessionForest(sessions: SessionItem[]): SessionNode[] {
 }
 
 function SessionManagerModalImpl() {
+  const { leaving, dismiss } = useDismissMotion(true, () => close());
   const open = useUiStore((s) => s.sessionManagerOpen);
   const close = useUiStore((s) => s.closeSessionManager);
   const { t, i18n } = useTranslation("chat");
@@ -473,11 +475,11 @@ function SessionManagerModalImpl() {
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center" data-leaving={leaving || undefined}>
       {/* Backdrop */}
       <div
         className={SESSION_MODAL_BACKDROP_CLASS}
-        onClick={close}
+        onClick={dismiss}
       />
 
       {/* Modal */}
@@ -503,7 +505,7 @@ function SessionManagerModalImpl() {
           </div>
           <button
             type="button"
-            onClick={close}
+            onClick={dismiss}
             aria-label="Close"
             className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-muted-foreground"
           >

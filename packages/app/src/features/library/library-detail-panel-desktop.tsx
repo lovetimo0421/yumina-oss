@@ -594,7 +594,7 @@ export function LibraryDetailPanelDesktop({
                     <Play fill="currentColor" size={24} />
                     {t("detail.play")}
                   </button>
-                  <PlayWithFriendsButton mp={multiplayer} onPlay={handlePlay} className="h-14 rounded-lg px-6 text-base" />
+                  <PlayWithFriendsButton mp={multiplayer} worldId={selectedItem.id} onPlay={handlePlay} className="h-14 rounded-lg px-6 text-base" />
                   <FriendRoomsBar worldId={selectedItem.id} mp={multiplayer} className="basis-full" />
                   {canEditDirectly ? (
                     <button

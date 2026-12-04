@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Loader2, X, Play, MessageCircle, Clock, Clapperboard } from "lucide-react";
+import { useDismissMotion } from "@/hooks/use-dismiss-motion";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -39,6 +40,7 @@ interface SharePlaythroughPickerProps {
  * to Discover so others can open and continue it.
  */
 export function SharePlaythroughPicker({ worldId, worldName, languageGroupId, open, onClose, onPick }: SharePlaythroughPickerProps) {
+  const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("library");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -76,8 +78,8 @@ export function SharePlaythroughPicker({ worldId, worldName, languageGroupId, op
     t("detail.sessionExport.defaultSessionName", { date: new Date(s.createdAt).toLocaleDateString() });
 
   return createPortal(
-    <div className="fixed inset-0 z-[94] flex items-center justify-center">
-      <div className="absolute inset-0 modal-backdrop animate-in fade-in duration-150" onClick={onClose} />
+    <div className="fixed inset-0 z-[94] flex items-center justify-center" data-leaving={leaving || undefined}>
+      <div className="absolute inset-0 modal-backdrop animate-in fade-in duration-150" onClick={dismiss} />
       <div className="relative z-10 mx-4 flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[#1B1C22] shadow-[0_24px_70px_rgba(0,0,0,0.5)] animate-in fade-in zoom-in-95 duration-200">
         <div className="h-1 w-full bg-gradient-to-r from-primary/60 via-amber-400/70 to-transparent" />
         <div className="flex items-start gap-3 px-5 pb-3 pt-5">
@@ -93,7 +95,7 @@ export function SharePlaythroughPicker({ worldId, worldName, languageGroupId, op
             </p>
           </div>
           <button
-            onClick={onClose}
+            onClick={dismiss}
             aria-label={t("dialog.cancel")}
             className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/40 transition-colors hover:bg-white/5 hover:text-muted-foreground"
           >

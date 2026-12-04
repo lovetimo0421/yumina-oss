@@ -4708,6 +4708,21 @@
       "outputJson": "Un objeto JSON, con la forma que describe su tarea, devuelto tal cual a la interfaz. Pulsa + para campos fijos.",
       "piecesHint": "Cada fragmento se añade al prompt solo mientras se cumple su condición."
     },
+    "aiBand": {
+      "short": {
+        "turns": "cada {{n}} turnos",
+        "after": "tras otra IA",
+        "conditions": "con una condición",
+        "closed": "al terminar un escenario",
+        "quiet": "cuando hay silencio",
+        "button": "con un botón",
+        "game": "en el juego"
+      },
+      "answers": "Responde al jugador",
+      "behind": "Entre bastidores",
+      "called": "Cuando se le llama",
+      "inCode": "en tu código"
+    },
     "aiType": {
       "ui": "Por interfaz",
       "turn": "Por turnos",
@@ -5661,7 +5676,8 @@
       "contextHint": "lo que la IA de aquí lee cada turno",
       "addPack": "Usar un sistema listo",
       "background": "Fondo del chat",
-      "contextHintNoChat": "Lo que leen las IA de aquí"
+      "contextHintNoChat": "Lo que leen las IA de aquí",
+      "multiplayer": "Multijugador"
     },
     "gate": {
       "members_one": "{{count}} miembro",
@@ -6738,8 +6754,10 @@
     "multiplayer": {
       "title": "Multijugador",
       "mode": "Modo",
-      "story": "Historia en grupo",
-      "rules": "Partida con reglas",
+      "story": "Estándar",
+      "storySub": "Contar una historia juntos",
+      "rules": "Personalizado",
+      "rulesSub": "El código de la tarjeta lleva el juego",
       "seats": "Jugadores",
       "seatsMin": "Mínimo",
       "seatsMax": "Máximo",
@@ -6747,25 +6765,40 @@
       "roleName": "Nombre del papel",
       "roleNote": "Nota",
       "rolePicture": "Imagen",
-      "playersSee": "Lo que ven los jugadores",
       "fromEntries": "De Personaje y mundo",
       "moveUp": "Subir",
       "moveDown": "Bajar",
       "add": "Añadir",
       "rolesRequired": "Elegir papel es obligatorio",
       "rulesFile": "Archivo de reglas",
-      "noRulesFile": "Aún no hay archivo de reglas",
-      "askAssistant": "Pedírselo al asistente",
-      "askRules": "Escribe el archivo de reglas multijugador de esta tarjeta, rules.js (partida con reglas, {{min}}–{{max}} jugadores), y luego ponlo como archivo de reglas multijugador.",
+      "noRules": "Ninguno",
+      "noGameCode": "La tarjeta aún no tiene juego multijugador",
+      "fileMissing": "No se encuentra {{file}}",
+      "askAssistant": "Pedir al asistente",
+      "askCustom": "Haz que esta tarjeta se pueda jugar con amigos (multijugador personalizado, {{min}}–{{max}} jugadores). Mira primero qué tipo de juego es: un archivo de reglas para turnos, una sala en vivo para tiempo real. Luego pon el multijugador en personalizado.",
       "aiSeats": "La IA ocupa los asientos libres",
       "aiName": "Nombre de la IA",
       "aiModelDefault": "Modelo predeterminado",
       "aiModelUnknown": "No está en la lista de modelos de Yumina.",
-      "facts": "Paga el anfitrión · Solo por invitación · La clasificación es la de la tarjeta",
       "mark": "Multijugador {{seats}}",
-      "markRules": "Multijugador · reglas {{seats}}",
+      "markRules": "Multijugador · personalizado {{seats}}",
       "rulesTag": "reglas multijugador",
-      "seatAi": "IA de asiento"
+      "seatAi": "Asientos de IA",
+      "game": "Juego",
+      "turnBased": "por turnos",
+      "realtime": "en tiempo real",
+      "rolesShort": "Roles",
+      "roleCount_one": "{{count}} rol",
+      "roleCount_other": "{{count}} roles",
+      "noRolesShort": "Sin roles",
+      "aiCount_one": "{{count}} asiento de IA",
+      "aiCount_other": "{{count}} asientos de IA",
+      "moreSettings": "Más ajustes",
+      "selfTest": "Probarlo tú solo",
+      "selfTestRoom": "Sala {{code}}",
+      "selfTestRejoin": "Volver a entrar (jugador 2)",
+      "selfTestSeat": "Jugador {{n}}",
+      "selfTestWaiting": "Esperando a que el jugador 1 abra una sala"
     },
     "rowMenu": {
       "revert": "Deshacer cambios",
@@ -6997,7 +7030,25 @@
     "areaDeleteTitle": "¿Eliminar el área «{{name}}»?",
     "areaDeleteBody": "Solo se quita el contorno. Las notas e imágenes de dentro se quedan en el tablero.",
     "noteDeleteTitle": "¿Eliminar esta nota?",
-    "noteDeleteBody": "Lo escrito y las imágenes fijadas se van con ella, y Ctrl+Z no la recupera. Las imágenes siguen en la biblioteca de la tarjeta."
+    "noteDeleteBody": "Lo escrito y las imágenes fijadas se van con ella, y Ctrl+Z no la recupera. Las imágenes siguen en la biblioteca de la tarjeta.",
+    "aiWhen": {
+      "label": "Cuándo",
+      "reply": "Cada vez que habla el jugador",
+      "turns": "Cada pocos turnos",
+      "after": "Después de que responda otra IA",
+      "conditions": "Cuando un valor cumple una condición",
+      "module-closed": "Cuando termina un escenario",
+      "quiet": "Cuando el jugador se queda callado",
+      "ui": "Cuando la interfaz la llama",
+      "custom": "Escrita en tu propio código",
+      "addAnother": "Añadir otra IA"
+    },
+    "aiSection": {
+      "runsOn": "Se ejecuta en",
+      "when": "Cuándo",
+      "knows": "Sabe",
+      "does": "Hace"
+    }
   },
   "modules": {
     "title": "Escenarios",

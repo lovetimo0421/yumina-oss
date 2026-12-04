@@ -27,6 +27,7 @@ import { shareArtworkWithLanguageSiblings } from "../lib/language-group-artwork.
 import { checkLowRating, hasPlayedWorld } from "../lib/world-rating-rules.js";
 import { getTableColumns, eq, ne, or, and, asc, desc, ilike, sql, inArray, notInArray, isNotNull } from "drizzle-orm";
 import { db, readDb, readForEdit, readOwn, readPublic, flagWrite, type DrizzleDB } from "../db/index.js";
+import { mayReadClubWorld } from "../lib/club-access.js";
 import { canonicalWorldPath, findWorldById } from "../lib/world-address.js";
 import { worlds, user, assetReferences, userLibrary, worldPendingEdits, worldUpdates, follows, reviews, worldRatings, contentTranslations, worldReviewSubmissions,
   worldCollaborators,
@@ -44,6 +45,7 @@ import { validateImageUploadSize } from "../lib/image-upload-policy.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
 import { clampWorldTags, OFFICIAL_WORLD_TAGS, PLAYED_TAG_FILTER_THRESHOLD, MAX_DYNAMIC_FILTER_TAGS } from "@yumina/shared";
 import { canonicalizeTag, LOW_RATING_MAX, isLowRatingReason } from "@yumina/shared";
+import { CLUB_CHECK_FAILED } from "@yumina/shared";
 import { buildHubTagQuery, parseContentLevelParam } from "../lib/hub-tags.js";
 import { resolveWorldAudience, resolveWorldAudienceEdit } from "../lib/world-audience.js";
 import {
@@ -292,6 +294,8 @@ const hubWorldListSelect = {
   galleryCoverCrop: coverCropCols.galleryCoverCrop,
   landscapeCoverUrl: worlds.landscapeCoverUrl,
   landscapeCoverCrop: worlds.landscapeCoverCrop,
+  landscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl,
+  landscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
   isPublished: worlds.isPublished,
   isNsfw: worlds.isNsfw,
   allowEdit: worlds.allowEdit,
@@ -338,13 +342,14 @@ function getOptionalUser(c: { get: (key: "user") => SessionUser }) {
   }
 }
 
-async function resolveHubMedia<T extends { id: string; gamePath?: string | null; description?: string | null; thumbnailUrl: string | null; landscapeCoverUrl?: string | null; creatorImage: string | null }>(rows: T[], preview = false) {
+async function resolveHubMedia<T extends { id: string; gamePath?: string | null; description?: string | null; thumbnailUrl: string | null; landscapeCoverUrl?: string | null; landscapeCoverPhoneUrl?: string | null; creatorImage: string | null }>(rows: T[], preview = false) {
   const resolved = rows.map((row) => ({
     ...row,
     // Every browse list (and the feed cache) passes through here.
     ...(row.description !== undefined ? { description: listDescription(row.description) } : {}),
     thumbnailUrl: resolveImageCdn(row.thumbnailUrl),
     landscapeCoverUrl: resolveImageCdn(row.landscapeCoverUrl ?? null),
+    landscapeCoverPhoneUrl: resolveImageCdn(row.landscapeCoverPhoneUrl ?? null),
     creatorImage: resolveImageCdn(row.creatorImage),
   }));
   return preview ? withWorldPlaytime(resolved) : resolved;
@@ -414,6 +419,8 @@ worldRoutes.get("/", authMiddleware, async (c) => {
       galleryCoverCrop: coverCropCols.galleryCoverCrop,
       landscapeCoverUrl: worlds.landscapeCoverUrl,
       landscapeCoverCrop: worlds.landscapeCoverCrop,
+      landscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl,
+      landscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
       isPublished: worlds.isPublished,
       status: worlds.status,
       isNsfw: worlds.isNsfw,
@@ -497,6 +504,7 @@ worldRoutes.get("/", authMiddleware, async (c) => {
     ...w,
     thumbnailUrl: resolveImageCdn(w.thumbnailUrl),
     landscapeCoverUrl: resolveImageCdn(w.landscapeCoverUrl ?? null),
+    landscapeCoverPhoneUrl: resolveImageCdn(w.landscapeCoverPhoneUrl ?? null),
     pendingEdit: w.creatorId === currentUser.id ? pendingEditMap.get(w.id) ?? null : null,
   }));
 
@@ -1687,6 +1695,8 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
         galleryCoverCrop: coverCropCols.galleryCoverCrop,
         landscapeCoverUrl: worlds.landscapeCoverUrl,
         landscapeCoverCrop: worlds.landscapeCoverCrop,
+        landscapeCoverPhoneUrl: worlds.landscapeCoverPhoneUrl,
+        landscapeCoverPhoneCrop: worlds.landscapeCoverPhoneCrop,
         isPublished: worlds.isPublished,
         status: worlds.status,
         submittedForReviewAt: worlds.submittedForReviewAt,
@@ -1862,6 +1872,20 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
     });
   }
 
+  // A club world locked to this viewer: its card (name, cover, description) is public, its content is not. The
+  // full read is what playing and exporting load, so it is the club's members' (lib/club-access.ts); a viewer who
+  // already has a save in it keeps reading it. The play gate refuses the session itself.
+  if (!isPreview && !isTeam && !isTester) {
+    const club = await mayReadClubWorld(db, currentUser?.id ?? null, worldId, new Date());
+    // the card's editors play it as its creator does
+    if (!club.allowed && !(currentUser && await getWorldAccess(currentUser.id, worldId, db).catch(() => null))) {
+      c.header("Cache-Control", "no-store");
+      // the check broke on a club world: refused for now, never opened by mistake (fail closed)
+      if (club.reason === "check_failed") return c.json(CLUB_CHECK_FAILED, 503, { "Retry-After": "5" });
+      return c.json({ error: "This world is for club members", code: "club_only", club }, 403);
+    }
+  }
+
   // forEdit=1 is the editor / Download JSON read. Anyone else gets it only for a
   // card whose creator allows remixing — the same rule /duplicate enforces — so
   // a no-remix card's source can't be pulled through the export path.
@@ -1902,6 +1926,7 @@ worldRoutes.get("/:id", optionalAuthMiddleware, async (c) => {
   // Resolve S3 keys → CDN URLs
   world.thumbnailUrl = resolveImageCdn(world.thumbnailUrl);
   world.landscapeCoverUrl = resolveImageCdn(world.landscapeCoverUrl);
+  world.landscapeCoverPhoneUrl = resolveImageCdn(world.landscapeCoverPhoneUrl);
 
   // Resolve gallery S3 keys to CDN URLs
   if (world.galleryImages && Array.isArray(world.galleryImages)) {
@@ -3386,6 +3411,13 @@ worldRoutes.post("/:id/duplicate", authMiddleware, async (c) => {
   // Block duplicate if creator disallowed editing (applies to both forks and project copies)
   if (!source.allowEdit && !isOwnSource) {
     return c.json({ error: "This world does not allow forking" }, 403);
+  }
+
+  // A club world is copied only by those it is open to: a copy is the whole card (lib/club-access.ts).
+  if (!isOwnSource) {
+    const club = await mayReadClubWorld(db, currentUser.id, worldId, new Date(), { save: false });
+    if (!club.allowed && club.reason === "check_failed") return c.json(CLUB_CHECK_FAILED, 503, { "Retry-After": "5" });
+    if (!club.allowed) return c.json({ error: "This world is for club members", code: "club_only", club }, 403);
   }
 
   // A card that isn't publicly visible can only be forked by someone the creator

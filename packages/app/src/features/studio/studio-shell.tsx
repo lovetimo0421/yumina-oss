@@ -82,6 +82,7 @@ import { STUDIO_OPEN_AI_CHANGES_EVENT, STUDIO_OPEN_PANEL_EVENT, STUDIO_OPEN_VERS
 import { SaveStatus } from "@/features/editor/save-status";
 import { TemplateBlanksChip } from "./components/template-blanks-chip";
 import { useBodyClass } from "./lib/body-class";
+import { SelfTestHost } from "./self-test-view";
 import { useStudioDialogTags } from "./lib/dialog-scope";
 
 function useIsMobileStudio() {
@@ -726,6 +727,7 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
           />
         )}
       </Suspense>
+      <SelfTestHost />
     </div>
   );
 }
