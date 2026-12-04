@@ -1,3 +1,8 @@
+---
+title: "Yumina Link: AI NPCs for script-only games"
+description: "Yumina Link runs beside a game whose mods cannot make HTTPS calls, such as Baldur's Gate 3, and gives its scripts AI NPC turns over local HTTP or files."
+---
+
 # Yumina Link (script-only games)
 
 Some games give modders a script language but no network: Baldur's Gate 3's Script Extender can only read and write files, Papyrus has no HTTP, and many Lua hosts have no HTTPS. **Yumina Link** is a small program that runs beside the game on the player's PC. It keeps the player's Yumina sign-in and answers the game in one of two ways.

@@ -33,7 +33,7 @@ const graphOf = (page: (typeof LANDING_PAGES)[number], data = content) =>
   (landingMeta(page, data).jsonLd as { "@graph": Array<Record<string, any>> })["@graph"];
 
 test("the nine pages exist at their addresses and nothing else does", () => {
-  assert.deepEqual(landingPaths(), ["/ai-rpg", "/ai-roleplay", "/ai-text-adventure", "/ai-games", "/ai-chat", "/multiplayer-ai-games", "/ai-visual-novel", "/ai-story-games", "/ai-dungeon-master"]);
+  assert.deepEqual(landingPaths(), ["/ai-rpg", "/ai-roleplay", "/ai-text-adventure", "/ai-games", "/ai-chat", "/multiplayer-ai-games", "/ai-visual-novel", "/ai-story-games", "/ai-dungeon-master", "/ai-simulator", "/ai-dating-sim", "/ai-isekai", "/ai-fanfiction", "/ai-romance", "/ai-anime-roleplay", "/ai-fantasy-rpg", "/ai-mystery-games", "/ai-horror-games", "/ai-kpop", "/ai-otome-games"]);
   for (const path of landingPaths()) assert.ok(findLandingPage(path), path);
   for (const path of ["/ai-nonsense", "/ai-rpg/extra", "/ai", "/", "/pricing", "ai-rpg"]) assert.equal(findLandingPage(path), undefined, path);
   assert.equal(isPublicIntroPath("/ai-rpg"), true);
@@ -130,22 +130,24 @@ test("each page links two or three blog posts that exist", { skip: NO_BLOG }, ()
   }
 });
 
-test("the home page gets a Browse block with the nine pages, and none without them", () => {
+test("the home page gets a Browse block with every genre page, and none without them", () => {
   const card = { id: "w1", publicId: "abc123", name: "Iron Keep", thumbnailUrl: null, creatorName: "Mia", creatorUsername: "mia" };
   const html = renderHome([card], { tags: [], posts: [], fresh: [], browse: landingLinks(), pricing: false, atelier: false, community: false });
   assert.ok(html.includes(
     `<section class="pre-more"><h2 class="pre-h2">Browse</h2><ul class="pre-tags"><li><a href="/ai-rpg">AI RPG</a></li><li><a href="/ai-roleplay">AI roleplay</a></li>` +
     `<li><a href="/ai-text-adventure">AI text adventure</a></li><li><a href="/ai-games">AI games</a></li>` +
     `<li><a href="/ai-chat">AI chat</a></li><li><a href="/multiplayer-ai-games">Multiplayer AI games</a></li><li><a href="/ai-visual-novel">AI visual novel</a></li>` +
-    `<li><a href="/ai-story-games">AI story games</a></li><li><a href="/ai-dungeon-master">AI dungeon master</a></li></ul></section>`,
+    `<li><a href="/ai-story-games">AI story games</a></li><li><a href="/ai-dungeon-master">AI dungeon master</a></li>` +
+    `<li><a href="/ai-simulator">AI simulator</a></li><li><a href="/ai-dating-sim">AI dating sim</a></li><li><a href="/ai-isekai">AI isekai</a></li><li><a href="/ai-fanfiction">AI fan fiction</a></li>` +
+    `<li><a href="/ai-romance">AI romance</a></li><li><a href="/ai-anime-roleplay">AI anime roleplay</a></li><li><a href="/ai-fantasy-rpg">AI fantasy RPG</a></li><li><a href="/ai-mystery-games">AI mystery game</a></li><li><a href="/ai-horror-games">AI horror game</a></li><li><a href="/ai-kpop">AI K-pop</a></li><li><a href="/ai-otome-games">AI otome game</a></li></ul></section>`,
   ));
   assert.doesNotMatch(renderHome([card]), /Browse/);
 });
 
-test("the sitemap entries are the nine addresses", () => {
+test("the sitemap entries are the genre addresses", () => {
   assert.deepEqual(
     landingSitemapUrls().map((u) => /<loc>(.*?)<\/loc>/.exec(u.xml)![1]),
-    ["/ai-rpg", "/ai-roleplay", "/ai-text-adventure", "/ai-games", "/ai-chat", "/multiplayer-ai-games", "/ai-visual-novel", "/ai-story-games", "/ai-dungeon-master"].map((p) => `${PUBLIC_ORIGIN}${p}`),
+    ["/ai-rpg", "/ai-roleplay", "/ai-text-adventure", "/ai-games", "/ai-chat", "/multiplayer-ai-games", "/ai-visual-novel", "/ai-story-games", "/ai-dungeon-master", "/ai-simulator", "/ai-dating-sim", "/ai-isekai", "/ai-fanfiction", "/ai-romance", "/ai-anime-roleplay", "/ai-fantasy-rpg", "/ai-mystery-games", "/ai-horror-games", "/ai-kpop", "/ai-otome-games"].map((p) => `${PUBLIC_ORIGIN}${p}`),
   );
   for (const entry of landingSitemapUrls()) assert.match(entry.xml, /<changefreq>daily<\/changefreq>\n {4}<priority>0\.8<\/priority>/);
 });

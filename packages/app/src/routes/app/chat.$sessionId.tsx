@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { requireSession } from "@/lib/require-session";
-import { useChatStore } from "@/stores/chat";
 import { parseSafeInternalReturnUrl, parseStoryReturnKey } from "@/lib/story-return-url";
 
 // ChatView is rendered persistently by PersistentChat in AppShell
@@ -19,6 +18,8 @@ export const Route = createFileRoute("/app/chat/$sessionId")({
     await requireSession(location);
   },
   loader: async ({ params }) => {
+    // Fetched here so the chat state is not part of every page's first download.
+    const { useChatStore } = await import("@/stores/chat");
     const store = useChatStore.getState();
     if (store.session?.id === params.sessionId) return;
     await store.loadSession(params.sessionId);

@@ -49,7 +49,7 @@ const uiBlueprintComponentSchema = z.object({
   layoutId: z.string().optional(),
   placement: z.enum(["header"]).optional(),
   order: z.number().int().default(0),
-  props: z.record(z.unknown()).default({}),
+  props: z.record(z.string(), z.unknown()).default({}),
   triggerIds: z.array(z.string()).default([]),
   triggerLogic: z.enum(["all", "any"]).default("all"),
   when: z.string().optional(),
@@ -78,7 +78,7 @@ const uiBlueprintInteractionSchema = z.object({
     "openPanel",
     "switchLayout",
   ]),
-  payload: z.record(z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const uiBlueprintSchema = z.object({
@@ -86,7 +86,7 @@ export const uiBlueprintSchema = z.object({
   theme: z
     .object({
       preset: z.string().optional(),
-      tokens: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
+      tokens: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
     })
     .optional(),
   layouts: z.array(uiBlueprintLayoutSchema).default([]),

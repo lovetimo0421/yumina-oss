@@ -197,4 +197,110 @@ describe("@yumina.io/games", () => {
     await world.say("New game.");
     expect(sent[3]!.body.session).toBeUndefined();
   });
+
+  it("asks the world whether anyone speaks up, keeps the session it gets back, and asks nothing before a world is open", async () => {
+    const sent: Array<{ path: string; body: Record<string, unknown> }> = [];
+    const answers = [
+      { session: { version: 1, state: { variables: { corrosion: 0 } }, history: [] }, events: [], ais: [] },
+      { reason: "not-due", speaker: null, spoke: false, events: [], session: { version: 1, state: { variables: { corrosion: 0 }, metadata: {} }, history: [] }, yumina: { cost: 0 } },
+      { reason: null, speaker: { id: "walls", name: "The Walls" }, spoke: true, events: [{ type: "line", speaker: "The Walls", voice: "walls", text: "The timbers tick." }], session: { version: 1, state: { variables: { corrosion: 5 } }, history: [] }, yumina: { cost: 0.2 } },
+    ];
+    const fetchImpl = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      sent.push({ path: String(input).replace("http://localhost:3000/api/ai/v1", ""), body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      return new Response(JSON.stringify(answers.shift()), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const yumina = new Yumina({ clientId: "mine", baseUrl: "http://localhost:3000", selfHosted: true, language: "en", fetch: fetchImpl });
+    const world = yumina.world(Card.hub("card-1"));
+    expect(await world.quiet()).toMatchObject({ spoke: false, reason: "none" });
+    expect(sent).toHaveLength(0);
+
+    await world.open();
+    expect(await world.quiet({ scene: { scene: "shaft 3" } })).toMatchObject({ spoke: false, reason: "not-due", events: [] });
+    const spoke = await world.quiet();
+    expect(spoke).toMatchObject({ spoke: true, speaker: { name: "The Walls" }, cost: 0.2 });
+    expect(spoke.variables.corrosion).toBe(5);
+    expect(sent.map((s) => s.path)).toEqual(["/worlds/open", "/worlds/quiet", "/worlds/quiet"]);
+    expect(sent[1]!.body).toMatchObject({ card: { id: "card-1" }, scene: { scene: "shaft 3" } });
+    expect(sent[1]!.body.language).toBeUndefined();
+  });
+
+  it("keeps one object for the save file: the characters' memory and every world's session, and restores both", async () => {
+    let n = 0;
+    const fetchImpl = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = String(input).replace("http://localhost:3000/api/ai/v1", "");
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      n += 1;
+      const session = { version: 1, state: { variables: { step: n } }, history: [] };
+      const out = path === "/turns"
+        ? { turn: { id: `t${n}`, character: "mira", conversation: "c1", text: "Hi.", choices: [], outputs: {}, action: null, memory: { head: `t${n}` }, model: "m", yumina: { cost: 0, balance: null }, sentHead: (body.memory as { head: unknown }).head } }
+        : { session, events: [], ais: [], sentSession: body.session ?? null };
+      return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const make = () => new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", selfHosted: true, fetch: fetchImpl });
+
+    const yumina = make();
+    const town = yumina.world(Card.id("town-card"));
+    const cellar = yumina.world(Card.inline({ name: "Cellar" }), "cellar");
+    expect(yumina.save()).toEqual({ v: 1, memory: null, worlds: {} });
+    await yumina.character("mira", Card.id("mira-card")).say("Hello");
+    await town.open();
+    await cellar.open();
+    const saved = JSON.parse(JSON.stringify(yumina.save())) as ReturnType<typeof yumina.save>;
+    expect(saved).toMatchObject({ v: 1, memory: "t1", worlds: { "town-card": { state: { variables: { step: 2 } } }, cellar: { state: { variables: { step: 3 } } } } });
+
+    // The same game started again: load first, then create what it needs.
+    const again = make();
+    again.load(saved);
+    expect(again.memory.head).toBe("t1");
+    expect(again.world(Card.id("town-card")).session).toMatchObject({ state: { variables: { step: 2 } } });
+    // A world this run never creates is still carried into the next save.
+    expect(again.save().worlds.cellar).toMatchObject({ state: { variables: { step: 3 } } });
+
+    // A new game clears both.
+    again.load(null);
+    expect(again.save()).toEqual({ v: 1, memory: null, worlds: {} });
+    expect(Card.id("x")).toEqual(Card.hub("x"));
+  });
+
+  it("streams a world turn: each line as it is written, each AI's events as it finishes, then the same result as a plain turn", async () => {
+    const sse = (blocks: Array<[string, unknown]>) => new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        for (const [event, data] of blocks) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        controller.close();
+      },
+    }), { status: 200, headers: { "content-type": "text/event-stream" } });
+    const line1 = { type: "line", speaker: null, voice: null, text: "The fire pops." };
+    const line2 = { type: "line", speaker: "Mira", voice: "mira", text: "Cocoa. Sit." };
+    const session = { version: 1, state: { variables: { trust: 1 } }, history: [] };
+    let sentBody: Record<string, unknown> = {};
+    const fetchImpl = (async (_input: RequestInfo | URL, init: RequestInit = {}) => {
+      sentBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return sse([
+        ["text", { ai: null, speaker: null, delta: "The fire " }], ["text", { ai: null, speaker: null, delta: "pops." }],
+        ["events", { events: [line1] }],
+        ["text", { ai: "mira", speaker: "Mira", delta: "Coc" }], ["text", { ai: "mira", speaker: "Mira", replace: "Cocoa. Sit." }],
+        ["events", { events: [line2] }],
+        ["done", { events: [line1, line2], session, yumina: { cost: 0.4, balance: 9.6 } }],
+      ]);
+    }) as typeof fetch;
+    const yumina = new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", selfHosted: true, fetch: fetchImpl });
+    const world = yumina.world(Card.id("town"));
+    const typed: string[] = [];
+    const arrived: string[] = [];
+    const turn = await world.say("Evening.", {
+      onText: (line, speaker) => typed.push(`${speaker ?? "narrator"}: ${line}`),
+      onEvents: (events) => arrived.push(...events.map((e) => (e.type === "line" ? e.text : e.type))),
+    });
+    expect(sentBody.stream).toBe(true);
+    expect(typed).toEqual(["narrator: The fire ", "narrator: The fire pops.", "Mira: Coc", "Mira: Cocoa. Sit."]);
+    expect(arrived).toEqual(["The fire pops.", "Cocoa. Sit."]);
+    expect(turn.events).toEqual([line1, line2]);
+    expect(turn).toMatchObject({ cost: 0.4, balance: 9.6, variables: { trust: 1 } });
+    expect(yumina.save().worlds.town).toEqual(session);
+
+    // A turn that fails mid-stream throws, with the server's own message.
+    const failing = new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", selfHosted: true, fetch: (async () => sse([["error", { error: { code: "own_key_rejected", message: "Your API key was turned down." } }]])) as typeof fetch });
+    await expect(failing.world(Card.id("town")).say("Hi", { onText: () => {} })).rejects.toMatchObject({ code: "own_key_rejected" });
+  });
 });

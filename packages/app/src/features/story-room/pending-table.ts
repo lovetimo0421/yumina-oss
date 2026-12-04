@@ -25,11 +25,15 @@ export function invitedWorldOf(roomId: string): string | null {
   }
 }
 
-export function rememberPendingTable(worldId: string, raw: unknown): void {
+/** `roomWorldId`: the room was opened in another language version of this card
+ *  (the card page lists them all): the join names that version (invitedWorldOf). */
+export function rememberPendingTable(worldId: string, raw: unknown, roomWorldId?: string): void {
   const code = parseTableCode(raw);
   if (!code) return;
   try {
     sessionStorage.setItem(key(worldId), JSON.stringify({ code, at: Date.now() }));
+    if (roomWorldId && roomWorldId !== worldId) sessionStorage.setItem(INVITED_KEY, JSON.stringify({ code, worldId: roomWorldId }));
+    else sessionStorage.removeItem(INVITED_KEY);
     sessionStorage.setItem(LAST_KEY, JSON.stringify({ code, at: Date.now(), worldId }));
   } catch {
     /* private mode: the friend can still type the code into the card */

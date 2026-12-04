@@ -1,3 +1,8 @@
+---
+title: "Stardew Valley AI mod on the Yumina kit"
+description: "Build a Stardew Valley AI mod with the Yumina kit: a SMAPI project where villagers answer what the player types, remember it, and give gifts."
+---
+
 # Stardew Valley: a mod on the Yumina kit
 
 You don't write a Stardew mod from scratch. Yumina has a **Stardew kit** (`Yumina.Games.Stardew`), and the developer console makes a SMAPI project from your game's manifest that builds and plays as it is.

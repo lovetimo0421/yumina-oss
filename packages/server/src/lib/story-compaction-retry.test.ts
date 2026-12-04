@@ -143,7 +143,7 @@ test("raw rows included by small manual regeneration still invalidate the summar
 test("story summaries disable reasoning, probe custom endpoints, and never bill empty output", () => {
   const generateBlock = compactionSrc.slice(
     compactionSrc.indexOf("async function generateStorySummaryTextOnce"),
-    compactionSrc.indexOf("function buildMergeSummaryPrompt"),
+    compactionSrc.indexOf("type StorySummaryRunInput"),
   );
   assert.match(generateBlock, /disableReasoning: true/, "summary calls must disable hidden reasoning");
   assert.match(
@@ -158,8 +158,13 @@ test("story summaries disable reasoning, probe custom endpoints, and never bill 
   );
   assert.match(
     summarizeBlock,
-    /summarizeStoryEpisodeTranscripts\([\s\S]*probeFirst: args\.model\.startsWith\("custom\/"\)/,
+    /runStorySummary<StoryUsage>\(\{[\s\S]*probeFirst: args\.model\.startsWith\("custom\/"\)/,
     "custom endpoints must succeed on one probe before concurrent fan-out",
+  );
+  assert.match(
+    readSrc("../../../engine/src/memory/story-summary-run.ts"),
+    /summarizeStoryEpisodeTranscripts\(\{[\s\S]*probeFirst: !!input\.probeFirst/,
+    "the engine's run must hand the probe to the episode fan-out",
   );
 });
 

@@ -35,6 +35,7 @@ import { assertNoInlineDataUris as assertNoInlineDataUrisShared, scanTextForInli
 import { validateTsx, formatTsxIssue } from "./tsx-validate.js";
 import { resolveUniqueMatch, nearestRegion } from "./fuzzy-match.js";
 import { analyzeRootUiReachability, rootUiConnectionNote } from "./root-ui-reachability.js";
+import { RAW_AI_CALL_FIX, rawAiCallNote, undeclaredAiCalls } from "./raw-ai-call-note.js";
 import { applyUiDocOps, compileUiDocInto, uiDocOwnedFileError } from "./ui-doc-tools.js";
 
 /** Find up to 3 IDs similar to the given ID (prefix or substring match) for error hints */
@@ -871,6 +872,21 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
       message: `File "${filename}" is not referenced from entry "${world.rootComponent!.entryFile}". Its code is not part of the entry's dependency graph; editing this file alone cannot change the rendered UI.`,
       fix: "If this component should appear, import it and mount it from the entry or an already connected component. Unused library files may be intentional. Also verify visibility and styles in the initial/closed state.",
     });
+  }
+
+  // A model called straight from interface code where a declared AI would do: said, never blocked.
+  if (!options?.skipTsx) {
+    for (const [filename, source] of Object.entries(world.rootComponent?.files ?? {})) {
+      const calls = typeof source === "string" ? undeclaredAiCalls(source) : 0;
+      if (calls === 0) continue;
+      issues.push({
+        severity: "warning",
+        code: "raw-ai-call",
+        entity: { type: "customUI", id: filename },
+        message: `"${filename}" calls a model directly with api.ai.complete (${calls} call${calls === 1 ? "" : "s"}) where an AI declared on the card would do. It works, but the creator cannot see or tune it on the canvas.`,
+        fix: RAW_AI_CALL_FIX,
+      });
+    }
   }
 
   const errorCount = issues.filter((i) => i.severity === "error").length;
@@ -1878,7 +1894,7 @@ function applyRootComponentWrite(draft: WorldDefinition, action: string, id: str
     : `Updated root component file: ${targetFile}`;
 
   // Return rootComponent's actual ID so the agent can reference it for future reads
-  return { ...base, id: targetFile, status: "success", note: fileNote + rootUiConnectionNote(draft.rootComponent, targetFile) };
+  return { ...base, id: targetFile, status: "success", note: fileNote + rootUiConnectionNote(draft.rootComponent, targetFile) + rawAiCallNote(targetFile, draft.rootComponent.files[targetFile]) };
 }
 
 // ── Edit Custom UI (Search-Replace) ──
@@ -1974,7 +1990,7 @@ function applyEditCustomUI(draft: WorldDefinition, id: string, data: Record<stri
 
   rc.files[targetFile] = result;
   rc.updatedAt = new Date().toISOString();
-  return { ...base, id: targetFile, status: "success", note: `Edited ${targetFile}: replaced ${oldCode.length} chars → ${newCode.length} chars` + rootUiConnectionNote(rc, targetFile) };
+  return { ...base, id: targetFile, status: "success", note: `Edited ${targetFile}: replaced ${oldCode.length} chars → ${newCode.length} chars` + rootUiConnectionNote(rc, targetFile) + rawAiCallNote(targetFile, draft.rootComponent?.files[targetFile]) };
 }
 
 /** edit_custom_ui on a lorebook entry id: the same unique-match search-replace,

@@ -49,7 +49,7 @@ const uiFitSchema = z.enum(["cover", "contain", "fill"]);
 const conditionSchema = z.object({
   variableId: z.string().min(1).max(200),
   operator: z.enum(["eq", "neq", "gt", "gte", "lt", "lte", "contains"]),
-  value: z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]),
+  value: z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
   valueRef: z.string().max(200).optional(),
 });
 
@@ -471,7 +471,7 @@ const uiThemeSchema = z.object({
     )
     .max(8)
     .optional(),
-  tokens: z.record(z.string().max(200)).optional(),
+  tokens: z.record(z.string(), z.string().max(200)).optional(),
   css: cssSchema.optional(),
 });
 

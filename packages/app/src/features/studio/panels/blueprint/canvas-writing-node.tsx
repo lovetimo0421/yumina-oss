@@ -259,6 +259,16 @@ export const OPEN_PLAIN_ROWS = "__plain";
 export const PLAIN_ROW_LIMIT = 12;
 /** The "N more" row under a folded list. */
 export const CANVAS_WRITING_MORE_HEIGHT = 28;
+/** Scroll the opening-number strip (not the page) so the picked number shows. */
+function keepPickedOpeningInView(strip: HTMLDivElement | null) {
+  const picked = strip?.querySelector<HTMLElement>("[aria-selected=\"true\"]");
+  if (!strip || !picked) return;
+  const left = picked.offsetLeft - strip.offsetLeft;
+  if (left < strip.scrollLeft || left + picked.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+    strip.scrollLeft = left - (strip.clientWidth - picked.offsetWidth) / 2;
+  }
+}
+
 const objectIdFor = (kind: CanvasWritingNodeData["kind"], entry: WorldEntry) => `${kind === "opening" ? "greeting" : "entry"}:${entry.id}`;
 /** Rows by object id, built once per rows array. Looking each entry's row up
  *  with a `find` made laying out and drawing a block quadratic in its length —
@@ -1046,7 +1056,10 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
       {headRow?.hasIn && <Handle id={rowHandleId(headRow.g.id, "in")} type="target" position={Position.Left} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-zinc-400")} />}
       {headRow?.hasOut && <Handle id={rowHandleId(headRow.g.id, "out")} type="source" position={Position.Right} isConnectable={false} className={cn(HANDLE_CLASS, "!bg-emerald-400")} />}
       {(data.openings?.length ?? 0) > 1 && (
-        <div className="nodrag flex shrink-0 items-center gap-0.5 rounded-md bg-black/30 p-0.5" role="tablist" aria-label={t("blueprint.starter.openingTitle")}>
+        // Many openings no longer spill over the title (16 on a phone ran past
+        // the block): the numbers take at most half the head and scroll sideways,
+        // the picked one kept in view.
+        <div ref={strip => keepPickedOpeningInView(strip)} className="nodrag nowheel flex min-w-0 max-w-[50%] shrink items-center gap-0.5 overflow-x-auto rounded-md bg-black/30 p-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label={t("blueprint.starter.openingTitle")}>
           {data.openings!.map((o, i) => (
             <button
               key={o.id}
@@ -1057,7 +1070,7 @@ export const CanvasWritingNode = memo(function CanvasWritingNode({ data, selecte
               onKeyDown={stopEditorKeys}
               onClick={event => { event.stopPropagation(); data.onPickOpening?.(o.id); }}
               className={cn(
-                "nowheel nokey flex h-6 w-6 items-center justify-center rounded text-[11px] font-bold tabular-nums transition-colors",
+                "nowheel nokey flex h-6 w-6 shrink-0 items-center justify-center rounded text-[11px] font-bold tabular-nums transition-colors",
                 o.selected
                   ? "bg-emerald-400/25 text-emerald-100 ring-1 ring-emerald-400/60"
                   : "text-zinc-400 hover:bg-white/10 hover:text-zinc-100",

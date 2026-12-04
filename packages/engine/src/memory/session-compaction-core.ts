@@ -256,9 +256,18 @@ type SizingCache = Omit<SizingFields, "attachments"> & {
 const messageTokenCache = new WeakMap<SizingFields, SizingCache>();
 // Do not retain startup heuristic counts after the real tokenizer loads.
 let tokenCountsStable = false;
-void preloadTokenizer().then(() => { tokenCountsStable = true; });
+let watchingTokenizer = false;
+function watchTokenizer(): void {
+  if (watchingTokenizer) return;
+  watchingTokenizer = true;
+  void preloadTokenizer().then(() => { tokenCountsStable = true; });
+}
+// A server counts from boot. A browser fetches the rank table (about 0.5 MB) only once something is
+// counted: loading it with this module put it in the first download of every page of the app.
+if (typeof (globalThis as { document?: unknown }).document === "undefined") watchTokenizer();
 
 export function estimateMessageTokens(message: SizingFields, modelId?: string): number {
+  watchTokenizer();
   const attachmentCount = message.attachments?.length ?? 0;
   const cached = messageTokenCache.get(message);
   if (cached && cached.modelId === modelId && cached.content === message.content

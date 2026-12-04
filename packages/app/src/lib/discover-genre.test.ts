@@ -21,6 +21,10 @@ test("each genre address stands for its tag and carries the server's title", () 
   assert.equal(genreForPath("/ai-visual-novel")?.tag, "Visual Novel");
   assert.equal(genreForPath("/ai-story-games")?.tag, "Scenario");
   assert.equal(genreForPath("/ai-dungeon-master/")?.tag, "DND");
+  assert.equal(genreForPath("/ai-simulator")?.tag, "模拟器");
+  assert.equal(genreForPath("/ai-dating-sim")?.tag, "恋爱");
+  assert.equal(genreForPath("/ai-isekai")?.tag, "isekai");
+  assert.equal(genreForPath("/ai-fanfiction")?.tag, "同人");
   assert.equal(genreForPath("/ai-dungeon-master")?.title, "AI Dungeon Master - Play Tabletop RPGs Free Online");
 });
 

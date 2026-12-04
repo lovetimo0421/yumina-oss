@@ -1781,6 +1781,8 @@
     "countdownLabel": "距离结算",
     "tag": "邀请赛进行中 · 预计 {{usd}}",
     "tagIdle": "邀请赛进行中",
+    "jamTag": "邀请好友，瓜分 {{usd}}",
+    "jamDot": "奖池 {{usd}}",
     "claim": {
       "title": "领取奖金",
       "giftCard": "{{usd}} Tango 奖励",

@@ -91,3 +91,21 @@ test("provider balance detection does not replace state, rate or free-pool failu
   assert.equal(classifyGenerationFailure("Rate limit exceeded: free-models-per-day-high-balance.", { isByok: true }).code, "FREE_POOL_EXHAUSTED");
   assert.equal(classifyGenerationFailure("Rate limit exceeded (429)", { isByok: true }).code, "UPSTREAM_UNAVAILABLE");
 });
+
+test("a busy provider's own words reach only the player whose key it is", () => {
+  const raw = "Custom provider error (429): {\"errors\":[{\"message\":\"you have used up your daily free allocation\",\"code\":4006}]}";
+  const own = classifyGenerationFailure(raw, { isByok: true });
+  assert.equal(own.code, FAILURE_CODE.UPSTREAM_UNAVAILABLE);
+  assert.match(own.message, /daily free allocation/);
+  const ours = classifyGenerationFailure(raw, { isByok: false });
+  assert.equal(ours.code, FAILURE_CODE.UPSTREAM_UNAVAILABLE);
+  assert.doesNotMatch(ours.message, /allocation|Custom provider/);
+});
+
+test("a provider's words lose keys and bearer tokens before a player sees them", () => {
+  // A made-up key, written in two halves so the open-source export's secret scan does not read it as a real one.
+  const raw = `Rate limit exceeded (429) for key ${"sk-or-" + "v1-abcdef1234567890"} with header Bearer abc.def.ghi`;
+  const own = classifyGenerationFailure(raw, { isByok: true });
+  assert.doesNotMatch(own.message, /abcdef1234567890|abc\.def\.ghi/);
+  assert.match(own.message, /\[key\]/);
+});

@@ -1680,6 +1680,8 @@
     "countdownLabel": "Pago en",
     "tag": "Carrera de invitaciones activa · est. {{usd}}",
     "tagIdle": "Carrera de invitaciones activa",
+    "jamTag": "Invita y reparte {{usd}}",
+    "jamDot": "{{usd}} en premios",
     "claim": {
       "title": "Cobra tu premio",
       "giftCard": "Recompensa de {{usd}} por Tango",

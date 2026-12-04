@@ -28,6 +28,8 @@ test("a genre or tag address keeps the title the server sent", () => {
   assert.equal(titleForPath("/ai-visual-novel"), "AI Visual Novel Games - Play Free Online");
   assert.equal(titleForPath("/ai-story-games"), "AI Story Games - Play Free Online");
   assert.equal(titleForPath("/ai-dungeon-master"), "AI Dungeon Master - Play Tabletop RPGs Free Online");
+  assert.equal(titleForPath("/ai-simulator"), "AI Simulator Games - Play Free Online");
+  assert.equal(titleForPath("/ai-fanfiction"), "AI Fan Fiction - Play Inside the Stories You Love");
   assert.equal(titleForPath("/app/tag/rpg"), "RPG AI Games & Roleplay");
   assert.equal(titleForPath("/app/tag/romance"), "Romance AI Games & Roleplay");
   assert.equal(titleForPath("/app/tag/not-a-tag-anyone-has"), "Yumina");

@@ -13,6 +13,7 @@
  *   audio         tracks the card cues
  *   notification  what the card's behaviors want shown
  *   written       an AI behind the scenes wrote something for the others to read (not for the player)
+ *   archived      a scenario ended and its memory was written; its lines are folded into it from now on
  *
  * A turn can take several model calls, one per voice, so it runs as steps:
  *
@@ -33,9 +34,13 @@
  * marked `behind`; what it writes is kept in the session (`runs`) and reaches
  * the AIs wired to read it on later turns (room/run-scopes.ts).
  *
- * Not here yet: AIs that speak up in a silence, folding a finished scenario's
- * lines into a summary, and a long-term recap for a world's shared history.
- * A card's own AI calls are game/ai-function.ts.
+ * When a scenario that archives its runs closes (a dungeon attempt ends), one
+ * more call writes its memory. From then on that run's lines leave the prompt
+ * and the memory stands in for them; the session keeps every line.
+ *
+ * Not here yet: a long-term recap for a world's shared history. An AI that
+ * speaks up in a silence is game/quiet-turn.ts; a card's own AI calls are
+ * game/ai-function.ts.
  */
 import type { AudioEffect, GameState, WorldDefinition, WorldEntry, Worldbook } from "../types/index.js";
 import type { GameEvent } from "../events/types.js";
@@ -47,7 +52,10 @@ import { runReactionChain, type ReactionRunResult } from "../reactions/reaction-
 import { buildMessageAIEvent } from "../reactions/compile-rule.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { CARD_AI, followingVoices, replyRoom, resolveStation } from "../lorebook/station.js";
-import { advanceRunMemories, buildContextInputBlocks, buildInputBlocksFor, type RunMemories } from "../room/run-scopes.js";
+import { advanceRunMemories, attachRunSummary, buildContextInputBlocks, buildInputBlocksFor, promptHistory, type RunMemories, type RunRecord } from "../room/run-scopes.js";
+import { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, runSummaryTranscript } from "../room/run-summary.js";
+import { isArchivingModule } from "../lorebook/station.js";
+import type { StoryMessageRow } from "../memory/session-compaction-core.js";
 import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerPersona, type WorkerCause } from "../room/workers.js";
 import { applyVariables, startSession } from "../runtime/start-session.js";
 import { buildTurnPrompt, finishTurn, type RuntimeMessage } from "../runtime/run-turn.js";
@@ -65,6 +73,8 @@ export const WORLD_SESSION_MAX_LINES = 4000;
 export const WORLD_VOICE_MAX_TOKENS = 600;
 /** AIs behind the scenes one turn may wake: a card that wires more than this is asking for a slow turn. */
 export const WORLD_WORKERS_PER_TURN = 4;
+/** Scenarios one turn may write the memory of. Two rarely close at once; more would stall the turn. */
+export const WORLD_ARCHIVES_PER_TURN = 2;
 
 /** One thing said in a world. `voice` is the id of the AI that said it; absent or null is the narrator. */
 export interface WorldLine {
@@ -91,7 +101,9 @@ export type WorldEvent =
   | { type: "audio"; effects: AudioEffect[] }
   | { type: "notification"; notifications: ReactionRunResult["notifications"] }
   /** An AI behind the scenes wrote this for the other AIs. A game may show it (a ledger, a chronicle) or ignore it. */
-  | { type: "written"; ai: string; name: string; text: string };
+  | { type: "written"; ai: string; name: string; text: string }
+  /** A scenario ended and its memory was written. A game may show it (a chapter recap) or ignore it. */
+  | { type: "archived"; scenario: string; name: string; run: number; text: string };
 
 /** A model call the host should make. */
 export interface WorldCall {
@@ -158,6 +170,9 @@ export interface WorldTurnStep {
     /** The AIs behind the scenes still to run this turn, and the one whose call is out. */
     workers: Array<{ bookId: string; cause: WorkerCause }>;
     worker: { bookId: string; cause: WorkerCause } | null;
+    /** The scenarios that closed this turn and still need their memory written, and the one whose call is out. */
+    archives: Array<Pick<RunRecord, "bookId" | "runIndex" | "fromAt" | "toAt">>;
+    archive: Pick<RunRecord, "bookId" | "runIndex" | "fromAt" | "toAt"> | null;
   };
 }
 
@@ -174,28 +189,45 @@ function speakerOf(voice: Worldbook | null): string | null {
   return voice && voice.host !== undefined && voice.name.trim() ? voice.name.trim() : null;
 }
 
-function asRuntimeHistory(world: WorldDefinition, history: WorldLine[]): RuntimeMessage[] {
-  const names = new Map((world.worldbooks ?? []).map((b) => [b.id, speakerOf(b)]));
-  return history.map((line) => {
-    const name = line.role === "assistant" && line.voice ? names.get(line.voice) : null;
-    return { role: line.role, content: name ? `${name}: ${line.content}` : line.content };
-  });
-}
-
 const rowsOf = (history: WorldLine[]) => history.map((line) => ({ role: line.role, content: line.content, createdAt: line.at ?? null }));
 
 /** What the AI answering the player reads through its wires: other scenarios' memories, what was written behind the scenes. */
-function wiredEntries(world: WorldDefinition, state: GameState, session: WorldSession): WorldEntry[] {
+function wiredEntries(world: WorldDefinition, state: GameState, session: WorldSession, alreadyInHistory: ReadonlySet<RunRecord> = new Set()): WorldEntry[] {
   const books = world.worldbooks ?? [];
   if (!books.length) return [];
   return buildContextInputBlocks({
     worldbooks: books, activeBookIds: computeActiveWorldbookIds(books, state), memories: session.runs ?? null,
-    alreadyInHistory: new Set(), rows: rowsOf(session.history), variables: world.variables, state,
+    alreadyInHistory, rows: rowsOf(session.history), variables: world.variables, state,
   }).map((block, i) => ({
     id: `__wired_${i}`, name: "Wired in", content: block.content,
     role: "system", position: 940 + i, alwaysSend: true, keywords: [], conditions: [], conditionLogic: "all", enabled: true,
     section: "post-history",
   } as WorldEntry));
+}
+
+/** The lines of one run, by when they were said. */
+function runLines(session: WorldSession, record: Pick<RunRecord, "fromAt" | "toAt">): StoryMessageRow[] {
+  const from = Date.parse(record.fromAt), to = Date.parse(record.toAt);
+  return session.history
+    .map((line, i) => ({ line, i, at: Date.parse(line.at ?? "") }))
+    .filter(({ at }) => Number.isFinite(at) && at >= from && at <= to)
+    .map(({ line, i }) => ({ id: `line-${i + 1}`, role: line.role, content: line.content, createdAt: line.at ?? null }) as unknown as StoryMessageRow);
+}
+
+/** The call that writes a closed scenario's memory, or null when the run left no lines to remember. */
+function archiveCall(step: { world: WorldDefinition; language: string | null }, session: WorldSession, record: Pick<RunRecord, "bookId" | "runIndex" | "fromAt" | "toAt">): WorldCall | null {
+  const book = (step.world.worldbooks ?? []).find((b) => b.id === record.bookId);
+  const rows = runLines(session, record);
+  if (!book || rows.length === 0) return null;
+  return {
+    messages: buildRunSummaryPrompt({
+      worldName: step.world.name, moduleName: book.name, runIndex: record.runIndex, transcript: runSummaryTranscript(rows),
+      languageInstruction: step.language ? `Write in this language: ${step.language}.` : "",
+      extraInstruction: resolveStation(book)?.archivePrompt,
+    }),
+    maxTokens: MAX_RUN_SUMMARY_TOKENS, temperature: 0.3,
+    voice: book.id, speaker: null, model: null, behind: true,
+  };
 }
 
 /** The call for an AI behind the scenes, or null when it has no job to do. */
@@ -271,10 +303,21 @@ export function startWorldTurn(input: WorldTurnInput): WorldTurnStep {
   const state = input.variables
     ? applyVariables(world, session.state, input.variables as Parameters<typeof applyVariables>[2])
     : session.state;
-  const wired = wiredEntries(world, state, session);
+  // A closed run of an archiving scenario leaves the prompt, replaced by its memory. The session keeps every line.
+  const names = new Map((world.worldbooks ?? []).map((b) => [b.id, speakerOf(b)]));
+  const folded = promptHistory(
+    session.history.map((line) => ({ ...line, createdAt: line.at ?? null })), session.runs ?? null,
+    world.worldbooks, computeActiveWorldbookIds(world.worldbooks ?? [], state),
+  );
+  const promptLines: RuntimeMessage[] = folded.rows.map((row) => {
+    if ("__runFold" in row) return { role: "system", content: row.content };
+    const name = row.role === "assistant" && row.voice ? names.get(row.voice) : null;
+    return { role: row.role, content: name ? `${name}: ${row.content}` : row.content };
+  });
+  const wired = wiredEntries(world, state, session, folded.emittedRecords);
   if (wired.length) world = { ...world, entries: [...world.entries, ...wired] };
   const prompt = buildTurnPrompt({
-    world, state, history: asRuntimeHistory(world, session.history), userText: input.text, model: input.model,
+    world, state, history: promptLines, userText: input.text, model: input.model,
     maxContext: input.maxContext, storyMemory: input.storyMemory,
   });
   const books = world.worldbooks ?? [];
@@ -290,7 +333,7 @@ export function startWorldTurn(input: WorldTurnInput): WorldTurnStep {
     pending: {
       world, scene, text: input.text, first: true, spoke: [], temperature: prompt.temperature,
       before: session.state, prompt: prompt.state, inputAt, answered: first?.id ?? null, language: input.language ?? null,
-      workers: [], worker: null,
+      workers: [], worker: null, archives: [], archive: null,
     },
   };
 }
@@ -313,6 +356,18 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
   const books = world.worldbooks ?? [];
   const events = [...step.events];
   const replyAt = new Date(Date.parse(step.pending.inputAt) + 1).toISOString();
+
+  // A closed scenario's memory came back: attach it (or mark it failed), then the next thing.
+  if (step.pending.archive) {
+    const record = step.pending.archive;
+    const text = rawText.trim();
+    const runs = attachRunSummary(step.session.runs, record, text || null) ?? step.session.runs;
+    if (text) {
+      const name = books.find((b) => b.id === record.bookId)?.name ?? record.bookId;
+      events.push({ type: "archived", scenario: record.bookId, name, run: record.runIndex, text });
+    }
+    return nextWorker({ ...step, events, session: { ...step.session, ...(runs ? { runs } : {}) }, pending: { ...step.pending, archive: null } });
+  }
 
   // An AI behind the scenes answered: keep what it wrote, then the next one.
   if (step.pending.worker) {
@@ -375,7 +430,13 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
       worldDef: world, prevState: step.pending.before, nextState: state, closedRecords: advanced.closedRecords,
       turnCount: history.filter((l) => l.role === "user").length, answeredBy: step.pending.answered ?? CARD_AI,
     }).slice(0, WORLD_WORKERS_PER_TURN).map(({ book, cause }) => ({ bookId: book.id, cause }));
-    return nextWorker({ done: false, call: null, events, session: { ...session, runs: advanced.memories }, pending: { ...step.pending, first: false, spoke, workers: due, worker: null } });
+    // Scenarios that archive their runs and closed this turn get their memory written first, so an AI
+    // woken by that ending reads the memory and not a placeholder.
+    const archives = advanced.closedRecords
+      .filter((r) => r.summaryStatus === "pending" && isArchivingModule(books.find((b) => b.id === r.bookId)))
+      .slice(0, WORLD_ARCHIVES_PER_TURN)
+      .map((r) => ({ bookId: r.bookId, runIndex: r.runIndex, fromAt: r.fromAt, toAt: r.toAt }));
+    return nextWorker({ done: false, call: null, events, session: { ...session, runs: advanced.memories }, pending: { ...step.pending, first: false, spoke, workers: due, worker: null, archives, archive: null } });
   }
   return {
     done: false,
@@ -389,15 +450,26 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
   };
 }
 
-/** The next AI behind the scenes with a job to do, or the end of the turn. */
+/** The next thing after the voices: a closed scenario's memory, then each AI behind the scenes with a job, then the end of the turn. */
 function nextWorker(step: WorldTurnStep): WorldTurnStep {
+  const closing = [...(step.pending.archives ?? [])];
+  let session = step.session;
+  while (closing.length) {
+    const record = closing.shift()!;
+    const call = archiveCall(step.pending, session, record);
+    if (call) return { ...step, session, done: false, call, pending: { ...step.pending, archives: closing, archive: record } };
+    // Nothing was said inside it: there is nothing to remember, and the placeholder must not wait forever.
+    const runs = attachRunSummary(session.runs, record, null);
+    if (runs) session = { ...session, runs };
+  }
+  step = { ...step, session, pending: { ...step.pending, archives: [], archive: null } };
   const queue = [...step.pending.workers];
   while (queue.length) {
     const due = queue.shift()!;
     const call = workerCall(step.pending, step.session, due);
     if (call) return { ...step, done: false, call, pending: { ...step.pending, workers: queue, worker: due } };
   }
-  return { ...step, done: true, call: null, pending: { ...step.pending, workers: [], worker: null } };
+  return { ...step, done: true, call: null, pending: { ...step.pending, workers: [], worker: null, archives: [], archive: null } };
 }
 
 /** The whole turn, for a host that can wait on its model calls. A later voice whose call fails is skipped. */

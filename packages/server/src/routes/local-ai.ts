@@ -16,7 +16,7 @@ import {
 } from "../lib/game-link/turn.js";
 import { turnMemorySize } from "../lib/game-link/memory-size.js";
 import {
-  WORLD_MAX_BODY_BYTES, WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, worldAiSchema, worldOpenSchema, worldTurnSchema,
+  WORLD_MAX_BODY_BYTES, WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
   type WorldHost,
 } from "../lib/game-link/world.js";
 import { resolveProviderForModel, type ResolvedProvider } from "../lib/resolve-provider.js";
@@ -306,7 +306,7 @@ function worldHost(c: Context<Env>, userId: string, game: string, turn: { model:
       try {
         const made = await generateOwnKey({
           userId, clientId: game, model, messages: call.messages, maxTokens: call.maxTokens, temperature: call.temperature,
-          signal: controller.signal, clientGone: () => clientGone, onText: () => {},
+          signal: controller.signal, clientGone: () => clientGone, onText: call.onText ?? (() => {}),
         }, resolved);
         const promptTokens = made.usage?.promptTokens ?? Math.ceil(call.messages.reduce((n, m) => n + m.content.length, 0) / 2);
         const completionTokens = made.usage?.completionTokens ?? Math.ceil(made.text.length / 2);
@@ -350,14 +350,46 @@ localAiRoutes.post("/worlds/turns", worldBody, async (c) => {
   const turn = await keyFor(c, userId, req);
   const card = await worldCard(userId, req.card);
   const size = await turnMemorySize({ userId, settings: (card as { settings?: Parameters<typeof turnMemorySize>[0]["settings"] }).settings, model: turn.model, ownKey: true });
-  return oneAtATime(c, userId, game, async () => {
+  const host = worldHost(c, userId, game, turn, "id" in req.card ? req.card.id : null);
+  const paid = { cost: 0, balance: null, modelName: turn.model, ownKey: true };
+  if (!req.stream) {
+    return oneAtATime(c, userId, game, async () => {
+      try {
+        const played = await playWorldTurn(host, { card, req, model: turn.model, ...size });
+        return c.json({ ...played, model: turn.model, yumina: paid });
+      } catch (error) {
+        if (error instanceof WorldCallFailed) throw undeliveredError(error.providerError, true);
+        throw error;
+      }
+    });
+  }
+
+  // ── stream: `text` as a line is written, `events` as each AI finishes, then `done` (the same events as yumina.io) ──
+  const slot = `local-ai-world:${userId}:${game}`;
+  if (!(await acquireConcurrency(slot, 1, 600))) {
+    c.header("Retry-After", "2");
+    throw new GatewayError(429, "request_in_progress", "This world is still answering. Send one call at a time.");
+  }
+  c.header("Content-Type", "text/event-stream; charset=utf-8");
+  c.header("Cache-Control", "no-store");
+  c.header("Connection", "keep-alive");
+  c.header("X-Accel-Buffering", "no");
+  return stream(c, async (out) => {
+    const send = (event: string, data: unknown) => out.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     try {
-      const played = await playWorldTurn(worldHost(c, userId, game, turn, "id" in req.card ? req.card.id : null), { card, req, model: turn.model, ...size });
-      return c.json({ ...played, model: turn.model, yumina: { cost: 0, balance: null, modelName: turn.model, ownKey: true } });
+      const played = await streamWorldTurn(host, { card, req, model: turn.model, ...size }, (m) => send(m.event, m.data));
+      await send("done", { ...played, model: turn.model, yumina: paid });
     } catch (error) {
-      if (error instanceof WorldCallFailed) throw undeliveredError(error.providerError, true);
-      throw error;
+      const failure = error instanceof WorldCallFailed ? undeliveredError(error.providerError, true)
+        : error instanceof GatewayError ? error : new GatewayError(500, "server_error", "Something went wrong on this Yumina server.");
+      if (!(error instanceof GatewayError) && !(error instanceof WorldCallFailed)) console.error("[local-ai] world stream failed:", error instanceof Error ? error.message : error);
+      await send("error", errorBody(failure)).catch(() => {});
+    } finally {
+      await releaseConcurrency(slot);
     }
+  }, async (error) => {
+    console.error("[local-ai] world stream error:", error instanceof Error ? error.message : error);
+    await releaseConcurrency(slot);
   });
 });
 
@@ -371,5 +403,28 @@ localAiRoutes.post("/worlds/ai", worldBody, async (c) => {
   return oneAtATime(c, userId, game, async () => {
     const called = await callWorldAi(worldHost(c, userId, game, turn, "id" in req.card ? req.card.id : null), { card, req });
     return c.json({ ...called, model: turn.model, yumina: { cost: 0, balance: null, modelName: turn.model, ownKey: true } });
+  });
+});
+
+/**
+ * Nothing happened: does anyone speak up? A game calls this from its idle clock. When no AI is due
+ * it answers at once with `reason` and makes no model call, so it needs no model or key.
+ */
+localAiRoutes.post("/worlds/quiet", worldBody, async (c) => {
+  const userId = c.get("userId");
+  const game = c.get("game");
+  const req = await readBody(c, worldQuietSchema);
+  const card = await worldCard(userId, req.card);
+  return oneAtATime(c, userId, game, async () => {
+    // The key is only looked up when an AI is actually due.
+    let turn: Awaited<ReturnType<typeof keyFor>> | null = null;
+    const host: WorldHost = {
+      generate: async (call) => {
+        turn ??= await keyFor(c, userId, req);
+        return worldHost(c, userId, game, turn, "id" in req.card ? req.card.id : null).generate(call);
+      },
+    };
+    const quiet = await quietWorldTurn(host, { card, req });
+    return c.json({ ...quiet, yumina: { cost: 0, balance: null, modelName: (turn as { model: string } | null)?.model ?? null, ownKey: true } });
   });
 });

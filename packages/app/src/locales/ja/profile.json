@@ -1664,6 +1664,8 @@
     "countdownLabel": "精算まで",
     "tag": "招待レース開催中 · 見込み {{usd}}",
     "tagIdle": "招待レース開催中",
+    "jamTag": "招待して {{usd}} を山分け",
+    "jamDot": "賞金 {{usd}}",
     "claim": {
       "title": "賞金を受け取る",
       "giftCard": "Tangoで受け取る{{usd}}分の報酬",

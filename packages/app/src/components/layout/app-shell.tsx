@@ -52,20 +52,15 @@ const SessionManagerModal = lazy(() => modalImporters.SessionManagerModal().then
 const ExtensionPreviewModal = lazy(() => modalImporters.ExtensionPreviewModal().then((m) => ({ default: m.ExtensionPreviewModal })));
 
 function prefetchShellModals(): void {
-  // bind() — an unbound requestIdleCallback throws "Illegal invocation".
-  const idle = typeof window.requestIdleCallback === "function"
-    ? window.requestIdleCallback.bind(window)
-    : (cb: () => void) => window.setTimeout(cb, 1_500);
-  idle(() => {
-    for (const importer of [...Object.values(modalImporters), ...hostedShellModalImporters]) {
-      importer().catch(() => {
-        /* prefetch only — the lazy boundary retries on first open */
-      });
-    }
-  });
+  // After the page itself has loaded, one at a time, and not at all on a data-saving connection. Started on
+  // the first idle moment instead, these (about 0.8 MB with what they bring along) competed with the page
+  // being opened. The card sheet goes first: it is the one most likely to be tapped.
+  prewarmWhenIdle([...hostedShellModalImporters, ...Object.values(modalImporters)]);
 }
 import { captureHubEvent, identifyAnalyticsUser, resetAnalyticsUser, maybeTrackSignupFromCreatedAt, trackActiveUserPixel } from "@/lib/analytics";
 import { useConfigStore } from "@/stores/config";
+import { prewarmWhenIdle } from "@/lib/prewarm-routes";
+import { useAfterFirstPaint } from "@/hooks/use-after-first-paint";
 import { BlockedDialogHost } from "@/lib/blocked-feedback";
 import { BatFlyby } from "@/components/halloween-decor";
 import { LeafFall } from "@/components/thanksgiving-decor";
@@ -163,6 +158,7 @@ export function AppShell({ children }: AppShellProps) {
 
 function AppShellFrame({ children }: AppShellProps) {
   const location = useLocation();
+  const settled = useAfterFirstPaint();
   const atmosphereClass = getAtmosphereClass(location.pathname);
   const isPickerActive = useCreatePageStore((s: { isPickerActive: boolean }) => s.isPickerActive);
   const isCreatePagePicker = location.pathname === "/app/worlds/create" && isPickerActive;
@@ -256,7 +252,8 @@ function AppShellFrame({ children }: AppShellProps) {
   const isSettings = location.pathname.startsWith("/app/settings");
   const isHubOrProfile = isDiscover || isProfile || isSettings;
   const isLibrary = location.pathname.startsWith("/app/library") || isCreatePagePicker;
-  const isCommunity = location.pathname.startsWith("/app/community");
+  // The update log is community news and is reached from Community, so it keeps Community's wallpaper.
+  const isCommunity = location.pathname.startsWith("/app/community") || location.pathname.startsWith("/app/updates");
   const isMessages = location.pathname.startsWith("/app/messages");
   // 游戏模组 and 开发者 sit on Discover's wallpaper like the other browsing pages.
   const isGames = location.pathname.startsWith("/app/mods") || location.pathname.startsWith("/app/developer");
@@ -631,7 +628,7 @@ function AppShellFrame({ children }: AppShellProps) {
       <HostedShellOverlays />
       <BatFlyby />
       <LeafFall />
-      <Suspense fallback={null}><PlazaPlayerBar /></Suspense>
+      {settled && <Suspense fallback={null}><PlazaPlayerBar /></Suspense>}
       <Toaster />
       <BlockedDialogHost />
       {/* Modals are lazy chunks (prefetched on idle): closed = render null, so
@@ -639,12 +636,14 @@ function AppShellFrame({ children }: AppShellProps) {
           WorldPreviewModal is mounted globally so the "Overview" button in the
           play session header (and any route outside /app/hub) can open it —
           the zustand store drives visibility, so a single mount is enough. */}
-      <Suspense fallback={null}>
-        <SessionManagerModal />
-        <AuthModal />
-        <HostedShellModals />
-        <ExtensionPreviewModal />
-      </Suspense>
+      {settled && (
+        <Suspense fallback={null}>
+          <SessionManagerModal />
+          <AuthModal />
+          <HostedShellModals />
+          <ExtensionPreviewModal />
+        </Suspense>
+      )}
     </div>
   );
 }

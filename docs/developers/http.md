@@ -1,3 +1,8 @@
+---
+title: "HTTP reference: the AI NPC API"
+description: "The Yumina AI NPC API over plain HTTPS and JSON, for Unreal, C++, Lua, Rust or Python: player sign-in with PKCE, character turns, speech and errors."
+---
+
 # HTTP reference
 
 Everything the SDKs do is plain HTTPS and JSON, so any engine or language can use it: C++ (Unreal, custom engines), GDScript, Lua, Rust, Python. Base URL: `https://yumina.io`.

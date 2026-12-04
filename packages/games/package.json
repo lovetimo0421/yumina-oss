@@ -1,6 +1,6 @@
 {
   "name": "@yumina.io/games",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "description": "Put AI characters in your game: sign players in with Yumina, run a character turn, keep memory with the save. No dependencies.",
   "license": "Apache-2.0",
   "type": "module",

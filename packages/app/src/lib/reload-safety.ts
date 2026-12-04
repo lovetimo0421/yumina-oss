@@ -69,3 +69,33 @@ export function activeReloadHolds(): string[] {
 export function __resetReloadHoldsForTests(): void {
   holdCounts.clear();
 }
+
+// ── What the big stores report ──
+// The update checker (deploy-refresh.ts) must know whether a reply is streaming, the editor has unsaved work or
+// the Studio is busy. It used to import those three stores to ask, which put all of them, and the engine code
+// they use, into the script every visitor downloads first. Each store now tells this small file how to read its
+// own flag when it loads. A store that has not loaded has nothing in progress, so its flag is false.
+
+export type ReportedReloadState = Pick<ReloadSnapshot, "chatStreaming" | "editorDirty" | "studioBusy">;
+const reporters = new Set<() => Partial<ReportedReloadState>>();
+
+export function reportReloadState(read: () => Partial<ReportedReloadState>): void {
+  reporters.add(read);
+}
+
+export function reportedReloadState(): ReportedReloadState {
+  const state: ReportedReloadState = { chatStreaming: false, editorDirty: false, studioBusy: false };
+  for (const read of reporters) {
+    try {
+      const part = read();
+      if (part.chatStreaming) state.chatStreaming = true;
+      if (part.editorDirty) state.editorDirty = true;
+      if (part.studioBusy) state.studioBusy = true;
+    } catch {
+      // A reader that throws must not make a reload look safe by accident: treat it as busy.
+      state.studioBusy = true;
+    }
+  }
+  return state;
+}
+

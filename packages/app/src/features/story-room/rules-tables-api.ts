@@ -23,6 +23,12 @@ export type PublicTable = {
   createdAt: string;
   /** A realtime card's room (`live:` + code): walk in any time it is open. */
   live: boolean;
+  /** The card version the room was opened from (live rooms of all language versions share a list). */
+  worldId: string;
+  /** Live rooms: the host set a password. */
+  password: boolean;
+  /** Live rooms: what the host's card put on the listing. */
+  meta: Record<string, unknown> | null;
 };
 
 export type TableVisibility = { listed: boolean; host: boolean; canList: boolean };

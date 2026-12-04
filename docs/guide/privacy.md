@@ -13,7 +13,7 @@ Settings > Privacy sets who sees your profile: everyone, people you follow, or n
 
 ## Your AI traffic
 
-With your own key, your messages go to the provider you chose and we never bill them. With a model on your own computer through Ollama or LM Studio, nothing leaves your machine at all. Keys are stored encrypted and never shown again once saved.
+With your own key, your messages go to the provider you chose and we never bill them. With a model on your own computer through Ollama or LM Studio, nothing leaves your machine. Keys are stored encrypted and never shown again once saved.
 
 ## What we keep
 

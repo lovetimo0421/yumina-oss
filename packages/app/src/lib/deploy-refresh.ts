@@ -10,10 +10,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import i18n from "./i18n";
 import { feedback } from "./feedback";
 import { captureHubEvent } from "./analytics";
-import { isSafeToReload, isProtectedPath, activeReloadHolds, type ReloadSnapshot } from "./reload-safety";
-import { useChatStore } from "@/stores/chat";
-import { useEditorStore } from "@/stores/editor";
-import { useStudioStore } from "@/stores/studio";
+import { isSafeToReload, isProtectedPath, activeReloadHolds, reportedReloadState, type ReloadSnapshot } from "./reload-safety";
 
 const CHECK_THROTTLE_MS = 60_000;
 const RESUME_AFTER_HIDDEN_MS = 30 * 60_000;
@@ -57,12 +54,10 @@ function textEntryHasContent(): boolean {
 }
 
 export function collectReloadSnapshot(): ReloadSnapshot {
-  const studio = useStudioStore.getState();
   return {
     textEntryHasContent: textEntryHasContent(),
-    chatStreaming: useChatStore.getState().isStreaming,
-    editorDirty: useEditorStore.getState().isDirty,
-    studioBusy: studio.isAgentWorking || studio.isChatStreaming,
+    // Read from whichever of the chat, editor and Studio stores have loaded (reload-safety.ts).
+    ...reportedReloadState(),
     dialogOpen: !!document.querySelector(
       '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
     ),

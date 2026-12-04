@@ -1,4 +1,3 @@
-import { NARRATIVE_EVIDENCE_RULES } from "./narrative-evidence.js";
 import { assertPriorCoverage, continuitySnapshotGuard, historicalStateGuard, loadHistoricalState, STORY_INPUT_FIELDS, type HistoricalState } from "./continuity-guards.js";
 import { memorySourceGuard } from "./session-memory-guards.js";
 import { usageObservation } from "./usage-observation.js";
@@ -25,13 +24,17 @@ import type { ChatMessage } from "./llm/types.js";
 import { enqueueKeyedJob } from "./job-chain.js";
 import { omitSummaryMetadata } from "./persona-metadata.js";
 import { storyPreflightFailureGuard, type StoryPreflightSnapshot } from "./session-compaction-guards.js";
-import { buildEpisodeSummaryPrompt, recoverStoryMerge, withStoryMergeBudget } from "./story-summary-prompts.js";
-import { recoverSummaryEpisode } from "./summary-episode-recovery.js";
+import {
+  STORY_EPISODE_MAX_OUTPUT_TOKENS,
+  buildStoryMergePrompt,
+  planStoryEpisodes as planEngineStoryEpisodes,
+  runStorySummary,
+  type StoryEpisodeCall,
+} from "@yumina/engine";
 import { episodeCheckpointKey, loadEpisodeCheckpoint, saveEpisodeCheckpoint } from "./summary-job-store.js";
 import { SUMMARY_CLAIM_TTL_MS, type SummaryRunControl } from "./summary-job-core.js";
 import {
   finalizeStorySummaryOutput,
-  formatMessagesForStoryCompaction,
   estimateMessagesTokens,
   estimateMessageTokens,
   normalizeSessionSummaryRecentTailTokens,
@@ -40,8 +43,6 @@ import {
   resolveThresholdTriggerTokens,
   selectCompactionWindow,
   selectForcedManualCompactionWindow,
-  splitMessagesIntoCompactionChunks,
-  summarizeStoryEpisodeTranscripts,
   selectStoryCompactionRunSlice,
   estimateTextTokens,
   createStoryCompactionAttemptBudget,
@@ -59,7 +60,7 @@ import {
   type StoryCompactionAttemptBudget,
   type StoryMessageRow,
 } from "./session-compaction-core.js";
-import { buildSummaryLanguageInstruction, resolveSummaryOutputLanguage, type SessionSummaryLanguage } from "./summary-language.js";
+import { resolveSummaryOutputLanguage, type SessionSummaryLanguage } from "./summary-language.js";
 import { generateWithSummaryFallback } from "./summary-fallback.js";
 import { forEachCooperatively } from "./cooperative-tokens.js";
 
@@ -78,10 +79,8 @@ export { DEFAULT_STORY_SUMMARY_MODEL };
 
 const STORY_SUMMARY_SOURCE_HASH_VERSION = 3;
 type StoryUsage = Parameters<typeof billBackgroundUsage>[0];
-const MAX_STATE_CHARS = 8_000;
-// Provider safety caps leave room to finish above the prompts' soft targets.
-const MAX_EPISODE_SUMMARY_TOKENS = 2_048;
-const MAX_MERGE_SUMMARY_TOKENS = 4_096;
+// The output caps are the engine's (story-summary-run.ts): every host gives the model the same room.
+const MAX_EPISODE_SUMMARY_TOKENS = STORY_EPISODE_MAX_OUTPUT_TOKENS;
 
 type StoryCompactionStatus = "idle" | "updating" | "failed";
 
@@ -222,17 +221,6 @@ async function getStoryCompactionBudgetDecision(args: {
   };
 }
 
-function stringifyCompact(value: unknown, maxChars: number): string {
-  let text: string;
-  try {
-    text = JSON.stringify(value ?? {}, null, 2);
-  } catch {
-    text = String(value ?? "");
-  }
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars).trim()}\n... [truncated]`;
-}
-
 function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
@@ -245,40 +233,6 @@ function stableStringify(value: unknown): string {
 
 function createStorySourceHash(value: unknown): string {
   return createHash("sha256").update(stableStringify(value)).digest("hex");
-}
-
-function stripCodeFence(text: string): string {
-  return text.trim().replace(/^```(?:json|markdown|md|text)?\s*/i, "").replace(/\s*```$/i, "").trim();
-}
-
-function parseJsonObject(text: string): Record<string, unknown> | null {
-  const trimmed = stripCodeFence(text);
-  try {
-    const parsed = JSON.parse(trimmed);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-  } catch {
-    const start = trimmed.indexOf("{");
-    const end = trimmed.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      try {
-        const parsed = JSON.parse(trimmed.slice(start, end + 1));
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-}
-
-function extractEpisodeEndingOneLine(episodeSummary: string | undefined): string | null {
-  if (!episodeSummary) return null;
-  const parsed = parseJsonObject(episodeSummary);
-  const ending = parsed?.endingOneLine;
-  if (typeof ending === "string" && ending.trim()) {
-    return ending.replace(/\s+/g, " ").trim().slice(0, 240);
-  }
-  return null;
 }
 
 function previewStoryMessage(message: StoryMessageRow | undefined, maxChars = 140): string | null {
@@ -490,64 +444,6 @@ async function generateStorySummaryTextOnce(args: {
   }
 }
 
-function buildMergeSummaryPrompt(args: {
-  worldName?: string | null;
-  previousSummary: string | null;
-  episodeSummaries: string[];
-  state: unknown;
-  mode: "compact" | "regenerate";
-  language: SessionSummaryLanguage;
-}): ChatMessage[] {
-  return [
-    {
-      role: "system",
-      content: [
-        "You maintain the canonical compressed story summary for an ongoing interactive-fiction session.",
-        NARRATIVE_EVIDENCE_RULES,
-        "Return only the summary in the fixed Markdown format. Do not explain your work.",
-        // The three "## " headings are a fixed skeleton and stay English;
-        // the prose under them follows the session's summary language.
-        buildSummaryLanguageInstruction(args.language, { keepEnglishHeadings: true, autoSourceLabel: "the new episode summaries" }),
-      ].join("\n"),
-    },
-    {
-      role: "user",
-      content: [
-        `World: ${args.worldName || "Unknown"}`,
-        args.mode === "compact"
-          ? "Task: Rewrite the previous story summary together with the new episode summaries into one compact current summary."
-          : "Task: Rebuild the story summary from the available episode summaries.",
-        args.previousSummary
-          ? `[Previous Story Summary]\n${args.previousSummary}`
-          : "[Previous Story Summary]\nNone",
-        "[New Episode Summaries]",
-        args.episodeSummaries.map((summary, index) => `Episode ${index + 1}:\n${summary}`).join("\n\n"),
-        "[Current Game State]",
-        stringifyCompact(omitSummaryMetadata(args.state), MAX_STATE_CHARS),
-        "Rules:",
-        "- Preserve the chronological shape of the plot.",
-        "- Keep important early events if they still affect the story.",
-        "- Preserve promises, relationship changes, goals, secrets, important items, injuries, risks, and irreversible world-state changes.",
-        "- Be specific: name characters, places, items, factions, choices, unresolved questions, and the current state of each important thread.",
-        "- Include why each major event still matters when that is not obvious.",
-        "- Remove obsolete, contradicted, or resolved minor details.",
-        "- Do not duplicate static world lore or exact game variables unless narratively important.",
-        "- Avoid vague filler such as 'the group continued their journey' unless it states a concrete location, goal, or consequence.",
-        "- Follow the section budgets in the system instruction; prioritize lasting consequences over exhaustive history.",
-        "Return exactly:",
-        "## Story So Far",
-        "...",
-        "",
-        "## Major Open Threads",
-        "- ...",
-        "",
-        "## Important Past Events",
-        "- ...",
-      ].join("\n"),
-    },
-  ];
-}
-
 type StorySummaryRunInput = {
   userId: string;
   sessionId: string;
@@ -565,11 +461,7 @@ type StorySummaryRunInput = {
 /** The episode calls a run will make, shared by the run and its cost estimate
  *  so the estimate counts exactly the chunks and checkpoints the run uses. */
 function planStoryEpisodes(args: StorySummaryRunInput) {
-  const chunks = splitMessagesIntoCompactionChunks(args.rows, undefined, args.model);
-  const transcripts = chunks
-    .map((chunk) => formatMessagesForStoryCompaction(chunk))
-    .filter((transcript) => transcript.trim().length > 0);
-  const promptFor = (transcript: string, recovery = false) => buildEpisodeSummaryPrompt({ worldName: args.worldName, focus: args.focus, transcript, language: args.language, recovery });
+  const { transcripts, promptFor } = planEngineStoryEpisodes(args);
   const keyFor = (transcript: string, recovery: boolean) => episodeCheckpointKey(args.userId, args.sessionId, {
     model: args.model, prompt: promptFor(transcript, recovery), maxTokens: MAX_EPISODE_SUMMARY_TOKENS,
   });
@@ -624,7 +516,7 @@ async function estimateStorySummaryRunCredits(args: StorySummaryRunInput): Promi
     credits += episode.credits;
     outputs += episode.outputs;
   }
-  const mergeFixedTokens = promptTokens(buildMergeSummaryPrompt({ ...args, episodeSummaries: [] }), args.model);
+  const mergeFixedTokens = promptTokens(buildStoryMergePrompt({ ...args, state: omitSummaryMetadata(args.state), episodeSummaries: [] }), args.model);
   credits += await calculateCost(
     args.model,
     mergeFixedTokens + outputs * ESTIMATED_EPISODE_OUTPUT_TOKENS,
@@ -647,90 +539,62 @@ async function summarizeRowsWithMetadata(args: StorySummaryRunInput & {
   fallbackTracker?: RefusalFallbackTracker;
   attemptBudget?: StoryCompactionAttemptBudget;
 }): Promise<StorySummaryBuildResult> {
-  const { transcripts, promptFor, keyFor } = planStoryEpisodes(args);
-
+  // The run itself (episodes, then the merge, with their retries) is the engine's runStorySummary:
+  // one definition for every host. This function is the server's side of it: which model answers,
+  // the cache of accepted episodes, and the usage each accepted call defers to the summary save.
   const signal = args.run?.signal ?? AbortSignal.timeout(10 * 60_000);
-  let completed = 0;
-  await args.run?.progress(0, transcripts.length, "episodes");
-  const summarizeEpisode = async (transcript: string) => {
-    signal.throwIfAborted();
-    const results = await recoverSummaryEpisode({
-      transcript,
-      load: (text, recovery) => loadEpisodeCheckpoint(keyFor(text, recovery)),
-      save: (text, result, recovery) => saveEpisodeCheckpoint(keyFor(text, recovery), result),
-      generate: async (text, recovery) => {
+  const keyFor = (call: StoryEpisodeCall) => episodeCheckpointKey(args.userId, args.sessionId, {
+    model: args.model, prompt: call.prompt, maxTokens: call.maxTokens,
+  });
+  return runStorySummary<StoryUsage>({
+    model: args.model,
+    rows: args.rows,
+    previousSummary: args.previousSummary,
+    state: omitSummaryMetadata(args.state),
+    worldName: args.worldName,
+    focus: args.focus,
+    mode: args.mode,
+    language: args.language,
+    signal,
+    // Custom endpoints are user-configured and may ignore provider-specific
+    // controls. Probe one chunk first: if the endpoint still returns no final
+    // text, the job fails after one paid call instead of launching four broken
+    // requests simultaneously.
+    probeFirst: args.model.startsWith("custom/"),
+    progress: (completed, total, phase) => args.run?.progress(completed, total, phase),
+    episodes: {
+      load: (call) => loadEpisodeCheckpoint(keyFor(call)),
+      save: (call, result) => saveEpisodeCheckpoint(keyFor(call), result),
+      generate: async (call) => {
         const tracker: RefusalFallbackTracker = { refusalFallbackUsed: args.fallbackTracker?.refusalFallbackUsed ?? false };
         let usage: StoryUsage | undefined;
         const summary = await generateStorySummaryText({
           userId: args.userId, sessionId: args.sessionId, model: args.model,
-          prompt: promptFor(text, recovery), endpoint: "story-compaction",
-          maxTokens: MAX_EPISODE_SUMMARY_TOKENS, fallbackTracker: tracker,
+          prompt: call.prompt, endpoint: "story-compaction",
+          maxTokens: call.maxTokens, fallbackTracker: tracker,
           attemptBudget: args.attemptBudget, signal,
           deferUsage: args.deferUsage ? value => { usage = value; } : undefined,
         });
         return { text: summary, refusalFallbackUsed: tracker.refusalFallbackUsed, usage };
       },
-    });
-    for (const result of results) if (result.usage) args.deferUsage?.(result.usage);
-    if (args.fallbackTracker && results.some(result => result.refusalFallbackUsed)) args.fallbackTracker.refusalFallbackUsed = true;
-    await args.run?.progress(++completed, transcripts.length, "episodes");
-    return results.map(result => result.text);
-  };
-
-  // Custom endpoints are user-configured and may ignore provider-specific
-  // controls. Probe one chunk first: if the endpoint still returns no final
-  // text, the job fails after one paid call instead of launching four broken
-  // requests simultaneously. Once the probe succeeds, normal concurrency
-  // resumes for the remaining independent chunks.
-  // Episode chunks are independent — summarize them concurrently in small
-  // batches (rate-limit friendly) instead of strictly sequentially. Sequential
-  // chunks made compaction latency the SUM of every LLM call: minutes on a
-  // long backlog for the manual button, and a wider race window for
-  // background jobs to be invalidated mid-flight. Batch boundaries preserve
-  // chronological order (Promise.all keeps input order).
-  const EPISODE_CONCURRENCY = 4;
-  const episodeBatches = await summarizeStoryEpisodeTranscripts({
-    transcripts,
-    summarize: summarizeEpisode,
-    probeFirst: args.model.startsWith("custom/"),
-    concurrency: EPISODE_CONCURRENCY,
+      done: (results) => {
+        for (const result of results) if (result.usage) args.deferUsage?.(result.usage);
+        if (args.fallbackTracker && results.some(result => result.refusalFallbackUsed)) args.fallbackTracker.refusalFallbackUsed = true;
+      },
+    },
+    merge: (call) => generateStorySummaryText({
+      signal,
+      userId: args.userId,
+      sessionId: args.sessionId,
+      model: args.model,
+      prompt: call.prompt,
+      endpoint: "story-compaction",
+      maxTokens: call.maxTokens,
+      fallbackTracker: args.fallbackTracker,
+      attemptBudget: args.attemptBudget,
+      deferUsage: args.deferUsage,
+    }),
   });
-  const episodeSummaries = episodeBatches.flat();
-
-  if (episodeSummaries.length === 0) {
-    return {
-      summary: normalizeStorySummaryText(args.previousSummary),
-      endingOneLine: null,
-    };
-  }
-
-  signal.throwIfAborted();
-  await args.run?.progress(completed, transcripts.length, "merge");
-  const mergePrompt = buildMergeSummaryPrompt({
-    worldName: args.worldName,
-    previousSummary: args.previousSummary,
-    episodeSummaries,
-    state: args.state,
-    mode: args.mode,
-    language: args.language,
-  });
-  const summary = await recoverStoryMerge({ signal, generate: (recovery) => generateStorySummaryText({
-    signal,
-    userId: args.userId,
-    sessionId: args.sessionId,
-    model: args.model,
-    prompt: withStoryMergeBudget(mergePrompt, recovery),
-    endpoint: "story-compaction",
-    maxTokens: MAX_MERGE_SUMMARY_TOKENS,
-    fallbackTracker: args.fallbackTracker,
-    attemptBudget: args.attemptBudget,
-    deferUsage: args.deferUsage,
-  }) });
-
-  return {
-    summary,
-    endingOneLine: extractEpisodeEndingOneLine(episodeSummaries.at(-1)),
-  };
 }
 
 async function summarizeRows(args: Parameters<typeof summarizeRowsWithMetadata>[0]): Promise<string> {

@@ -1,3 +1,8 @@
+---
+title: "C# SDK for AI NPCs in Unity, Godot .NET and mods"
+description: "Yumina.Games is a C# SDK for AI NPCs in Unity, Godot .NET, MonoGame and BepInEx, MelonLoader or SMAPI mods. One .NET Standard 2.0 DLL, no dependencies."
+---
+
 # C# SDK
 
 `Yumina.Games` is one .NET Standard 2.0 DLL with no third-party dependencies, so it loads next to whatever your game or other mods ship (it carries its own small JSON instead of Newtonsoft.Json). On .NET Framework and Unity Mono, also reference the framework's own `System.Net.Http` (`<Reference Include="System.Net.Http" />`), or the build fails with CS0012.

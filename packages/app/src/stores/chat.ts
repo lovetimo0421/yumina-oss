@@ -32,6 +32,7 @@ import { safeParseWorldDef } from "@/lib/utils";
 import { hasGroupVoices, nextGroupVoice } from "@/features/chat/group-voices";
 import { withRuntimeState } from "@/features/studio/lib/runtime-state";
 import { appendRuntimeRecord, type RuntimeRecord, type RuntimeRecordKind } from "@/features/studio/lib/runtime-records";
+import { reportReloadState } from "@/lib/reload-safety";
 
 const isReplyCut = (v: unknown): v is "length" | "filter" => v === "length" || v === "filter";
 
@@ -2940,3 +2941,5 @@ function recordRevealedSceneImages(raw: unknown): void {
   });
 }
 
+// The update checker asks this before reloading the page for a new version (lib/reload-safety.ts).
+reportReloadState(() => ({ chatStreaming: useChatStore.getState().isStreaming }));

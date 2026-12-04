@@ -76,7 +76,7 @@ import { SharePlaythroughPicker } from "./share-playthrough-picker";
 import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
 import { FriendRoomsBar, MultiplayerBadge, PlayWithFriendsButton, useCardMultiplayer } from "@/features/story-room/card-entry";
-import { WorldGallery } from "@/components/world-gallery";
+import { GalleryStrip } from "@/components/world-gallery";
 import { formatTokenCount, galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
 import { LibraryDetailActivityCard } from "./library-detail-activity-card";
 import { WorldUpdateHistory } from "./world-update-history";
@@ -608,13 +608,6 @@ export function LibraryDetailPanelMobile({
         )}
 
 
-        {/* Screenshots at the lower right of the cover, as on Discover. */}
-        {galleryImages.length > 0 && (
-          <div className="absolute bottom-6 right-4 z-20">
-            <WorldGallery images={galleryImages} labels={galleryLabels} />
-          </div>
-        )}
-
         <button
           type="button"
           onClick={onBack}
@@ -893,6 +886,7 @@ export function LibraryDetailPanelMobile({
                 {t("detail.overview")}
               </h2>
 
+              <GalleryStrip images={galleryImages} labels={galleryLabels} className="-mx-4 mt-5 px-4" />
               {shown.announcement && (
                 <div className="mt-5 rounded-xl border border-white/8 bg-white/[0.035] p-4">
                   <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-primary">{t("detail.announcement")}</h3>

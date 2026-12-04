@@ -122,6 +122,7 @@ import { registerLiveCanonExtension } from "./extensions/live-canon/hooks.js";
 import { runWithRequestCache } from "./lib/request-cache.js";
 import { edition, editionRoutes } from "./edition/index.js";
 import { changelogRoutes } from "./routes/changelog.js";
+import { clientDebugRoutes } from "./routes/client-debug.js";
 import { getChangelogEntries } from "./lib/changelog.js";
 import { storageRoutes } from "./routes/storage.js";
 
@@ -213,6 +214,18 @@ app.onError((err, c) => {
 // a file's policy (the sandbox CSP, the /cdn sandbox) matches only the plain
 // spelling: the odd ones served the card sandbox document with no policy at
 // all, framable by any site. Nothing legitimate asks for a path like these.
+// Every page and Markdown copy says what robots.txt says about use: search
+// engines and AI answers may use public pages; training rights are not
+// granted. Without this header, Cloudflare's Markdown for Agents stamps its own
+// default (ai-train=yes) on the pages it converts.
+app.use("*", async (c, next) => {
+  await next();
+  const type = c.res.headers.get("Content-Type") ?? "";
+  if ((type.startsWith("text/html") || type.startsWith("text/markdown")) && !c.res.headers.has("Content-Signal")) {
+    c.res.headers.set("Content-Signal", "search=yes, ai-input=yes, ai-train=no");
+  }
+});
+
 app.use("*", async (c, next) => {
   if (!isCanonicalPath(c.req.path)) return c.text("Not found", 404);
   return next();
@@ -298,6 +311,7 @@ app.route("/api/public-page", publicPageRoutes);
 // changelog/ at the repo root, so parse it once at boot and log any bad file.
 getChangelogEntries();
 app.route("/api/changelog", changelogRoutes);
+app.route("/api/client-debug", clientDebugRoutes);
 app.route("/api/local-auth", localAuthRoutes);
 app.route("/api/users", users);
 app.route("/api/discover", discoverRoutes);

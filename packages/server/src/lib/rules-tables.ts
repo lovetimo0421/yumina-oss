@@ -4,11 +4,10 @@
 // server owns the table (seats, phase); this side owns "listed", who may see
 // the list, and the per-host limit.
 import { createHmac } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { rulesPublicTables, user, worlds } from "../db/schema.js";
+import { rulesPublicTables, user, userBlocks, worlds } from "../db/schema.js";
 import { resolveImageCdn } from "./cdn-url.js";
-import { isBlockedWithAnyMember } from "./story-rooms.js";
 import { canJoinAdultWorld, isAdultWorld } from "./adult-world-gate.js";
 import { rulesPlayAccessSql } from "./rules-room.js";
 import { normaliseMultiplayer } from "@yumina/shared";
@@ -17,8 +16,13 @@ import { normaliseMultiplayer } from "@yumina/shared";
  *  live tables per host (3); two listed is plenty for a host, and keeps one
  *  account from filling a card's page. */
 export const MAX_PUBLIC_TABLES_PER_HOST = 2;
-const LIST_MAX = 40;
-const SHOW_MAX = 12;
+/** Listed rooms read per request (newest first). game-rt answers 50 ids a call: fetchLiveTables batches. */
+const LIST_MAX = 300;
+/** game-rt's /internal/rules-tables cap (game-server rules/tables-endpoint.ts MAX_IDS). */
+const LIVE_IDS_PER_CALL = 50;
+/** Rows returned: `limit` (a card's own lobby asks for more), default SHOW_MAX. */
+const SHOW_MAX = 40;
+export const SHOW_LIMIT_MAX = 200;
 const CODE_RE = /^[A-Z0-9]{2,10}$/;
 
 /** A table's key in the API: a rules table's code ("AB12"), or a live room's
@@ -48,6 +52,10 @@ export interface LiveTable {
   watchers: number;
   /** Live rooms: the host locked it (no newcomers). */
   locked?: boolean;
+  /** Live rooms: newcomers must give a password. */
+  password?: boolean;
+  /** Live rooms: the host's small blob for listings (a room name, a mode). */
+  meta?: Record<string, unknown> | null;
 }
 
 function tablesEndpoint(): string | null {
@@ -72,14 +80,19 @@ export async function fetchLiveTables(roomIds: readonly string[]): Promise<Map<s
   const endpoint = tablesEndpoint();
   const secret = ticketSecret();
   if (!endpoint || !secret) return null;
-  const ids = [...roomIds];
-  const ts = Date.now();
-  const url = `${endpoint}?${new URLSearchParams({ ids: ids.join(","), ts: String(ts), sig: signTablesQuery(secret, ts, ids) })}`;
+  const batches: string[][] = [];
+  for (let i = 0; i < roomIds.length; i += LIVE_IDS_PER_CALL) batches.push(roomIds.slice(i, i + LIVE_IDS_PER_CALL));
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { tables?: LiveTable[] };
-    for (const t of body.tables ?? []) out.set(t.roomId, t);
+    const answers = await Promise.all(batches.map(async (ids) => {
+      const ts = Date.now();
+      const url = `${endpoint}?${new URLSearchParams({ ids: ids.join(","), ts: String(ts), sig: signTablesQuery(secret, ts, ids) })}`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) return null;
+      return ((await res.json()) as { tables?: LiveTable[] }).tables ?? [];
+    }));
+    // One batch unanswered: treat the whole answer as unknown, so nothing is unlisted by mistake.
+    if (answers.some((a) => a === null)) return null;
+    for (const t of answers.flat() as LiveTable[]) out.set(t.roomId, t);
     return out;
   } catch {
     return null;
@@ -109,6 +122,13 @@ export interface PublicTable {
   createdAt: string;
   /** A realtime card's room (`live:` + code) rather than a rules table. */
   live: boolean;
+  /** The card version (language) the room was opened from: join with it, so
+   *  a room opened in another language of this card can be entered. */
+  worldId: string;
+  /** Live rooms: newcomers must give the host's password. */
+  password: boolean;
+  /** Live rooms: what the host's card put on the listing (a room name, a mode), or null. */
+  meta: Record<string, unknown> | null;
 }
 
 /** Pure: one listed table as the page shows it, or null when it is gone/over. */
@@ -141,6 +161,9 @@ export function presentTable(
       you,
       createdAt: row.createdAt.toISOString(),
       live: true,
+      worldId: row.worldId,
+      password: live.password === true,
+      meta: live.meta && typeof live.meta === "object" && !Array.isArray(live.meta) ? live.meta : null,
     };
   }
   const takeable = live.phase === "play" ? live.seats.filter((s) => s.takeable).length : 0;
@@ -160,6 +183,9 @@ export function presentTable(
     you: live.seats.some((s) => !s.ai && s.user === viewerId),
     createdAt: row.createdAt.toISOString(),
     live: false,
+    worldId: row.worldId,
+    password: false,
+    meta: null,
   };
 }
 
@@ -172,23 +198,47 @@ type ListRefusal = { error: "not-found" | "unavailable" | "adult-gate"; status: 
 
 /** The card's listed tables a viewer may see: only on a published card they
  *  can play, past the adult gate, never a host they blocked or who blocked them. */
-export async function listPublicTables(viewerId: string, worldId: string): Promise<PublicTable[] | ListRefusal> {
+export async function listPublicTables(viewerId: string, worldId: string, opts: { limit?: number } = {}): Promise<PublicTable[] | ListRefusal> {
   const [world] = await db.select({
     status: worlds.status, ageRating: worlds.ageRating, isNsfw: worlds.isNsfw,
     multiplayer: sql<unknown>`${worlds.schema} #> '{settings,multiplayer}'`,
     mayPlay: rulesPlayAccessSql(viewerId),
+    languageGroupId: worlds.languageGroupId,
   }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
   // Any custom (自定义) multiplayer card: a rules table, or a realtime card's live rooms.
   const mp = normaliseMultiplayer(world?.multiplayer);
   if (!world || !mp || mp.mode !== "rules") return { error: "not-found", status: 404 };
   if (world.status !== "published" || !world.mayPlay) return [];
-  if (isAdultWorld(world)) {
-    const [account] = await db.select({ birthYear: user.birthYear, preferences: user.preferences, limitedContentOnly: user.limitedContentOnly })
-      .from(user).where(eq(user.id, viewerId)).limit(1);
-    if (!account || !canJoinAdultWorld(account).ok) return [];
+  let adultOk: boolean | null = null;
+  const passesAdultGate = async () => {
+    if (adultOk === null) {
+      const [account] = await db.select({ birthYear: user.birthYear, preferences: user.preferences, limitedContentOnly: user.limitedContentOnly })
+        .from(user).where(eq(user.id, viewerId)).limit(1);
+      adultOk = !!account && canJoinAdultWorld(account).ok;
+    }
+    return adultOk;
+  };
+  if (isAdultWorld(world) && !(await passesAdultGate())) return [];
+  // Live rooms of every published language version of this card share one list
+  // (the ticket lets a player into another version's room: routes/game.ts
+  // roomWorldId). Rules tables stay per version: each runs its own rules file.
+  // A sibling passes the same checks as this card: the viewer may play it and clears its adult gate.
+  const siblingRows = world.languageGroupId
+    ? await db.select({ id: worlds.id, ageRating: worlds.ageRating, isNsfw: worlds.isNsfw, mayPlay: rulesPlayAccessSql(viewerId) }).from(worlds)
+        .where(and(eq(worlds.languageGroupId, world.languageGroupId), eq(worlds.status, "published")))
+    : [];
+  const siblings: string[] = [];
+  for (const w of siblingRows) {
+    if (w.id === worldId || !w.mayPlay) continue;
+    if (isAdultWorld(w) && !(await passesAdultGate())) continue;
+    siblings.push(w.id);
   }
   const rows = await db.select().from(rulesPublicTables)
-    .where(eq(rulesPublicTables.worldId, worldId)).orderBy(asc(rulesPublicTables.createdAt)).limit(LIST_MAX);
+    .where(siblings.length
+      ? sql`${rulesPublicTables.worldId} = ${worldId} OR (${inArray(rulesPublicTables.worldId, siblings)} AND ${rulesPublicTables.roomId} LIKE 'live:%')`
+      : eq(rulesPublicTables.worldId, worldId))
+    // Newest first: with many listed, a room opened just now is always read.
+    .orderBy(desc(rulesPublicTables.createdAt)).limit(LIST_MAX);
   if (rows.length === 0) return [];
   const live = await fetchLiveTables(rows.map((r) => r.roomId));
   if (!live) return [];
@@ -207,15 +257,25 @@ export async function listPublicTables(viewerId: string, worldId: string): Promi
     ? await db.select({ id: user.id, name: user.name, image: user.image }).from(user).where(inArray(user.id, [...new Set(kept.map((r) => r.hostId))]))
     : [];
   const hostById = new Map(hosts.map((h) => [h.id, h]));
+  // Blocks either way with anyone at a table hide it: one query for every table.
+  const peopleOf = (row: (typeof kept)[number]) => [row.hostId, ...live.get(row.roomId)!.seats.map((s) => s.user)].filter((id): id is string => !!id && id !== viewerId);
+  const everyone = [...new Set(kept.flatMap(peopleOf))];
+  const blockRows = everyone.length
+    ? await db.select({ blockerId: userBlocks.blockerId, blockedId: userBlocks.blockedId }).from(userBlocks).where(or(
+        and(eq(userBlocks.blockerId, viewerId), inArray(userBlocks.blockedId, everyone)),
+        and(eq(userBlocks.blockedId, viewerId), inArray(userBlocks.blockerId, everyone)),
+      ))
+    : [];
+  const blocked = new Set(blockRows.map((b) => (b.blockerId === viewerId ? b.blockedId : b.blockerId)));
   const out: PublicTable[] = [];
   for (const row of kept) {
     const table = presentTable(row, live.get(row.roomId), hostById.get(row.hostId), viewerId, { min: mp.minSeats, max: mp.maxSeats });
     if (!table) continue;
-    const people = live.get(row.roomId)!.seats.map((s) => s.user).filter((id): id is string => !!id && id !== viewerId);
-    if (await isBlockedWithAnyMember(viewerId, [row.hostId, ...people].filter((id) => id !== viewerId))) continue;
+    if (peopleOf(row).some((id) => blocked.has(id))) continue;
     out.push(table);
   }
-  return sortTables(out).slice(0, SHOW_MAX);
+  const limit = Math.max(1, Math.min(SHOW_LIMIT_MAX, Math.floor(opts.limit ?? SHOW_MAX)));
+  return sortTables(out).slice(0, limit);
 }
 
 export type TableVisibility = { listed: boolean; host: boolean; canList: boolean };

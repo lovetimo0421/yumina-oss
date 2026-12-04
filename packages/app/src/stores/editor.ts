@@ -40,6 +40,7 @@ import { serializeWorldSavePayload, worldSaveErrorMessage, worldSaveValidationMe
 import { EDITOR_DRAFT_KEY, writeStoredDraft } from "@/features/editor/editor-draft-recovery";
 import { flushPendingEditorFields } from "@/features/editor/components/flush-pending-edits";
 import { collaboratorsPresent, liveTextKeys, overlayLiveText } from "./live-text-registry";
+import { reportReloadState } from "@/lib/reload-safety";
 
 const apiBase = import.meta.env?.VITE_API_URL || "";
 
@@ -5990,3 +5991,6 @@ export function adoptOwnWriteToken(worldId: string, data: { previousUpdatedAt?: 
   if (Date.parse(previous) !== Date.parse(state.baseUpdatedAt)) return;
   useEditorStore.setState({ baseUpdatedAt: next });
 }
+
+// The update checker asks this before reloading the page for a new version (lib/reload-safety.ts).
+reportReloadState(() => ({ editorDirty: useEditorStore.getState().isDirty }));

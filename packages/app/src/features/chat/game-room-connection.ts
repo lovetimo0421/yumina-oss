@@ -41,8 +41,9 @@ export class GameRoomConnection {
    *  `worldId` names the card for a `rules:` table (its rules file runs there)
    *  and for a `live:` room (a card's realtime room, game-rt live/room.ts).
    *  `roomWorldId`: the room is another language version's of this card (an
-   *  invite from it); the server checks the two are one card. */
-  join(roomId: string, opts: { worldId?: string; roomWorldId?: string } = {}): Promise<JoinResult> {
+   *  invite from it); the server checks the two are one card.
+   *  `password`: a live room whose host set one (game-rt live/room.ts). */
+  join(roomId: string, opts: { worldId?: string; roomWorldId?: string; password?: string } = {}): Promise<JoinResult> {
     this.destroy();
     const epoch = this.epoch;
     this.releaseReloadHold = holdReload("game-room");
@@ -102,7 +103,7 @@ export class GameRoomConnection {
           try { ws = this.options.socket ? this.options.socket(data.url) : new WebSocket(data.url); }
           catch { fail("bad-url"); return; }
           this.ws = ws;
-          ws.onopen = () => { if (alive()) { try { ws.send(JSON.stringify({ t: "hello", ticket: data.ticket })); } catch { fail("closed"); } } };
+          ws.onopen = () => { if (alive()) { try { ws.send(JSON.stringify({ t: "hello", ticket: data.ticket, ...(opts.password ? { password: opts.password.slice(0, 64) } : {}) })); } catch { fail("closed"); } } };
           ws.onmessage = ev => {
             if (!alive()) return;
             let frame: Record<string, unknown>;

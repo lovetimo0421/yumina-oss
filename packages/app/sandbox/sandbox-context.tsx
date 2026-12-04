@@ -704,8 +704,13 @@ export interface SandboxedYuminaAPI {
   // cannot open sockets (connect-src 'none'); the parent relays frames.
   // Spec: docs/superpowers/specs/2026-08-24-game-room-primitives-design.md §6.
   room: {
-    /** Connect + take a seat. Resolves with the join snapshot on success. */
-    join: (roomId: string) => Promise<{
+    /** Connect + take a seat. Resolves with the join snapshot on success.
+     *  `opts.password`: a live room whose host set one (refused with reason
+     *  "password-required" / "wrong-password" otherwise; a wrong try can be retried, but after
+     *  five wrong in a row the account gets "password-wait" for a minute, then longer).
+     *  `opts.worldId`: a room from `listTables()` opened in another language
+     *  version of this card: pass that table's `worldId`. */
+    join: (roomId: string, opts?: { password?: string; worldId?: string }) => Promise<{
       ok: boolean;
       seatId?: string;
       roomId?: string;
@@ -739,7 +744,10 @@ export interface SandboxedYuminaAPI {
      *  `{t:"presence", seats}`, events "$host" {host, from}, "$kept" {data}, "$locked" {locked},
      *  "$removed" {}. Host-only commands via sendCommand: "keep" {data} (≤ 32 KB, handed to
      *  later joiners and a new host in `kept`), "lock" {locked}, "remove" {seatId}, "host" {seatId},
-     *  "phase" {phase: "lobby" | "play"} (what a public listing shows: waiting for people, or playing).
+     *  "phase" {phase: "lobby" | "play"} (what a public listing shows: waiting for people, or playing),
+     *  "password" {password} (≤ 32 chars; "" opens it again: newcomers must pass it to join, people
+     *  already in don't), "meta" {data} (a JSON object ≤ 512 bytes that `listTables()` shows as `meta`;
+     *  `name` is the room's title, shown on the card page too; other keys are the card's; null clears it).
      *  A live room can be public too: `setPublic(true, "live:" + code)` (below). */
     send: (data: unknown, to?: string | string[]) => void;
     /** Subscribe to raw frames: snap | delta | event | presence | status. Returns unsubscribe. */
@@ -772,14 +780,22 @@ export interface SandboxedYuminaAPI {
      *  `const r = await api.room.listTables(); if (r.ok) for (const t of r.tables) ...`
      *  then `api.room.join((t.live ? "live:" : "rules:") + t.code)`. A live room is listed
      *  only while it is open (not locked, not full); `joinable` means walk in now.
-     *  Only a published card has public tables. */
-    listTables: () => Promise<
+     *  Only a published card has public tables. `opts.limit`: how many rows (default 40, at most
+     *  200; a lobby with search and filters asks for 200 and filters on its side). */
+    listTables: (opts?: { limit?: number }) => Promise<
       | { ok: true; tables: Array<{
           code: string; hostName: string; hostImage: string | null;
           phase: "lobby" | "play"; seated: number; minSeats: number; maxSeats: number;
           online: number; ai: number; watchers: number; takeable: number; joinable: boolean; you: boolean; createdAt: string;
           /** A live room (`live:` + code) rather than a rules table. */
           live: boolean;
+          /** The card version it was opened from: live rooms of every language version of the
+           *  card share one list; join with `api.room.join("live:" + code, { worldId })`. */
+          worldId: string;
+          /** Live rooms: the host set a password (ask for it, pass it to join). */
+          password: boolean;
+          /** Live rooms: the host's "meta" (`name` = the room's title; other keys the card's own), or null. */
+          meta: Record<string, unknown> | null;
         }> }
       | { ok: false; reason: string }
     >;
@@ -1913,7 +1929,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     // Multiplayer room — parent holds the WebSocket, frames arrive as
     // ROOM_FRAME_EVENT window events (relayed by component-host).
     room: {
-      join: (roomId) => callParent("room.join", [roomId], 20_000),
+      join: (roomId, opts) => callParent("room.join", opts ? [roomId, opts] : [roomId], 20_000),
       leave: () => postToParent("room.leave", []),
       sendInput: (body) => postToParent("room.input", [body]),
       send: (data, to) => postToParent("room.send", [data, to ?? null]),
@@ -1928,7 +1944,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       invite: (opts) => callParent("room.invite", [opts ?? {}], 20_000),
       pendingTable: () => callParent("room.pendingTable", []),
       pendingHost: () => callParent("room.pendingHost", []).then((v) => v === true),
-      listTables: () => callParent("room.listTables", [], 15_000),
+      listTables: (opts) => callParent("room.listTables", opts ? [opts] : [], 15_000),
       setPublic: (listed, roomId) => callParent("room.setPublic", [listed === true, roomId ?? null], 15_000),
     },
     leaderboard: {

@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import { classifyChatError, errorDetail } from "../../sandbox/chat/error-codes";
+import { classifyChatError, errorDetail, providerBusyDetail } from "../../sandbox/chat/error-codes";
 
 // Provider safety-filter refusals arrive as raw English text and are by far
 // the most common in-chat generation error on a catalog that is mostly
@@ -34,7 +34,10 @@ export function localizeChatError(message: string, code?: string | null): string
     // `code` covers the ones this build has its own copy for (SUSPENDED,
     // PROTECTED_WORLD, …) that are not player-actionable categories.
     if (key && i18n.exists(`errors.${key}`, { ns: "chat" })) {
-      return i18n.t(`errors.${key}` as never, { ns: "chat" }) as string;
+      const line = i18n.t(`errors.${key}` as never, { ns: "chat" }) as string;
+      // On their own key the player also sees what the provider said.
+      const said = providerBusyDetail(message, code);
+      return said ? `${line} (${said})` : line;
     }
   }
   const detail = errorDetail(message);

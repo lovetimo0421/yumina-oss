@@ -1,3 +1,8 @@
+---
+title: "Any game: an AI NPC mod without the developers"
+description: "How to write an AI NPC mod for a single-player game that has no Yumina support, with the yumina-mod tool and notes from Lua, Unity and Unreal runs."
+---
+
 # Any game: a Yumina mod for a game that has no Yumina support yet
 
 This is the path for a game whose developers haven't added Yumina: you (or the AI you work with) read the game, write a small mod that lets the player talk to its characters, and the characters can do a few real things in the game. It was written from three runs where an AI built such a mod alone, for a Lua game (31 min), a Unity game (35 min) and an Unreal 5.4 game (40 min); with this tool and template a fresh AI did the Unity game again in 25 minutes. Everything below is something one of them had to find out the hard way.

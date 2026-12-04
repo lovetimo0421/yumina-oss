@@ -80,10 +80,27 @@ export function classifyGenerationFailure(raw: string, provider?: { isByok: bool
   if (/rate.?limit|temporarily|failed upstream|\b(429|502|503|504)\b/i.test(text)) {
     return {
       code: FAILURE_CODE.UPSTREAM_UNAVAILABLE,
-      message:
-        "The model provider is busy right now. Tap retry in a moment, or switch models.",
+      // A player on their own key needs the provider's own words to fix it (a used-up
+      // daily allowance, a model at capacity): the client shows them under the localized
+      // "busy" line. On our keys the provider stays unnamed.
+      message: provider?.isByok && text.trim()
+        ? redactProviderText(text)
+        : UPSTREAM_BUSY_MESSAGE,
     };
   }
 
   return { code: null, message: text || "Generation failed" };
+}
+
+/** What a player on our keys reads when the provider is busy (the client localizes it by code). */
+export const UPSTREAM_BUSY_MESSAGE = "The model provider is busy right now. Tap retry in a moment, or switch models.";
+
+/** A provider error as the key's owner may read it: keys and bearer tokens masked, one line, bounded. */
+export function redactProviderText(text: string): string {
+  return text
+    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{8,}/g, "[key]")
+    .replace(/Bearer\s+[^\s"',]+/gi, "Bearer [key]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
 }

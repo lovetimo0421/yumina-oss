@@ -977,3 +977,37 @@ export type {
 // Behind-the-scenes AIs: which ones a turn wakes, why, and what each is asked.
 export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerPersona } from "./room/workers.js";
 export type { WorkerCause } from "./room/workers.js";
+// The Story Summary run: episodes, then the merge. A host supplies the model calls and its cache.
+export {
+  STORY_EPISODE_MAX_OUTPUT_TOKENS,
+  STORY_MERGE_MAX_OUTPUT_TOKENS,
+  STORY_EPISODE_CONCURRENCY,
+  STORY_SUMMARY_STATE_MAX_CHARS,
+  buildStoryMergePrompt,
+  planStoryEpisodes,
+  recoverSummaryEpisode,
+  extractEpisodeEndingOneLine,
+  runStorySummary,
+} from "./memory/story-summary-run.js";
+export type {
+  StorySummaryInput,
+  StoryEpisodeCheckpoint,
+  StoryEpisodeCall,
+  StoryMergeCall,
+  StorySummaryRunResult,
+} from "./memory/story-summary-run.js";
+
+
+// Quiet AIs: who can speak up when nothing has happened, who is due, and what each is asked.
+export {
+  MAX_QUIET_TOKENS, QUIET_EVENT_REPEAT_MS, QUIET_HISTORY_TAIL, QUIET_SILENT,
+  quietSpeakers, calledSpeaker, worldHasQuietStations, dueQuietSpeaker, buildQuietPrompt,
+} from "./room/quiet.js";
+export type { QuietSpeaker } from "./room/quiet.js";
+
+// A quiet turn: nothing happened, and the world gets a chance to speak (a game's own idle clock calls it).
+export { startQuietTurn, continueQuietTurn, runQuietTurn } from "./game/quiet-turn.js";
+export type { QuietTurnInput, QuietTurnStep } from "./game/quiet-turn.js";
+
+// The run summary: what a finished scenario's memory is asked of the model.
+export { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, runSummaryTranscript } from "./room/run-summary.js";

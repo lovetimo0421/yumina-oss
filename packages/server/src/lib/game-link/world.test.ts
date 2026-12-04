@@ -3,7 +3,7 @@ import test from "node:test";
 import type { OfficialGeneration } from "../ai-gateway/generate.js";
 import { GatewayError } from "../ai-gateway/errors.js";
 import {
-  WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, worldAiSchema, worldOpenSchema, worldTurnSchema,
+  WorldCallFailed, callWorldAi, listWorldAis, openWorldFor, playWorldTurn, quietWorldTurn, streamWorldTurn, worldAiSchema, worldOpenSchema, worldQuietSchema, worldTurnSchema,
   type WorldHost, type WorldModelCall,
 } from "./world.js";
 
@@ -98,4 +98,85 @@ test("the engine's refusals come back in the API's shape", async () => {
   await assert.rejects(callWorldAi(scripted([]).host, { card: CARD, req }), (e: unknown) => e instanceof GatewayError && e.status === 400 && e.code === "invalid_request");
   assert.equal(worldTurnSchema.safeParse({ card: { world: CARD }, text: "" }).success, false);
   assert.equal(worldTurnSchema.safeParse({ card: { world: CARD }, text: "hi", session: { version: 2 } }).success, false);
+});
+
+/** The saloon with a clock on the wall that speaks up after 45 quiet seconds. */
+const QUIET_CARD = {
+  ...CARD,
+  entries: [...CARD.entries, { content: "You are the old clock on the wall.", worldbookId: "clock" }],
+  worldbooks: [...CARD.worldbooks, { id: "clock", name: "The Clock", activation: { mode: "always" }, host: "card", order: 2, station: {
+    kind: "worker", trigger: { on: "quiet", seconds: 45 }, task: "When it has been quiet, tick once and add 1 to trust.",
+  } }],
+};
+
+test("a quiet turn makes no model call until an AI is due; then its answer comes back as events", async () => {
+  const first = await playWorldTurn(scripted(["The fire pops.", "Mira: Cocoa."]).host, {
+    card: QUIET_CARD, req: worldTurnSchema.parse({ card: { world: QUIET_CARD }, text: "Evening." }), model: "m",
+  });
+  const said = Date.parse((first.session.history.at(-1) as { at: string }).at);
+
+  // No session yet: nothing to measure silence from.
+  const none = scripted(["never"]);
+  assert.deepEqual(await quietWorldTurn(none.host, { card: QUIET_CARD, req: worldQuietSchema.parse({ card: { world: QUIET_CARD } }) }),
+    { reason: "none", speaker: null, spoke: false, events: [], session: null });
+  assert.equal(none.calls.length, 0);
+
+  // Right after a line nobody is due: no call.
+  const early = scripted(["never"]);
+  const real = Date.now;
+  try {
+    Date.now = () => said + 10_000;
+    const waiting = await quietWorldTurn(early.host, { card: QUIET_CARD, req: worldQuietSchema.parse({ card: { world: QUIET_CARD }, session: first.session }) });
+    assert.equal(waiting.reason, "not-due");
+    assert.equal(early.calls.length, 0);
+
+    Date.now = () => said + 60_000;
+    const due = scripted(["Tick.\n[trust: add 1]"]);
+    const spoke = await quietWorldTurn(due.host, { card: QUIET_CARD, req: worldQuietSchema.parse({ card: { world: QUIET_CARD }, session: first.session }) });
+    assert.deepEqual(due.calls.map((c) => c.ai), ["clock"]);
+    assert.deepEqual([spoke.reason, spoke.spoke, spoke.speaker], [null, true, { id: "clock", name: "The Clock" }]);
+    assert.deepEqual(spoke.events.map((e) => e.type), ["line", "state"]);
+    assert.equal(spoke.session?.state.variables.trust, 1);
+  } finally { Date.now = real; }
+});
+
+test("a streamed world turn tells each line as it is written and each AI's events as it finishes, and ends as the plain turn does", async () => {
+  const req = worldTurnSchema.parse({ card: { world: CARD }, text: "Evening. Anything warm?", stream: true });
+  const answers = ["The fire pops.\n[trust: add 1]", "Mira: Cocoa. Sit."];
+  const host: WorldHost = {
+    generate: async (call) => {
+      const text = answers.shift() ?? "";
+      // The model writes in pieces; a streamed turn hears each one.
+      for (const piece of text.match(/.{1,6}/gs) ?? []) await call.onText?.(piece);
+      return said(text);
+    },
+  };
+  const seen: Array<{ event: string; data: Record<string, unknown> }> = [];
+  const streamed = await streamWorldTurn(host, { card: CARD, req, model: "m" }, (m) => { seen.push(m as never); });
+
+  // In order: the narrator's line typed out, what it came to, then Mira's.
+  const kinds = seen.map((m) => (m.event === "text" ? `text:${m.data.ai ?? "story"}` : "events"));
+  assert.deepEqual([...new Set(kinds)], ["text:story", "events", "text:mira"]);
+  assert.equal(kinds.indexOf("events"), kinds.lastIndexOf("text:story") + 1, "its events come right after its line");
+  const typed = (who: string | null) => seen.filter((m) => m.event === "text" && m.data.ai === who)
+    .reduce((line, m) => ("delta" in m.data ? line + String(m.data.delta) : String(m.data.replace)), "");
+  assert.equal(typed(null).trim(), "The fire pops.", "the value directive is never typed out");
+  assert.equal(typed("mira").trim(), "Cocoa. Sit.", "an AI's own name in front of its line is left off");
+  const sent = seen.filter((m) => m.event === "events").flatMap((m) => m.data.events as Array<{ type: string }>);
+  assert.deepEqual(sent, streamed.events);
+  assert.deepEqual(streamed.events.map((e) => e.type), ["line", "state", "line"]);
+
+  // The same turn without streaming comes to the same events.
+  const plain = await playWorldTurn(scripted(["The fire pops.\n[trust: add 1]", "Mira: Cocoa. Sit."]).host, { card: CARD, req, model: "m" });
+  assert.deepEqual(streamed.events, plain.events);
+  assert.equal(streamed.session.state.variables.trust, 1);
+});
+
+test("a streamed turn whose first AI cannot answer is no turn; a later one that fails is skipped", async () => {
+  const req = worldTurnSchema.parse({ card: { world: CARD }, text: "Hello?", stream: true });
+  await assert.rejects(streamWorldTurn(scripted([new Error("401 Unauthorized")]).host, { card: CARD, req, model: "m" }, () => {}), WorldCallFailed);
+  const seen: string[] = [];
+  const played = await streamWorldTurn(scripted(["The room is quiet.", new Error("timeout")]).host, { card: CARD, req, model: "m" }, (m) => { seen.push(m.event); });
+  assert.deepEqual(played.events.map((e) => e.type), ["line"]);
+  assert.deepEqual(seen, ["events"]);
 });

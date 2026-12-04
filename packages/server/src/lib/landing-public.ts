@@ -1,7 +1,9 @@
 /**
  * The genre pages: yumina.io/ai-rpg, /ai-roleplay, /ai-text-adventure,
  * /ai-games, /ai-chat, /multiplayer-ai-games, /ai-visual-novel,
- * /ai-story-games and /ai-dungeon-master.
+ * /ai-story-games, /ai-dungeon-master, /ai-simulator, /ai-dating-sim,
+ * /ai-isekai, /ai-fanfiction, /ai-romance, /ai-anime-roleplay, /ai-fantasy-rpg,
+ * /ai-mystery-games, /ai-horror-games, /ai-kpop and /ai-otome-games.
  *
  * Each is a browse page for one kind of play. It lists the most played
  * public, all-ages worlds carrying any of the page's tags (the same filter as
@@ -58,11 +60,11 @@ export interface LandingContent {
 
 // docs/help/is-yumina-free.md, docs/guide/choosing-an-ai-model.md
 const FREE =
-  "Yes. Every account has a free AI model with no message limit. With your own key from a provider such as OpenRouter or OpenAI you pay them directly, and Yumina adds nothing.";
+  "Yes. Every account has free AI models with no message limit. With your own key from a provider such as OpenRouter or OpenAI you pay them directly, and Yumina adds nothing.";
 // docs/help/does-yumina-remember-my-story.md, docs/guide/choosing-an-ai-model.md
 const MEMORY: Faq = {
   q: "Does the AI remember my story?",
-  a: "Yes. The free plan keeps about 64,000 tokens of memory, roughly a 200-page novel of your story, and older scenes are folded into a recap. With your own key there is no cap beyond what the model can hold.",
+  a: "Yes. Memory is unlimited, up to what the model can hold: with your own key Yumina sets no cap, and its hosted models start at 64,000 tokens, roughly a 200-page novel. Older scenes are folded into a recap.",
 };
 // docs/help/how-do-i-play-with-friends.md
 const FRIENDS: Faq = {
@@ -147,7 +149,7 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       { q: "Can I make my own AI character?", a: NO_CODE },
       DOWNLOAD,
     ],
-    blog: ["best-ai-roleplay-apps", "can-ai-remember-a-long-roleplay", "how-to-make-an-ai-character"],
+    blog: ["best-ai-roleplay-apps", "ai-roleplay-no-message-limit", "nomi-alternatives"],
   },
   {
     ...genre("ai-text-adventure"),
@@ -297,6 +299,237 @@ export const LANDING_PAGES: readonly LandingPage[] = [
       { q: "Can I make my own campaign without coding?", a: NO_CODE },
     ],
     blog: ["ai-dungeon-master", "ai-rpg-with-stats", "ai-dungeon-alternatives"],
+  },
+  {
+    ...genre("ai-simulator"),
+    listHeading: "Most played AI simulator games",
+    tags: ["模拟器", "Life Sim", "SNS Simulator"],
+    steps: [
+      "Pick a simulator from the list and open it. There is nothing to install.",
+      "Type what you do in plain words, such as \"I take the night shift\" or \"I skip class\".",
+      "The AI tells you what changes. The engine moves your money, time and other numbers by the rules the creator wrote.",
+      "Leave when you like. Your save keeps the world as you left it.",
+    ],
+    faq: [
+      { q: "What is an AI simulator game?", a: "A game where an AI runs a world by its rules and you live in it. Life simulators, school simulators and world simulators are the common kinds." },
+      { q: "Are AI simulator games free?", a: FREE },
+      { q: "How does a simulator keep track of money, time and stats?", a: NUMBERS },
+      MEMORY,
+      { q: "Can I make my own AI simulator without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["ai-rpg-with-stats", "how-to-make-an-ai-text-adventure", "best-ai-rpg-games"],
+  },
+  {
+    ...genre("ai-dating-sim"),
+    listHeading: "Most played AI dating sims",
+    tags: ["恋爱"],
+    steps: [
+      "Pick a story from the list and read its opening.",
+      "Write what you say or do in plain words.",
+      "The character answers in their own voice, and how they feel about you changes with what you do.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI dating sim?", a: "A romance story you play with an AI character. Nothing is picked from a menu: you write your own lines and the character answers them." },
+      { q: "Are AI dating sims free?", a: FREE },
+      { q: "How does the game know how a character feels about me?", a: "The creator gives each character a number such as affection. The game engine raises or lowers it by rules the creator wrote, and the character's replies follow it." },
+      MEMORY,
+      { q: "Are these stories suitable for all ages?", a: "The worlds on this page are rated for everyone. Adult worlds stay hidden unless an adult turns on Limitless content in settings." },
+      { q: "Can I make my own AI dating sim without coding?", a: NO_CODE },
+      DOWNLOAD,
+    ],
+    blog: ["how-to-make-an-ai-character", "roleplay-ideas", "what-is-ai-roleplay"],
+  },
+  {
+    ...genre("ai-isekai"),
+    listHeading: "Most played AI isekai worlds",
+    tags: ["isekai"],
+    steps: [
+      "Pick a world from the list and open it. There is nothing to install.",
+      "Type what you do in plain words, such as \"I ask where I am\" or \"I check my status\".",
+      "The AI tells you what happens. The engine keeps your level, skills and inventory.",
+      "Leave when you like. Your new life is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI isekai?", a: "A story where you are sent to another world and start a new life there. An AI plays the world and answers anything you try." },
+      { q: "Is it free to play an AI isekai on Yumina?", a: FREE },
+      { q: "How does an AI isekai keep my level and inventory?", a: NUMBERS },
+      MEMORY,
+      { q: "Can I try a different path?", a: BRANCH },
+      { q: "Can I make my own isekai world without coding?", a: NO_CODE },
+      DOWNLOAD,
+    ],
+    blog: ["roleplay-ideas", "ai-rpg-with-stats", "best-ai-rpg-games"],
+  },
+  {
+    ...genre("ai-fanfiction"),
+    listHeading: "Most played fan-made worlds",
+    tags: ["同人"],
+    steps: [
+      "Pick a world from the list and read its opening.",
+      "Enter as a character of your own and write what you do.",
+      "The AI writes the other characters and what happens next.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is AI fan fiction on Yumina?", a: "A world a fan built from a story they love, which you play as a character of your own. The AI writes the other characters and what happens." },
+      { q: "Is it free to play?", a: FREE },
+      { q: "Are these worlds official?", a: "No. Fans make them, and they are not connected to the original authors or publishers. Every world page has a report button, and a person reads each report." },
+      MEMORY,
+      { q: "Can I change how the story goes?", a: BRANCH },
+      { q: "Can I make my own fan world without coding?", a: NO_CODE },
+      DOWNLOAD,
+    ],
+    blog: ["roleplay-ideas", "how-to-make-an-ai-character", "best-ai-story-games"],
+  },
+  {
+    ...genre("ai-romance"),
+    listHeading: "Most played AI romance stories",
+    tags: ["言情", "Slowburn"],
+    steps: [
+      "Pick a story from the list and read its opening.",
+      "Write what you say or do in plain words.",
+      "The character answers in their own voice, and the story follows what you wrote.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI romance story?", a: "A love story you play with an AI character. Nothing is scripted ahead, so the story follows what you write." },
+      { q: "Are AI romance stories free?", a: FREE },
+      MEMORY,
+      { q: "Can I change how the story goes?", a: BRANCH },
+      { q: "Can I write my own AI romance without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["roleplay-ideas", "how-to-make-an-ai-character", "can-ai-remember-a-long-roleplay"],
+  },
+  {
+    ...genre("ai-anime-roleplay"),
+    listHeading: "Most played anime worlds",
+    tags: ["动漫"],
+    steps: [
+      "Pick a world from the list and read its opening.",
+      "Enter as a character of your own and write what you do.",
+      "The AI plays the rest of the cast and tells you what happens.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is AI anime roleplay?", a: "Roleplay with AI characters in an anime-style world. You play your own character, and the AI writes the others and what happens." },
+      { q: "Is AI anime roleplay free on Yumina?", a: FREE },
+      MEMORY,
+      { q: "Can I change how the story goes?", a: BRANCH },
+      { q: "Can I make my own anime world without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["what-is-ai-roleplay", "roleplay-ideas", "how-to-make-an-ai-character"],
+  },
+  {
+    ...genre("ai-fantasy-rpg"),
+    listHeading: "Most played AI fantasy worlds",
+    tags: ["Fantasy", "玄幻", "Dark Fantasy"],
+    steps: [
+      "Pick a world from the list and open it. There is nothing to install.",
+      "Type what your character does in plain words, such as \"I draw my sword\" or \"I ask the innkeeper about the ruins\".",
+      "The AI describes what happens. The engine changes your stats by the rules the creator wrote.",
+      "Leave when you like. Your story and your stats are saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI fantasy RPG?", a: "A role-playing game set in a fantasy world, run by an AI game master. It describes the world and answers anything you try." },
+      { q: "Is it free to play an AI fantasy RPG on Yumina?", a: FREE },
+      { q: "How does the game keep track of health and inventory?", a: NUMBERS },
+      MEMORY,
+      { q: "Can I make my own fantasy world without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["ai-rpg-with-stats", "ai-dungeon-master", "best-ai-rpg-games"],
+  },
+  {
+    ...genre("ai-mystery-games"),
+    listHeading: "Most played AI mystery games",
+    tags: ["推理", "悬疑", "Detective"],
+    steps: [
+      "Pick a case from the list and read its opening.",
+      "Ask the people in it anything, and search wherever you like.",
+      "The AI answers as each character, by what that character knows.",
+      "Name the culprit when you are ready. Your progress is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI mystery game?", a: "A detective story you play. You question AI characters in your own words, so there is no list of choices to click through." },
+      { q: "Are AI mystery games free?", a: FREE },
+      MEMORY,
+      { q: "Can I change how the story goes?", a: BRANCH },
+      { q: "Can I write my own mystery without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["best-ai-story-games", "roleplay-ideas", "ai-rpg-with-stats"],
+  },
+  {
+    ...genre("ai-horror-games"),
+    listHeading: "Most played AI horror games",
+    tags: ["恐怖", "Thriller", "Supernatural"],
+    steps: [
+      "Pick a game from the list and open it. There is nothing to install.",
+      "Type what you do in plain words, such as \"I check the basement\" or \"I run\".",
+      "The AI tells you what happens. The engine lowers your health by the rules the creator wrote.",
+      "Leave when you like. Your save is kept on your account.",
+    ],
+    faq: [
+      { q: "What is an AI horror game?", a: "A horror story where an AI plays the world and answers anything you try. Nothing is scripted ahead, so you cannot know what is behind the door." },
+      { q: "Are AI horror games free?", a: FREE },
+      { q: "How does the game keep track of health and inventory?", a: NUMBERS },
+      MEMORY,
+      { q: "Can I make my own horror game without coding?", a: NO_CODE },
+      MODELS,
+      DOWNLOAD,
+    ],
+    blog: ["ai-rpg-with-stats", "roleplay-ideas", "how-to-make-an-ai-text-adventure"],
+  },
+  {
+    ...genre("ai-kpop"),
+    listHeading: "Most played K-pop worlds",
+    tags: ["kpop", "Idol"],
+    steps: [
+      "Pick a world from the list and read its opening.",
+      "Enter as a character of your own and write what you do.",
+      "The AI plays the people around you and tells you what happens.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI K-pop idol simulator?", a: "A game where you live the idol life as your own character: auditions, training, debut and tours. An AI plays the people around you and answers anything you try." },
+      { q: "Is it free to play?", a: FREE },
+      { q: "Are these worlds official?", a: "No. Fans make them as fiction, and they are not connected to any artist, group or agency. Every world page has a report button, and a person reads each report." },
+      MEMORY,
+      { q: "Can I change how the story goes?", a: BRANCH },
+      { q: "Can I make my own K-pop world without coding?", a: NO_CODE },
+      DOWNLOAD,
+    ],
+    blog: ["roleplay-ideas", "how-to-make-an-ai-character", "best-ai-story-games"],
+  },
+  {
+    ...genre("ai-otome-games"),
+    listHeading: "Most played AI otome games",
+    tags: ["女性向"],
+    steps: [
+      "Pick a story from the list and read its opening.",
+      "Write what you say or do in plain words.",
+      "Each character answers in their own voice, and how they feel about you changes with what you do.",
+      "Leave when you like. The story is saved to your account.",
+    ],
+    faq: [
+      { q: "What is an AI otome game?", a: "A story-driven romance game for women where you write your own lines. An AI plays the love interests, so there is no fixed list of choices." },
+      { q: "Are AI otome games free?", a: FREE },
+      { q: "How does the game decide which route I am on?", a: "The creator gives each character a number such as affection. The game engine raises or lowers it by rules the creator wrote, and the story follows it." },
+      MEMORY,
+      { q: "Can I try another route?", a: BRANCH },
+      { q: "Can I make my own otome game without coding?", a: NO_CODE },
+      DOWNLOAD,
+    ],
+    blog: ["roleplay-ideas", "how-to-make-an-ai-character", "what-is-ai-roleplay"],
   },
 ];
 

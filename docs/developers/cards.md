@@ -1,3 +1,8 @@
+---
+title: "Characters your game builds"
+description: "Build an AI NPC's character card from your game's own data and send it with the turn, for generated townsfolk or every villager in a mod."
+---
+
 # Characters your game builds
 
 A character can run a card someone published on Yumina (`card: { id }`), or a card your game builds itself and sends with the turn (`card: { world }`). Build your own when your characters come from the game: generated townsfolk, a sect of randomly rolled disciples, every villager in a mod. Rebuild it as often as you like, even every turn. Memory belongs to the character id and the save, not to the card.

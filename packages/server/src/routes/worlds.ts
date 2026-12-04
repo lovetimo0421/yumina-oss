@@ -2227,15 +2227,18 @@ worldRoutes.patch("/:id", authMiddleware, async (c) => {
       return c.json({ error: "Invalid schemaChanges", code: "INVALID_CHANGES" }, 400);
     }
     if (!liveRow) return c.json({ error: "World not found or not authorized" }, 404);
-    const stored = liveRow.status === "published"
-      ? ((await getPendingEdit(worldId))?.schema ?? liveRow.schema)
-      : liveRow.schema;
-    // The editor reads a draft's name from the row, not schema.name. Copies
-    // made before 2026-11-23 kept the source's schema.name ("Haru" in a row
-    // named "Haru (1)"), so every rename looked like someone else's edit.
-    const working = liveRow.status !== "published" && liveRow.name && stored && typeof stored === "object"
-      && (stored as Record<string, unknown>).name !== liveRow.name
-      ? { ...(stored as Record<string, unknown>), name: liveRow.name }
+    const pendingForSave = liveRow.status === "published" ? await getPendingEdit(worldId) : null;
+    const stored = pendingForSave?.schema ?? liveRow.schema;
+    // The editor reads the card's name from the row (a published card's held
+    // edit: its metadata name, see the forEdit overlay), not schema.name. Where
+    // the two differ (copies made before 2026-11-23, language versions, a
+    // rename from the publish dialog), every rename looked like someone else's
+    // edit and was refused again and again. Compare against the name the editor saw.
+    const pendingName = (pendingForSave?.metadata as { name?: unknown } | null | undefined)?.name;
+    const editorName = typeof pendingName === "string" && pendingName ? pendingName : liveRow.name;
+    const working = editorName && stored && typeof stored === "object"
+      && (stored as Record<string, unknown>).name !== editorName
+      ? { ...(stored as Record<string, unknown>), name: editorName }
       : stored;
     // An edit to a row someone deleted, or to a value someone else changed
     // since this editor read it, is refused rather than dropped or written

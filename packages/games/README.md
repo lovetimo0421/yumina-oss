@@ -37,8 +37,8 @@ if (turn.action?.accepted && turn.action.id === "give_item") {
   mira.report(turn, ok, ok ? "the player got it" : "backpack full");
 }
 
-save.yuminaMemory = yumina.memory.head;   // when the game saves
-yumina.memory.load(save.yuminaMemory);    // when a save is loaded
+save.yumina = yumina.save();   // when the game saves
+yumina.load(save.yumina);      // when a save is loaded (null for a new game)
 ```
 
 Get a `clientId` by registering your game at [yumina.io/app/developer](https://yumina.io/app/developer). The full guide is in [`docs/developers`](../../docs/developers/javascript.md).
@@ -55,7 +55,7 @@ Using a coding assistant? Point it at [`AGENTS.md`](AGENTS.md) in this package f
 | `character(id, card).say(text, options)` | One turn: the line, replies, outputs, one checked action |
 | `character.report(turn, applied, note)` | Tell the character what your game did with its action |
 | `world(card).open()`, `.say(text, options)`, `.callAi(name, input)` | A whole card: every AI in it, shared values, AIs called by name |
-| `memory.head`, `memory.load(head)` | Keep memory with the save |
+| `save()`, `load(saved)` | One object for your save file: characters' memory and every world's session |
 | `speak(text, { voice })`, `voices()` | Have a line read aloud |
 | `me()`, `models()`, `cards()` | The player, their models, cards made for your game |
 

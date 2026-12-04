@@ -8,6 +8,7 @@ import { cleanMarkdown, summarizeText, stripLeadingTitle } from "./seo-text.js";
 import { isAppRoute } from "./app-routes.js";
 import {
   isPublicThread,
+  isQuestionTitle,
   isStaffRole,
   loadCommunitySitemapRows,
   loadEventPage,
@@ -533,6 +534,47 @@ export function buildThreadMeta(page: ThreadPage, path: string, now: Date = new 
       { "@type": "ListItem", position: 3, name: thread.title, item: first },
     ],
   };
+  // A question someone asked, with the replies as its answers. Only the first
+  // page: later pages are more of the same discussion. A reply from staff is
+  // listed first, the way a marked answer would be.
+  if (page.page === 1 && page.replyTotal >= 1 && isQuestionTitle(thread.title)) {
+    const answers = replies
+      .filter((r) => r.authorId !== thread.authorId)
+      .map((r) => ({ r, text: cleanMarkdown(r.content).slice(0, 2000) }))
+      .filter((a) => a.text)
+      .sort((a, b) => Number(isStaffRole(b.r.authorRole)) - Number(isStaffRole(a.r.authorRole)))
+      .map(({ r, text: answerText }) => {
+        const at = iso(r.createdAt);
+        return {
+          "@type": "Answer",
+          text: answerText,
+          url: `${first}#reply-${r.floor}`,
+          ...(at ? { datePublished: at } : {}),
+          author: personLd(r.authorName, r.authorUsername, r.authorId, r.authorRole),
+        };
+      });
+    if (answers.length > 0) {
+      const question = {
+        "@type": "QAPage",
+        "@id": first,
+        url: first,
+        ...(lang ? { inLanguage: lang } : {}),
+        isPartOf: { "@type": "CollectionPage", name: thread.forumName, url: forumUrl },
+        mainEntity: {
+          "@type": "Question",
+          name: thread.title.slice(0, 150),
+          text: (text || thread.title).slice(0, 5000),
+          answerCount: page.replyTotal,
+          upvoteCount: thread.likeCount,
+          ...(published ? { datePublished: published, dateCreated: published } : {}),
+          ...(modified ? { dateModified: modified } : {}),
+          author: personLd(thread.authorName, thread.authorUsername, thread.authorId, thread.authorRole),
+          suggestedAnswer: answers,
+        },
+      };
+      return { ...base, jsonLd: { "@context": "https://schema.org", "@graph": [question, breadcrumb] } };
+    }
+  }
   return { ...base, jsonLd: { "@context": "https://schema.org", "@graph": [posting, breadcrumb] } };
 }
 
@@ -1327,3 +1369,5 @@ export function communitySitemapUrls(rows: CommunitySitemapRows): SitemapUrl[] {
 function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+
+export { isQuestionTitle };

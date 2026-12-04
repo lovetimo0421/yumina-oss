@@ -1,3 +1,8 @@
+---
+title: "AI NPCs in Godot 4 with GDScript"
+description: "Add an AI NPC to a Godot 4 game in plain GDScript: copy addons/yumina, sign the player in, run a character turn and keep its memory with the save."
+---
+
 # Godot (GDScript)
 
 Copy `addons/yumina` into your project. It's plain GDScript for Godot 4: no plugins to enable, no C#. (Godot .NET projects can use the [C# SDK](./dotnet) instead.)

@@ -1796,6 +1796,8 @@
     "countdownLabel": "Payout in",
     "tag": "Invite Race is on · est. {{usd}}",
     "tagIdle": "Invite Race is on",
+    "jamTag": "Invite to share {{usd}}",
+    "jamDot": "{{usd}} in prizes",
     "claim": {
       "title": "Claim your prize",
       "giftCard": "{{usd}} Tango reward",

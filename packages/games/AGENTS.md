@@ -28,13 +28,13 @@ Ask the developer which one they want if they have not said. The rest of the cod
 
 A card is the character or world: who they are, lore, and rules. Two ways to supply it:
 
-- `Card.hub(id)`: a card made in Yumina's editor. On yumina.io it must be published for this game; on your own server it is any card in that server's editor. Prefer this when the writing should be edited without rebuilding the game.
+- `Card.id(id)`: a card made in Yumina's editor. On yumina.io it must be published for this game; on your own server it is any card in that server's editor. Prefer this when the writing should be edited without rebuilding the game.
 - `Card.inline({ name, entries: [{ content }] })`: built by the game at run time from its own data. Who the character is goes in `entries`; what is true right now goes in `inputs` on each turn.
 
 ## A character or a whole world
 
 - `yumina.character(id, card)`: one person answers. The game owns everything else. Works on both hosts.
-- `yumina.world(card)`: the whole card runs (every AI in it, shared values, the card's behaviors, AIs called by name) and the game only draws it. Works on both hosts. Use it when the card was built as a world in the editor: `world.open()`, `world.say(text, { scene })`, `world.callAi(name, input)`, and keep `world.session` with the save.
+- `yumina.world(card)`: the whole card runs (every AI in it, shared values, the card's behaviors, AIs called by name) and the game only draws it. Works on both hosts. Use it when the card was built as a world in the editor: `world.open()`, `world.say(text, { scene, onText, onEvents })` (the two callbacks stream the turn: show `onText`'s line while it is written, then play `onEvents`), `world.callAi(name, input)`, `world.quiet()` from the game's idle clock every few seconds (free until a quiet AI is due). `yumina.save()` covers it.
 
 ## One turn
 
@@ -42,7 +42,7 @@ A card is the character or world: who they are, lore, and rules. Two ways to sup
 import { Yumina, Card } from "@yumina.io/games";
 
 const yumina = new Yumina({ clientId: "ym_…", language: "en" });
-const mira = yumina.character("mira", Card.hub("<card id>"));   // keep one object per character
+const mira = yumina.character("mira", Card.id("<card id>"));   // keep one object per character
 
 const turn = await mira.say(playerText, {
   inputs: { hearts: 3, weather: "foggy" },      // facts from the game, right now
@@ -60,7 +60,7 @@ if (turn.action?.accepted && turn.action.id === "give_item") {
 
 ## Rules that prevent the usual bugs
 
-1. **Save the memory head with the game's save.** `save.yuminaMemory = yumina.memory.head` when saving; `yumina.memory.load(save.yuminaMemory)` on every load, and `load(null)` for a new game, before anyone speaks. Without it a loaded save remembers a different playthrough.
+1. **Keep `yumina.save()` with the game's save.** `save.yumina = yumina.save()` when saving; `yumina.load(save.yumina)` on every load, and `yumina.load(null)` for a new game, before anyone speaks. It is one object for characters and worlds together. Without it a loaded save remembers a different playthrough.
 2. **Never apply an action that is not `accepted`.** A refused action carries a `code`. Show a line of narration instead, because the character's words may already have promised it.
 3. **Report every accepted action**, applied or not, with `character.report(turn, applied, note)`. The character learns on the next turn what really happened.
 4. **Send one turn at a time per game.** The client queues them; do not work around the queue.

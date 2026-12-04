@@ -47,7 +47,7 @@ export const BLOG_CATEGORY_KEYS = Object.keys(BLOG_CATEGORIES) as BlogCategory[]
  * (/blog/topic/<key>). A post names its topic in front matter (`topic:`);
  * engineering posts and essays usually have none.
  */
-export type BlogTopic = "comparisons" | "pricing" | "how-to" | "atelier" | "news";
+export type BlogTopic = "comparisons" | "pricing" | "how-to" | "fixes" | "culture" | "atelier" | "news";
 
 export const BLOG_TOPICS: Record<BlogTopic, { label: string; description: string }> = {
   comparisons: {
@@ -61,6 +61,14 @@ export const BLOG_TOPICS: Record<BlogTopic, { label: string; description: string
   "how-to": {
     label: "How-to guides",
     description: "Step-by-step guides to making AI characters, lorebooks and AI games, and to the settings that change a story.",
+  },
+  fixes: {
+    label: "Problems and fixes",
+    description: "Why an AI chat forgets, repeats itself, cuts off or stops, and what to change. Each page is titled with the question people type.",
+  },
+  culture: {
+    label: "Roleplay and fan terms",
+    description: "The words roleplayers and fan writers use, explained with examples: character types, tropes, templates and story starters.",
   },
   atelier: {
     label: "Atelier",
@@ -409,16 +417,32 @@ export function blogLlmsFull(posts: BlogPost[], site: string): string {
 }
 
 /** /llms.txt at the site root — where the public, readable things are, every post included so it never goes stale. */
-export function siteLlmsIndex(site: string, posts: BlogPost[] = listBlogPosts()): string {
+export interface LlmsCommunity {
+  forums: Array<{ name: string; slug: string; description?: string | null }>;
+  questions: Array<{ id: string; title: string; replyCount: number }>;
+}
+
+export function siteLlmsIndex(site: string, posts: BlogPost[] = listBlogPosts(), community?: LlmsCommunity): string {
   const newestFirst = [...posts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return [
     "# Yumina",
     "",
     "> Yumina is an open-source world engine for AI roleplay and AI games: creators define a world with lore, variables and rules, a custom interface, audio and multiple AIs, and players play it in the browser at yumina.io. The engine, editor and player are open source under AGPL-3.0; the hosted site adds the community, publishing and a credit wallet.",
     "",
+    "## Why Yumina is different",
+    "",
+    "- It is open source, from the game engine to the frontend (AGPL-3.0). You can run it on your own computer with your own API key, without an account.",
+    "- It does not profit from AI usage. Bring your own key and you pay the provider directly; a paid plan covers the cost of stronger models. The reason, from the vision page: \"trying to profit from AI usage pushes platforms toward greed over time: offering worse models, shortening context windows, and selling user data.\"",
+    "- So playing, building and publishing are free: free models with no message limit, your own key if you have one, and memory that is unlimited, up to what the model can hold.",
+    "- Creators decide whether their work can be downloaded, edited or used commercially, and earn from tips.",
+    "- Game developers can put Yumina characters in their own game with the JavaScript, C# and Godot SDKs (`npm install @yumina.io/games`, Apache-2.0). The player signs in with their Yumina account and pays for their own AI use, so the developer has no AI bill and no model key in the build. The engine that runs a card is on npm as `@yumina.io/engine` (Apache-2.0).",
+    "- [Vision](https://docs.yumina.io/vision/): why it is built this way, in the founders' words",
+    "- [Is Yumina free?](https://docs.yumina.io/help/is-yumina-free)",
+    "",
     "## Docs",
     "",
     "- [Creator docs](https://docs.yumina.io/): building worlds, the editor, publishing",
+    "- [Developer docs](https://docs.yumina.io/developers/): AI characters in your own game, for Unity, Godot, JavaScript and mods",
     "- [World spec](https://docs.yumina.io/world-spec/): the world JSON, entries, variables, rules, custom UI",
     "",
     "## Product pages",
@@ -440,6 +464,18 @@ export function siteLlmsIndex(site: string, posts: BlogPost[] = listBlogPosts())
     `- [Blog full text](${site}/blog/llms-full.txt): all posts in one file`,
     "",
     ...(newestFirst.length ? ["## Guides and comparisons", "", ...newestFirst.map((p) => `- [${p.title}](${site}/blog/${p.slug}): ${p.description}`), ""] : []),
+    ...(community && (community.forums.length || community.questions.length)
+      ? [
+          "## Community",
+          "",
+          `- [Community](${site}/app/community.md): every board, newest threads first`,
+          ...community.forums.map((f) => `- [${f.name}](${site}/app/community/${f.slug})${f.description ? `: ${f.description}` : ""}`),
+          "",
+          ...(community.questions.length
+            ? ["## Questions players asked", "", "Threads from the community with at least one answer, most answered first. Each has a Markdown copy at the same address plus `.md`.", "", ...community.questions.map((q) => `- [${q.title.replace(/[\[\]\n]/g, " ").trim()}](${site}/app/community/thread/${q.id}): ${q.replyCount} ${q.replyCount === 1 ? "reply" : "replies"}`), ""]
+            : []),
+        ]
+      : []),
     "## Code",
     "",
     "- [yumina-oss on GitHub](https://github.com/lovetimo0421/yumina-oss): the public repository",
@@ -492,8 +528,9 @@ export function siteLlmsFull(site: string): string {
     "",
     "## Memory",
     "",
-    "- The AI reads 64,000 tokens of a story on the free plan, roughly a 200-page novel.",
-    "- With your own key there is no cap on any plan. The limit is what the model can hold.",
+    "- Memory is unlimited, up to what the model can hold.",
+    "- With your own key Yumina sets no cap on any plan. The only ceiling is the model's own context window.",
+    "- On Yumina's hosted models, story memory starts at 64,000 tokens, roughly a 200-page novel.",
     "- Older scenes fold into a recap, so the AI keeps the events after it loses the exact words.",
     "- Pinned notes keep facts the AI must not lose. Each world has its own memory.",
     "",
@@ -517,7 +554,7 @@ export function siteLlmsFull(site: string): string {
     "",
     "**Is Yumina free?** Yes. You can play, build and publish without paying. The free model has no message limit, and with your own key every other model is free on Yumina's side too.",
     "",
-    "**Does Yumina remember a long story?** Yes. It reads 64,000 tokens on the free plan and has no cap with your own key, and it keeps a recap of older scenes.",
+    "**Does Yumina remember a long story?** Yes. Memory is unlimited, up to what the model can hold: no cap with your own key, and from 64,000 tokens on Yumina's hosted models. It also keeps a recap of older scenes.",
     "",
     "**Is Yumina open source?** Yes. The engine, editor and player are open source under AGPL-3.0.",
     "",
@@ -527,7 +564,7 @@ export function siteLlmsFull(site: string): string {
     "",
     "**Can I import SillyTavern characters?** Yes. Import File reads SillyTavern character cards.",
     "",
-    "**How do creators earn?** From tips. Yumina keeps 20% of a money tip. Gifts of mushies carry no fee.",
+    "**How do creators earn?** From tips. The creator receives 80% of a money tip after the card fee, and Yumina keeps the other 20%. Gifts of mushies carry no fee.",
     "",
     "## More",
     "",

@@ -24,7 +24,10 @@ import { rememberAiReferrer } from "@/lib/ai-referrer";
 import { isAnalyticsEnabled } from "@/lib/analytics-enabled";
 import { getLandingRoute } from "@/edition/routes";
 import { OPEN_STUDIO_EVENT } from "@/lib/studio-navigation";
+import { installTypingDebug } from "@/lib/typing-debug";
 
+// ?debugTyping=1: a trace of one text box for a phone-only bug (off otherwise).
+installTypingDebug();
 listenForAppInstall();
 rememberArrival();
 rememberShareInvite();
@@ -431,14 +434,23 @@ void wordsReady.then(mountApp);
 // Must run AFTER initial route chunks load, not synchronously after render().
 setTimeout(clearChunkErrorFlag, 8_000);
 
-// Prewarm the sandbox bundle (~1.2MB JS + 333K CSS) during idle time so the
-// first iframe mount doesn't block on a cold cache. Fire-and-forget.
-import("@/lib/sandbox-prewarm").then((m) => m.prewarmSandbox()).catch(() => {});
-
-// Prewarm the chat-view chunk so it's already loaded when the user first
-// enters chat. This avoids lazy-import failures on flaky connections — if
-// the initial page load succeeds, the chat chunk rides along with it.
-import("@/features/chat/chat-view").catch(() => {});
+// Fetched ahead so entering a game is quick and does not depend on the connection at that moment:
+// the sandbox bundle (~1.2MB JS + 333K CSS) and the chat-view chunk.
+//
+// They start once the page the visitor asked for has loaded, plus a moment. Started at once, as before,
+// they shared the connection with that page's own code and data: on a cold open of /app/jam at 10 Mbps the
+// jam's 87 KB chunk arrived 1.5 s after the main script, behind about 1 MB of these. A play page needs them
+// now, so there they still start at once.
+function prewarmPlay() {
+  import("@/lib/sandbox-prewarm").then((m) => m.prewarmSandbox()).catch(() => {});
+  import("@/features/chat/chat-view").catch(() => {});
+}
+if (/^\/(app\/(chat|preview)|live)\//.test(window.location.pathname)) prewarmPlay();
+else {
+  const soon = () => window.setTimeout(prewarmPlay, 2500);
+  if (document.readyState === "complete") soon();
+  else window.addEventListener("load", soon, { once: true });
+}
 
 // Service worker REMOVED (2026-05-29). The shell-caching SW served stale assets
 // to clients returning from the background after a deploy (iOS especially),

@@ -99,5 +99,20 @@ export function errorDetail(message: string | null | undefined, max = 140): stri
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
+/**
+ * The provider's own words behind a "busy" failure, or "". The server passes them
+ * through only for a player on their own key (lib/turn-failure-codes.ts); on our
+ * keys it sends its fixed line, which says nothing the localized copy doesn't.
+ */
+export function providerBusyDetail(message: string | null | undefined, code?: string | null): string {
+  if (code !== "UPSTREAM_UNAVAILABLE") return "";
+  const text = message ?? "";
+  if (/^the model provider is busy right now/i.test(text.trim())) return "";
+  // Most providers wrap their sentence in a JSON body: show the sentence, after the status.
+  const said = /"message"\s*:\s*"((?:[^"\\]|\\.){3,})"/.exec(text)?.[1]?.replace(/\\(.)/g, "$1");
+  const status = /\((\d{3})\)/.exec(text)?.[1];
+  return errorDetail(said ? (status ? `${status}: ${said}` : said) : text);
+}
+
 /** Where "Add one in Settings" points: the AI section holds the API keys. */
 export const API_KEY_SETTINGS_PATH = "/app/settings#ai-config";

@@ -1,27 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { getEditionInfo } from "@/edition/edition";
+import { HOSTED_ROUTES, getLandingRoute } from "@/edition/routes";
 import { useTranslation } from "react-i18next";
 import DOMPurify from "dompurify";
-import {
-  Compass,
-  CreditCard,
-  Eye,
-  EyeOff,
-  Gauge,
-  History,
-  Image as ImageIcon,
-  MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  PenLine,
-  Plus,
-  RotateCcw,
-  ScrollText,
-  Shapes,
-  Trash2,
-  Users,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, History, MoreHorizontal, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
 import {
   clampChangelogLang,
   type ChangelogEntryView,
@@ -119,38 +102,6 @@ function AdminMenu({ entry, handlers }: { entry: ChangelogEntryView; handlers: A
 // page title, month names and the feature title.
 const INK = "#EDE6D6";
 const INK_3 = "#8A8377";
-const SERIF = '"Noto Serif SC", "Songti SC", serif';
-const SERIF_FONT_HREF = "https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Nunito+Sans:wght@800&display=swap";
-
-/** The serif is only used here, so it loads with the page instead of with the app. */
-function useSerifFont() {
-  useEffect(() => {
-    if (document.querySelector(`link[data-updates-font]`)) return;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = SERIF_FONT_HREF;
-    link.dataset.updatesFont = "";
-    document.head.appendChild(link);
-  }, []);
-}
-
-const AREA_ICONS: Record<string, LucideIcon> = {
-  chat: MessageSquare,
-  discover: Compass,
-  image: ImageIcon,
-  creator: PenLine,
-  community: Users,
-  account: CreditCard,
-  performance: Gauge,
-  other: Shapes,
-};
-
-function entryIcon(entry: ChangelogEntryView): LucideIcon {
-  if (entry.kind === "roundup") return Wrench;
-  if (entry.id.endsWith("-update-log")) return ScrollText;
-  return AREA_ICONS[entry.areas[0] ?? "other"] ?? Shapes;
-}
-
 function utcDate(date: string): Date | null {
   const [y, m, d] = date.split("-").map(Number);
   return y && m && d ? new Date(Date.UTC(y, m - 1, d)) : null;
@@ -180,12 +131,12 @@ function monthName(month: string, locale: string, inSentence = false): string {
   }
 }
 
-/** Bullets: a small rotated gold diamond, 15px/1.75 muted body, bold in ink. */
+/** Bullets: a small grey dot, 15px/1.75 muted body, bold in ink. */
 const LIST_CLASS = cn(
   "[overflow-wrap:anywhere]",
   "[&_p]:my-2 [&_ul]:mt-4 [&_ul]:grid [&_ul]:list-none [&_ul]:gap-[9px] [&_ul]:p-0 [&_ol]:mt-4 [&_ol]:list-decimal [&_ol]:pl-5",
   "[&_li]:relative [&_li]:pl-5 [&_li]:leading-[1.75]",
-  "[&_ul>li]:before:absolute [&_ul>li]:before:left-1 [&_ul>li]:before:top-[0.75em] [&_ul>li]:before:h-[5px] [&_ul>li]:before:w-[5px] [&_ul>li]:before:rotate-45 [&_ul>li]:before:bg-[#C9A25E] [&_ul>li]:before:opacity-85 [&_ul>li]:before:content-['']",
+  "[&_ul>li]:before:absolute [&_ul>li]:before:left-1 [&_ul>li]:before:top-[0.78em] [&_ul>li]:before:h-1 [&_ul>li]:before:w-1 [&_ul>li]:before:rounded-full [&_ul>li]:before:bg-white/35 [&_ul>li]:before:content-['']",
   "[&_strong]:font-bold [&_strong]:text-[#EDE6D6] [&_b]:font-bold [&_b]:text-[#EDE6D6]",
   "[&_a]:text-[#C9A25E] [&_a]:underline [&_a]:decoration-[#C9A25E]/40 [&_a]:underline-offset-[3px]",
   "[&_code]:rounded [&_code]:bg-white/[0.06] [&_code]:px-1 [&_code]:text-[0.9em]",
@@ -282,96 +233,53 @@ interface EntryProps {
   admin?: AdminHandlers;
 }
 
-/** The newest entry, when it is a highlight: the big card at the top of the month. */
-function FeatureEntry({ entry, locale, isNew, targeted, admin }: EntryProps) {
-  const { t } = useTranslation();
-  const { copied, copy } = useCopyLink(entry.id);
-  const Icon = entryIcon(entry);
-  return (
-    <article
-      id={entry.id}
-      className={cn(
-        "relative mb-4 scroll-mt-6 overflow-hidden rounded-[22px] border px-5 py-6 transition-shadow duration-700 min-[721px]:px-8 min-[721px]:pb-7 min-[721px]:pt-[30px]",
-        targeted ? "border-[#C9A25E]/55 shadow-[0_0_0_4px_rgba(201,162,94,0.08)]" : "border-[#C9A25E]/[0.22]",
-        entry.admin?.hidden && "opacity-55",
-      )}
-      style={{ background: "linear-gradient(160deg,rgba(201,162,94,.09),rgba(201,162,94,0) 55%),#18181d" }}
-    >
-      <AdminCorner entry={entry} admin={admin} />
-      <a
-        href={`#${entry.id}`}
-        onClick={copy}
-        title={copied ? t("updates.copied") : t("updates.copyLink")}
-        className="inline-flex items-center gap-2 text-[12px] font-bold tracking-[0.16em] text-[#C9A25E] hover:text-[#F1D49A]"
-      >
-        <Icon className="h-[15px] w-[15px]" strokeWidth={1.8} aria-hidden />
-        {copied ? t("updates.copied") : formatDay(entry.date, locale)}
-        {isNew && <NewTag className="ml-1.5 tracking-normal" />}
-      </a>
-      <h2 className="mb-0 mt-3 text-[clamp(24px,3.4vw,32px)] font-black leading-[1.25]" style={{ fontFamily: SERIF, color: INK }}>
-        {entry.title}
-        <AdminMarks entry={entry} />
-      </h2>
-      <EntryBody entry={entry} className="max-w-[640px] text-[16px] text-[#D9D1C1]" />
-    </article>
-  );
-}
-
-/** Every other entry: a card with an icon chip, gold date and title. */
+/** One entry: its date, its title, what changed. Entries of a month share one sheet, a hairline between them. */
 function CardEntry({ entry, locale, isNew, targeted, admin }: EntryProps) {
   const { t } = useTranslation();
   const { copied, copy } = useCopyLink(entry.id);
-  const Icon = entryIcon(entry);
   const roundup = entry.kind === "roundup";
-  // A roundup titled "改进与修复（9 月 29 日–10 月 10 日）" shows its date range muted, as in the mock.
+  // A roundup titled "改进与修复（9 月 29 日–10 月 10 日）" shows its date range muted.
   const rangeMatch = roundup ? /^(.+?)\s*[（(]([^（）()]+)[）)]\s*$/.exec(entry.title) : null;
   const range = rangeMatch ? { main: rangeMatch[1]!, rest: rangeMatch[2]! } : null;
   return (
     <article
       id={entry.id}
       className={cn(
-        "relative scroll-mt-6 overflow-hidden rounded-[20px] border bg-[#17181D] px-[18px] py-5 transition-shadow duration-700 min-[721px]:px-6 min-[721px]:py-[22px]",
-        targeted ? "border-[#C9A25E]/50 shadow-[0_0_0_4px_rgba(201,162,94,0.08)]" : "border-white/[0.065]",
+        "relative scroll-mt-6 px-5 py-5 transition-colors duration-700 min-[721px]:px-7 min-[721px]:py-6",
+        targeted && "bg-white/[0.045]",
         entry.admin?.hidden && "opacity-55",
       )}
     >
       <AdminCorner entry={entry} admin={admin} />
-      <div className="relative flex items-start gap-3.5">
-        <div className="grid h-[42px] w-[42px] flex-none place-items-center rounded-[13px] border border-[#C9A25E]/[0.18] bg-[#C9A25E]/[0.08] text-[#C9A25E]">
-          <Icon className="h-[21px] w-[21px]" strokeWidth={1.8} aria-hidden />
-        </div>
-        <div className="min-w-0 pr-6">
-          <a
-            href={`#${entry.id}`}
-            onClick={copy}
-            title={copied ? t("updates.copied") : t("updates.copyLink")}
-            className="relative after:absolute after:content-[''] after:-inset-x-2 after:-inset-y-3.5 text-[12px] font-bold tracking-[0.12em] text-[#C9A25E] hover:text-[#F1D49A]"
-          >
-            {copied ? t("updates.copied") : formatDay(entry.date, locale)}
-          </a>
-          <h3 className="mt-[3px] text-[19px] font-extrabold leading-[1.35]" style={{ color: INK }}>
-            {range ? (
-              <>
-                {range.main}{" "}
-                <span className="whitespace-nowrap text-[15px] font-semibold" style={{ color: INK_3 }}>{range.rest}</span>
-              </>
-            ) : (
-              entry.title
-            )}
-            {isNew && <NewTag />}
-            <AdminMarks entry={entry} />
-          </h3>
-        </div>
-      </div>
-      <EntryBody entry={entry} className={cn("text-[#B9B1A2]", roundup ? "text-[14px]" : "text-[15px]")} />
+      <a
+        href={`#${entry.id}`}
+        onClick={copy}
+        title={copied ? t("updates.copied") : t("updates.copyLink")}
+        className="text-[13px] font-semibold text-white/45 hover:text-white/75"
+      >
+        {copied ? t("updates.copied") : formatDay(entry.date, locale)}
+      </a>
+      <h3 className="mt-1 pr-8 text-[19px] font-bold leading-[1.35]" style={{ color: INK }}>
+        {range ? (
+          <>
+            {range.main}{" "}
+            <span className="whitespace-nowrap text-[15px] font-semibold" style={{ color: INK_3 }}>{range.rest}</span>
+          </>
+        ) : (
+          entry.title
+        )}
+        {isNew && <NewTag />}
+        <AdminMarks entry={entry} />
+      </h3>
+      <EntryBody entry={entry} className={cn("max-w-[640px] text-[#B9B1A2]", roundup ? "text-[14px]" : "text-[15px]")} />
     </article>
   );
 }
 
 export function UpdatesPage() {
+  const router = useRouter();
   const { t, i18n } = useTranslation();
   const lang = clampChangelogLang(i18n.resolvedLanguage ?? i18n.language);
-  useSerifFont();
   const [state, setState] = useState<{ data: ChangelogResponse | null; error: boolean }>({ data: null, error: false });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -426,7 +334,6 @@ export function UpdatesPage() {
   const visible = showAll || hashIsOlder ? filtered : filtered.slice(0, INITIAL_COUNT);
   const hiddenCount = filtered.length - visible.length;
   // The newest visible entry gets the big card when it is a highlight.
-  const featureId = visible[0]?.highlight ? visible[0].id : null;
 
   const months = useMemo(() => {
     const groups: Array<{ month: string; entries: ChangelogEntryView[] }> = [];
@@ -455,29 +362,33 @@ export function UpdatesPage() {
 
   return (
     <main className="h-full overflow-y-auto" style={{ color: INK }}>
-      <div className="mx-auto w-full max-w-[1080px] px-4 pb-20 pt-7 min-[721px]:px-[clamp(16px,4vw,56px)]">
-        <section
-          className="relative overflow-hidden rounded-[20px] border border-white/[0.07] px-[22px] pb-[22px] pt-7 min-[721px]:rounded-[24px] min-[721px]:px-10 min-[721px]:pb-[30px] min-[721px]:pt-10"
-          style={{
-            background:
-              "radial-gradient(90% 130% at 100% 0%, rgba(201,162,94,.14) 0%, rgba(201,162,94,0) 55%), linear-gradient(135deg,#1b1724 0%,#16151c 55%,#141418 100%)",
-          }}
-        >
+      <div className="mx-auto w-full max-w-[780px] px-4 pb-20 pt-7 min-[721px]:px-[clamp(16px,4vw,56px)]">
+        <header className="flex items-center gap-3">
+          <button
+            type="button"
+            // Back to Community where there is one. The address is a hosted-only route, so it is
+            // named through HOSTED_ROUTES: a literal here stops the open-source edition typechecking.
+            onClick={() => void router.navigate({ to: getEditionInfo().features.community ? HOSTED_ROUTES.community : getLandingRoute() })}
+            aria-label={t("nav.community")}
+            className="-ml-2 grid h-10 w-10 flex-none place-items-center rounded-full text-white/70 transition-colors hover:bg-white/[0.07] hover:text-white"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="m-0 flex-1 text-[30px] font-bold leading-tight min-[721px]:text-[38px]" style={{ color: INK }}>
+            {t("updates.title")}
+          </h1>
           {isAdmin && (
             <button
               type="button"
               onClick={() => setEditing(null)}
-              className="absolute right-4 top-4 z-[1] flex h-8 items-center gap-1 rounded-full border border-white/10 bg-black/10 px-3 text-[12.5px] transition-colors hover:border-white/25 hover:text-[#EDE6D6]"
+              className="flex h-9 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3.5 text-[13px] transition-colors hover:border-white/25 hover:text-[#EDE6D6]"
               style={{ color: INK_3 }}
             >
               <Plus className="h-3.5 w-3.5" />
               {t("updates.admin.new")}
             </button>
           )}
-          <h1 className="m-0 text-[clamp(34px,5vw,52px)] font-black tracking-[0.04em]" style={{ fontFamily: SERIF, color: "#E9CF9C" }}>
-            {t("updates.title")}
-          </h1>
-        </section>
+        </header>
 
         {isPending && (
           <div className="mt-9 space-y-4">
@@ -499,26 +410,14 @@ export function UpdatesPage() {
         )}
 
         {months.map(({ month, entries: monthEntries }) => {
-          const feature = monthEntries.find((e) => e.id === featureId);
-          const cards = monthEntries.filter((e) => e.id !== featureId);
           return (
             <section key={month} aria-label={`${monthName(month, lang)} ${month.slice(0, 4)}`}>
-              <h2 className="mb-4 mt-[34px] flex items-center gap-3.5">
-                <span aria-hidden className="h-2 w-2 rotate-45 bg-[#C9A25E]" />
-                <span className="text-[26px] font-black" style={{ fontFamily: SERIF, color: INK }}>{monthName(month, lang)}</span>
-                <span className="text-[13px] tracking-[0.2em]" style={{ color: INK_3 }}>{month.slice(0, 4)}</span>
-                <span aria-hidden className="h-px flex-1 bg-[linear-gradient(90deg,rgba(201,162,94,.45),rgba(201,162,94,0))]" />
-              </h2>
-              {feature && (
-                <FeatureEntry entry={feature} locale={lang} isNew={Boolean(newIds?.has(feature.id))} targeted={targeted === feature.id} admin={isAdmin ? adminHandlers : undefined} />
-              )}
-              {cards.length > 0 && (
-                <div className="grid grid-cols-1 gap-4 min-[721px]:grid-cols-2">
-                  {cards.map((entry) => (
-                    <CardEntry key={entry.id} entry={entry} locale={lang} isNew={Boolean(newIds?.has(entry.id))} targeted={targeted === entry.id} admin={isAdmin ? adminHandlers : undefined} />
-                  ))}
-                </div>
-              )}
+              <h2 className="mb-2.5 mt-8 px-1 text-[15px] font-bold text-white/55">{monthName(month, lang)} {month.slice(0, 4)}</h2>
+              <div className="clouded-glass-panel divide-y divide-white/[0.07] overflow-hidden rounded-2xl">
+                {monthEntries.map((entry) => (
+                  <CardEntry key={entry.id} entry={entry} locale={lang} isNew={Boolean(newIds?.has(entry.id))} targeted={targeted === entry.id} admin={isAdmin ? adminHandlers : undefined} />
+                ))}
+              </div>
             </section>
           );
         })}

@@ -68,7 +68,7 @@ import { SharePlaythroughPicker } from "./share-playthrough-picker";
 import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
 import { FriendRoomsBar, MultiplayerBadge, PlayWithFriendsButton, useCardMultiplayer } from "@/features/story-room/card-entry";
-import { WorldGallery } from "@/components/world-gallery";
+import { GalleryStrip } from "@/components/world-gallery";
 import { galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
 import { WorldDetailFacts } from "./world-detail-facts";
 import { LibraryDetailActivityCard } from "./library-detail-activity-card";
@@ -511,12 +511,6 @@ export function LibraryDetailPanelDesktop({
           ) : (
             <div className="h-full w-full bg-[#212124]" />
           )}
-          {/* Screenshots remain accessible from the corner of the cover. */}
-          {galleryImages.length > 0 && (
-            <div className="absolute right-6 top-6 z-40">
-              <WorldGallery images={galleryImages} labels={galleryLabels} />
-            </div>
-          )}
         </div>
 
         <div className="library-detail-hero-content absolute inset-x-0 bottom-0 z-10 px-4 sm:px-4">
@@ -828,6 +822,7 @@ export function LibraryDetailPanelDesktop({
               </div>
 
               <div className="relative z-10 mt-5 space-y-5">
+                <GalleryStrip images={galleryImages} labels={galleryLabels} />
                 {shown.announcement && (
                   <div className="clouded-glass-inset rounded-lg p-5">
                     <div className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-primary/80">

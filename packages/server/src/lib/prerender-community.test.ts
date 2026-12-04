@@ -15,7 +15,7 @@ import {
   type ThreadPage,
   type ThreadSignals,
 } from "./public-pages.js";
-import { assembleSitemaps, buildThreadMeta, communitySitemapUrls, getMetaForPath, injectMeta, robotsValue, threadPageUrl, worldDescription } from "./seo.js";
+import { assembleSitemaps, buildThreadMeta, isQuestionTitle, communitySitemapUrls, getMetaForPath, injectMeta, robotsValue, threadPageUrl, worldDescription } from "./seo.js";
 
 before(async () => {
   await ensureTables();
@@ -353,4 +353,33 @@ test("a world's search description is never just the creator's name when it has 
   assert.notEqual(worldDescription({ ...world, tags: [] }, null), "By mia~.");
   // A short description with no opening keeps today's wording.
   assert.equal(worldDescription({ ...world, description: "A spring story." }, null), "A spring story. By mia~.");
+});
+
+test("a question thread with an answer is a QAPage: the question, staff answer first, the asker's own replies left out", () => {
+  const asked: ThreadPage = {
+    ...page,
+    thread: { ...thread, title: "Why does my character forget the plot?", content: "It forgets after about twenty turns." },
+    replies: [
+      { id: "q0", content: "Adding: I am on the free model.", floor: 1, createdAt: new Date("2026-10-02T11:00:00Z"), authorId: "u1", authorName: "mia~", authorUsername: "mia", authorRole: "user" },
+      { id: "q1", content: "Raise story memory in settings.", floor: 2, createdAt: new Date("2026-10-02T12:00:00Z"), authorId: "u2", authorName: "ren", authorUsername: "ren", authorRole: "user" },
+      { id: "q2", content: "Pin the facts it must keep.", floor: 3, createdAt: new Date("2026-10-03T10:00:00Z"), authorId: "s1", authorName: "Yumina", authorUsername: "yumina", authorRole: "admin" },
+    ],
+  };
+  const graph = (buildThreadMeta(asked, path, now).jsonLd as { "@graph": Array<Record<string, any>> })["@graph"];
+  assert.equal(graph.some((n) => n["@type"] === "DiscussionForumPosting"), false);
+  const qa = graph.find((n) => n["@type"] === "QAPage")!;
+  assert.equal(qa.mainEntity["@type"], "Question");
+  assert.equal(qa.mainEntity.name, "Why does my character forget the plot?");
+  assert.equal(qa.mainEntity.answerCount, 3);
+  assert.deepEqual(qa.mainEntity.suggestedAnswer.map((a: any) => a.text), ["Pin the facts it must keep.", "Raise story memory in settings."]);
+  assert.equal(qa.mainEntity.suggestedAnswer[0].url, `${PUBLIC_ORIGIN}${path}#reply-3`);
+  assert.ok(graph.some((n) => n["@type"] === "BreadcrumbList"));
+  // Page 2 of the same thread is more discussion, not a second question page.
+  const later = (buildThreadMeta({ ...asked, page: 2, pageCount: 2 }, path, now).jsonLd as { "@graph": Array<Record<string, any>> })["@graph"];
+  assert.ok(later.some((n) => n["@type"] === "DiscussionForumPosting"));
+});
+
+test("only questions count as questions: a write-up titled How I... or How to... stays a forum posting", () => {
+  for (const t of ["Why does my bot repeat itself", "Can I import a SillyTavern card", "Memory limit?", "为什么 AI 会忘记", "请问怎么导入角色卡", "记忆上限是多少？"]) assert.equal(isQuestionTitle(t), true, t);
+  for (const t of ["How I built a stat-driven RPG", "How to make a shop", "What I learned from 100 players", "Update 1.2 is out", "如何制作一个商店"]) assert.equal(isQuestionTitle(t), false, t);
 });

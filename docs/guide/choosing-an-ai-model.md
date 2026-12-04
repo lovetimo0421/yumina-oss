@@ -27,7 +27,7 @@ Memory in the chat's + menu shows which messages the AI reads word for word, whi
 
 Background work like the recap asks you once before it ever costs mushies, with the choice to allow it, use the free model, or not run it. Change your answer under Background AI charges in AI Config.
 
-On the Free plan the world side is capped at 64,000 tokens, on Gold at 96,000, and from Platinum up it is never trimmed. With your own key there is no cap on any plan.
+With your own key Yumina sets no cap on any plan. On Yumina's hosted models the world side starts at 64,000 tokens on the Free plan, rises to 96,000 on Gold, and from Platinum up it is never trimmed.
 
 ## Creativity, also called temperature
 

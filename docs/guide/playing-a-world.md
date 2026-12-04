@@ -19,7 +19,7 @@ Each time you start a world you get a new save, and you can keep as many as you 
 
 On a computer, Enter sends and Shift+Enter starts a new line, and Settings > Display can swap the two. If the creator built an interface, it appears beside the chat with things like health bars, maps and inventories.
 
-Two message actions are easy to miss. Revert to here deletes everything after that message, and Remember this pins a sentence so the AI never forgets it.
+Revert to here deletes everything after that message, and Remember this pins a sentence so the AI never forgets it.
 
 **Another version of a reply.** The arrows under a reply make a new version or go back to an earlier one. Each version keeps its own game numbers, so if a reply raised affection to 13, the next version starts again from 10. Continue extends the version you are on.
 

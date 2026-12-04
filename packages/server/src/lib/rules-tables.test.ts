@@ -23,6 +23,8 @@ function fakeGameServer() {
     const url = new URL(String(input));
     assert.equal(url.pathname, "/internal/rules-tables");
     const wanted = (url.searchParams.get("ids") ?? "").split(",");
+    // game-rt answers at most 50 ids a call (game-server rules/tables-endpoint.ts).
+    if (wanted.length > 50) return new Response(JSON.stringify({ error: "bad-ids" }), { status: 400 });
     const ts = Number(url.searchParams.get("ts"));
     assert.equal(url.searchParams.get("sig"), signTablesQuery("dev-secret", ts, wanted), "signed with the ticket key");
     return new Response(JSON.stringify({ tables: live.filter((t) => wanted.includes(t.roomId)) }), { status: 200 });
@@ -81,6 +83,7 @@ test("only the host lists a table, only on a published card, and it shows to oth
   assert.deepEqual({ ...seen[0], createdAt: "" }, {
     code: "WOLF1", hostName: "Hana", hostImage: null, phase: "lobby", seated: 1, minSeats: 2, maxSeats: 4,
     online: 1, ai: 0, watchers: 0, takeable: 0, joinable: true, you: false, createdAt: "", live: false,
+    worldId: card.pub, password: false, meta: null,
   });
   const hostView = await listPublicTables(ids.host, card.pub);
   assert.equal(Array.isArray(hostView) && hostView[0]!.you, true);
@@ -110,6 +113,56 @@ test("a realtime card's live room lists the same way, and leaves the list when l
   live = [room({ seats })];
   assert.deepEqual(await listPublicTables(ids.ann, rt!.id), [], "full at the card's maximum");
   assert.equal((await listPublicTables(ids.host, rt!.id) as unknown[]).length, 1, "but its people still see it");
+  await db.delete(rulesPublicTables);
+});
+
+test("live rooms: the host's password flag and meta reach the list; every language version of a card shares its live rooms", async () => {
+  fakeGameServer();
+  const group = `lg-${p}`;
+  const mp = { enabled: true, mode: "rules", minSeats: 2, maxSeats: 6 };
+  const [zh] = await db.insert(worlds).values({ creatorId: ids.author, name: "坦克", status: "published", isPublished: true, language: "zh", languageGroupId: group, schema: schema(mp) }).returning();
+  const [en] = await db.insert(worlds).values({ creatorId: ids.author, name: "Tanks", status: "published", isPublished: true, language: "en", languageGroupId: group, schema: schema(mp) }).returning();
+  const [ja] = await db.insert(worlds).values({ creatorId: ids.author, name: "戦車", status: "draft", language: "ja", languageGroupId: group, schema: schema(mp) }).returning();
+  const room = (code: string, worldId: string, extra: Partial<LiveTable> = {}) => table(code, worldId, ids.host, { roomId: `live:${code}`, name: null, minSeats: 1, maxSeats: 16, ...extra });
+  live = [room("ZH1", zh!.id, { password: true, meta: { n: "周五局" } }), room("JA1", ja!.id), table("RULE1", zh!.id, ids.host)];
+  assert.deepEqual(await setTablePublic(ids.host, zh!.id, "live:ZH1", true), { ok: true, listed: true });
+  assert.deepEqual(await setTablePublic(ids.host, zh!.id, "RULE1", true), { ok: true, listed: true });
+  // A draft version can't list (and wouldn't be shown).
+  await db.insert(rulesPublicTables).values({ roomId: "live:JA1", worldId: ja!.id, hostId: ids.host });
+  const fromEn = await listPublicTables(ids.ann, en!.id);
+  assert.ok(Array.isArray(fromEn));
+  assert.deepEqual(fromEn.map((t) => [t.code, t.worldId, t.password, t.meta]), [["ZH1", zh!.id, true, { n: "周五局" }]],
+    "the English version sees the Chinese live room (not its rules table, not a draft version's room)");
+  const fromZh = await listPublicTables(ids.ann, zh!.id);
+  assert.deepEqual(Array.isArray(fromZh) && fromZh.map((t) => t.code).sort(), ["RULE1", "ZH1"]);
+  // A version the viewer couldn't enter (here: rated 18+, and ann has no birth year) keeps its rooms to itself.
+  const [ko] = await db.insert(worlds).values({ creatorId: ids.author, name: "탱크", status: "published", isPublished: true, ageRating: "18+", language: "ko", languageGroupId: group, schema: schema(mp) }).returning();
+  live = [...live, room("KO1", ko!.id)];
+  await db.insert(rulesPublicTables).values({ roomId: "live:KO1", worldId: ko!.id, hostId: ids.host });
+  const fromEn2 = await listPublicTables(ids.ann, en!.id);
+  assert.deepEqual(Array.isArray(fromEn2) && fromEn2.map((t) => t.code), ["ZH1"], "an 18+ version's room isn't shown past its adult gate");
+  await db.delete(rulesPublicTables);
+});
+
+test("many rooms: every one is read (in batches), the newest included, and a lobby can ask for up to 200", async () => {
+  fakeGameServer();
+  const mp = { enabled: true, mode: "rules", minSeats: 1, maxSeats: 6 };
+  const [card2] = await db.insert(worlds).values({ creatorId: ids.author, name: "Busy", status: "published", isPublished: true, schema: schema(mp) }).returning();
+  const hosts = Array.from({ length: 120 }, (_, i) => `${p}-h${i}`);
+  await db.insert(user).values(hosts.map((id) => ({ id, name: id, email: `${id}@test.invalid` })));
+  const codes = hosts.map((_, i) => `B${String(i).padStart(3, "0")}`);
+  live = codes.map((code, i) => table(code, card2!.id, hosts[i]!, { roomId: `live:${code}`, name: null, minSeats: 1, maxSeats: 16 }));
+  const t0 = Date.now() - 1_000_000;
+  await db.insert(rulesPublicTables).values(codes.map((code, i) => ({ roomId: `live:${code}`, worldId: card2!.id, hostId: hosts[i]!, createdAt: new Date(t0 + i * 1000) })));
+  const all = await listPublicTables(ids.ann, card2!.id, { limit: 200 });
+  assert.ok(Array.isArray(all));
+  assert.equal(all.length, 120, "past game-rt's 50 ids a call, nothing is dropped");
+  assert.ok(all.some((t) => t.code === "B119"), "the newest room is there");
+  assert.equal((await listPublicTables(ids.ann, card2!.id) as unknown[]).length, 40, "the card page's default");
+  await db.insert(userBlocks).values({ blockerId: ids.ann, blockedId: hosts[7]! });
+  const seen = await listPublicTables(ids.ann, card2!.id, { limit: 200 });
+  assert.ok(Array.isArray(seen) && seen.length === 119 && !seen.some((t) => t.code === "B007"), "one block query still hides a blocked host's room");
+  await db.delete(userBlocks).where(eq(userBlocks.blockerId, ids.ann));
   await db.delete(rulesPublicTables);
 });
 

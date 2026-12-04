@@ -1,3 +1,8 @@
+---
+title: "JavaScript SDK for AI characters in web games"
+description: "The @yumina.io/games JavaScript SDK puts AI NPCs in web games, Electron and Node 18+: sign-in, character turns, memory in the save, voice. No dependencies."
+---
+
 # JavaScript SDK
 
 `npm install @yumina.io/games`. Its source is in [`packages/games`](https://github.com/lovetimo0421/yumina-oss/tree/main/packages/games), under Apache-2.0.
@@ -34,7 +39,7 @@ await yumina.signInWithLoopback((url) => shell.openExternal(url));
 ## Talk
 
 ```js
-const mira = yumina.character("mira", Card.hub(cardId));   // or Card.inline(cardObject)
+const mira = yumina.character("mira", Card.id(cardId));   // or Card.inline(cardObject)
 
 const turn = await mira.say("Morning! Anything warm?", {
   inputs: { hearts: 3, weather: "foggy" },
@@ -58,11 +63,11 @@ A refused action has `accepted: false` and a `code` (`limit`, `not_allowed`, `in
 ## Save and load
 
 ```js
-save.yuminaMemory = yumina.memory.head;     // when the game saves
-yumina.memory.load(save.yuminaMemory);      // when a save is loaded (null for a new game)
+save.yumina = yumina.save();     // when the game saves
+yumina.load(save.yumina);        // when a save is loaded (null for a new game)
 ```
 
-Call `memory.load` whenever a save is loaded, before the next line; until then the client still holds the last head played.
+`yumina.save()` is one plain object with everything Yumina needs kept for that save: the characters' memory and every world's session. Call `yumina.load` whenever a save is loaded, before anyone speaks; until then the client still holds the last game played.
 
 ## Voice
 
@@ -79,14 +84,14 @@ The open-source edition answers the same calls on the machine it runs on. Start 
 
 ```js
 const yumina = new Yumina({ clientId: "my-game", baseUrl: "http://localhost:3000", selfHosted: true });
-const mira = yumina.character("mira", Card.hub("<card id>"));
+const mira = yumina.character("mira", Card.id("<card id>"));
 const turn = await mira.say("Morning!", { model: "openai/gpt-4o-mini" });
 ```
 
 What differs from yumina.io:
 
 - There is no sign-in and no balance. The server's own keys pay, and `turn.cost` is 0.
-- `Card.hub(id)` names a card made in that server's editor, published or not. Edit the card and the next turn plays the new version.
+- `Card.id(id)` names a card made in that server's editor, published or not. Edit the card and the next turn plays the new version.
 - `clientId` is any short name for your game. Two names keep two separate memories.
 - `model` is needed unless one is picked in the server's Settings → AI.
 - Voice (`speak`, `voices`) is not there yet.
@@ -98,7 +103,7 @@ The server only answers its own machine. To let players reach it from elsewhere,
 A character is one person answering. A world is the whole card as its author built it in the editor: every AI in it answering in turn, the values they share, the card's behaviors and sounds, and the AIs your code calls by name. Your game draws it; Yumina runs it.
 
 ```js
-const world = yumina.world(Card.hub("<card id>"));
+const world = yumina.world(Card.id("<card id>"));
 
 const opened = await world.open();                       // the card's greeting; no model call
 play(opened.events);
@@ -112,9 +117,23 @@ hud.trust = turn.variables.trust;
 const fortune = await world.callAi("Fortune Mushroom", "Will it rain?");
 show(fortune.answer.fields);                             // the fields the card declares for that AI
 
-save.world = world.session;                              // when the game saves
-world.session = save.world ?? null;                      // when a save is loaded
+const idle = await world.quiet();                        // from your idle clock, every few seconds
+if (idle.events.length) play(idle.events);               // a quiet AI spoke up, or moved a value
+
+save.yumina = yumina.save();                             // when the game saves: worlds and characters together
+yumina.load(save.yumina);                                // when a save is loaded
 ```
+
+A turn with several AIs takes several model calls. To show it as it happens, pass `onText` (a line while it is being written) and `onEvents` (what each AI's answer came to, as soon as it finishes):
+
+```js
+await world.say("Evening. Anything warm?", {
+  onText: (line, speaker) => bubble.show(speaker ?? "Narrator", line),   // the whole line so far
+  onEvents: (events) => play(events),                                    // then its final line and changes
+});
+```
+
+Value changes are never typed out, and AIs behind the scenes are not typed out at all: you only hear what they came to. The `line` event is the final text; replace what `onText` showed with it.
 
 Each event has a `type`:
 
@@ -126,10 +145,13 @@ Each event has a `type`:
 | `audio` | Tracks the card cues. |
 | `notification` | What the card's behaviors want shown. |
 | `written` | An AI behind the scenes wrote `text` for the other AIs. Show it (a ledger, a chronicle) or ignore it. |
+| `archived` | A scenario ended and `text` is its memory. From now on the AIs read that in place of the scenario's lines. Show it (a chapter recap) or ignore it. |
 
 On yumina.io the card must be published for your game, as with a character. Every AI in it runs on the model the player chose, and each AI's answer is charged to the player on its own, so `turn.cost` is the sum. On your own server the server's keys pay and an AI may run on the model its card names.
 
-AIs that work behind the scenes (every few turns, on a condition, after another AI, when a scenario ends) run after the ones that answer the player, in the same turn. An AI that speaks up when the player goes quiet does not run here yet.
+AIs that work behind the scenes (every few turns, on a condition, after another AI, when a scenario ends) run after the ones that answer the player, in the same turn.
+
+An AI that speaks up when the player goes quiet runs when you call `world.quiet()`. Call it from your game's own clock while the player is idle. Until an AI has waited as long as its card says, the call returns at once with no model call and no charge.
 
 ## Errors
 

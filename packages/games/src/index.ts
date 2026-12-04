@@ -40,6 +40,9 @@ export type CardRef = { id: string } | { world: Record<string, unknown> };
 
 /** Which card a character runs: one published on Yumina, or one your game builds. */
 export const Card = {
+  /** A card made in Yumina's editor, by its id: published for your game on yumina.io, or any card in your own server's editor. */
+  id(id: string): CardRef { return { id }; },
+  /** The same as `Card.id`. Kept for code written before it. */
   hub(id: string): CardRef { return { id }; },
   inline(world: Record<string, unknown>): CardRef { return { world }; },
 };
@@ -147,6 +150,19 @@ const storage = (kind: "localStorage" | "sessionStorage"): Storage | null => {
 };
 
 /** The save's memory: the game stores `head` with its save and loads it back. */
+/**
+ * Everything Yumina needs kept with one save of your game: every character's memory and every
+ * world's session. It is plain JSON. Put `yumina.save()` in your save file and hand it to
+ * `yumina.load()` when that save is loaded.
+ */
+export interface YuminaSave {
+  v: 1;
+  /** Where the characters' memory stands in this save. */
+  memory: string | null;
+  /** Each world's session, by the name the world was created with. */
+  worlds: Record<string, WorldSession>;
+}
+
 export class Memory {
   head: string | null = null;
   /** Call when a save is loaded, before the next line. `null` for a new game. */
@@ -161,7 +177,9 @@ export type WorldEvent =
   | { type: "audio"; effects: unknown[] }
   | { type: "notification"; notifications: unknown[] }
   /** An AI behind the scenes wrote this for the other AIs. Show it (a ledger, a chronicle) or ignore it. */
-  | { type: "written"; ai: string; name: string; text: string };
+  | { type: "written"; ai: string; name: string; text: string }
+  /** A scenario ended and its memory was written. Show it (a chapter recap) or ignore it. */
+  | { type: "archived"; scenario: string; name: string; run: number; text: string };
 
 /** A world as a save keeps it: its values and what was said. Opaque to the game; store it and hand it back. */
 export type WorldSession = { version: 1; state: { variables: Record<string, unknown> } & Record<string, unknown>; history: unknown[] };
@@ -173,6 +191,13 @@ export interface WorldSayOptions {
   variables?: Record<string, unknown>;
   model?: string;
   signal?: AbortSignal;
+  /**
+   * Hear a line while it is being written: `line` is the whole line so far, `speaker` the AI's name
+   * (null for the narrator). Giving this or `onEvents` streams the turn.
+   */
+  onText?: (line: string, speaker: string | null) => void;
+  /** Hear what each AI's answer came to as soon as it finishes, in order. The same events `say` resolves with. */
+  onEvents?: (events: WorldEvent[]) => void;
 }
 
 export interface AiAnswer {
@@ -194,7 +219,9 @@ export class World {
   /** Keep this with the game's save; set it (or null for a new game) when a save is loaded. */
   session: WorldSession | null = null;
 
-  constructor(private client: Yumina, readonly card: CardRef) {}
+  private typing: Record<string, string> = {};
+
+  constructor(private client: Yumina, readonly card: CardRef, /** The name this world is saved under. */ readonly name: string = "world") {}
 
   /** Starts a new game: the opening values and the card's greeting. No model call. */
   open(options: { variables?: Record<string, unknown>; greeting?: number } = {}): Promise<{ events: WorldEvent[]; ais: Array<{ id: string; name: string }> }> {
@@ -208,11 +235,43 @@ export class World {
   /** One turn: what the player said or did. Every AI in the room answers; play `events` in order. */
   say(text: string, options: WorldSayOptions = {}): Promise<{ events: WorldEvent[]; variables: Record<string, unknown>; cost: number; balance: number | null }> {
     return this.client.enqueue(async () => {
-      const { signal, ...rest } = options;
-      const out = await this.client.post("/worlds/turns", { card: this.card, text, ...rest, ...(this.session ? { session: this.session } : {}) }, signal);
+      const { signal, onText, onEvents, ...rest } = options;
+      const body = { card: this.card, text, ...rest, ...(this.session ? { session: this.session } : {}) };
+      const out = onText || onEvents
+        ? await this.client.stream("/worlds/turns", { ...body, stream: true }, signal, (event, data) => {
+            if (event === "text" && onText) {
+              const key = String(data.ai ?? "");
+              this.typing[key] = typeof data.replace === "string" ? data.replace : (this.typing[key] ?? "") + String(data.delta ?? "");
+              onText(this.typing[key]!, (data.speaker as string | null) ?? null);
+            } else if (event === "events") {
+              this.typing = {};
+              onEvents?.((data.events as WorldEvent[]) ?? []);
+            }
+          })
+        : await this.client.post("/worlds/turns", body, signal);
+      this.typing = {};
       this.session = out.session as WorldSession;
       const paid = (out.yumina ?? {}) as { cost?: number; balance?: number | null };
       return { events: (out.events as WorldEvent[]) ?? [], variables: this.session.state.variables, cost: paid.cost ?? 0, balance: paid.balance ?? null };
+    });
+  }
+
+  /**
+   * Nothing happened: does anyone speak up? Call it from your game's idle clock, every few seconds
+   * while the player is doing nothing. A card with a quiet AI (the mine that creaks, the clock that
+   * ticks) answers once it has waited long enough; otherwise this returns at once, with no model
+   * call and nothing charged. `reason` is "not-due" or "none" when nobody was asked.
+   */
+  quiet(options: { scene?: unknown; model?: string; signal?: AbortSignal } = {}): Promise<{ spoke: boolean; reason: "none" | "not-due" | null; speaker: { id: string; name: string } | null; events: WorldEvent[]; variables: Record<string, unknown>; cost: number }> {
+    return this.client.enqueue(async () => {
+      if (!this.session) return { spoke: false, reason: "none" as const, speaker: null, events: [], variables: {}, cost: 0 };
+      const { signal, ...rest } = options;
+      const out = await this.client.post("/worlds/quiet", { card: this.card, ...rest, session: this.session }, signal);
+      if (out.session) this.session = out.session as WorldSession;
+      return {
+        spoke: out.spoke === true, reason: (out.reason as "none" | "not-due" | null) ?? null, speaker: (out.speaker as { id: string; name: string } | null) ?? null,
+        events: (out.events as WorldEvent[]) ?? [], variables: this.session.state.variables, cost: ((out.yumina ?? {}) as { cost?: number }).cost ?? 0,
+      };
     });
   }
 
@@ -281,6 +340,8 @@ export class Character {
 
 export class Yumina {
   readonly memory = new Memory();
+  private readonly worlds = new Map<string, World>();
+  private loaded: YuminaSave | null = null;
   private readonly base: string;
   private readonly api: string;
   private readonly fetcher: typeof fetch;
@@ -512,13 +573,67 @@ export class Yumina {
   /** Someone in your game the player can talk to. `id` is your own id for them; one memory per character per save. */
   character(id: string, card: CardRef): Character { return new Character(this, id, card); }
   /** A whole card played by your game: all its AIs and the values they share. */
-  world(card: CardRef): World { return new World(this, card); }
+  /**
+   * A whole card played by your game: all its AIs and the values they share. `name` is what it is
+   * saved under; give each world its own when your game has several (it defaults to the card's id).
+   */
+  world(card: CardRef, name?: string): World {
+    const key = name ?? ("id" in card ? card.id : "world");
+    const world = new World(this, card, key);
+    // A save loaded before this world was created still reaches it.
+    if (this.loaded && key in this.loaded.worlds) world.session = this.loaded.worlds[key]!;
+    this.worlds.set(key, world);
+    return world;
+  }
+
+  /**
+   * One object for your save file: the characters' memory and every world's session. Call it when
+   * the game saves. Plain JSON.
+   */
+  save(): YuminaSave {
+    const worlds: Record<string, WorldSession> = { ...(this.loaded?.worlds ?? {}) };
+    for (const [key, world] of this.worlds) {
+      if (world.session) worlds[key] = world.session;
+      else delete worlds[key];
+    }
+    return { v: 1, memory: this.memory.head, worlds };
+  }
+
+  /**
+   * Call when a save is loaded, before anyone speaks, with what `save()` returned; `null` for a new
+   * game. Characters remember that save's timeline and each world picks up where that save left it.
+   */
+  load(saved: YuminaSave | null | undefined): void {
+    this.loaded = saved && saved.v === 1 ? { v: 1, memory: saved.memory ?? null, worlds: { ...(saved.worlds ?? {}) } } : null;
+    this.memory.load(this.loaded?.memory ?? null);
+    for (const [key, world] of this.worlds) world.session = this.loaded?.worlds[key] ?? null;
+  }
+
+  /** @internal A streamed call: `on` hears each event before the last; resolves with the `done` event's data. */
+  async stream(path: string, body: Record<string, unknown>, signal: AbortSignal | undefined, on: (event: string, data: Record<string, unknown>) => void): Promise<Record<string, unknown>> {
+    const res = await this.call(path, {
+      method: "POST", headers: { "content-type": "application/json" }, signal,
+      body: JSON.stringify({ ...body, ...(this.options.language && (path === "/worlds/turns") ? { language: this.options.language } : {}) }),
+    });
+    let done: Record<string, unknown> | null = null;
+    let failed: YuminaError | null = null;
+    await readEvents(res, (event, data) => {
+      if (event === "done") done = data;
+      else if (event === "error") {
+        const error = (data.error ?? {}) as { code?: string; message?: string };
+        failed = new YuminaError(502, String(error.code ?? "error"), String(error.message ?? "The turn failed."));
+      } else on(event, data);
+    });
+    if (failed) throw failed;
+    if (!done) throw new YuminaError(502, "stream_ended", "The turn ended before it was finished.");
+    return done;
+  }
 
   /** @internal */
   async post(path: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const res = await this.call(path, {
       method: "POST", headers: { "content-type": "application/json" }, signal,
-      body: JSON.stringify({ ...body, ...(this.options.language && path !== "/worlds/open" ? { language: this.options.language } : {}) }),
+      body: JSON.stringify({ ...body, ...(this.options.language && (path === "/worlds/turns") ? { language: this.options.language } : {}) }),
     });
     return await res.json() as Record<string, unknown>;
   }

@@ -1,46 +1,10 @@
 import type { billBackgroundUsage } from "./background-billing.js";
+import type { StoryEpisodeCheckpoint } from "@yumina/engine";
 
-// The error class lives in the engine with the rest of the standard memory core.
-import { StorySummaryTruncatedError } from "@yumina/engine";
-export { StorySummaryTruncatedError };
+// The split-and-retry of a truncated episode lives in the engine with the rest of the Story
+// Summary run (packages/engine/src/memory/story-summary-run.ts). Here the checkpoint only gains
+// what the server bills with.
+export { StorySummaryTruncatedError, recoverSummaryEpisode } from "@yumina/engine";
 
-export interface EpisodeCheckpoint {
-  text: string;
-  refusalFallbackUsed: boolean;
-  split?: true;
-  /** Accepted usage travels with cached output until an atomic summary save bills it. */
-  usage?: Parameters<typeof billBackgroundUsage>[0];
-}
-
-/** Split a truncated episode once. Checkpoints reuse successful siblings and
- * halves on later attempts; incomplete output is never a checkpoint. */
-export async function recoverSummaryEpisode(args: {
-  transcript: string;
-  generate: (text: string, recovery: boolean) => Promise<EpisodeCheckpoint>;
-  load: (text: string, recovery: boolean) => Promise<EpisodeCheckpoint | null>;
-  save: (text: string, result: EpisodeCheckpoint, recovery: boolean) => Promise<void>;
-}): Promise<EpisodeCheckpoint[]> {
-  const attempt = async (text: string, recovery = false) => {
-    const cached = await args.load(text, recovery);
-    if (cached?.split) throw new StorySummaryTruncatedError();
-    if (cached) return cached;
-    const result = await args.generate(text, recovery);
-    await args.save(text, result, recovery);
-    return result;
-  };
-  try {
-    return [await attempt(args.transcript)];
-  } catch (error) {
-    if (!(error instanceof StorySummaryTruncatedError)) throw error;
-    const chars = Array.from(args.transcript);
-    if (chars.length < 2) throw error;
-    const midpoint = Math.floor(chars.length / 2);
-    // Remember the decision even if a half fails, so retries never resubmit
-    // a parent already known to exceed the output budget.
-    await args.save(args.transcript, { text: "", refusalFallbackUsed: false, split: true }, false);
-    // Deliberately no recursion: a failure of either half is final.
-    const first = await attempt(chars.slice(0, midpoint).join(""), true);
-    const second = await attempt(chars.slice(midpoint).join(""), true);
-    return [first, second];
-  }
-}
+/** Accepted usage travels with cached output until an atomic summary save bills it. */
+export type EpisodeCheckpoint = StoryEpisodeCheckpoint<Parameters<typeof billBackgroundUsage>[0]>;

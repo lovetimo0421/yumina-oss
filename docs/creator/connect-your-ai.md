@@ -1,6 +1,6 @@
 ---
 title: "Connect your AI (MCP)"
-description: "Yumina has an MCP server at yumina.io/mcp. Connect Claude, ChatGPT, Antigravity, Cursor, VS Code, Claude Code or Codex to your account and it reads, edits, illustrates and playtests your cards in Studio, live."
+description: "Yumina has an MCP server at yumina.io/mcp. Connect Claude, ChatGPT, Cursor, VS Code, Claude Code or Codex and it reads, edits, illustrates and playtests your cards in Studio, live."
 ---
 
 # Connect your AI

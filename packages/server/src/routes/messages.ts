@@ -238,6 +238,11 @@ async function illustrationPlayerKey(userId: string, replyModel: string | null):
   }
 }
 
+/** The SSE error payload for a classified failure. */
+function failureEvent(failure: { message: string; code: string | null }) {
+  return { error: failure.message, code: failure.code ?? undefined };
+}
+
 const messageRoutes = new Hono<AppEnv>();
 
 messageRoutes.use("/sessions/*", authMiddleware);
@@ -3712,8 +3717,9 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
           // row failed would flag a turn that still has a valid answer.
           await sse({
             event: "error",
-            // Stable code for the client's localized copy (the text stays raw).
-            data: JSON.stringify({ error: chunk.content, code: classifyGenerationFailure(chunk.content, { isByok: resolved.isByok }).code ?? undefined }),
+            // Stable code for the client's localized copy. The text is the classified one, so a
+            // provider's own words reach only the player whose key it is.
+            data: JSON.stringify(failureEvent(classifyGenerationFailure(chunk.content, { isByok: resolved.isByok }))),
           });
           return;
         }
@@ -4184,7 +4190,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
           data: JSON.stringify({
             error: isShutdown
               ? "Server is restarting — your reply was interrupted. Please resend."
-              : err instanceof Error ? err.message : "Regeneration failed",
+              : err instanceof Error ? classifyGenerationFailure(err.message, { isByok: resolved.isByok }).message : "Regeneration failed",
             code: isShutdown ? "SERVER_RESTART"
               : classifyGenerationFailure(err instanceof Error ? err.message : "", { isByok: resolved.isByok }).code ?? undefined,
           }),
@@ -4827,8 +4833,9 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
           // row failed would flag a turn that still has a valid answer.
           await sse({
             event: "error",
-            // Stable code for the client's localized copy (the text stays raw).
-            data: JSON.stringify({ error: chunk.content, code: classifyGenerationFailure(chunk.content, { isByok: resolved.isByok }).code ?? undefined }),
+            // Stable code for the client's localized copy. The text is the classified one, so a
+            // provider's own words reach only the player whose key it is.
+            data: JSON.stringify(failureEvent(classifyGenerationFailure(chunk.content, { isByok: resolved.isByok }))),
           });
           return;
         }
@@ -5315,7 +5322,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
           data: JSON.stringify({
             error: isShutdown
               ? "Server is restarting — your reply was interrupted. Please resend."
-              : err instanceof Error ? err.message : "Continue failed",
+              : err instanceof Error ? classifyGenerationFailure(err.message, { isByok: resolved.isByok }).message : "Continue failed",
             code: isShutdown ? "SERVER_RESTART"
               : classifyGenerationFailure(err instanceof Error ? err.message : "", { isByok: resolved.isByok }).code ?? undefined,
           }),

@@ -6250,3 +6250,29 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
 /* The avatar chip in the top bar: where the level ring circles the avatar, the chip has no outline of its own.
    Two outlines, one inside the other, read as a box in a box (owner, 12/2). Without a ring the chip keeps its outline. */
 .topbar-profile-button:has(.eco-level) { border-color: transparent; }
+
+/* ── Phone pages reach the bottom edge ──
+   The frame keeps every page clear of the home indicator by padding its own bottom (app-shell.tsx), so
+   a page that fills the screen stopped 34px short of it and the frame's plain background showed as a
+   band underneath: under the harbor's painting, under the jam, under a list cut off in a hard line.
+   A page whose root is its own scroller (or a full-bleed scene) now runs to the edge the way a native
+   screen does, and only the end of what it scrolls is kept clear. Pages the frame scrolls as a document
+   are untouched; a browser without :has() keeps the old padding. */
+@media (max-width: 767px) {
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) .app-shell-content:has(main.app-shell-main > :is(.overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child) {
+    padding-bottom: 0 !important;
+  }
+  /* A page the frame's own main area scrolls (its root has no height of its own). */
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) .app-shell-content:has(> main.app-shell-main-mobile-scrollable > :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child) {
+    padding-bottom: 0 !important;
+  }
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main-mobile-scrollable:has(> :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child)::after,
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > :is(.overflow-y-auto, .eco-page--far):first-child::after,
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > .jam-page:first-child .ph-scroll::after,
+  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > [data-bleed-bottom]:first-child [data-bleed-scroll]::after {
+    content: "";
+    display: block;
+    flex: none;
+    height: max(0px, calc(var(--mobile-safe-bottom) - var(--keyboard-inset, 0px)));
+  }
+}

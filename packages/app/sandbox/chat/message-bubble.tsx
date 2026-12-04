@@ -26,7 +26,7 @@ import {
   type ChatStringKey,
 } from "./i18n";
 import type { SandboxMessage } from "./types";
-import { API_KEY_SETTINGS_PATH, classifyChatError, errorDetail, type ChatErrorCode } from "./error-codes";
+import { API_KEY_SETTINGS_PATH, classifyChatError, errorDetail, providerBusyDetail, type ChatErrorCode } from "./error-codes";
 import { aiFrameIds, resolveSpeaker, stripLeadingSpeakerTag, isPartialLeadingSpeakerTag } from "./speaker";
 import { splitBySpeaker } from "./speaker-split";
 import { CutBar, RefusalBar, isRefusedReply, replyCutOf } from "./player-prompts";
@@ -218,7 +218,11 @@ const MessageBubbleInner: React.FC<MessageBubbleProps> = function MessageBubbleI
     switch (failure.code) {
       case "FREE_POOL_EXHAUSTED": return t("freePoolExhausted");
       case "INTERRUPTED":         return t("turnInterrupted");
-      case "UPSTREAM_UNAVAILABLE": return t("upstreamBusy");
+      case "UPSTREAM_UNAVAILABLE": {
+        // On their own key the player also sees what the provider said.
+        const said = providerBusyDetail(failure.text, failure.code);
+        return said ? `${t("upstreamBusy")} (${said})` : t("upstreamBusy");
+      }
       case "MODEL_FALLBACK_REQUIRED": return t("upstreamBusy");
       case "CONTENT_FILTER":      return t("contentBlocked");
       default: {

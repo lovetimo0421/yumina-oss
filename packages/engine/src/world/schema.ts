@@ -19,7 +19,7 @@ export const conditionSchema = z.object({
     z.number(),
     z.string(),
     z.boolean(),
-    z.record(z.unknown()),
+    z.record(z.string(), z.unknown()),
     z.array(z.unknown()),
   ]),
   valueRef: z.string().optional(),
@@ -55,7 +55,7 @@ export const variableSchema = z.object({
   worldbookId: z.string().optional(),
   name: z.string().min(1),
   type: z.enum(["number", "string", "boolean", "json"]),
-  defaultValue: z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]),
+  defaultValue: z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
   defaultValueText: z.string().optional(),
   description: z.string().optional(),
   min: z.number().optional(),
@@ -104,7 +104,7 @@ export const effectSchema = z.object({
     "push",
     "delete",
   ]),
-  value: z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]),
+  value: z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
   path: z.string().optional(),
   valueRef: z.string().optional(),
 });
@@ -204,7 +204,7 @@ export const triggerConfigSchema = z.object({
 export const directivePositionSchema = z.enum(["auto", "top", "before_char", "after_char", "bottom", "depth"]);
 
 export const ruleActionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("modify-variable"), variableId: z.string(), operation: z.enum(["set", "add", "subtract", "multiply", "toggle", "append", "merge", "push", "delete"]), value: z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]), valueRef: z.string().optional() }),
+  z.object({ type: z.literal("modify-variable"), variableId: z.string(), operation: z.enum(["set", "add", "subtract", "multiply", "toggle", "append", "merge", "push", "delete"]), value: z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]), valueRef: z.string().optional() }),
   z.object({ type: z.literal("inject-directive"), directiveId: z.string(), content: z.string(), position: directivePositionSchema.optional().default("auto"), persistent: z.boolean().optional().default(true), duration: z.number().int().optional() }),
   z.object({ type: z.literal("remove-directive"), directiveId: z.string() }),
   z.object({ type: z.literal("send-context"), message: z.string(), role: z.enum(["system", "user"]).optional().default("system") }),
@@ -244,15 +244,15 @@ export const directiveSchema = z.object({
 export const ruleRuntimeStateSchema = z.object({
   disabledRules: z.array(z.string()).default([]),
   activeDirectives: z.array(directiveSchema).default([]),
-  cooldowns: z.record(z.number()).default({}),
-  fireCounts: z.record(z.number()).default({}),
-  prevVars: z.record(z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())])).default({}),
-  toggledEntries: z.record(z.boolean()).default({}),
+  cooldowns: z.record(z.string(), z.number()).default({}),
+  fireCounts: z.record(z.string(), z.number()).default({}),
+  prevVars: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())])).default({}),
+  toggledEntries: z.record(z.string(), z.boolean()).default({}),
 });
 
 // ── Event System schemas (extensible engine) ──
 
-const anyValue = z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())]);
+const anyValue = z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]);
 
 export const eventMatchConditionSchema = z.object({
   operator: z.enum(["eq", "neq", "gt", "gte", "lt", "lte", "contains", "every"]),
@@ -261,7 +261,7 @@ export const eventMatchConditionSchema = z.object({
 
 export const eventPatternSchema = z.object({
   eventType: z.string().min(1),
-  match: z.record(eventMatchConditionSchema).optional(),
+  match: z.record(z.string(), eventMatchConditionSchema).optional(),
   _legacyTrigger: triggerConfigSchema.optional(),
 });
 
@@ -394,7 +394,7 @@ export const worldEntrySchema = z.object({
   // Lore Shift V1 may replace content only. Missing/legacy values stay locked.
   sessionEditPolicy: z.enum(["locked", "content"]).optional().default("locked"),
   initialVariables: z
-    .record(z.union([z.number(), z.string(), z.boolean()]))
+    .record(z.string(), z.union([z.number(), z.string(), z.boolean()]))
     .optional(),
   sealed: sealedMarkSchema.optional(),
   // Canvas links drawn from this entry. Optional with no default, so a card
@@ -831,7 +831,7 @@ export const worldDefinitionSchema = z.object({
   /** Map of custom tag name → Tailwind color class (e.g. "bg-rose-400/40").
    *  Default tags use TAG_COLORS in the app; missing custom tags fall back
    *  to a deterministic palette based on tag-name hash. */
-  customTagColors: z.record(z.string()).optional(),
+  customTagColors: z.record(z.string(), z.string()).optional(),
   entryFolders: z.array(entryFolderSchema).optional(),
   loreUiBindings: z.array(loreUiBindingSchema).optional(),
   worldbooks: z.array(worldbookSchema).optional(),
@@ -854,7 +854,7 @@ export const worldDefinitionSchema = z.object({
     .object({
       version: z.number(),
       cardTitle: z.string().max(80).optional(),
-      nodes: z.record(
+      nodes: z.record(z.string(), 
         z.object({
           x: z.number(),
           y: z.number(),
@@ -873,7 +873,7 @@ export const worldDefinitionSchema = z.object({
         kind: z.enum(["sparks", "directions", "loop", "cast", "screen", "mood", "pictures"]),
         title: z.string().max(120).optional(),
         about: z.array(z.string().max(300)).max(10).optional(),
-        data: z.record(z.unknown()),
+        data: z.record(z.string(), z.unknown()),
         folded: z.boolean().optional(),
       })).max(40).optional(),
       conceptZone: z.object({ x: z.number().optional(), y: z.number().optional(), folded: z.boolean().optional() }).optional(),
@@ -884,10 +884,10 @@ export const worldDefinitionSchema = z.object({
 
 export const gameStateSchema = z.object({
   worldId: z.string(),
-  variables: z.record(z.union([z.number(), z.string(), z.boolean(), z.record(z.unknown()), z.array(z.unknown())])),
+  variables: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())])),
   activeCharacterId: z.string().nullable().optional(),
   activeGreetingId: z.string().nullable().optional(),
   turnCount: z.number().int().nonnegative(),
-  metadata: z.record(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()),
   ruleState: ruleRuntimeStateSchema.optional(),
 });

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import {
-  GameTurnError, WORLD_CARD_MAX_BYTES, openWorld, runAiCall, runWorldTurn, worldAis,
+  GameTurnError, WORLD_CARD_MAX_BYTES, cleanDisplayText, continueWorldTurn, stripOwnName, openWorld, runAiCall, runQuietTurn, runWorldTurn, startWorldTurn, worldAis,
   type AiCallAnswer, type AiModelCall, type WorldCall, type WorldDefinition, type WorldEvent, type WorldSession,
 } from "@yumina/engine";
 import { GatewayError } from "../ai-gateway/errors.js";
 import type { OfficialGeneration } from "../ai-gateway/generate.js";
+
 
 /**
  * A whole world for a game outside Yumina (POST /api/ai/v1/worlds/…): the card as its author built
@@ -20,8 +21,9 @@ import type { OfficialGeneration } from "../ai-gateway/generate.js";
  * turn, the way an embedded engine does. Nothing about a world's play is stored here.
  *
  * AIs that work behind the scenes run after the ones that answer, as further calls of the same turn;
- * what they write rides in the session. An AI the card's code calls by name is callWorldAi.
- * Not yet: an AI that speaks up in a silence, and a long-term recap of a world's history.
+ * what they write rides in the session. A scenario that closes has its memory written the same way. An AI the card's code calls by name is callWorldAi.
+ * An AI that speaks up in a silence is quietWorldTurn, called from the game's own idle clock.
+ * Not yet: a long-term recap of a world's history.
  */
 
 /** A session comes back with every turn; this bounds the values and the conversation a game may hold. */
@@ -57,6 +59,8 @@ export const worldTurnSchema = z.object({
   language: z.string().max(32).optional(),
   model: z.string().min(1).max(200).optional(),
   ownKey: ownKeySchema,
+  /** Answer as server-sent events: each AI's line as it is written, each AI's events as it finishes. */
+  stream: z.boolean().optional(),
 }).strict();
 
 export const worldAiSchema = z.object({
@@ -71,7 +75,17 @@ export const worldAiSchema = z.object({
   ownKey: ownKeySchema,
 }).strict();
 
+export const worldQuietSchema = z.object({
+  card: cardSchema,
+  /** The session the last call returned. A quiet turn needs one: silence is measured from its last line. */
+  session: sessionSchema,
+  scene: z.unknown().optional(),
+  model: z.string().min(1).max(200).optional(),
+  ownKey: ownKeySchema,
+}).strict();
+
 export type WorldOpenRequest = z.infer<typeof worldOpenSchema>;
+export type WorldQuietRequest = z.infer<typeof worldQuietSchema>;
 export type WorldTurnRequest = z.infer<typeof worldTurnSchema>;
 export type WorldAiRequest = z.infer<typeof worldAiSchema>;
 
@@ -85,6 +99,8 @@ export interface WorldModelCall {
   maxTokens: number;
   temperature: number;
   timeoutMs: number;
+  /** Hears the answer piece by piece as the model writes it, when the game asked for a streamed turn. */
+  onText?: (piece: string) => Promise<void> | void;
 }
 
 export interface WorldHost {
@@ -140,6 +156,81 @@ export async function playWorldTurn(host: WorldHost, args: {
   } catch (error) { return worldError(error); }
 }
 
+/**
+ * A line as the player should see it while it is written: value directives never show, and an AI
+ * that starts by writing its own name ("Mira: …") has it left off, since the game shows who speaks.
+ * Until enough has arrived to tell the name from the line, nothing is sent.
+ */
+function typedLine(variableIds: string[], speaker: string | null, send: (data: { delta: string } | { replace: string }) => Promise<unknown> | unknown): (piece: string) => Promise<void> {
+  let raw = "";
+  let shown = "";
+  const labels = speaker ? [`${speaker}:`, `${speaker}：`] : [];
+  return async (piece) => {
+    raw += piece;
+    let clean = cleanDisplayText(raw, { variableIds, streaming: true });
+    if (speaker) {
+      const start = clean.trimStart();
+      if (labels.some((label) => label.startsWith(start))) return;
+      clean = stripOwnName(clean, speaker);
+    }
+    if (clean === shown) return;
+    if (clean.startsWith(shown)) await send({ delta: clean.slice(shown.length) });
+    else await send({ replace: clean });
+    shown = clean;
+  };
+}
+
+/** What a streamed world turn sends before its last message. */
+export type WorldStreamEvent =
+  /** A line being written: `delta` adds to it, `replace` is the whole line so far. The `line` event that follows is the final text. */
+  | { event: "text"; data: { ai: string | null; speaker: string | null } & ({ delta: string } | { replace: string }) }
+  /** What one AI's answer came to: its line, value changes, story events, sounds. In order. */
+  | { event: "events"; data: { events: WorldEvent[] } };
+
+/**
+ * The same turn as playWorldTurn, told as it happens. A world turn is several model calls, one per
+ * AI, so a game that waits for the whole of it shows nothing for a long while. Here each AI's line
+ * is sent as it is written, and its events as soon as it finishes; what is returned at the end is
+ * what playWorldTurn returns. AIs behind the scenes are not typed out: only what they came to.
+ */
+export async function streamWorldTurn(host: WorldHost, args: {
+  card: WorldDefinition | Record<string, unknown>; req: WorldTurnRequest; model: string;
+  maxContext?: number; storyMemory?: number;
+}, emit: (message: WorldStreamEvent) => Promise<unknown> | unknown): Promise<{ events: WorldEvent[]; session: WorldSession }> {
+  const { req } = args;
+  try {
+    let step = startWorldTurn({
+      card: args.card as Record<string, unknown>, text: req.text, session: (req.session ?? null) as WorldSession | null,
+      scene: req.scene, variables: req.variables, language: req.language, model: args.model,
+      maxContext: args.maxContext, storyMemory: args.storyMemory,
+    });
+    const variableIds = step.pending.world.variables.map((v) => v.id);
+    let first = true;
+    let sent = 0;
+    while (!step.done && step.call) {
+      const call = step.call;
+      const who = { ai: call.voice, speaker: call.speaker };
+      const onText = call.behind ? undefined : typedLine(variableIds, call.speaker, (data) => emit({ event: "text", data: { ...who, ...data } }));
+      let answer = "";
+      try {
+        answer = await answerOf(host, {
+          model: call.model, ai: call.voice, messages: flat(call.messages), maxTokens: call.maxTokens, temperature: call.temperature, timeoutMs: VOICE_TIMEOUT_MS, onText,
+        });
+      } catch (error) {
+        // As in runWorldTurn: no first answer is no turn; a later AI that fails is skipped.
+        if (first) throw error;
+      }
+      first = false;
+      step = continueWorldTurn(step, answer);
+      if (step.events.length > sent) {
+        await emit({ event: "events", data: { events: step.events.slice(sent) } });
+        sent = step.events.length;
+      }
+    }
+    return { events: step.events, session: step.session };
+  } catch (error) { return worldError(error); }
+}
+
 /** An AI the card declares, called by name: what `api.callAi(name, input)` does inside a card's own interface. */
 export async function callWorldAi(host: WorldHost, args: { card: WorldDefinition | Record<string, unknown>; req: WorldAiRequest }): Promise<{
   answer: AiCallAnswer | null; skipped: "cooldown" | null; say: string; events: WorldEvent[]; session: WorldSession;
@@ -153,6 +244,27 @@ export async function callWorldAi(host: WorldHost, args: { card: WorldDefinition
       }),
     });
     return { answer: step.answer, skipped: step.skipped, say: step.say, events: step.events, session: step.session };
+  } catch (error) { return worldError(error); }
+}
+
+/**
+ * Nothing happened, and the world gets a chance to speak: a game calls this from its own idle clock.
+ * When no AI is due there is no model call and nothing to pay; `reason` says why. Keep the returned
+ * session either way: it records who was asked, so the same AI is not asked again at once.
+ */
+export async function quietWorldTurn(host: WorldHost, args: { card: WorldDefinition | Record<string, unknown>; req: WorldQuietRequest }): Promise<{
+  reason: "none" | "not-due" | null; speaker: { id: string; name: string } | null; spoke: boolean; events: WorldEvent[]; session: WorldSession | null;
+}> {
+  const { req } = args;
+  if (!req.session) return { reason: "none", speaker: null, spoke: false, events: [], session: null };
+  try {
+    const step = await runQuietTurn({
+      card: args.card as Record<string, unknown>, session: req.session as unknown as WorldSession, scene: req.scene,
+      llm: (call: WorldCall) => answerOf(host, {
+        model: call.model, ai: call.voice, messages: flat(call.messages), maxTokens: call.maxTokens, temperature: call.temperature, timeoutMs: VOICE_TIMEOUT_MS,
+      }),
+    });
+    return { reason: step.reason, speaker: step.speaker, spoke: step.spoke, events: step.events, session: step.session };
   } catch (error) { return worldError(error); }
 }
 

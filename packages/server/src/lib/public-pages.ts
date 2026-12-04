@@ -16,7 +16,7 @@
  *  - loaders run with no viewer, so a cached row never carries what an owner
  *    or admin could see.
  */
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { findTagBySlug, findTagEntry, tagSlug, tagSpellings, type TagEntry } from "@yumina/shared";
 import { readPublic } from "../db/index.js";
 import { communityEvents, contentTranslations, forums, posts, threads, threadWorlds, user, userMutes, worlds } from "../db/schema.js";
@@ -542,7 +542,7 @@ const EVENT_COLUMNS = {
 
 const threadActivity = sql`COALESCE(${threads.lastReplyAt}, ${threads.createdAt})`;
 
-function listForums(): Promise<ForumInfo[]> {
+export function listForums(): Promise<ForumInfo[]> {
   return cached("forums", TTL_LIST_MS, () =>
     readPublic()
       .select({ id: forums.id, name: forums.name, slug: forums.slug, description: forums.description })
@@ -770,6 +770,51 @@ export interface SitemapThreadRow extends ThreadSignals {
   forumId: string;
   updatedAt: Date | null;
   lastReplyAt: Date | null;
+}
+
+/**
+ * Is this thread's title a question? A title that ends in a question mark, or
+ * opens with a question word in one of the languages people post in. Question
+ * threads with at least one reply are marked up as a question and its answers
+ * (QAPage), which is how Railway's 35,000 community questions are filed and
+ * what answer engines look for; every other thread stays a forum posting.
+ */
+// Openers that start a question and rarely a guide. "How I built..." and
+// "How to..." are write-ups, so "how" counts only with a question's verb.
+const QUESTION_OPENERS =
+  /^(how (do|does|did|can|could|should|would|is|are|much|many|long|come)\b|why\b|what (is|are|does|do|did|should|can|happens)\b|can (i|you|we|someone|anyone)\b|could (i|you|someone)\b|does\b|do (i|you|we)\b|is (it|there|this|that|yumina)\b|are there\b|should i\b|where\b|anyone\b|any way\b)|^(怎么|怎样|为什么|为啥|有没有|能不能|可不可以|请问|求助|どうして|なぜ|¿|어떻게|왜 |почему)/i;
+export function isQuestionTitle(title: string): boolean {
+  const t = title.trim();
+  return /[?？]\s*$/.test(t) || QUESTION_OPENERS.test(t);
+}
+
+
+export interface QuestionLink {
+  id: string;
+  title: string;
+  replyCount: number;
+}
+
+/**
+ * The community's answered questions, most-answered first: indexable threads
+ * whose title is a question and that have a reply. Listed in /llms.txt so an
+ * AI assistant finds what players asked and what they were told.
+ */
+export async function loadQuestionThreads(limit = 40): Promise<QuestionLink[]> {
+  return runWithWorldViewer(undefined, async () => {
+    const rows = await readPublic()
+      .select({ id: threads.id, title: threads.title, replyCount: threads.replyCount, ...SIGNAL_COLUMNS })
+      .from(threads)
+      .innerJoin(user, eq(threads.authorId, user.id))
+      .where(and(guestReadableThread, authorInGoodStanding, gte(threads.replyCount, 1)))
+      .orderBy(desc(threads.replyCount))
+      .limit(600);
+    const now = new Date();
+    return rows
+      .filter((t) => isQuestionTitle(t.title) && threadIndexable(t, now))
+      .slice(0, limit)
+      .map((t) => ({ id: t.id, title: t.title, replyCount: t.replyCount }));
+  });
 }
 
 export interface CommunitySitemapRows {

@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { messages, playSessions } from "../db/schema.js";
-import { resolveStation, type Worldbook } from "@yumina/engine";
+import { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, resolveStation, runSummaryTranscript, type Worldbook } from "@yumina/engine";
+// What the model is asked and how a run's lines are laid out live in the engine (room/run-summary.ts).
 import type { ChatMessage } from "./llm/types.js";
 import { applyModelRedirect } from "./llm/model-redirects.js";
 import { DEFAULT_STORY_SUMMARY_MODEL, generateStorySummaryText } from "./session-compaction.js";
@@ -28,43 +29,6 @@ import { attachRunSummary, type RunMemories, type RunRecord } from "./run-scopes
  * (bookId+runIndex+fromAt). If the record is gone — the player reverted the
  * run out of existence while we were summarizing — the summary is discarded.
  */
-
-// 700 truncated whole dungeon runs (gemini-2.5-flash-lite, mistral-nemo, a
-// Chinese archivePrompt asking for floors, monsters, injuries, stones, drops
-// and supplies) — about one DanMachi run in four came back empty.
-const MAX_RUN_SUMMARY_TOKENS = 1600;
-
-function buildRunSummaryPrompt(args: {
-  worldName: string | null | undefined;
-  moduleName: string;
-  runIndex: number;
-  transcript: string;
-  languageInstruction: string;
-  extraInstruction?: string;
-}): ChatMessage[] {
-  return [
-    {
-      role: "system",
-      content: [
-        "You write the ARCHIVED MEMORY of one finished dungeon run (副本攻略) from an interactive-fiction session.",
-        "This memory will replace the run's full transcript in the AI's context forever, so keep exactly what the story still needs:",
-        "- how the run ended (cleared / failed / fled) and what caused that outcome",
-        "- concrete gains and losses: items, points, injuries, deaths, promises, debts",
-        "- named characters met inside and how relations stand now",
-        "- secrets or mechanics of this dungeon the protagonist LEARNED (not ones they never found)",
-        "Do not invent details. Do not editorialize. Write 3-8 tight sentences of plain prose — no headings, no lists, no JSON.",
-        args.extraInstruction ? `Card-specific instruction from the creator: ${args.extraInstruction}` : "",
-        args.languageInstruction,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    },
-    {
-      role: "user",
-      content: `World: ${args.worldName ?? "(unnamed)"}\nDungeon module: ${args.moduleName} — attempt #${args.runIndex}\n\nTranscript of the run:\n${args.transcript}`,
-    },
-  ];
-}
 
 async function loadRunRows(sessionId: string, record: RunRecord): Promise<StoryMessageRow[]> {
   const rows = await db
@@ -135,8 +99,7 @@ async function summarizeRunNow(args: {
   // LAST chunk wins the detail budget (the ending is what the memory is for),
   // with earlier chunks squeezed into the same transcript budget by the
   // splitter's own token accounting.
-  const chunks = splitMessagesIntoCompactionChunks(rows, undefined, model);
-  const transcript = chunks.map((chunk) => formatMessagesForStoryCompaction(chunk)).join("\n");
+  const transcript = runSummaryTranscript(rows, model);
 
   // Asks before it charges (background-consent.ts); there is no free stand-in.
   // Unanswered or declined: no summary, so the fold keeps the run's own

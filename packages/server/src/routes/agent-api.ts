@@ -1,3 +1,5 @@
+import { apiCatalog } from "../lib/api-catalog.js";
+import { PUBLIC_ORIGIN } from "../lib/env.js";
 import { Hono, type Context } from "hono";
 import {
   McpServer,
@@ -389,6 +391,12 @@ async function publicClientsOnly(c: Context, res: Response): Promise<Response> {
 for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/oauth-authorization-server/api/auth"]) {
   mcpDiscoveryRoutes.get(path, async (c) => publicClientsOnly(c, await authServerMetadata(c.req.raw)));
 }
+// RFC 9727: which APIs live here and where each is documented.
+mcpDiscoveryRoutes.get("/.well-known/api-catalog", (c) => {
+  c.header("Cache-Control", "public, max-age=3600");
+  c.header("Link", `<${PUBLIC_ORIGIN}/.well-known/api-catalog>; rel="api-catalog"`);
+  return c.body(JSON.stringify(apiCatalog(PUBLIC_ORIGIN)), 200, { "Content-Type": "application/linkset+json" });
+});
 for (const path of ["/.well-known/openid-configuration", "/.well-known/openid-configuration/api/auth"]) {
   mcpDiscoveryRoutes.get(path, async (c) => publicClientsOnly(c, await openIdMetadata(c.req.raw)));
 }

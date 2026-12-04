@@ -93,7 +93,7 @@
     },
     "install": {
       "dotnet": "Consigue el SDK: descarga Yumina.Games.dll (y para mods de Stardew Yumina.Games.Stardew.dll) desde /downloads/games-sdk/dotnet/ en este sitio, o tómalos del proyecto inicial. NuGet llegará después.",
-      "javascript": "Cómo conseguir el SDK: @yumina.io/games aún no está en npm. Hasta entonces, pide el paquete a Yumina.",
+      "javascript": "Cómo conseguir el SDK: npm install @yumina.io/games",
       "godot": "Cómo conseguir el complemento: addons/yumina aún no está en la Asset Library. Hasta entonces, pide la carpeta a Yumina.",
       "http": "No hay que instalar nada: sirve cualquier lenguaje que envíe peticiones HTTPS. La referencia completa está en la documentación.",
       "link": "Cómo conseguir Yumina Link: aún no se ha publicado. Hasta entonces, pide a Yumina el programa para incluirlo con tu mod."

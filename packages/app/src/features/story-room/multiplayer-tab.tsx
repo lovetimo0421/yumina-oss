@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { Loader2, Users } from "lucide-react";
+import { Loader2, Lock, Users } from "lucide-react";
 import type { MultiplayerSettings } from "@yumina/shared";
 import { absoluteImageUrl } from "@/lib/asset-url";
 import { cn } from "@/lib/utils";
@@ -81,6 +81,8 @@ export function MultiplayerTab({
   const publicRooms = usePublicRooms(worldId, story);
   // Rules tables and realtime cards' live rooms alike.
   const publicTables = usePublicTables(worldId, !story);
+  // Many listed: six first, the rest one tap away (scrolling inside the box).
+  const [allTables, setAllTables] = useState(false);
   const friendCodes = new Set(friendRooms.map((r) => r.code));
   const strangers = publicRooms.filter((r) => !friendCodes.has(r.code));
   const start = (opts?: { public?: boolean }) => {
@@ -89,11 +91,14 @@ export function MultiplayerTab({
     void onPlay();
   };
   // A listed table: the card's own UI finds the code with api.room.pendingTable(), like an invite link.
-  const sitAt = (code: string) => {
-    if (worldId) rememberPendingTable(worldId, code);
+  const sitAt = (tb: PublicTable) => {
+    if (worldId) rememberPendingTable(worldId, tb.code, tb.worldId);
     void onPlay();
   };
-  const firstOpen = publicTables.find((tb) => tb.joinable && !tb.you);
+  // Quick join never lands in a room that asks for a password.
+  const firstOpen = publicTables.find((tb) => tb.joinable && !tb.you && !tb.password);
+  // A live room's host may name it (api.room.sendCommand("meta", { data: { name } })).
+  const tableName = (tb: PublicTable) => (typeof tb.meta?.name === "string" && tb.meta.name.trim() ? tb.meta.name.trim().slice(0, 40) : null);
 
   return (
     <div className="flex flex-col gap-6" data-multiplayer-tab="">
@@ -233,7 +238,7 @@ export function MultiplayerTab({
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => sitAt(firstOpen.code)}
+                onClick={() => sitAt(firstOpen)}
                 data-public-table-quick-join=""
                 className="text-xs font-semibold text-[#D8B26B] transition-colors hover:text-[#F0C674] disabled:opacity-50"
               >
@@ -241,20 +246,22 @@ export function MultiplayerTab({
               </button>
             )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {publicTables.slice(0, 6).map((tb) => (
+          <div className={cn("grid gap-2 sm:grid-cols-2", allTables && "max-h-[420px] overflow-y-auto overscroll-contain pr-1")}>
+            {(allTables ? publicTables : publicTables.slice(0, 6)).map((tb) => (
               <button
                 key={tb.code}
                 type="button"
                 disabled={loading}
-                onClick={() => sitAt(tb.code)}
+                onClick={() => sitAt(tb)}
                 data-public-table={tb.code}
                 className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-left transition-colors hover:border-[#C9A25E]/50 hover:bg-[#C9A25E]/[0.06] disabled:opacity-50"
               >
                 <Portrait src={tb.hostImage} name={tb.hostName} className="h-11 w-11 shrink-0 rounded-xl" monogramClassName="text-sm" />
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="truncate text-sm font-semibold text-foreground">
-                    {tb.you ? t("storyRoom.tab.yours") : t("storyRoom.tab.tableHost", { name: tb.hostName })}
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-foreground">
+                    {tb.password && <Lock className="h-3.5 w-3.5 shrink-0 text-[#D8B26B]" aria-label={t("storyRoom.tab.passwordRoom")} />}
+                    <span className="truncate">{tableName(tb) ?? (tb.you ? t("storyRoom.tab.yours") : t("storyRoom.tab.tableHost", { name: tb.hostName }))}</span>
+                    {tableName(tb) && <span className="shrink-0 truncate text-xs font-normal text-muted-foreground">· {tb.you ? t("storyRoom.tab.yours") : tb.hostName}</span>}
                   </span>
                   <span className="flex items-center gap-1" aria-label={`${tb.seated}/${tb.maxSeats}`}>
                     {Array.from({ length: Math.min(tb.maxSeats, 12) }, (_, i) => (
@@ -277,6 +284,11 @@ export function MultiplayerTab({
               </button>
             ))}
           </div>
+          {publicTables.length > 6 && (
+            <button type="button" onClick={() => setAllTables((v) => !v)} data-public-tables-all="" className="self-start text-xs font-semibold text-[#D8B26B] transition-colors hover:text-[#F0C674]">
+              {allTables ? t("storyRoom.tab.fewerTables") : t("storyRoom.tab.allTables", { count: publicTables.length })}
+            </button>
+          )}
         </section>
       )}
 

@@ -65,3 +65,20 @@ export function playtimeDecision(
     syncedAt,
   };
 }
+
+/** How long after its last heartbeat a session still counts as open in front of the player. */
+export const PLAYTIME_LIVE_MS = 45_000;
+
+/**
+ * A player's time is counted in one world at a time (owner, 2026-12-04). With several sessions open and visible at
+ * once, each used to count in full: one account recorded 60 hours in a day. Of the sessions open now, the one the
+ * player last took a turn in counts; ids break a tie so exactly one does. An open tab with nobody at it still
+ * counts, as before.
+ */
+export function playtimeCounts(
+  self: { id: string; lastTurnAt: Date | null },
+  othersOpen: { id: string; lastTurnAt: Date | null }[],
+): boolean {
+  const at = (x: { lastTurnAt: Date | null }) => x.lastTurnAt?.getTime() ?? 0;
+  return !othersOpen.some((o) => at(o) > at(self) || (at(o) === at(self) && o.id > self.id));
+}

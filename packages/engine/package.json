@@ -1,6 +1,6 @@
 {
   "name": "@yumina/engine",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "js-tiktoken": "^1.0.21",
-    "zod": "^3.24"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "tsup": "^8",

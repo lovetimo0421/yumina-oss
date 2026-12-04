@@ -1213,7 +1213,10 @@ export function WorldRenderer({
         case "room.listTables": {
           const wid = worldIdRef.current;
           if (!wid) return Promise.resolve({ ok: false, reason: "unavailable" });
-          return fetch(`${apiBase}/api/game/rules-tables/${encodeURIComponent(wid)}`, { credentials: "include" })
+          // listTables({ limit }): how many rows (default 40, at most 200).
+          const lim = Number((args[0] as { limit?: unknown } | undefined)?.limit);
+          const q = Number.isFinite(lim) && lim > 0 ? `?limit=${Math.min(200, Math.floor(lim))}` : "";
+          return fetch(`${apiBase}/api/game/rules-tables/${encodeURIComponent(wid)}${q}`, { credentials: "include" })
             .then(async (r) => {
               const body = await r.json().catch(() => null);
               if (r.status === 401) return { ok: false, reason: "sign-in" };
@@ -2252,7 +2255,12 @@ export function WorldRenderer({
           // own: either way the ticket names the card.
           // An invite from another version of the card names that version's room.
           const cardRoom = roomId.startsWith("rules:") || roomId.startsWith("live:");
-          return connection.join(roomId, cardRoom ? { worldId: worldIdRef.current ?? undefined, roomWorldId: invitedWorldOf(roomId) ?? undefined } : {}).then((joined) => {
+          // join(roomId, { password, worldId }): a password room, or a room from the
+          // card's public list opened in another language version (its `worldId`).
+          const joinOpts = (args[1] && typeof args[1] === "object" ? args[1] : {}) as { password?: unknown; worldId?: unknown };
+          const listedWorld = typeof joinOpts.worldId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(joinOpts.worldId) ? joinOpts.worldId : undefined;
+          const password = typeof joinOpts.password === "string" && joinOpts.password ? joinOpts.password : undefined;
+          return connection.join(roomId, cardRoom ? { worldId: worldIdRef.current ?? undefined, roomWorldId: listedWorld ?? invitedWorldOf(roomId) ?? undefined, password } : {}).then((joined) => {
             // The welcome's snapshot comes back here, not through the frame
             // callback: the platform's prompts and billing read it too (a
             // player sitting down at a table that already splits is asked).

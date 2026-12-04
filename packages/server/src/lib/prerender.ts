@@ -582,6 +582,13 @@ export async function featuredWorldCards(limit: number): Promise<WorldCard[]> {
   }
 }
 
+/** Drop the rendered pages of one thread only; the lists it appears in keep their cache. */
+export function forgetThreadPage(threadId: string): void {
+  const own = `/app/community/thread/${threadId}`;
+  for (const key of [...cache.keys()]) if (key === own || key.startsWith(`${own}?`)) cache.delete(key);
+  forgetThread(threadId);
+}
+
 /** Drop the rendered pages of one thread and of the community lists it appears in (this process only). */
 export function forgetThreadPages(threadId: string): void {
   const own = `/app/community/thread/${threadId}`;

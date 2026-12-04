@@ -93,7 +93,7 @@
     },
     "install": {
       "dotnet": "SDK の入手：このサイトの /downloads/games-sdk/dotnet/ から Yumina.Games.dll（Stardew Mod なら Yumina.Games.Stardew.dll も）をダウンロードするか、スタータープロジェクトに含まれるものを使ってください。NuGet は後日。",
-      "javascript": "SDK の入手：@yumina.io/games はまだ npm にありません。それまではパッケージを Yumina に頼んでください。",
+      "javascript": "SDK の入手：npm install @yumina.io/games",
       "godot": "アドオンの入手：addons/yumina はまだ Asset Library にありません。それまではフォルダを Yumina に頼んでください。",
       "http": "インストールは不要です。HTTPS リクエストを送れる言語なら何でも使えます。詳しくはドキュメントへ。",
       "link": "Yumina Link の入手：まだ公開されていません。それまでは MOD と一緒に配るプログラムを Yumina に頼んでください。"

@@ -8,6 +8,8 @@ User-agent: Claude-User
 User-agent: Claude-SearchBot
 User-agent: PerplexityBot
 User-agent: Perplexity-User
+# Cloudflare's own crawler, which builds the Search for Agents index for this zone.
+User-agent: Cloudflare-AI-Search
 # Content Signals (contentsignals.org): search engines and AI answers may use
 # public pages; training rights are not granted here.
 Content-Signal: search=yes, ai-input=yes, ai-train=no

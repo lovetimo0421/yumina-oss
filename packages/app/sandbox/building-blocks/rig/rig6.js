@@ -357,7 +357,8 @@ class Rig {
     if (!R.paramDef) R.paramDef = Object.fromEntries(R.params.map((q) => [q.id, q.def]));
     const k = R.turn;     // degrees per parameter unit and perspective
     const yaw = clamp(P.ParamAngleX || 0, -30, 30) / 30 * k.yaw * DEG;
-    const pitch = clamp(P.ParamAngleY || 0, -30, 30) / 30 * k.pitch * DEG;
+    // (looking down by pitchDown when a pack sets it: the VTube Studio export nods less far down than up)
+    const ay = clamp(P.ParamAngleY || 0, -30, 30), pitch = ay / 30 * (ay < 0 && k.pitchDown != null ? k.pitchDown : k.pitch) * DEG;
     const roll = -clamp(P.ParamAngleZ || 0, -30, 30) / 30 * k.roll * DEG;
     const byaw = clamp(P.ParamBodyAngleX || 0, -10, 10) / 10 * k.byaw * DEG;
     const broll = -clamp(P.ParamBodyAngleZ || 0, -10, 10) / 10 * k.broll * DEG;

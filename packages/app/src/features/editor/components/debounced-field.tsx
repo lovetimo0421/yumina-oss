@@ -226,7 +226,12 @@ export function useDebouncedFieldCommit<E extends HTMLInputElement | HTMLTextAre
     // it shows): nothing to merge.
     if (value === lastCommitRef.current || liveRef.current?.live()) {
       syncedRef.current = value;
-      if (liveRef.current?.live()) setLocal(value);
+      // Never under an open composition: the box would be set to text without
+      // the word being spelled, and Safari then drops the caret at the end,
+      // scrolls the box to its first line and closes the keyboard (Jason's
+      // iPhone, 2026-12-04: a store write from the keys before landed 50 ms into
+      // the next word). compositionend puts what was typed into the shared text.
+      if (liveRef.current?.live() && !composingRef.current) setLocal(value);
       return;
     }
     const el = ref.current;

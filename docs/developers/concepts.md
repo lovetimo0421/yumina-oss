@@ -1,3 +1,8 @@
+---
+title: "How an AI NPC turn works in Yumina"
+description: "How an AI NPC turn works: one HTTP call with your game's manifest and inputs, actions your game checks and applies, and memory that follows the save file."
+---
+
 # How it works
 
 A character turn is one HTTP call. Your game says who is speaking, what the player said, and what the game knows right now. Yumina runs the character on its servers with the save's memory and answers with the line, three suggested replies, the values your game reads back, and at most one action for your game to apply.

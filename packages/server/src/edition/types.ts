@@ -70,6 +70,8 @@ export interface Edition {
   info(): EditionInfo;
   /** Refresh public pages after an audience change and optionally announce a newly public URL. */
   worldVisibilityChanged?(promotedPath?: string | null): void;
+  /** A world just went live for everyone (review approved): its address should reach search engines now, not at the next crawl. */
+  worldPublished?(path: string): void;
   /** Hosting-wide access policies, installed before every core/API router. */
   mountAccessPolicies?(app: Hono): void;
   /** Hosted editions may own bounded authenticated upgrade transports. */

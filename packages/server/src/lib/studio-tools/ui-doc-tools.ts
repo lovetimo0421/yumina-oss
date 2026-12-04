@@ -241,28 +241,40 @@ interface ZodIssueLike {
   code: string;
   path: Array<string | number>;
   message: string;
+  /** zod 4: one list of issues per branch of a union, with paths relative to the union. */
+  errors?: ZodIssueLike[][];
+  /** zod 3: the same, as full errors with absolute paths. */
   unionErrors?: Array<{ issues: ZodIssueLike[] }>;
 }
+
+/** A branch was ruled out by its own `type` / `kind` literal: the data is not that shape at all. */
+const wrongShape = (i: ZodIssueLike) =>
+  (i.code === "invalid_value" || i.code === "invalid_literal") && ["type", "kind"].includes(String(i.path[i.path.length - 1]));
+
+/** A missing field reads "Required", as it always has, whatever the validator's own wording. */
+const plain = (i: ZodIssueLike): ZodIssueLike =>
+  (i.code === "invalid_type" && /received undefined$/.test(i.message) ? { ...i, message: "Required" } : i);
 
 /** Flatten zod issues, following into the union branch the data actually chose
  *  (the one whose `type` / `kind` literal matched) instead of "Invalid input". */
 function flattenIssues(issues: ZodIssueLike[]): ZodIssueLike[] {
   const out: ZodIssueLike[] = [];
   for (const issue of issues) {
-    if (issue.code === "invalid_union" && issue.unionErrors?.length) {
-      const discriminated = issue.unionErrors.filter((u) =>
-        !u.issues.some((i) => i.code === "invalid_literal" && ["type", "kind"].includes(String(i.path[i.path.length - 1]))));
-      const pick = (discriminated.length ? discriminated : issue.unionErrors)
-        .reduce((best, u) => (u.issues.length < best.issues.length ? u : best));
-      if (discriminated.length === 0) {
+    if (issue.code === "invalid_union") {
+      // Each branch's issues, with paths from the document's root.
+      const branches: ZodIssueLike[][] = issue.errors
+        ? issue.errors.map((branch) => branch.map((i) => ({ ...i, path: [...issue.path, ...i.path] })))
+        : (issue.unionErrors ?? []).map((u) => u.issues);
+      const chosen = branches.filter((branch) => !branch.some(wrongShape));
+      if (chosen.length === 0) {
         const kind = String(issue.path[issue.path.length - 1] ?? "");
-        out.push({ ...issue, message: `unknown ${/elements/.test(issue.path.join(".")) || /^\d+$/.test(kind) ? "type/kind" : "value"} — no allowed shape matches` });
+        out.push({ ...issue, message: `unknown ${/elements/.test(issue.path.join(".")) || /^\d+$/.test(kind) || ["type", "kind"].includes(kind) ? "type/kind" : "value"} — no allowed shape matches` });
         continue;
       }
-      out.push(...flattenIssues(pick.issues));
+      out.push(...flattenIssues(chosen.reduce((best, branch) => (branch.length < best.length ? branch : best))));
       continue;
     }
-    out.push(issue);
+    out.push(plain(issue));
   }
   return out;
 }

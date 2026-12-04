@@ -7,7 +7,7 @@ description: "Your Yumina library holds every world you played or saved, with yo
 
 Your library is every world you played or saved. Favorites stay at the top, and you can filter by Favorites, Updated, Not played, or one of your collections.
 
-Collections are your own groups, named however you like. A world can be in several. Press **+** beside the filters, name it and tick its worlds in the same window. You can also open a world and use **Add to collection** under Collections, or press **Select**, pick worlds and use **Add to collection**. Pick a collection and press **⋯** next to it to edit its name and worlds, or delete it; deleting a collection keeps its worlds.
+Collections are your own groups, and a world can be in several. Press **+** beside the filters, name it and tick its worlds in the same window. You can also open a world and use **Add to collection** under Collections, or press **Select**, pick worlds and use **Add to collection**. Pick a collection and press **⋯** next to it to edit its name and worlds, or delete it; deleting a collection keeps its worlds.
 
 **Hide from library** (in a world's **⋯** menu, or in Select) takes a world off the list without touching its saves. Hidden worlds are under **Hidden**, where **Show in library** brings them back.
 

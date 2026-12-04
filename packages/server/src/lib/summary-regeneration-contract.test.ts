@@ -10,13 +10,20 @@ const compaction = read("./session-compaction.ts");
 test("summary safety caps leave room to complete output above soft writing targets", () => {
   const episodePrompt = read("../../../engine/src/memory/story-summary-prompts.ts");
   assert.match(episodePrompt, /writing targets, not strict quotas/);
-  assert.match(compaction, /const MAX_EPISODE_SUMMARY_TOKENS = 2_048;/);
-  assert.match(compaction, /const MAX_MERGE_SUMMARY_TOKENS = 4_096;/);
-  assert.match(compaction, /prompt: withStoryMergeBudget\(mergePrompt, recovery\),\s*endpoint: "story-compaction",\s*maxTokens: MAX_MERGE_SUMMARY_TOKENS/);
-  const episodeCall = compaction.slice(compaction.indexOf("const summarizeEpisode ="), compaction.indexOf("const EPISODE_CONCURRENCY"));
-  assert.match(episodeCall, /prompt: promptFor\(text, recovery\)[\s\S]*maxTokens: MAX_EPISODE_SUMMARY_TOKENS/);
+  // The run (episodes, then the merge) is the engine's; the caps and the order of calls are pinned there.
+  const run = read("../../../engine/src/memory/story-summary-run.ts");
+  assert.match(run, /export const STORY_EPISODE_MAX_OUTPUT_TOKENS = 2_048;/);
+  assert.match(run, /export const STORY_MERGE_MAX_OUTPUT_TOKENS = 4_096;/);
+  assert.match(run, /prompt: withStoryMergeBudget\(mergePrompt, recovery\),\s*maxTokens: STORY_MERGE_MAX_OUTPUT_TOKENS/);
+  assert.match(run, /prompt: promptFor\(transcript, recovery\), maxTokens: STORY_EPISODE_MAX_OUTPUT_TOKENS/);
+  // The server makes exactly the call the run asks for, and caches an episode under that call.
+  assert.match(compaction, /const MAX_EPISODE_SUMMARY_TOKENS = STORY_EPISODE_MAX_OUTPUT_TOKENS;/);
+  const serverRun = compaction.slice(compaction.indexOf("async function summarizeRowsWithMetadata"), compaction.indexOf("async function summarizeRows("));
+  assert.match(serverRun, /prompt: call\.prompt,\s*endpoint: "story-compaction",\s*maxTokens: call\.maxTokens/);
+  assert.match(serverRun, /prompt: call\.prompt, endpoint: "story-compaction",\s*maxTokens: call\.maxTokens/);
+  assert.match(serverRun, /model: args\.model, prompt: call\.prompt, maxTokens: call\.maxTokens/);
+  assert.match(serverRun, /load: \(call\) => loadEpisodeCheckpoint\(keyFor\(call\)\)/);
   assert.match(compaction, /prompt: promptFor\(transcript, recovery\), maxTokens: MAX_EPISODE_SUMMARY_TOKENS/);
-  assert.match(episodeCall, /load: \(text, recovery\) => loadEpisodeCheckpoint\(keyFor\(text, recovery\)\)/);
   assert.match(compaction, /signal: args.signal/);
 });
 

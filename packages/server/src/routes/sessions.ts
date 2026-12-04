@@ -1,7 +1,7 @@
 import { canReadFollowerWorld, followerWorldAudienceSql } from "../lib/world-follower-access.js";
 import { isActiveWorldTester, passesTesterPlayGate, worldPlayAccessSql } from "../lib/world-testers.js";
 import { refreshSessionGreeting } from "../lib/refresh-session-greeting.js";
-import { playtimeDecision } from "../lib/playtime-policy.js";
+import { PLAYTIME_LIVE_MS, playtimeCounts, playtimeDecision } from "../lib/playtime-policy.js";
 import { appendPendingContext } from "../lib/pending-context.js";
 import { loadMessagePage } from "../lib/message-page.js";
 import { discoveryIdentity, prepareDiscoveryOutcome, recordDiscoveryOutcome } from "../lib/discovery-outcomes.js";
@@ -12,7 +12,7 @@ import { captureServerError } from "../lib/posthog.js";
 import { Hono } from "hono";
 import { stampCompiledLater } from "../lib/card-code/stamp.js";
 import { CARD_CODE_HEADER, playerSchema } from "../lib/card-code/source.js";
-import { eq, and, ne, desc, asc, sql, count, inArray, isNotNull } from "drizzle-orm";
+import { eq, and, ne, gt, desc, asc, sql, count, inArray, isNotNull } from "drizzle-orm";
 import { db, readOwn } from "../db/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { playSessions, worlds, messages, apiKeys, worldMemories, checkpoints, userLibrary, user, summaryceptionSnippets, sessionLoreEntries } from "../db/schema.js";
@@ -2563,8 +2563,16 @@ sessionRoutes.post("/:id/playtime", async (c) => {
       worldId=session.worldId;
       const now=new Date();
       observedAt=+now;
-      const decision=playtimeDecision(session,event,leaseId,now,body.recoverElapsed===true);
+      let decision=playtimeDecision(session,event,leaseId,now,body.recoverElapsed===true);
       if(!decision.accepted)return decision;
+      // One world at a time: with other sessions of this player open now, only the one last played in is credited
+      // (lib/playtime-policy.ts). The others keep their lease and their clock moves on, so nothing is owed later.
+      if(decision.deltaSeconds>0){
+        const othersOpen=await tx.select({id:playSessions.id,lastTurnAt:playSessions.updatedAt}).from(playSessions)
+          .where(and(eq(playSessions.userId,currentUser.id),ne(playSessions.id,sessionId),isNotNull(playSessions.playtimeLeaseId),
+            gt(playSessions.playtimeLastSeenAt,new Date(+now-PLAYTIME_LIVE_MS)))).limit(50);
+        if(!playtimeCounts({id:session.id,lastTurnAt:session.lastTurnAt},othersOpen))decision={...decision,deltaSeconds:0,reason:"another-session-counts"};
+      }
       await tx.update(playSessions).set({
         playtimeLeaseId:decision.active?leaseId:null,
         playtimeLastSeenAt:decision.active?now:null,

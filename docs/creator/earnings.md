@@ -1,6 +1,6 @@
 ---
 title: "Earnings and payouts"
-description: "The Creator Dashboard shows how your worlds do and pays out money tips. You keep 80%, each tip is held 7 days, payouts start at $10 through Stripe, or spend tips on mushies with 5% extra."
+description: "The Creator Dashboard shows how your worlds do and pays out money tips. You keep 80% after Stripe's fee, each tip is held 7 days, payouts start at $10, or spend tips on mushies with 5% extra."
 ---
 
 # Earnings and payouts
@@ -26,7 +26,7 @@ The **To do** cards at the top appear when something needs you: a click rate bel
 
 ## Getting paid
 
-Money tips are split 80/20. You keep 80%, Yumina keeps 20%, and Stripe takes its processing fee on top. Each tip is held for 7 days, the refund window, then becomes available.
+Stripe takes its processing fee first, and what is left is split 80/20: you receive 80% and Yumina keeps 20%. On a $10 tip the card fee is about $0.59, leaving $9.41, so you get about $7.53 and Yumina about $1.88. Each tip is held for 7 days, the refund window, then becomes available.
 
 To receive money, click **Set Up Payouts** and pick the country you live in. Stripe pays out to the US, UK, EU and EEA, Canada and Switzerland, and the country cannot be changed once the account is active. Stripe checks your identity and bank details. Once it approves, your available balance is paid out automatically whenever it reaches $10. Tax forms come from your Stripe dashboard once you cross your country's reporting threshold, and Yumina produces no separate tax documents.
 

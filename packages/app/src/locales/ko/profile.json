@@ -1795,6 +1795,8 @@
     "countdownLabel": "정산까지",
     "tag": "초대 레이스 진행 중 · 예상 {{usd}}",
     "tagIdle": "초대 레이스 진행 중",
+    "jamTag": "초대하고 {{usd}} 나눠 받기",
+    "jamDot": "상금 {{usd}}",
     "claim": {
       "title": "상금 받기",
       "giftCard": "{{usd}} Tango 보상",

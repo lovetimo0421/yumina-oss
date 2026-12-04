@@ -41,6 +41,7 @@ import {
 import posthog from "posthog-js";
 import { captureHubEvent } from "@/lib/analytics";
 import { isAnalyticsEnabled } from "@/lib/analytics-enabled";
+import { reportReloadState } from "@/lib/reload-safety";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -2728,3 +2729,6 @@ useEditorStore.subscribe((state, previous) => {
   _textBuf = ""; _reasoningBuf = ""; _reasoningCharsBuf = 0;
   useStudioStore.setState({ isReconnecting: false, creditPause: null, creditPauseError: null, isResumingCredits: false, isRefreshingCreditPause: false, _pendingImageBatch: null });
 });
+
+// The update checker asks this before reloading the page for a new version (lib/reload-safety.ts).
+reportReloadState(() => { const s = useStudioStore.getState(); return { studioBusy: s.isAgentWorking || s.isChatStreaming }; });

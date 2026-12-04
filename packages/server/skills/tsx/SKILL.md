@@ -319,7 +319,7 @@ Call inside any component body. Same API everywhere — no per-surface restricti
 | **User & Rooms** | |
 | `user` | **Use this for role-play rendering.** `{ name: string, avatar: string \| null }`. Persona-aware — follows the same branching as the `{{user}}` macro: if the player has an active persona, returns persona name + persona.avatarUrl; otherwise returns the Yumina account name + account image. Example: `<img src={user.avatar} alt={user.name} />`. |
 | `currentUser` | `{id, name?, image?}` or null. **Raw Yumina account** — NOT persona-aware. Use only for account-level UI (profile link, logout, identifying the logged-in human regardless of role-play). For anything inside the world/chat/card rendering, use `user` instead, otherwise a player with an active persona "Alice" will still see their account name/avatar in your component while the chat says "Alice." |
-| `room` | Multiplayer: rules tables `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.listTables()`, `room.setPublic(bool, roomId?)` (tables and live rooms both list publicly); live rooms for realtime games `room.join("live:CODE")`, `room.send(data, to?)` (the game runs in the host's browser); both: `room.onFrame(cb)`, `room.invite({ roomId })`, `room.pendingTable()` (an invite's code, once), `room.pendingHost()` (true once when the player came through 和好友一起玩: open the lobby), `room.voice(action, value)` (voice between the players), `room.leave()`. Turn them on in the Studio as 自定义 multiplayer. Load the multiplayer skill before using it. |
+| `room` | Multiplayer: rules tables `room.join("rules:CODE")`, `room.act(move)`, `room.sendCommand(name, body)`, `room.listTables()`, `room.setPublic(bool, roomId?)` (tables and live rooms both list publicly; live rooms can be named and password-locked with `room.sendCommand("meta" | "password", …)`, joined with `room.join(id, { password, worldId })`, and every language version of the card shares one list; `room.listTables({ limit: 200 })` for a lobby with search and filters); live rooms for realtime games `room.join("live:CODE")`, `room.send(data, to?)` (the game runs in the host's browser); both: `room.onFrame(cb)`, `room.invite({ roomId })`, `room.pendingTable()` (an invite's code, once), `room.pendingHost()` (true once when the player came through 和好友一起玩: open the lobby), `room.voice(action, value)` (voice between the players), `room.leave()`. Turn them on in the Studio as 自定义 multiplayer. Load the multiplayer skill before using it. |
 | `works` | Player creations: `works.list(kind, { sort, mine })`, `works.get(kind, id)`, `works.save(kind, { name, data, meta }, id?)`, `works.like`, `works.remove`, `works.report`. The card's own gallery of what players make in it (tanks, levels, builds). See Player creations below. |
 | `globalVariables` | Alias for `variables` (older cards) |
 | `permissions` | User permissions object or null |
@@ -1252,87 +1252,77 @@ function Shop() {
 
 A module whose station is `{ kind: "custom" }` is a contract the creator declared for code to implement; its sticky note says what it should do. The creator chose this kind, so leave it as it is and implement it with the raw call below, passing `worldbookIds: ["<module id>"]` so the canvas shows the call as that AI's implementation. When the contract fits the declared form above (a job, some fields, a fallback), say so and offer to swap it for `{ kind: "worker", trigger: { on: "ui" }, … }` called with `api.callAi`. Do not convert it on your own.
 
-## Pattern: A raw side call (streaming, images, your own message list)
+### A character the player texts (a phone, a messenger)
 
-Use `api.ai.complete()` only when a declared AI cannot do the job: the reply must stream into your own UI as it is written (`onDelta`), the player sends the AI an image, or the code must build the message list itself. The prompt and the history then live in your code, where the creator cannot see or tune them, so keep the prompt short and put who the character is in lore entries.
-
-For in-character calls, use `context: "session"` to share the player's persona, prompts and generation preferences with native matched lore. Use raw `includeLorebook: "matched"` when only lore is wanted. Both use only the side history you supply; include the physical scene explicitly.
+Declare one AI per contact, with `"sees": { "ownThread": true }` so it remembers its own conversation, and `"say": "none"` so its words come back to your screen and stay out of the story chat:
 
 ```tsx
-export default function PhoneApp() {
+function Phone() {
   var api = useYumina();
-  var historyState = React.useState([
-    { role: "system", content: "Reply as the contact the player is texting. One or two short lines." }
-  ]);
-  var history = historyState[0];
-  var setHistory = historyState[1];
-  var replyState = React.useState("");
-  var reply = replyState[0];
-  var setReply = replyState[1];
+  var t = React.useState([]); var thread = t[0]; var setThread = t[1];
 
   function text(body) {
-    var updated = history.concat([{ role: "user", content: body }]);
-    setReply("");
-    api.ai.complete({
-      messages: updated,
-      context: "session",
-      includeLorebook: "matched",  // ← pulls relevant world lore for this turn
-      onDelta: function(chunk) { setReply(function(r) { return r + chunk; }); },
-    }).then(function(fullText) {
-      setHistory(updated.concat([{ role: "assistant", content: fullText }]));
+    setThread(function (old) { return old.concat([{ me: true, text: body }]); });
+    api.callAi("Mina", body).then(function (res) {
+      if (res) setThread(function (old) { return old.concat([{ me: false, text: res.text }]); });
     });
   }
 
   return (
-    <div>
-      <Chat />
-      <div className="phone">
-        <p>{reply}</p>
-        <button onClick={function() { text("Are you awake?"); }}>Send</button>
-      </div>
+    <div className="phone">
+      {thread.map(function (m, i) { return <p key={i} className={m.me ? "me" : "them"}>{m.text}</p>; })}
+      <button onClick={function () { text("Are you awake?"); }}>Send</button>
     </div>
   );
 }
 ```
 
-**Key points:**
-- `ai.complete()`: a separate LLM call, no chat pipeline, no visible message, nothing checked. Validate anything machine-readable yourself.
-- `includeLorebook: "matched"` pulls relevant lore for this turn (modes: see the `ai.complete` SDK entry).
-- `injectContext()` (optional) tells the main AI what happened (consumed on next turn).
-- History in React state is session-ephemeral. Use bounded `api.sessionStorage` records for cloud persistence with the save; `api.storage` is only for browser-local drafts/cache.
+No history array and no system prompt in the code: the card keeps the thread and who Mina is.
 
-### Loading lorebook context into a side call
+### What an AI knows
 
-Raw side calls bypass the main PromptBuilder. `includeLorebook: "matched"` alone injects lore matched against the last user message. Add `context: "session"` for native saved-state activation/macros, shared persona and prompts, and matching across all supplied user observations. Its `maxContext` setting budgets optional lore; required lore, presets and output protocol are not truncated to fit the provider window.
+A declared AI reads the card's always-sent lore, its own module's entries, and what `sees` lists. So "this NPC only knows the tavern" is a matter of where the lore lives: put the tavern entries in that AI's module. Do not filter `api.entries` in code to build a prompt.
+
+To talk to any of several characters, declare each one and call by name: `api.callAi(characterName, userText)`.
+
+## Pattern: A raw side call (only for streaming, images, or your own message list)
+
+`api.ai.complete()` is the exception. Use it only when a declared AI cannot do the job:
+
+- the reply must appear letter by letter in your own UI as it is written (`onDelta`);
+- the player hands the AI an image;
+- the code must build the whole message list itself.
+
+The prompt and the history then live in your code, where the creator cannot see or tune them, and nothing checks the answer. If none of the three applies, declare the AI (the pattern above). Saving a file with a raw call that has none of these reasons gets a note back saying so.
 
 ```tsx
-function askCharacter(charName, userText) {
-  api.ai.complete({
-    messages: [
-      { role: "system", content: "Stay strictly in character as " + charName + ". Reply in one or two short lines." },
-      { role: "user", content: userText },
-    ],
-    includeLorebook: "matched",  // ← pulls character + world lore relevant to userText
-  }).then(function(reply) {
-    // …append reply to local history…
-  });
+// Streaming: the line types itself out as the model writes it.
+function Typewriter() {
+  var api = useYumina();
+  var r = React.useState(""); var line = r[0]; var setLine = r[1];
+
+  function ask(body) {
+    setLine("");
+    api.ai.complete({
+      messages: [
+        { role: "system", content: "One or two short lines, in the story's voice." },
+        { role: "user", content: body },
+      ],
+      context: "session",                 // the player's persona and prompts, with lore matched to the messages
+      onDelta: function (chunk) { setLine(function (old) { return old + chunk; }); },
+    });
+  }
+
+  return <p onClick={function () { ask("What does the wind say?"); }}>{line}</p>;
 }
 ```
 
-If you need surgical control (e.g. "this NPC only knows the tavern subset"), iterate `api.entries` yourself and assemble the system message manually:
-
-```tsx
-var tavernLore = api.entries
-  .filter(function(e) { return (e.tags || []).indexOf("tavern") !== -1; })
-  .map(function(e) { return "【" + e.name + "】\n" + e.content; })
-  .join("\n\n");
-api.ai.complete({
-  messages: [
-    { role: "system", content: "You are the tavern keeper.\n\n" + tavernLore },
-    { role: "user", content: userText },
-  ],
-});
-```
+**Key points:**
+- A separate LLM call: no chat pipeline, no visible message, nothing checked. Validate anything machine-readable yourself.
+- `context: "session"` shares the player's persona, prompts and generation preferences and matches lore across the user messages you supply. `includeLorebook: "matched"` alone injects lore matched against the last user message; `true` injects every enabled entry. Without either, the call sees no lore at all.
+- Only the messages you pass are its history. Include the physical scene yourself.
+- `injectContext()` (optional) tells the main AI what happened (consumed on next turn).
+- History in React state is session-ephemeral. Use bounded `api.sessionStorage` records for cloud persistence with the save; `api.storage` is only for browser-local drafts/cache.
 
 ## Persistent social simulators
 

@@ -122,7 +122,17 @@ export interface JamAwards {
    * the pool, a ticket worth at most `ticketCapMushies` and one person taking at most `weekCapMushies`; what a week
    * leaves rolls into the weeks after, and whatever is left after the last week is shared by the season's tickets.
    */
-  invite: { rankUsd: number[]; poolMushies: number; ticketCapMushies: number; weekCapMushies: number };
+  invite: {
+    rankUsd: number[]; poolMushies: number; ticketCapMushies: number; weekCapMushies: number;
+    /**
+     * Yume to the inviter for each friend who becomes active (owner, 2026-12-04: a few dollars an ordinary player can
+     * earn, and only for friends who really play). Earned Yume: spendable, or withdrawable after the usual hold.
+     * `friendCap` is the most friends that pay one person, which is also what makes farming not worth it.
+     * `friendYumeBudget` is the most the whole jam pays this way; past it, nothing more is paid.
+     * Optional so rule sets stored before this still parse; absent means no such reward.
+     */
+    friendYume?: number; friendCap?: number; friendYumeBudget?: number;
+  };
 }
 
 /**
@@ -315,7 +325,11 @@ export const YUMINA_JAM_2026: JamRules = {
     viralPost: [{ from: 1, to: 1, cashUsd: 2_500, mushies: 0 }, { from: 2, to: 2, cashUsd: 1_500, mushies: 0 }, { from: 3, to: 3, cashUsd: 1_000, mushies: 0 }, { from: 4, to: 5, cashUsd: 500, mushies: 0 }, { from: 6, to: 10, cashUsd: 400, mushies: 0 }, { from: 11, to: 40, cashUsd: 0, mushies: 100_000, planId: "plus", planDays: 30 }],
     viralFloor: { views: 10_000, mushies: 20_000 },
     // 13,218,000 makes the whole jam exactly $150,000 (owner, 2026-12-01).
-    invite: { rankUsd: [1_000, 600, 400, 300, 200], poolMushies: 13_218_000, ticketCapMushies: 1_000, weekCapMushies: 100_000 },
+    // 100 Yume a friend, ten friends: $10 to spend at most for one person. In the 30 days to 2026-12-03, 397 people
+    // invited and 56% of invited friends became active; with the cap that is about 480 paid friends a month, 48,000
+    // Yume, about 170,000 over the season. The budget leaves room for inviting to more than triple, which is what the
+    // page is for (owner, 2026-12-04); the page says so when it is spent (replica, 2026-12-03).
+    invite: { rankUsd: [1_000, 600, 400, 300, 200], poolMushies: 13_218_000, ticketCapMushies: 1_000, weekCapMushies: 100_000, friendYume: 100, friendCap: 10, friendYumeBudget: 600_000 },
   },
   specialAwardUsd: 1_500,
   specialAwardMushies: 250_000,

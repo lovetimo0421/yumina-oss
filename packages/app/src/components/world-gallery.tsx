@@ -138,6 +138,30 @@ export function useGalleryViewer(count: number) {
   return { index, direction, opener, flip, open, close: () => setIndex(null) };
 }
 
+/**
+ * The screenshots as a row on the page, the way a game store lays them out under the title: every picture
+ * is visible at once, the row scrolls sideways when there are many, and each opens the viewer on itself.
+ */
+export function GalleryStrip({ images, labels, className }: { images: string[]; labels: WorldGalleryLabels; className?: string }) {
+  const viewer = useGalleryViewer(images.length);
+  if (images.length === 0) return null;
+  return (
+    <>
+      <div className={`flex snap-x gap-3 overflow-x-auto scrollbar-hide ${className ?? ""}`}>
+        {images.map((src, i) => (
+          <button key={`${i}-${src}`} type="button" onClick={(e) => viewer.open(i, e.currentTarget)}
+            aria-label={labels.imageAlt(i + 1, images.length)}
+            className="shrink-0 snap-start overflow-hidden rounded-xl border border-white/10 transition-[border-color,transform] duration-150 hover:border-white/35 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C9A25E]">
+            <GalleryThumb src={src} width={560} className="aspect-video w-[224px] md:w-[272px]" />
+          </button>
+        ))}
+      </div>
+      <GalleryLightbox images={images} index={viewer.index} direction={viewer.direction} labels={labels}
+        returnFocusTo={viewer.opener} onFlip={viewer.flip} onClose={viewer.close} />
+    </>
+  );
+}
+
 /** Cover thumbnail + viewer in one piece, for views that need nothing else. */
 export function WorldGallery({ images, labels }: { images: string[]; labels: WorldGalleryLabels }) {
   const viewer = useGalleryViewer(images.length);

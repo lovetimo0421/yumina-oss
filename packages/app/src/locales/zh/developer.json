@@ -93,7 +93,7 @@
     },
     "install": {
       "dotnet": "怎么拿到工具包：从本站 /downloads/games-sdk/dotnet/ 下载 Yumina.Games.dll（星露谷模组再加 Yumina.Games.Stardew.dll），起步工程里也自带。NuGet 以后再上。",
-      "javascript": "怎么拿到工具包：@yumina.io/games 还没发到 npm。在那之前，向 Yumina 要这个包。",
+      "javascript": "怎么拿到工具包：npm install @yumina.io/games",
       "godot": "怎么拿到插件：addons/yumina 还没上 Godot 资源库。在那之前，向 Yumina 要这个文件夹。",
       "http": "不用装任何东西：能发 HTTPS 请求的语言都行。完整说明在文档里。",
       "link": "怎么拿到 Yumina Link：还没公开发布。在那之前，向 Yumina 要这个小程序，跟你的模组一起发。"
