@@ -6,13 +6,13 @@ import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { SessionMemory } from "@yumina/shared";
 import { db } from "../db/index.js";
 import { messages, playSessions, worlds } from "../db/schema.js";
-import { latestValidMemoryVersion, saveMemoryVersion } from "./session-memory-versions.js";
+import { dropMemoryVersions, latestValidMemoryVersion, saveMemoryVersion } from "./session-memory-versions.js";
 import { recordUsageLog } from "./usage-log.js";
 import { backgroundBillingApplies, billBackgroundUsage, hasBackgroundRunBudget, notEnoughMushiesMessage, prepareBackgroundUsageBill } from "./background-billing.js";
 import { calculateCost } from "./credit-service.js";
 import { estimateCallCredits, gateBackgroundCharge } from "./background-consent.js";
 import { isZeroCostPlayModel } from "./llm/fallback-models.js";
-import { estimateTokensFromMetrics } from "@yumina/engine";
+import { estimateTokensFromMetrics, stripClosingFence } from "@yumina/engine";
 import { resolveProviderForModel, type ResolvedProvider } from "./resolve-provider.js";
 import { planAllowedModel } from "./plan-model-gate.js";
 import { applyModelRedirect } from "./llm/model-redirects.js";
@@ -128,6 +128,9 @@ async function keepMemoryVersion(tx: Parameters<Parameters<typeof db.transaction
 }
 
 type MemoryUsage = Parameters<typeof billBackgroundUsage>[0];
+/** Who started a memory call, on its "attempt" event beside usage_log_id:
+ *  the panel's Rebuild, the panel's Retry, or the system on its own. */
+type MemoryTrigger = "rebuild" | "retry" | "auto";
 type GeneratedMemory = { memory: SessionMemory; usage?: MemoryUsage; model: string; attempts: number; synthetic?: boolean };
 
 function memoryEvent(userId: string, props: Record<string, unknown>) {
@@ -144,6 +147,21 @@ const incrementalDrainActive = new Set<string>();
 
 /** Stop per-turn auto-retries after this many consecutive background failures. */
 const SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES = 3;
+
+/** Ends the claim of a rebuild the player started from the memory panel, with
+ *  the model it runs on. While the claim still starts with "repair:" that
+ *  rebuild is unfinished, and its kept batches are the only versions left. */
+const FRESH_REBUILD_TAG = ":fresh=";
+
+function unfinishedFreshRebuildModel(sourceHash: string | null | undefined): string | null {
+  if (!sourceHash?.startsWith("repair:")) return null;
+  const at = sourceHash.indexOf(FRESH_REBUILD_TAG);
+  return at < 0 ? null : sourceHash.slice(at + FRESH_REBUILD_TAG.length);
+}
+
+/** Panel rebuilds in flight in this process, so a second press while the
+ *  first still runs waits for it instead of paying for the chat again. */
+const freshRebuildsInFlight = new Map<string, Promise<SessionMemory>>();
 
 function stringifyCompact(value: unknown, maxChars: number): string {
   let text: string;
@@ -183,7 +201,7 @@ function enqueueSessionMemoryJob<T>(sessionId: string, job: () => Promise<T>): P
  * parse failure lost the whole turn's facts. Plain text can't fail to parse.
  */
 function stripCodeFences(text: string): string {
-  return text.trim().replace(/^```[a-z]*\s*/i, "").replace(/\s*```$/i, "").trim();
+  return stripClosingFence(text.trim().replace(/^```[a-z]*\s*/i, "")).trim();
 }
 
 // `autoSourceLabel` names what "auto" copies its language from. It matters
@@ -225,6 +243,7 @@ async function generateMemoryText(args: {
   jobId: string;
   onAccepted: (usage: MemoryUsage | undefined, model: string) => void;
   synthetic?: boolean;
+  trigger?: MemoryTrigger;
 }): Promise<SessionMemory> {
   const initialProvider = args.resolvedProvider
     ?? await resolveProviderForModel(args.userId, args.model, {
@@ -313,7 +332,7 @@ async function generateMemoryText(args: {
     onAttempt: (result) => {
       memoryEvent(args.userId, {
         outcome: "attempt", session_id: args.sessionId, job_id: args.jobId,
-        synthetic: !!args.synthetic,
+        synthetic: !!args.synthetic, trigger: args.trigger ?? null,
         model: activeModel, attempt: 2 - args.budget.remaining,
         reason: result.verdict, output_chars: result.textChars,
         completion_tokens: result.completionTokens, stop_reason: result.stopReason ?? null,
@@ -364,6 +383,7 @@ async function generateHealthyMemoryText(args: {
   prompt: ChatMessage[];
   jobId: string;
   qaProvider?: ResolvedProvider;
+  trigger?: MemoryTrigger;
 }): Promise<GeneratedMemory> {
   // A memory model above the player's plan runs on the default memory model.
   if (!args.qaProvider) {
@@ -705,6 +725,9 @@ async function markSessionMemoryJobFailed(args: {
   error: unknown;
   fallbackMessage: string;
   snapshot?: MemoryJobSnapshot;
+  /** Started by the system, not the player: counts toward the auto-retry cap
+   *  even when the run had lost its claim. */
+  automatic?: boolean;
 }): Promise<void> {
   const message = args.error instanceof Error ? args.error.message : args.fallbackMessage;
   const whereClause = args.job
@@ -716,9 +739,8 @@ async function markSessionMemoryJobFailed(args: {
     : args.snapshot
       ? and(eq(playSessions.id, args.sessionId), memoryClaimGuard(args.snapshot, new Date()))
       : undefined;
-  if (!whereClause) return;
 
-  await db
+  const marked = whereClause ? await db
     .update(playSessions)
     .set({
       sessionMemoryStatus: "failed",
@@ -726,7 +748,19 @@ async function markSessionMemoryJobFailed(args: {
       sessionMemoryError: message,
       sessionMemoryRetryCount: sql`${playSessions.sessionMemoryRetryCount} + 1`,
     })
-    .where(whereClause);
+    .where(whereClause)
+    .returning() : [];
+  // A run whose claim was taken away (an edit or a settings change reset it)
+  // has still paid for the batches it kept, and the row now reads "idle", so
+  // the cap never saw it: an automatic rebuild lost that way started again on
+  // the next trigger, every time, until the wallet ran dry.
+  if (!marked.length && args.automatic) await countAutomaticMemoryFailure(args.sessionId);
+}
+
+async function countAutomaticMemoryFailure(sessionId: string): Promise<void> {
+  await db.update(playSessions)
+    .set({ sessionMemoryRetryCount: sql`${playSessions.sessionMemoryRetryCount} + 1` })
+    .where(eq(playSessions.id, sessionId));
 }
 
 /** Per-call overhead besides the transcript: instructions, the running memory
@@ -864,6 +898,15 @@ async function regenerateSessionMemoryForSessionNow(args: {
     .limit(1);
 
   if (!row) throw new Error("Session not found");
+  // The per-turn cap holds for every rebuild the system starts (a revert or a
+  // fork too): after three in a row fail, the next one waits for Retry.
+  if (args.automatic && (row.session.sessionMemoryRetryCount ?? 0) >= SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES) {
+    return normalizeSessionMemory(row.session.sessionMemory);
+  }
+  // Only the panel's Rebuild writes the memory afresh; Retry and the system's
+  // own rebuilds continue from what is already paid for.
+  const fresh = !args.automatic && !args.repairLegacy && !args.repairStale && !args.qaProvider;
+  const trigger: MemoryTrigger = args.automatic ? "auto" : fresh ? "rebuild" : "retry";
 
   // The column keeps the chat's own pick; the run may follow the player's
   // memory default instead (job.sessionModel below). See role-model.ts.
@@ -906,7 +949,16 @@ async function regenerateSessionMemoryForSessionNow(args: {
     // it), the whole chat, or the memory revised from the edit onward. Only
     // when none fits does the memory stay hidden for the player to rebuild,
     // as it always did: an automatic repair is never worse than that.
+    const unfinishedFresh = unfinishedFreshRebuildModel(row.session.sessionMemorySourceHash);
     let plan: RebuildPlan = { from: null, seed: null, revised: false };
+    if (!args.automatic && !args.qaProvider && (!fresh || unfinishedFresh === model)) {
+      // Retry, or Rebuild pressed again after a rebuild on this model stopped
+      // part-way: continue from the newest valid version. A stopped Rebuild
+      // dropped the older ones when it started, so that is its last kept
+      // batch. Starting over here paid for every kept batch a second time.
+      const base = await latestValidMemoryVersion(args.sessionId, safeTip);
+      if (base) plan = { from: base.processedMessageId, seed: normalizeSessionMemory(base.memory), revised: false };
+    }
     if (args.automatic && !args.qaProvider) {
       const plans: RebuildPlan[] = [];
       const base = await latestValidMemoryVersion(args.sessionId, safeTip);
@@ -942,11 +994,21 @@ async function regenerateSessionMemoryForSessionNow(args: {
     job.clearStale = true;
     job.fullRebuild = true;
     job.invalidateLegacyCoverage = args.repairLegacy;
-    job.sourceHash = `repair:${job.sourceHash}`;
+    // A Rebuild, and any run continuing one that stopped, carries its tag so
+    // the next press continues it too.
+    const freshTag = fresh ? model : unfinishedFresh && from ? unfinishedFresh : null;
+    job.sourceHash = `repair:${job.sourceHash}${freshTag ? `${FRESH_REBUILD_TAG}${freshTag}` : ""}`;
     job.rebuildFrom = from;
-    if (!await markSessionMemoryJobUpdating({ sessionId: args.sessionId, job, resetRetries: (!args.repairLegacy && !args.repairStale) || args.force })) {
+    // Only the player gives the auto-retry cap a fresh window; a revert or a
+    // fork restarting it let a failing rebuild run again without end.
+    const resetRetries = !args.automatic && ((!args.repairLegacy && !args.repairStale) || !!args.force);
+    if (!await markSessionMemoryJobUpdating({ sessionId: args.sessionId, job, resetRetries })) {
       return normalizeSessionMemory(row.session.sessionMemory);
     }
+    // A Rebuild from the first message replaces the memory the versions
+    // describe; from here on they are its own batches, for a later press,
+    // Retry or repair to continue from.
+    if (fresh && !from) await dropMemoryVersions(args.sessionId);
     let memory = plan.seed ?? emptySessionMemory();
     let generation: GeneratedMemory | undefined;
     job.usages = [];
@@ -976,7 +1038,7 @@ async function regenerateSessionMemoryForSessionNow(args: {
         const prompt = !processed ? buildRegeneratePrompt({ transcript, state: state.snapshot, worldName: row.worldName, language })
           : buildIncrementalPrompt({ previousMemory: memory, transcript, state: state.snapshot, worldName: row.worldName, language, revised: plan.revised });
         generation = await generateHealthyMemoryText({ userId: args.userId, sessionId: args.sessionId,
-          model: job.model, prompt, jobId: job.sourceHash, qaProvider: args.qaProvider });
+          model: job.model, prompt, jobId: job.sourceHash, qaProvider: args.qaProvider, trigger });
         if (memory.warning) generation.memory.warning = memory.warning;
         memory = generation.memory;
         // Bill and keep each batch as it lands, under the same evidence guards
@@ -1008,6 +1070,8 @@ async function regenerateSessionMemoryForSessionNow(args: {
     if (processed !== safeTip || pending.length) throw new Error("Memory range changed during rebuilding; previous memory was kept");
     const persisted = await persistSessionMemoryResult({ sessionId: args.sessionId, userId: args.userId, memory, job, generation });
     if (!persisted) {
+      // Dropped as stale: the row reads "idle" again but the rebuild is not done.
+      if (args.automatic) await countAutomaticMemoryFailure(args.sessionId);
       return normalizeSessionMemory(row.session.sessionMemory);
     }
 
@@ -1019,6 +1083,7 @@ async function regenerateSessionMemoryForSessionNow(args: {
       snapshot: row.session,
       error: err,
       fallbackMessage: "Failed to regenerate session memory",
+      automatic: args.automatic,
     });
     memoryEvent(args.userId, {
       system: "session-memory",
@@ -1026,6 +1091,7 @@ async function regenerateSessionMemoryForSessionNow(args: {
       job_id: job?.sourceHash ?? null,
       session_id: args.sessionId,
       model: job?.model ?? model,
+      trigger,
       error_message: err instanceof Error ? err.message : String(err),
     });
     throw err;
@@ -1041,10 +1107,21 @@ export function regenerateSessionMemoryForSession(args: {
   /** Started by the system rather than the player's own rebuild button. */
   automatic?: boolean;
 }): Promise<SessionMemory> {
-  return enqueueSessionMemoryJob(args.sessionId, async () => {
+  // A second Rebuild press (the panel gives up waiting after two minutes) while
+  // the first still runs here would queue a whole second rebuild behind it.
+  const panel = !args.automatic && !args.qa;
+  const running = panel ? freshRebuildsInFlight.get(args.sessionId) : undefined;
+  if (running) return running;
+  const run = enqueueSessionMemoryJob(args.sessionId, async () => {
     if (args.qa && !await canRunMemoryQa(args.sessionId, args.userId)) throw new Error("Memory QA is unavailable");
     return regenerateSessionMemoryForSessionNow({...args, qaProvider: args.qa ? createMemoryQaProvider(args.qa.scenario, args.qa.calls) : undefined});
   });
+  if (panel) {
+    freshRebuildsInFlight.set(args.sessionId, run);
+    const clear = () => { if (freshRebuildsInFlight.get(args.sessionId) === run) freshRebuildsInFlight.delete(args.sessionId); };
+    run.then(clear, clear);
+  }
+  return run;
 }
 
 async function updateSessionMemoryIncrementally(args: IncrementalUpdateArgs): Promise<void> {
@@ -1063,9 +1140,11 @@ async function updateSessionMemoryIncrementally(args: IncrementalUpdateArgs): Pr
   if ((!row.session.sessionMemoryIncluded && !args.force) || !await isExtensionInstalled(args.userId, SESSION_MEMORY_EXTENSION_KEY)) return;
 
   // Retry the same uncovered interval on later turns, stopping after three
-  // failures. Explicit Retry gives the counter a fresh window.
+  // failures. Explicit Retry gives the counter a fresh window. Not only a
+  // "failed" row: a rebuild whose claim was taken away reads "idle", and its
+  // failures count all the same (markSessionMemoryJobFailed).
   if (
-    !args.force && row.session.sessionMemoryStatus === "failed" &&
+    !args.force &&
     (row.session.sessionMemoryRetryCount ?? 0) >= SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES
   ) {
     return;
@@ -1141,6 +1220,7 @@ async function updateSessionMemoryIncrementally(args: IncrementalUpdateArgs): Pr
       model: job.model,
       prompt: job.prompt,
       jobId: job.sourceHash,
+      trigger: args.force ? "retry" : "auto",
     });
 
     // A later incremental save cannot prove it recovered facts omitted earlier.
@@ -1154,6 +1234,7 @@ async function updateSessionMemoryIncrementally(args: IncrementalUpdateArgs): Pr
       snapshot: row.session,
       error: err,
       fallbackMessage: "Failed to update session memory",
+      automatic: !args.force,
     });
     memoryEvent(args.userId, {
       system: "session-memory",
@@ -1166,7 +1247,7 @@ async function updateSessionMemoryIncrementally(args: IncrementalUpdateArgs): Pr
   }
 }
 
-async function loadMemoryPendingBoundary(row: typeof playSessions.$inferSelect) {
+async function loadMemoryPendingBoundary(row: Omit<typeof playSessions.$inferSelect, "state" | "runMemories">) {
   const replies = await db.select({ id: messages.id, createdAt: messages.createdAt })
     .from(messages).where(memoryReplyFilter(row.id))
     .orderBy(desc(messages.createdAt), desc(messages.id)).limit(2);
@@ -1184,7 +1265,7 @@ async function loadMemoryPendingBoundary(row: typeof playSessions.$inferSelect) 
   };
 }
 
-export async function sessionMemoryProgress(row: typeof playSessions.$inferSelect) {
+export async function sessionMemoryProgress(row: Omit<typeof playSessions.$inferSelect, "state" | "runMemories">) {
   const boundary = await loadMemoryPendingBoundary(row);
   const unknownCoverage = boundary?.needsRebuild
     || hasUncertainMemoryCoverage(row);
@@ -1192,7 +1273,7 @@ export async function sessionMemoryProgress(row: typeof playSessions.$inferSelec
     .from(messages).where(and(boundary.where, eq(messages.role, "assistant"))) : [{ n: 0 }];
   return {
     pendingTurns: unknownCoverage ? null : count?.n ?? 0,
-    autoPaused: row.sessionMemoryStatus === "failed" && row.sessionMemoryRetryCount >= SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES,
+    autoPaused: row.sessionMemoryStatus !== "updating" && row.sessionMemoryRetryCount >= SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES,
     retryCount: row.sessionMemoryRetryCount,
   };
 }

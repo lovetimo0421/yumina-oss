@@ -384,6 +384,7 @@
     "hideDetails": "收起明细",
     "ledger": "蘑菇币使用记录",
     "ledgerTokensNote": "AI 调用显示的 token 是模型实际消耗的真实数（含 prompt 与生成），与「单次上下文上限」不是同一个概念。",
+    "ledgerCachedTokens": "（其中 {{tokens}} 走了缓存）",
     "referralRewardDescription": "邀请好友奖励：{{reward}}",
     "referralWelcomeBonus": "好友邀请注册奖励",
     "referralPlanEquivalent": "邀请好友会员奖励（{{days}} 天等值蘑菇币）",
@@ -438,7 +439,7 @@
       "costWarning": "消耗更多积分，上下文越长费用越高",
       "higherCost": "费用更高"
     },
-    "avgCostPerChatRange": "通常 {{typical}} · 最多 {{heavy}} 蘑菇币 / 回复",
+    "avgCostPerChatRange": "通常 {{typical}} · 偏多时 {{heavy}} 蘑菇币 / 回复",
     "monthlyExpiryRenewal": "续订时未使用的月度蘑菇币已过期",
     "monthlyExpiryPlanChange": "更换方案时未使用的月度蘑菇币已过期",
     "monthlyExpiryPlanEnded": "方案结束时未使用的月度蘑菇币已过期",
@@ -525,8 +526,10 @@
       "anthropic_claude_opus_4_5": "创意写作口碑较好，但评价并不一致；暗黑心理和激烈情节容易被写得温和。",
       "google_gemini_4_argon": "文稿的画面提示较具体；默认档的篇幅控制较弱，容易偏离要求的长度。",
       "google_gemini_4_carbon": "文风和 Argon 很像；写卡时开满思考，原作考据更深。必定思考：调低约 3 秒开始，默认约 30 秒。",
-      "google_gemini_4_hydrogen": "文笔干净，篇幅守得准，场面和推进比 Argon 收着。必定思考：调低约 6 秒开始，默认约 15 秒；思考也计费，实际花费和 Argon 调低差不多。",
+      "google_gemini_4_hydrogen": "文笔干净，篇幅守得准，场面和推进比 Argon 收着。必定思考：调低约 6 秒开始，默认约 15 秒；思考也计费，每条花费约为 Argon 的三分之一。",
       "google_gemini_4_neon": "长设定、规则和格式都守得稳，中英文都写得自然。必定思考：默认调低，约 14 秒开始；和 Claude Sonnet 4.6 同价，思考也计费，每轮略贵一点。",
+      "z_ai_glm_5_4": "设定和前文记得牢、不乱编，游戏卡里变量更新勤，很少替你做决定。必定思考：默认调低，约 2 秒开始；思考也计费。",
+      "qwen_qwen4_35b_a3b": "很便宜，文笔和接戏都不错，回复偏长。默认不思考，约 1 秒开始出字；想要可以打开。",
       "anthropic_claude_sonnet_5_5": "场景写得细，适合慢节奏铺陈；容易停在描写上，剧情推进和篇幅控制偏弱。",
       "openai_gpt_6_1_sol": "文字克制，能把要求自然融入故事；场面铺陈和主动推进剧情相对保守。",
       "anthropic_claude_opus_4_6": "描写细、铺陈足；回复偏长，容易反复使用相似意象，把人物情绪说得太满。",
@@ -1029,7 +1032,7 @@
       "addEntry": "添加条目",
       "removeEntry": "删除条目：{{name}}",
       "entriesInvalid": "请填写每个条目的标题和内容，所有条目合计不超过 {{max}} 字符。",
-      "illustrationStyle": "插图画风"
+      "illustrationStyle": "插图 LoRA"
     },
     "duplicate": "复制"
   },
@@ -1418,6 +1421,11 @@
       "levels": "有低 / 中 / 高",
       "levelsShort": "低 / 中 / 高"
     },
+    "replyCap": {
+      "title": "回复长度上限",
+      "hint": "本地模型每次回复最多写多少 token，不超过「回复长度」里设的数。调大会占掉留给前文的空间。",
+      "default": "{{n}}（默认）"
+    },
     "pickerTitle": "这台电脑",
     "pickerOffline": "连不上你的模型",
     "pickerOfflineHint": "打开 Ollama（或你用的模型程序），再点重连。",
@@ -1559,6 +1567,7 @@
       "sizeTime": "按 50 Mbps 的网速，8 GB 大约要 20 分钟；在中国大陆可能慢很多。"
     },
     "unreachable": "连不上你电脑上的 {{runtime}}，它可能被关掉了。重新打开 {{runtime}} 后点「重试」。",
+    "dropped": "和你电脑上的 {{runtime}} 的连接中途断了，这一轮没写出来。点「重试」再来一次。",
     "picker": {
       "sourceLabel": "本机显卡",
       "freeChip": "免费",

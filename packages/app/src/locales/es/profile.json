@@ -324,6 +324,7 @@
     "hideDetails": "Ocultar detalles",
     "ledger": "Historial de uso de Mushies",
     "ledgerTokensNote": "Los tokens mostrados para las llamadas a IA son el uso real del modelo (prompt + generación), no lo mismo que el límite de contexto por turno.",
+    "ledgerCachedTokens": "({{tokens}} en caché)",
     "referralRewardDescription": "Recompensa por invitar amigos: {{reward}}",
     "referralWelcomeBonus": "Bono de registro por invitación",
     "referralPlanEquivalent_one": "Recompensa de membresía por invitación (equivalente a {{days}} día en mushies)",
@@ -432,7 +433,7 @@
       "retry": "Reintentar"
     },
     "recommendedPlan": "Sugerido para ti: {{plan}}",
-    "avgCostPerChatRange": "normalmente {{typical}} · hasta {{heavy}} mushies / respuesta",
+    "avgCostPerChatRange": "normalmente {{typical}} · a veces {{heavy}} mushies / respuesta",
     "monthlyExpiryRenewal": "Mushies mensuales sin usar caducados en la renovación",
     "monthlyExpiryPlanChange": "Mushies mensuales sin usar caducados al cambiar de plan",
     "monthlyExpiryPlanEnded": "Mushies mensuales sin usar caducados al terminar el plan",
@@ -519,8 +520,10 @@
       "anthropic_claude_opus_4_5": "Buena reputación en escritura creativa, aunque hay opiniones dispares; puede suavizar la psicología oscura y las escenas intensas.",
       "google_gemini_4_argon": "Indicaciones visuales concretas en los guiones; con los ajustes predeterminados controla peor la extensión y se desvía de lo pedido.",
       "google_gemini_4_carbon": "Escribe casi como Argon; con el razonamiento al máximo profundiza más en el canon al crear tarjetas. Siempre piensa: unos 3 s para empezar en bajo, unos 30 s por defecto.",
-      "google_gemini_4_hydrogen": "Prosa limpia que respeta la extensión pedida; escenas y avance de trama más contenidos que Argon. Siempre piensa: unos 6 s para empezar en bajo, unos 15 s por defecto. El razonamiento se cobra, así que cuesta casi lo mismo que Argon en bajo.",
+      "google_gemini_4_hydrogen": "Prosa limpia que respeta la extensión pedida; escenas y avance de trama más contenidos que Argon. Siempre piensa: unos 6 s para empezar en bajo, unos 15 s por defecto. El razonamiento también se cobra; cada respuesta cuesta cerca de un tercio que con Argon.",
       "google_gemini_4_neon": "Mantiene firmes el lore largo, las reglas y los formatos, con prosa natural en chino e inglés. Siempre piensa; viene en bajo por defecto y tarda unos 14 s en empezar. Mismo precio que Claude Sonnet 4.6; el razonamiento se cobra, así que cada turno cuesta algo más.",
+      "z_ai_glm_5_4": "Recuerda el lore y los turnos anteriores sin inventar, mantiene al día las variables de las tarjetas de juego y rara vez actúa por ti. Siempre piensa; viene en bajo por defecto y empieza en unos 2 s. El razonamiento se cobra.",
+      "qwen_qwen4_35b_a3b": "Muy barato, con buena prosa que sigue lo que haces; las respuestas son largas. El razonamiento viene apagado, empieza en 1 s aprox.; puedes activarlo.",
       "anthropic_claude_sonnet_5_5": "Escenas detalladas para un ritmo pausado; puede quedarse en la descripción, con menor avance de trama y control de extensión.",
       "openai_gpt_6_1_sol": "Prosa contenida que integra los requisitos de forma natural; desarrolla escenas y toma la iniciativa narrativa con más cautela.",
       "anthropic_claude_opus_4_6": "Descripciones detalladas y amplias; responde largo, repite imágenes similares y explica demasiado las emociones.",
@@ -1026,7 +1029,7 @@
       "addEntry": "Añadir entrada",
       "removeEntry": "Eliminar entrada: {{name}}",
       "entriesInvalid": "Añade un título y contenido a cada entrada. El total no debe superar {{max}} caracteres.",
-      "illustrationStyle": "Estilo de ilustración"
+      "illustrationStyle": "LoRA de ilustración"
     },
     "duplicate": "Duplicar"
   },
@@ -1421,6 +1424,12 @@
       "never": "No razona",
       "levels": "Tiene bajo / medio / alto",
       "levelsShort": "bajo / medio / alto"
+    },
+    "dropped": "Se cortó la conexión con {{runtime}} en tu computadora a mitad de camino, así que esta respuesta no se escribió. Pulsa Reintentar para volver a generarla.",
+    "replyCap": {
+      "title": "Límite de longitud de respuesta",
+      "hint": "El máximo de tokens que un modelo local escribe en una respuesta, nunca más que tu Longitud de respuesta. Un límite más alto deja menos espacio para los mensajes anteriores.",
+      "default": "{{n}} (por defecto)"
     },
     "detectingHint": "Si el navegador pregunta si este sitio puede acceder a dispositivos de tu red local, elige Permitir.",
     "deniedTitle": "Tu navegador está bloqueando el acceso de este sitio a tu ordenador",

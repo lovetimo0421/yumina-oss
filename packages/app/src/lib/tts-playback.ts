@@ -494,9 +494,12 @@ let _enableAsking = false;
 let _enableDeclinedAt = 0;
 const ENABLE_ASK_COOLDOWN_MS = 60_000;
 
-export async function requestTtsEnableFromCard(ask: () => Promise<boolean>): Promise<boolean> {
+export async function requestTtsEnableFromCard(
+  ask: () => Promise<boolean>,
+  opts: { afterNo?: boolean } = {},
+): Promise<boolean> {
   if (getTtsPrefs().enabled) return true;
-  if (_enableAsking || Date.now() - _enableDeclinedAt < ENABLE_ASK_COOLDOWN_MS) return false;
+  if (_enableAsking || (!opts.afterNo && Date.now() - _enableDeclinedAt < ENABLE_ASK_COOLDOWN_MS)) return false;
   _enableAsking = true;
   try {
     const yes = await ask().catch(() => false);
@@ -509,6 +512,30 @@ export async function requestTtsEnableFromCard(ask: () => Promise<boolean>): Pro
   } finally {
     _enableAsking = false;
   }
+}
+
+/** A game asked to switch readout on (the player pressed its button). Yumina puts the question itself, the same
+ *  one a card gets; true once the yes is saved, so the game can read the switch back at once. It asks only on
+ *  that press, so a no is not held against the next one: a player who cancelled by mistake can press again. */
+export async function askTtsEnableForGame(): Promise<boolean> {
+  await i18n.loadNamespaces("chat").catch(() => {});
+  const yes = await requestTtsEnableFromCard(() =>
+    import("@/components/ui/global-confirm-dialog").then(({ confirmAction }) =>
+      confirmAction(
+        i18n.t("chat:tts.gameAsks.body", {
+          defaultValue: "This game wants to talk to you out loud. Voice readout reads lines with AI voices and costs mushies per character. You can switch it off any time in Settings › Display / Language.",
+        }),
+        {
+          title: i18n.t("chat:tts.cardAsks.title", { defaultValue: "Turn on voice readout?" }),
+          confirmLabel: i18n.t("chat:tts.cardAsks.confirm", { defaultValue: "Turn on" }),
+          tone: "warning",
+        },
+      ),
+    ),
+    { afterNo: true },
+  );
+  if (yes) await readoutSwitchedOn().catch(() => {});
+  return yes;
 }
 
 /** Voice-input prefs from the in-chat voice panel. `mode` "" = follow the card. */
@@ -601,7 +628,7 @@ export function readLatestReply(sessionId: string): void {
 export async function previewVoice(
   voiceId: string,
   lang: string,
-  opts: { purpose?: "editor" } = {},
+  opts: { purpose?: "editor"; /** A plaza voice asked for by its element: a club's voice, whose own id is not handed out. */ element?: string } = {},
 ): Promise<{ ok: boolean; reason?: string }> {
   if (opts.purpose !== "editor" && !getTtsPrefs().enabled) return { ok: false, reason: "disabled" };
   const serial = ++_speakSerial;
@@ -610,7 +637,7 @@ export async function previewVoice(
   _speakController = controller;
   cancelStreamRead();
   useAudioStore.getState().stopVoice();
-  const key = `preview:${voiceId || "auto"}`;
+  const key = `preview:${opts.element || voiceId || "auto"}`;
   const voice = voiceId && isValidTtsVoice(voiceId) ? voiceId : defaultTtsVoiceForLang(lang);
   try {
     const res = await fetch(`${apiBase}/api/tts/preview`, {
@@ -618,7 +645,7 @@ export async function previewVoice(
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       signal: controller.signal,
-      body: JSON.stringify({ voice, lang, ...(opts.purpose ? { purpose: opts.purpose } : {}) }),
+      body: JSON.stringify({ ...(opts.element ? { element: opts.element } : { voice }), lang, ...(opts.purpose ? { purpose: opts.purpose } : {}) }),
     });
     if (serial !== _speakSerial) return { ok: false, reason: "superseded" };
     if (!res.ok) {

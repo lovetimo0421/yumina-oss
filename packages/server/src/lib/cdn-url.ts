@@ -30,6 +30,8 @@ export function resolveImageCdn(url: string | null | undefined, origin = getOrig
   if (!url) return null;
   if (url.startsWith("http")) return url;
   if (url.startsWith("data:") || url.startsWith("blob:")) return null;
+  // Already one of this site's CDN paths → the same path, absolute (it was read as a storage key and came out broken)
+  if (url.startsWith("/cdn/")) return `${origin}${url}`;
   // @asset:UUID references → extract the UUID and route to /cdn/:assetId
   const assetMatch = ASSET_REF_RE.exec(url);
   if (assetMatch) return `${origin}/cdn/${assetMatch[1]}`;

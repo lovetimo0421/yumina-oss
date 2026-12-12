@@ -250,8 +250,10 @@ test("scene SDK references cannot bypass host evidence, freshness or entry autho
 
 test("assembled SDK keeps transcription/TTS independent and awaits only confirmed actions", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const source = readFileSync(new URL("../../../sandbox/sandbox-context.tsx", import.meta.url), "utf8");
-  const require = createRequire(import.meta.url);
+  const sandboxContextUrl = new URL("../../../sandbox/sandbox-context.tsx", import.meta.url);
+  const source = readFileSync(sandboxContextUrl, "utf8");
+  // Anything not stubbed below is the real module, resolved from sandbox-context's own folder.
+  const require = createRequire(sandboxContextUrl);
   const calls: { method: string; args: unknown[]; callId?: string }[] = [];
   let actionResponse: unknown = { error: "Action failed" };
   const modules: Record<string, unknown> = {

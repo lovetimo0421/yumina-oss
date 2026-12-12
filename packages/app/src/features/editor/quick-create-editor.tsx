@@ -1,5 +1,4 @@
 import { LinkedEntries } from "./sections/linked-entries";
-import i18n from "@/lib/i18n";
 import { noteHeldForReview } from "@/features/collab/held-for-review";
 import { useStoryNavigation } from "@/hooks/use-story-navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -70,7 +69,6 @@ import { BundleCreator, BundleImporter, BundlesSection, ImportBundleModal, World
 import { getEditionInfo, useEdition } from "@/edition/edition";
 import { ExportCardMenu } from "./export-card-menu";
 import { CollabBar } from "@/features/collab/collab-bar";
-import { UpdateNotifyDialog } from "./update-notify-dialog";
 import { SaveStatus } from "./save-status";
 import { ReviewStateControl } from "./review-state-control";
 import { GuestEditorReadOnly } from "./components/guest-editor-readonly";
@@ -264,7 +262,6 @@ export function QuickCreateEditor({
   const saving = useEditorStore((s) => s.saving);
   const setField = useEditorStore((s) => s.setField);
   const saveDraft = useEditorStore((s) => s.saveDraft);
-  const pendingEdit = useEditorStore((s) => s.pendingEdit);
   const guestMode = useEditorStore((s) => s.guestMode);
   // The same test the publish gate runs, read here so the editor can say it
   // early instead of letting the card reach the publish dialog still wearing
@@ -276,7 +273,6 @@ export function QuickCreateEditor({
   const [showBundleCreator, setShowBundleCreator] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importingBundle, setImportingBundle] = useState<YuminaBundle | null>(null);
-  const [showUpdateNotify, setShowUpdateNotify] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
   // First-visit guided tour for the simple editor. Auto-pops only on a fresh,
@@ -402,11 +398,6 @@ export function QuickCreateEditor({
     if (success) {
       const id = useEditorStore.getState().serverWorldId;
       if (id) saveEditorMode(id, "simple");
-      // Only prompt "notify players" when the card is actually live —
-      // worldIsPublished is optimistically true during pending_review.
-      if (useEditorStore.getState().worldStatus === "published") {
-        setShowUpdateNotify(true);
-      }
     }
   };
 
@@ -507,9 +498,6 @@ export function QuickCreateEditor({
             if (ok) {
               const wid = useEditorStore.getState().serverWorldId;
               if (wid) saveEditorMode(wid, "simple");
-              if (useEditorStore.getState().worldStatus === "published") {
-                setShowUpdateNotify(true);
-              }
             }
           });
         }
@@ -646,10 +634,9 @@ export function QuickCreateEditor({
           showBundleCreator, setShowBundleCreator,
           showImportModal, setShowImportModal,
           importingBundle, setImportingBundle,
-          showUpdateNotify, setShowUpdateNotify,
           showVersionHistory, setShowVersionHistory,
           showPublishModal, setShowPublishModal,
-          serverWorldId, worldName, !!pendingEdit
+          serverWorldId,
         )}
       </div>
     );
@@ -823,10 +810,9 @@ export function QuickCreateEditor({
         showBundleCreator, setShowBundleCreator,
         showImportModal, setShowImportModal,
         importingBundle, setImportingBundle,
-        showUpdateNotify, setShowUpdateNotify,
         showVersionHistory, setShowVersionHistory,
         showPublishModal, setShowPublishModal,
-        serverWorldId, worldName, !!pendingEdit
+        serverWorldId,
       )}
     </div>
   );
@@ -2896,15 +2882,11 @@ function mountedDialogs(
   setShowImportModal: (v: boolean) => void,
   importingBundle: YuminaBundle | null,
   setImportingBundle: (v: YuminaBundle | null) => void,
-  showUpdateNotify: boolean,
-  setShowUpdateNotify: (v: boolean) => void,
   showVersionHistory: boolean,
   setShowVersionHistory: (v: boolean) => void,
   showPublishModal: boolean,
   setShowPublishModal: (v: boolean) => void,
   serverWorldId: string | null,
-  worldName: string,
-  hasPendingEdit: boolean,
 ) {
   return (
     <>
@@ -2922,14 +2904,6 @@ function mountedDialogs(
       </Suspense>
       {importingBundle && (
         <BundleImporter bundle={importingBundle} onClose={() => setImportingBundle(null)} />
-      )}
-      {showUpdateNotify && serverWorldId && (
-        <UpdateNotifyDialog
-          worldId={serverWorldId}
-          worldName={worldName || i18n.t("shell.untitledWorld", { ns: "editor" })}
-          held={hasPendingEdit}
-          onClose={() => setShowUpdateNotify(false)}
-        />
       )}
       <Suspense fallback={null}>
         {showVersionHistory && serverWorldId && (

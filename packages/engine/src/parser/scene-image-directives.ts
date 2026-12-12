@@ -93,8 +93,10 @@ export function hasImageVariable(world: Pick<WorldDefinition, "variables">): boo
 }
 
 /** An already-expanded scene image embed (`[image:@asset:…|alt=…|scene=id]`),
- *  with the blank lines in front of it. */
-const EXPANDED_SCENE_RE = /(\n*)([ \t]*)\[\s*image:\s*[^\]\n|]+\|[^\]\n]*?\bscene=([^\]|\n]+?)\s*(?:\|[^\]\n]*)?\]/giu;
+ *  with the blank lines in front of it. The lookbehinds start a match only
+ *  where its blank run starts: from inside one it reached the same `[` and
+ *  failed the same way, run after run (22 s on 100,000 newlines). */
+const EXPANDED_SCENE_RE = /(?<!\n)(?<![ \t](?=[ \t[]))(\n*)([ \t]*)\[\s*image:\s*[^\]\n|]+\|[^\]\n]*?\bscene=([^\]|\n]+?)\s*(?:\|[^\]\n]*)?\]/giu;
 
 /** Whether the reply carries a scene image the model asked for itself — a bare
  *  `[image: handle]`, not an expanded embed copied out of history. */

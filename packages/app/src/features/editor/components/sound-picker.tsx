@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Check, Loader2, Mic, Pause, Play, Plus, Search, X } from "lucide-react";
@@ -12,7 +12,7 @@ import { previewVoice } from "@/lib/tts-playback";
 import { useAudioStore } from "@/stores/audio";
 import { useUserProfileStore } from "@/stores/user-profile";
 import { VoiceDesignPanel, type VoiceAbout } from "./voice-design-panel";
-import { CloneVoiceForm, HAS_VOICE_CLONE } from "@/edition/slots";
+import { CloneVoiceForm, ClubItemJoinButton, ClubRefusal, HAS_VOICE_CLONE } from "@/edition/slots";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -64,12 +64,14 @@ interface Row {
   coverUrl?: string | null;
   group?: string;
   lang?: string | null;
-  /** How its face plays it. */
-  sample: { voice: string; lang: string } | { url: string };
+  /** How its face plays it. A club's voice still locked is asked for by its element (its voice id is not handed out). */
+  sample: { voice: string; lang: string; element?: string } | { url: string };
   /** A voice id (voice rows) or what "add" needs (audio rows). */
   voiceId?: string;
   plazaId?: string;
   assetId?: string;
+  /** A club's voice still locked to the author: its button is the way into the club. */
+  locked?: boolean;
 }
 
 const LANG_ORDER = ["zh", "en", "ja", "es"] as const;
@@ -85,6 +87,16 @@ function Bars({ seed }: { seed: string }) {
       {bars.map((height, i) => <i key={i} className="w-[3px] rounded-full" style={{ height: `${height}%`, background: `hsl(${hue} 72% 70%)` }} />)}
     </span>
   );
+}
+
+/**
+ * The button of a club's voice still locked to the author: the way into its club (it may shrink, so the voice's name
+ * keeps its room). Any other row keeps the button it has.
+ */
+function ClubLock({ id, children }: { id?: string; children: ReactNode }) {
+  if (!id) return <>{children}</>;
+  return <ClubItemJoinButton kind="element" id={id}
+    className="mk-pick flex h-8 min-w-0 max-w-[50%] items-center rounded-full border border-white/[0.14] px-3 text-xs text-foreground transition-colors hover:border-amber-400/50 hover:bg-amber-400/10">{children}</ClubItemJoinButton>;
 }
 
 export function SoundPicker(props: SoundPickerProps) {
@@ -107,6 +119,8 @@ export function SoundPicker(props: SoundPickerProps) {
   const [added, setAdded] = useState<Record<string, boolean>>({});
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
+  // a club's refusal met on choosing one: the way into its club
+  const [refused, setRefused] = useState<unknown>(null);
 
   useEffect(() => { const id = window.setTimeout(() => setQuery(q.trim()), 300); return () => window.clearTimeout(id); }, [q]);
 
@@ -154,11 +168,11 @@ export function SoundPicker(props: SoundPickerProps) {
       if (voiceMode) {
         const params = new URLSearchParams({ scope: "public", kind: "voice", limit: "60", ui: language, ...(query ? { q: query } : {}) });
         const data = await get<{ elements?: WorkbenchPublicElement[] }>(`/api/workbench/elements?${params}`);
-        return (data.elements ?? []).filter((e) => !!e.voiceId).map((e) => ({
-          key: e.id, plazaId: e.isMine || e.used ? undefined : e.id, voiceId: e.voiceId!, name: e.translatedName ?? e.name,
+        return (data.elements ?? []).filter((e) => !!e.voiceId || e.clubLocked).map((e) => ({
+          key: e.id, plazaId: e.isMine || e.used ? undefined : e.id, voiceId: e.voiceId ?? undefined, locked: !e.voiceId, name: e.translatedName ?? e.name,
           tags: [...(e.voiceLang ? [t(`voiceField.lang.${e.voiceLang}` as never) as string] : []), e.author.name || e.author.username || ""].filter(Boolean),
           description: (e.translatedDescription ?? e.description).replace(/^[🎙📎]\s*/u, ""), coverUrl: e.coverUrl, lang: e.voiceLang ?? null,
-          sample: { voice: e.voiceId!, lang: e.voiceLang ?? uiLang },
+          sample: { voice: e.voiceId ?? "", lang: e.voiceLang ?? uiLang, ...(e.voiceId ? {} : { element: e.id }) },
         }));
       }
       if (source === "mine") {
@@ -195,7 +209,7 @@ export function SoundPicker(props: SoundPickerProps) {
     stop();
     if ("voice" in row.sample) {
       setPlaying({ key: row.key, state: "loading" });
-      void previewVoice(row.sample.voice, row.sample.lang, { purpose: "editor" }).finally(() => setPlaying((p) => (p?.key === row.key ? null : p)));
+      void previewVoice(row.sample.voice, row.sample.lang, { purpose: "editor", element: row.sample.element }).finally(() => setPlaying((p) => (p?.key === row.key ? null : p)));
       return;
     }
     const el = new Audio(row.sample.url);
@@ -210,17 +224,23 @@ export function SoundPicker(props: SoundPickerProps) {
   const choose = async (row: Row) => {
     if (busy) return;
     if (props.kind === "voice") {
-      if (!row.voiceId) return;
+      if (!row.voiceId && !row.locked) return;
+      let voiceId = row.voiceId;
       if (row.plazaId) {
         // The plaza's own Use: counts it for its maker and keeps it among my voices.
         setBusy(row.key);
         try {
           const res = await fetch(`${apiBase}/api/workbench/elements/${encodeURIComponent(row.plazaId)}/use`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
           if (res.ok) void forceFetchProfile().catch(() => {});
+          // A club's voice: refused, the way into its club; taken by a member, its voice id comes with it.
+          const got = (await res.json().catch(() => null)) as { code?: string; element?: { voiceId?: string | null } } | null;
+          if (res.status === 403 && got?.code === "club_only") { setRefused(got); return; }
+          voiceId ??= got?.element?.voiceId ?? undefined;
         } catch { /* It still reads on the card without being kept. */ } finally { setBusy(null); }
       }
+      if (!voiceId) return;
       stop();
-      props.onChange(row.voiceId, row.name);
+      props.onChange(voiceId, row.name);
       props.onClose();
       return;
     }
@@ -231,6 +251,7 @@ export function SoundPicker(props: SoundPickerProps) {
       try {
         const res = await fetch(`${apiBase}/api/workbench/works/${encodeURIComponent(row.plazaId)}/take`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
         const data = (await res.json().catch(() => ({}))) as { assetId?: string; code?: string };
+        if (res.status === 403 && data.code === "club_only") { setRefused(data); return; }
         if (!res.ok || !data.assetId) { feedback.error(t(data.code === "STORAGE_QUOTA" ? "soundPicker.storageFull" : "soundPicker.addFailed")); return; }
         assetId = data.assetId;
       } catch { feedback.error(t("soundPicker.addFailed")); return; } finally { setBusy(null); }
@@ -350,6 +371,7 @@ export function SoundPicker(props: SoundPickerProps) {
                     </div>
                     {row.description && <p className="truncate text-xs text-muted-foreground">{row.description}</p>}
                   </div>
+                  <ClubLock id={row.locked ? row.plazaId : undefined}>
                   <button type="button" onClick={() => void choose(row)} disabled={busy !== null || selected || done}
                     {...(voiceMode ? { "data-voice-option": row.voiceId } : {})} data-sound-row-choose data-done={selected || done || undefined}
                     className={cn("mk-pick flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-xs transition-colors",
@@ -357,6 +379,7 @@ export function SoundPicker(props: SoundPickerProps) {
                     {busy === row.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : selected || done ? <Check className="h-3.5 w-3.5" /> : !voiceMode ? <Plus className="h-3.5 w-3.5" /> : null}
                     {t(selected ? "soundPicker.inUse" : done ? "soundPicker.added" : voiceMode ? "soundPicker.use" : "soundPicker.add")}
                   </button>
+                  </ClubLock>
                 </div>
               </div>
             );
@@ -366,6 +389,7 @@ export function SoundPicker(props: SoundPickerProps) {
           )}
         </div>
 
+        {refused != null && <ClubRefusal answer={refused} />}
         {props.kind === "voice" && props.onInputModeChange && (
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.07] px-4 py-2.5">
             <div className="min-w-0 text-sm">{t("voiceField.inputTitle")}</div>

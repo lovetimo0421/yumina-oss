@@ -64,11 +64,12 @@ import { useTransientFlag } from "@/hooks/use-transient-flag";
 import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { signOut, useSession, authClient, clearSessionCache } from "@/lib/auth-client";
 import { useUserProfileStore } from "@/stores/user-profile";
-import { HiddenPumpkin, ThanksgivingExtra, useStartDm } from "@/edition/slots";
+import { DefaultStyleSetting, HiddenPumpkin, ThanksgivingExtra, useStartDm } from "@/edition/slots";
 import { useHalloweenDecorStore, useHalloweenSeason } from "@/lib/halloween-decor";
 import { useThanksgivingDecorStore, useThanksgivingSeason } from "@/lib/thanksgiving-decor";
 import { invalidateHubWorlds } from "@/edition/slots.state";
 import { useEdition } from "@/edition/edition";
+import { setCommunityTheme, useCommunityTheme, type CommunityTheme } from "@/lib/community-theme";
 import { getUserProfileHref, HOSTED_ROUTES } from "@/edition/routes";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { useUserAssetStore, type UserAsset } from "@/stores/user-assets";
@@ -131,9 +132,8 @@ type WallpaperPreset = "starry-night" | "library-canvas";
 type WallpaperChoice = WallpaperPreset | string;
 type CloudedGlassTexture = "lighter" | "darker" | "cloudy";
 
-const TURN_IMAGE_STYLES = ["default", "detailed", "vivid"] as const;
-type TurnImageStyle = (typeof TURN_IMAGE_STYLES)[number];
-const TURN_IMAGE_STYLE_SECONDS: Record<TurnImageStyle, string> = { default: "≈ 5s", detailed: "≈ 9s", vivid: "≈ 7s" };
+/** preferences.turnImageStyle: "default" follows each card (Fast when it sets nothing), else a base key. */
+type TurnImageStyle = string;
 
 interface NotificationPreferences {
   engagement: boolean;
@@ -210,7 +210,7 @@ interface ProfileSettings {
   experimentalTurnImages: boolean;
   /** "Illustrate every reply". Honoured only next to an explicit experimentalTurnImages:true. */
   autoTurnImages: boolean;
-  /** How story illustrations are drawn: "default" (fast), "detailed" (Anima's full model) or "vivid" (WAI). */
+  /** The player's illustration base: "default" (each card's), or a base key ("turbo", "detailed", "vivid", "plat:<slug>"). */
   turnImageStyle: TurnImageStyle;
   /** Scene video, the realtime film (experimental, paid). Off unless turned on. */
   experimentalFilm: boolean;
@@ -358,7 +358,7 @@ function loadSettings(preferences?: Record<string, unknown>): ProfileSettings {
     base.ttsAutoPlay = preferences.ttsAutoPlay === true;
     base.experimentalTurnImages = preferences.experimentalTurnImages !== false;
     base.autoTurnImages = preferences.experimentalTurnImages === true && preferences.autoTurnImages === true;
-    base.turnImageStyle = TURN_IMAGE_STYLES.find((s) => s === preferences.turnImageStyle) ?? "default";
+    base.turnImageStyle = typeof preferences.turnImageStyle === "string" && /^[\w:-]{1,60}$/.test(preferences.turnImageStyle) ? preferences.turnImageStyle : "default";
     base.experimentalFilm = preferences.experimentalFilm === true;
     base.ttsMode = preferences.ttsMode === "dialogue" ? "dialogue" : "full";
     base.ttsVoice =
@@ -690,6 +690,32 @@ export function SettingsPage() {
       unsubscribe();
     };
   }, [router]);
+
+  // A game on a page of its own sends the player here to turn voice readout on (?ask=voice): the question is
+  // up on arrival, and a tab the game opened for this one answer closes behind the yes.
+  const voiceAsked = useRef(false);
+  useEffect(() => {
+    if (voiceAsked.current || typeof window === "undefined" || !isAuthenticated) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("ask") !== "voice") return;
+    voiceAsked.current = true;
+    params.delete("ask"); // a reload does not ask again
+    const rest = params.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    setActiveSection("display");
+    setMobileShowNav(false);
+    setPendingTargetId("settings-target-tts");
+    void (async () => {
+      // The switch as the server has it now, not as this browser last saw it.
+      await useUserProfileStore.getState().forceFetchProfile();
+      const fresh = useUserProfileStore.getState().profile;
+      if (!fresh || isTtsOptedIn(fresh.preferences)) return;
+      const { askTtsEnableForGame } = await import("@/lib/tts-playback");
+      if (!(await askTtsEnableForGame())) return;
+      feedback.notice(t("display.tts.onForGame"));
+      if (window.history.length <= 1) window.close();
+    })().catch(() => {});
+  }, [isAuthenticated, t]);
 
   useEffect(() => {
     if (!pendingTargetId || mobileShowNav) return;
@@ -2963,18 +2989,17 @@ function TurnImagesSettingsCard({
   const { t } = useTranslation("settings");
   const on = settings.experimentalTurnImages;
   const [cost, setCost] = useState<{ freeLeft: number; price: number; unlimited: boolean } | null>(null);
-  const [styles, setStyles] = useState<string[]>([]);
 
   useEffect(() => {
     if (!on) return;
     let live = true;
     fetch(`${apiBase}/api/messages/turn-images/settings`, { credentials: "include" })
-      .then(async (r) => (r.ok ? ((await r.json()) as { data: { freeLeft?: number; price?: number; unlimited?: boolean; styles?: string[] } }).data : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as { data: { freeLeft?: number; price?: number; unlimited?: boolean } }).data : null))
       .then((d) => {
-        if (live && Array.isArray(d?.styles)) setStyles(d.styles);
         if (live && d && typeof d.price === "number") {
           setCost({ freeLeft: d.freeLeft ?? 0, price: d.price, unlimited: d.unlimited === true });
         }
+
       })
       .catch(() => {});
     return () => { live = false; };
@@ -3014,36 +3039,11 @@ function TurnImagesSettingsCard({
                 }}
               />
             </div>
-            {styles.length > 1 && (
-              <div className={`grid gap-2 ${styles.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
-                {TURN_IMAGE_STYLES.filter((style) => styles.includes(style)).map((style) => {
-                  const active = settings.turnImageStyle === style;
-                  return (
-                    <button
-                      key={style}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        void updateSetting("turnImageStyle", style);
-                        forgetChatCopy();
-                      }}
-                      className={`rounded-xl border px-4 py-3 text-left transition-all ${
-                        active ? "border-gold/40 bg-gold/10" : "border-white/8 bg-white/[0.02] hover:border-white/15"
-                      }`}
-                    >
-                      <div className={`text-sm font-semibold ${active ? "text-gold" : "text-main"}`}>
-                        {t(`display.turnImages.style.${style}`)}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-sub">
-                        {TURN_IMAGE_STYLE_SECONDS[style]}
-                        {/* 亮彩 draws one-person pictures without a portrait; the rest stay on the default. */}
-                        {style === "vivid" && <span className="rounded bg-white/[0.06] px-1.5 py-px text-[10px] leading-4" data-vivid-tag>{t("display.turnImages.vividTag")}</span>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <DefaultStyleSetting
+              base={settings.turnImageStyle}
+              setBase={async (key) => { await updateSetting("turnImageStyle", key); forgetChatCopy(); }}
+              onChange={forgetChatCopy}
+            />
             {cost && (
               <p className="text-[11px] text-sub/50">
                 {cost.unlimited
@@ -3688,6 +3688,8 @@ function WallpaperSection({
             ariaLabel={t("wallpaper.cloudyGlass.ariaLabel")}
             onChange={setCloudyGlassStrength}
           />
+
+          <CommunityThemeSetting />
         </div>
       </Card>
 
@@ -3837,6 +3839,40 @@ function WallpaperSection({
           </div>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** Community's light or dark look: the same value as the sun/moon beside Community's search (lib/community-theme). */
+function CommunityThemeSetting() {
+  const { t } = useTranslation("settings");
+  const { features } = useEdition();
+  const theme = useCommunityTheme();
+  if (!features.community) return null;
+  return (
+    <div id="settings-community-theme" className="profile-overview-glass profile-overview-glass--soft rounded-2xl p-4">
+      <div className="font-semibold text-main" id="settings-community-theme-label">{t("wallpaper.communityTheme.title")}</div>
+      <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="settings-community-theme-label">
+        {(["light", "dark"] as const satisfies readonly CommunityTheme[]).map((option) => {
+          const isActive = theme === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              onClick={() => void setCommunityTheme(option)}
+              className={`rounded-xl border px-4 py-3 text-left text-sm font-semibold transition-all ${
+                isActive
+                  ? "border-gold/40 bg-gold/10 text-gold"
+                  : "border-white/8 bg-white/[0.02] text-main hover:border-white/15"
+              }`}
+            >
+              {t(`wallpaper.communityTheme.${option}`)}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -76,8 +76,6 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
   const latestTalk = ui.talk[ui.talk.length - 1] ?? null;
   const secondsLeft = counting ? Math.max(0, Math.ceil((ui.round.dueAt! - now) / 1000)) : 0;
   const clock = counting ? clockText(ui.round.dueAt! - now) : "";
-  // An untimed room's dueAt is its safety net, not a countdown the host picked.
-  const fallback = counting && ui.round.fallback === true;
   const acted = ui.actedIds.length ? t("storyRoom.round.acted", { count: ui.actedIds.length }) : "";
   const typingLine = typing.length
     ? `${typing.map((id) => ui.people[id]?.name ?? "?").slice(0, 2).join(", ")} ${t("storyRoom.round.typing")}`
@@ -93,10 +91,10 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
           ? join(acted, counting ? t("storyRoom.round.hostSendsIn", { time: clock }) : t("storyRoom.round.hostSends"))
           : ui.round.status === "held"
             ? join(acted, t("storyRoom.round.held"))
+            : ui.allIn
+              ? join(t("storyRoom.round.allIn"), counting ? clock : "")
             : counting && ui.turnMode === "host"
               ? join(t("storyRoom.round.hostAuto", { time: clock }), acted, typingLine)
-            : fallback
-              ? join(t("storyRoom.round.untimedFallback", { time: clock }), acted, typingLine)
             : counting
               ? join(t("storyRoom.round.countdown", { s: secondsLeft }), acted, typingLine)
               : ui.round.status === "counting" && ui.round.dueAt == null && ui.actedIds.length > 0
@@ -107,10 +105,10 @@ export function useRoundView(sessionId: string, enabled: boolean): RoundView | n
     code: room.code,
     writing,
     failed,
-    counting: counting && !fallback,
+    counting,
     active,
     status,
-    fraction: counting && !fallback && ui.round.windowMs > 0 ? Math.max(0, Math.min(1, (ui.round.dueAt! - now) / ui.round.windowMs)) : 0,
+    fraction: counting && ui.round.windowMs > 0 ? Math.max(0, Math.min(1, (ui.round.dueAt! - now) / ui.round.windowMs)) : 0,
     showReady: ui.turnMode === "free" && !writing && !ui.waiting && ui.actedIds.length > 0 && ui.onlineCount > 1,
     freshTalk: latestTalk && now - Date.parse(latestTalk.createdAt) < TALK_FRESH_MS ? latestTalk : null,
   };
@@ -133,7 +131,8 @@ export function RoundInline({ sessionId, view }: { sessionId: string; view: Roun
           data-story-room-round=""
           className={cn("min-w-0 flex-1 truncate text-xs", writing ? "text-[#D8B26B]" : failed ? "text-amber-400" : "text-white/75")}
         >
-          {view.status}
+          {/* A phone's bar is full of buttons: the plain status would shrink to a stray letter, and the line under the bar already counts down. */}
+          <span className={writing || failed ? undefined : "max-sm:hidden"}>{view.status}</span>
         </span>
       )}
       {!view.active && <span className="flex-1" />}
@@ -186,7 +185,10 @@ export function RoundInline({ sessionId, view }: { sessionId: string; view: Roun
         <button
           type="button"
           onClick={() => void sendRoomNow(sessionId)}
-          className="h-8 shrink-0 rounded-lg bg-[#C9A25E] px-2.5 text-xs font-semibold text-[#121316] transition-opacity hover:opacity-90"
+          className={cn(
+            "h-8 shrink-0 rounded-lg bg-[#C9A25E] px-2.5 text-xs font-semibold text-[#121316] transition-opacity hover:opacity-90",
+            ui.allIn && "shadow-[0_0_0_3px_rgba(201,162,94,0.35),0_0_14px_rgba(201,162,94,0.45)]",
+          )}
         >
           {failed ? t("storyRoom.round.retry") : t("storyRoom.round.sendNow")}
         </button>
@@ -217,6 +219,7 @@ export function TalkButton({ view, open, onToggle }: { view: RoundView; open: bo
     >
       <MessageCircle className="h-4 w-4" />
       {view.freshTalk && !open && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-sky-400" />}
+      {!view.freshTalk && view.ui.drafts.length > 0 && !open && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#C9A25E]" />}
     </button>
   );
 }
@@ -246,6 +249,20 @@ export function RoomQuickPanel({ sessionId, view, onClose }: { sessionId: string
   return (
     <div className="absolute inset-x-0 top-full z-30 px-3 pt-2 sm:px-4" data-story-room-panel="">
       <div className="mx-auto flex max-w-xl flex-col gap-2 rounded-2xl border border-white/10 bg-[#121316]/90 p-2.5 shadow-[0_18px_45px_rgba(0,0,0,0.55)] backdrop-blur-xl">
+        {ui.drafts.length > 0 && (
+          <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-[#C9A25E]/20 bg-[#C9A25E]/[0.06] px-2 py-1.5 text-xs" data-story-room-drafts="">
+            <p className="text-[11px] font-semibold text-[#D8B26B]/90">{t("storyRoom.round.drafts")}</p>
+            {ui.drafts.map((d) => (
+              <p key={d.id} className="flex items-start gap-1.5 leading-relaxed text-white/85">
+                <Portrait src={ui.people[d.userId]?.image} name={d.name} seed={d.userId} className="mt-0.5 h-4 w-4 shrink-0 rounded" monogramClassName="text-[8px]" />
+                <span className="min-w-0 whitespace-pre-wrap break-words">
+                  <span className="text-[#D8B26B]/80">{d.name}: </span>
+                  {d.text}
+                </span>
+              </p>
+            ))}
+          </div>
+        )}
         {ui.talk.length > 0 && (
           <div ref={listRef} className="max-h-36 space-y-1 overflow-y-auto px-1 text-xs">
             {ui.talk.map((line) => (

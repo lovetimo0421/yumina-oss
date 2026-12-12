@@ -78,6 +78,7 @@ export function RoomBar({ sessionId }: { sessionId: string }) {
   // Immersive mode pins its exit button to the top right corner; keep the menu clear of it.
   const theaterMode = useUiStore((s) => s.theaterMode);
   const recapOpen = useRoomStore((s) => s.recapOpen);
+  const offline = useRoomStore((s) => s.offline);
   // What the room cost over the last 24 hours, read fresh each time the host opens the menu.
   const [spent, setSpent] = useState<number | null>(null);
   // A card with its own full screen has no round strip of ours: the round
@@ -98,7 +99,10 @@ export function RoomBar({ sessionId }: { sessionId: string }) {
   const fail = (err: unknown) => {
     const reason = err instanceof RoomApiError ? err.code : "";
     feedback.error(t(
-      reason === "role-taken" ? "storyRoom.errRoleTaken" : reason === "card-not-published" ? "storyRoom.errPublicUnpublished" : "storyRoom.updateFailed",
+      reason === "role-taken" ? "storyRoom.errRoleTaken"
+        : reason === "card-not-published" ? "storyRoom.errPublicUnpublished"
+        : reason === "actions-hidden-this-round" ? "storyRoom.errActionsHiddenRound"
+        : "storyRoom.updateFailed",
     ));
   };
 
@@ -110,6 +114,7 @@ export function RoomBar({ sessionId }: { sessionId: string }) {
     if (mergeWindowMs !== room.mergeWindowMs) storyRoomApi.update(code, { mergeWindowMs }).catch(fail);
   };
   const toggleFriends = () => storyRoomApi.update(code, { openToFriends: !room.openToFriends }).catch(fail);
+  const toggleActionsVisible = () => storyRoomApi.update(code, { actionsVisible: room.actionsVisible === false }).catch(fail);
   const togglePublic = () => storyRoomApi.update(code, { isPublic: !room.isPublic }).catch(fail);
   const costMode = room.costMode ?? "host";
   const setCostMode = (mode: CostMode) => {
@@ -234,12 +239,19 @@ export function RoomBar({ sessionId }: { sessionId: string }) {
             <span className="flex-1">{t("storyRoom.openToFriends")}</span>
             {room.openToFriends && <Check className="h-4 w-4 text-gold" />}
           </DropdownMenuItem>
-          <DropdownMenuItem className={ITEM} data-story-room-public="" onSelect={(e) => { e.preventDefault(); void togglePublic(); }}>
+          <DropdownMenuItem className={`${ITEM} py-2`} data-story-room-public="" onSelect={(e) => { e.preventDefault(); void togglePublic(); }}>
             <span className="min-w-0 flex-1">
               <span className="block">{t("storyRoom.public")}</span>
               <span className="block truncate text-[11px] text-muted-foreground">{t("storyRoom.publicHint")}</span>
             </span>
             {room.isPublic && <Check className="h-4 w-4 text-gold" />}
+          </DropdownMenuItem>
+          <DropdownMenuItem className={`${ITEM} py-2`} data-story-room-actions-visible="" onSelect={(e) => { e.preventDefault(); void toggleActionsVisible(); }}>
+            <span className="min-w-0 flex-1">
+              <span className="block">{t("storyRoom.actionsVisible")}</span>
+              <span className="block truncate text-[11px] text-muted-foreground">{t("storyRoom.actionsVisibleHint")}</span>
+            </span>
+            {room.actionsVisible !== false && <Check className="h-4 w-4 shrink-0 text-gold" />}
           </DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className={cn(ITEM, "text-sm")} data-story-room-cost="">
@@ -341,9 +353,16 @@ export function RoomBar({ sessionId }: { sessionId: string }) {
                 </span>
               )}
             </span>
-            <span className={cn("text-xs font-medium tabular-nums text-muted-foreground", compact && "hidden sm:inline")}>
-              {members.length || 1}<span className="text-muted-foreground/50"> / {room.maxSeats}</span>
-            </span>
+            {offline ? (
+              <span className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-amber-200" data-story-room-offline="">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                {t("storyRoom.game.reconnecting")}
+              </span>
+            ) : (
+              <span className={cn("text-xs font-medium tabular-nums text-muted-foreground", compact && "hidden sm:inline")}>
+                {members.length || 1}<span className="text-muted-foreground/50"> / {room.maxSeats}</span>
+              </span>
+            )}
           </button>
         </DropdownMenuTrigger>
         {menu}

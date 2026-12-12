@@ -1,77 +1,118 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
-import { Loader2, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import type { MultiplayerSettings } from "@yumina/shared";
 import { Portrait } from "./party";
 import { cn } from "@/lib/utils";
-import { storyRoomApi, type FriendRoom } from "./api";
+import { storyRoomApi, type FriendRoom, type PublicRoom } from "./api";
 import { seatRange } from "./room-logic";
-import { requestRoomOnNextPlay } from "./room-store";
-import { rememberPendingHost } from "./pending-table";
+import { rememberPendingTable } from "./pending-table";
+import { rulesTablesApi, type PublicTable } from "./rules-tables-api";
 
-/** "联机 · 2–6 人" on a card its author opened for playing together. */
-export function MultiplayerBadge({ mp, className, onClick }: { mp: MultiplayerSettings | null | undefined; className?: string; onClick?: () => void }) {
-  const { t } = useTranslation("common");
-  if (!mp?.enabled) return null;
-  const look = cn(
-    "inline-flex items-center gap-1.5 rounded-full border border-[#C9A25E]/55 bg-black/35 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#D8B26B] backdrop-blur-sm",
-    onClick && "transition-colors hover:border-[#D8B26B] hover:bg-[#C9A25E]/15",
-    className,
-  );
-  const body = (
-    <>
-      <Users className="h-3 w-3" aria-hidden />
-      {t("storyRoom.badge", { seats: seatRange(mp) })}
-    </>
-  );
-  return onClick ? (
-    <button type="button" onClick={onClick} className={look} data-multiplayer-badge="">
-      {body}
-    </button>
-  ) : (
-    <span className={look}>{body}</span>
-  );
+/**
+ * What the card page shows of multiplayer: that the card has it (「联机 ·
+ * 2–6 人」 among its facts) and a friend's room to walk into. Play is the
+ * one way in. Everything else (opening a room, the room list, a code to
+ * type) is inside the game: the card's own lobby, or the platform's room
+ * panel for a card that draws none.
+ */
+
+export type CardRooms = { friendRooms: FriendRoom[]; publicRooms: PublicRoom[]; tables: PublicTable[] };
+
+const NO_ROOMS: CardRooms = { friendRooms: [], publicRooms: [], tables: [] };
+const ROOMS_FRESH_MS = 15_000;
+const roomsCache = new Map<string, { at: number; load: Promise<CardRooms> }>();
+
+function loadCardRooms(worldId: string, story: boolean): Promise<CardRooms> {
+  const key = `${story ? "s" : "r"}:${worldId}`;
+  const hit = roomsCache.get(key);
+  if (hit && Date.now() - hit.at < ROOMS_FRESH_MS) return hit.load;
+  const load: Promise<CardRooms> = story
+    ? Promise.all([
+        storyRoomApi.friendRooms(worldId).catch(() => [] as FriendRoom[]),
+        storyRoomApi.publicRooms(worldId).catch(() => [] as PublicRoom[]),
+      ]).then(([friendRooms, publicRooms]) => ({
+        friendRooms: Array.isArray(friendRooms) ? friendRooms : [],
+        publicRooms: Array.isArray(publicRooms) ? publicRooms : [],
+        tables: [],
+      }))
+    : Promise.all([rulesTablesApi.list(worldId), rulesTablesApi.near(worldId)]).then(([listed, near]) => {
+        // Rooms the viewer is in first, then friends' (private ones too), then the listed ones.
+        const seen = new Set<string>();
+        const tables: PublicTable[] = [];
+        const add = (list: PublicTable[]) => { for (const tb of list) if (!seen.has(tb.code)) { seen.add(tb.code); tables.push(tb); } };
+        if (near.ok) { add(near.data.mine); add(near.data.friends); }
+        if (listed.ok && Array.isArray(listed.data)) add(listed.data);
+        return { ...NO_ROOMS, tables };
+      });
+  roomsCache.set(key, { at: Date.now(), load });
+  return load;
+}
+
+/** Forget what was read about this card's rooms (a room was just opened, closed or joined). */
+export function forgetCardRooms(worldId: string): void {
+  roomsCache.delete(`s:${worldId}`);
+  roomsCache.delete(`r:${worldId}`);
+}
+
+/** The card's open rooms a viewer can see: friends' and public story rooms, or (自定义) the viewer's own rooms, friends' rooms and the listed ones. */
+export function useCardRooms(worldId: string | null | undefined, mp: MultiplayerSettings | null | undefined): CardRooms {
+  const [rooms, setRooms] = useState<CardRooms>(NO_ROOMS);
+  const enabled = !!mp?.enabled;
+  const story = mp?.mode === "story";
+  useEffect(() => {
+    setRooms(NO_ROOMS);
+    if (!worldId || !enabled) return;
+    let alive = true;
+    void loadCardRooms(worldId, story).then((r) => alive && setRooms(r));
+    return () => {
+      alive = false;
+    };
+  }, [worldId, enabled, story]);
+  return rooms;
+}
+
+/** How many rooms are open on the card right now, as far as this viewer can see. */
+export function openRoomCount(rooms: CardRooms): number {
+  return new Set([...rooms.friendRooms.map((r) => r.code), ...rooms.publicRooms.map((r) => r.code), ...rooms.tables.map((tb) => `t:${tb.code}`)]).size;
 }
 
 /**
- * The card page's second play button. Standard mode (story): starts play like
- * Play and the chat that opens next opens the room with its invite sheet.
- * Custom mode (rules): starts play and tells the card's own code the player
- * came to host (`api.room.pendingHost()`), so it opens its lobby.
+ * 「联机 · 2–6 人」 among the card page's facts (its rating, its plays): the
+ * card says it can be played together, and how many rooms are open now when
+ * there are any. It is a fact, not a way in. Play is the way in, and
+ * multiplayer is inside the game.
  */
-export function PlayWithFriendsButton({
+export function MultiplayerStat({
   mp,
   worldId,
-  onPlay,
-  loading,
+  divider,
   className,
 }: {
   mp: MultiplayerSettings | null | undefined;
   worldId?: string | null;
-  onPlay: () => void | Promise<void>;
-  loading?: boolean;
+  /** In a row of facts: the hairline before this one. */
+  divider?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation("common");
+  const count = openRoomCount(useCardRooms(worldId, mp));
   if (!mp?.enabled) return null;
   return (
-    <button
-      type="button"
-      disabled={loading}
-      onClick={() => {
-        if (mp.mode === "story") requestRoomOnNextPlay();
-        else rememberPendingHost(worldId);
-        void onPlay();
-      }}
-      className={cn(
-        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#C9A25E]/55 bg-[#C9A25E]/[0.06] px-4 text-sm font-semibold text-[#C9A25E] transition-colors hover:border-[#D8B26B] hover:bg-[#C9A25E]/[0.12] hover:text-[#D8B26B] disabled:opacity-50",
-        className,
-      )}
-    >
-      {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Users className="h-4 w-4 shrink-0" />}
-      {t("storyRoom.playWithFriends")}
-    </button>
+    <>
+      {divider && <div className="h-3 w-px bg-white/10" aria-hidden />}
+      <div className={cn("flex items-center gap-1.5 text-white/70", className)} data-multiplayer-stat="">
+        <Users className="h-3.5 w-3.5" aria-hidden />
+        <span>{t("storyRoom.badge", { seats: seatRange(mp) })}</span>
+        {count > 0 && (
+          <span className="flex items-center gap-1.5 text-emerald-300/90" data-multiplayer-open-rooms={count}>
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden />
+            {t("storyRoom.openRooms", { count })}
+          </span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -106,65 +147,64 @@ export function useCardMultiplayer(worldId: string | null | undefined, enabled =
   return mp;
 }
 
-/** Open rooms on this card that a friend is in and lets friends walk into. */
-export function useFriendRooms(worldId: string | null | undefined, enabled: boolean): FriendRoom[] {
-  const [rooms, setRooms] = useState<FriendRoom[]>([]);
-  useEffect(() => {
-    setRooms([]);
-    if (!worldId || !enabled) return;
-    let alive = true;
-    storyRoomApi
-      .friendRooms(worldId)
-      .then((list) => {
-        if (alive && Array.isArray(list)) setRooms(list);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [worldId, enabled]);
-  return rooms;
+const joinLook = "group inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-xl border border-[#C9A25E]/30 bg-[#C9A25E]/[0.07] py-1 pl-1.5 pr-3.5 text-left text-[13px] font-medium text-white/85 transition-colors hover:border-[#D8B26B]/70 hover:bg-[#C9A25E]/[0.12] disabled:opacity-60";
+
+function FriendJoin({ friend, taken, max }: { friend: { name: string; image: string | null }; taken: number; max: number }) {
+  const { t } = useTranslation("common");
+  return (
+    <>
+      <Portrait src={friend.image} name={friend.name} className="h-8 w-8 shrink-0 rounded-lg" monogramClassName="text-xs" />
+      <span className="min-w-0 truncate">{t("storyRoom.friendPlaying", { name: friend.name })}</span>
+      <span className="shrink-0 tabular-nums text-white/45">{taken}/{max}</span>
+      <span className="ml-auto shrink-0 pl-1 font-bold text-[#D8B26B] transition-colors group-hover:text-[#F3E3BF]">{t("storyRoom.join")}</span>
+    </>
+  );
 }
 
-/** 「Ann 在玩 · 2/6 加入」: walk into a friend's room on this card. */
+/**
+ * 「Ann 在玩 · 2/6 · 加入」 beside Play: walk into a friend's room on this
+ * card. One friend at a time (the rest are in the game's lobby). A story room
+ * goes to its join page; a room of the card's own (自定义) starts the card,
+ * whose code reads the room (`api.room.pendingTable()`), like an invite.
+ */
 export function FriendRoomsBar({
   worldId,
   mp,
+  onPlay,
+  loading,
   className,
 }: {
   worldId: string | null | undefined;
   mp: MultiplayerSettings | null | undefined;
+  /** Starts the card: needed to join a friend's room on a 自定义 card. */
+  onPlay?: () => void | Promise<void>;
+  loading?: boolean;
   className?: string;
 }) {
-  const { t } = useTranslation("common");
-  const rooms = useFriendRooms(worldId, !!mp?.enabled && mp.mode === "story");
-  if (!rooms.length) return null;
+  const rooms = useCardRooms(worldId, mp);
+  const story = rooms.friendRooms[0];
+  const table = onPlay ? rooms.tables.find((tb) => tb.friend && tb.joinable && !tb.you) : undefined;
+  if (story) {
+    return (
+      <Link to="/app/room/$code" params={{ code: story.code }} className={cn(joinLook, className)} data-friend-rooms="">
+        <FriendJoin friend={{ name: story.hostName, image: story.hostImage }} taken={story.members} max={story.maxSeats} />
+      </Link>
+    );
+  }
+  if (!table) return null;
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", className)} data-friend-rooms="">
-      {rooms.slice(0, 3).map((r) => (
-        <Link
-          key={r.code}
-          to="/app/room/$code"
-          params={{ code: r.code }}
-          className="group inline-flex min-w-0 max-w-full items-center gap-3 rounded-2xl border border-[#C9A25E]/35 bg-gradient-to-r from-[#C9A25E]/[0.12] to-transparent py-1.5 pl-1.5 pr-2 text-xs text-foreground/85 transition-colors hover:border-[#D8B26B]"
-        >
-          <span className="flex shrink-0 -space-x-2">
-            {[{ name: r.hostName, image: r.hostImage }, ...(r.friends ?? []).filter((f) => f.name !== r.hostName)].slice(0, 3).map((p, i) => (
-              <Portrait key={i} src={p.image} name={p.name} className="h-8 w-8 rounded-[10px] border-2 border-[#17181D]" monogramClassName="text-xs" />
-            ))}
-          </span>
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-[13px] font-semibold text-foreground">{t("storyRoom.friendPlaying", { name: r.hostName })}</span>
-            <span className="flex items-center gap-1 pt-0.5" aria-label={`${r.members}/${r.maxSeats}`}>
-              {Array.from({ length: Math.min(r.maxSeats, 8) }, (_, i) => (
-                <span key={i} className={cn("h-1.5 w-3 rounded-full", i < r.members ? "bg-[#C9A25E]" : "bg-white/15")} />
-              ))}
-              <span className="pl-1 tabular-nums text-muted-foreground">{r.members}/{r.maxSeats}</span>
-            </span>
-          </span>
-          <span className="ml-1 shrink-0 rounded-xl bg-[#C9A25E] px-3 py-1.5 text-xs font-bold text-[#1A1A22] transition-colors group-hover:bg-[#D8B26B]">{t("storyRoom.join")}</span>
-        </Link>
-      ))}
-    </div>
+    <button
+      type="button"
+      disabled={loading}
+      onClick={() => {
+        if (worldId) rememberPendingTable(worldId, table.code, table.worldId, table.live ? "live" : "rules");
+        void onPlay?.();
+      }}
+      className={cn(joinLook, className)}
+      data-friend-rooms=""
+      data-friend-table={table.code}
+    >
+      <FriendJoin friend={{ name: table.hostName, image: table.hostImage }} taken={table.seated} max={table.maxSeats} />
+    </button>
   );
 }

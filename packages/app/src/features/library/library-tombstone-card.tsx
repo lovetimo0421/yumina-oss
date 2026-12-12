@@ -1,4 +1,4 @@
-import { Lock, BookOpen, Download, X, Check } from "lucide-react";
+import { Lock, BookOpen, Download, Pencil, X, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { CroppedImage } from "@/lib/cover-crop";
 
@@ -8,7 +8,10 @@ interface TombstoneCardProps {
   /** Omit to hide the button entirely — session history isn't built yet, and
    *  a control whose only reply is "coming soon" is worse than no control. */
   onViewHistory?: () => void;
-  onExport: () => void;
+  /** Copy to My Projects, the same action a card on Discover offers. Omit when the card cannot be copied. */
+  onCopy?: () => void;
+  /** Omit when the card cannot be downloaded: the file would hold no card. */
+  onExport?: () => void;
   onRemove: () => void;
   selectable?: boolean;
   selected?: boolean;
@@ -19,6 +22,7 @@ export function LibraryTombstoneCard({
   worldName,
   thumbnailUrl,
   onViewHistory,
+  onCopy,
   onExport,
   onRemove,
   selectable,
@@ -62,41 +66,57 @@ export function LibraryTombstoneCard({
         </div>
 
         <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-          <Lock size={36} className="text-white/30" />
+          {/* The buttons take the middle of the card on hover, so the lock steps aside for them. */}
+          <Lock size={36} className={`library-tombstone-lock text-white/30 transition-opacity duration-300 ${selectable ? "" : "group-hover:opacity-0"}`} />
         </div>
 
         <div className="library-overview-hover-overlay absolute inset-0 z-10 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
 
         {!selectable && <div className="library-tombstone-actions pointer-events-none absolute inset-0 z-20 flex items-center justify-center opacity-0 transition-opacity duration-300 group-hover:pointer-events-auto group-hover:opacity-100">
-          <div className="flex items-center gap-2">
+          {/* Up to four buttons on a card that can be 140px wide: they shrink together and never reach its edge. */}
+          <div className="flex w-full items-center justify-center gap-1.5 px-2.5">
             {onViewHistory && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onViewHistory();
                 }}
-                className="library-overview-action-button flex h-9 w-9 items-center justify-center rounded-full text-white shadow-lg transition-all hover:scale-110"
+                className="library-overview-action-button flex aspect-square w-9 min-w-0 shrink items-center justify-center rounded-full text-white shadow-lg transition-all hover:scale-110"
                 title={t("detail.viewHistory")}
               >
                 <BookOpen size={14} />
               </button>
             )}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onExport();
-              }}
-              className="library-overview-action-button flex h-9 w-9 items-center justify-center rounded-full text-white shadow-lg transition-all hover:scale-110"
-              title={t("detail.export")}
-            >
-              <Download size={14} />
-            </button>
+            {onCopy && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopy();
+                }}
+                className="library-overview-action-button flex aspect-square w-9 min-w-0 shrink items-center justify-center rounded-full text-white shadow-lg transition-all hover:scale-110"
+                title={t("card.editAsMyProject")}
+              >
+                <Pencil size={14} />
+              </button>
+            )}
+            {onExport && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExport();
+                }}
+                className="library-overview-action-button flex aspect-square w-9 min-w-0 shrink items-center justify-center rounded-full text-white shadow-lg transition-all hover:scale-110"
+                title={t("detail.export")}
+              >
+                <Download size={14} />
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
                 onRemove();
               }}
-              className="library-overview-action-button library-overview-action-button--danger flex h-9 w-9 items-center justify-center rounded-full text-red-400/80 shadow-lg transition-all hover:scale-110"
+              className="library-overview-action-button library-overview-action-button--danger flex aspect-square w-9 min-w-0 shrink items-center justify-center rounded-full text-red-400/80 shadow-lg transition-all hover:scale-110"
               title={t("detail.remove")}
             >
               <X size={14} />

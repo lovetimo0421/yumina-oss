@@ -87,6 +87,9 @@ export type NotificationType =
   | "achievement_earned"
   | "referral_milestone"
   | "creator_community_post"
+  // To a creator's followers: a new announcement on their profile (payload { creatorId, creatorName, kind: "wall", excerpt }),
+  // or a club post they can't read yet (kind: "club", clubId, clubName, rankName, excerpt: its title or ""). Off with creatorPosts.
+  | "creator_followed_post"
   | "generation_completed"
   | "generation_failed"
   | "card_translation_completed"
@@ -118,9 +121,14 @@ export type NotificationType =
   // Clubs (lib/club.ts): to the creator, someone joined (payload { clubId, clubName, rankName, fromUserId, fromName })
   // and Yumina's answer to the application (payload { clubId, clubName, decision: "approved" | "refused", reason });
   // to members, a club post their rank opens (payload { clubId, clubName, creatorId, postId, rankName, excerpt }).
+  // The creator picked this player out (lib/club-fans.ts): payload { clubId, clubName, creatorId, title, link }.
+  | "club_picked"
   | "club_member_joined"
   | "club_decided"
   | "club_post"
+  // To the members in a club's chat: the creator spoke there after a quiet while, or asked a poll
+  // (lib/club-chat.ts tellRoom): payload { clubId, clubName, creatorId, fromName, excerpt, poll, link }.
+  | "club_chat"
   // A member's rank came down in price: from their next renewal they pay the lower price (payload { clubName, rankName, oldCents, newCents, at }).
   | "club_rank_price_down";
 
@@ -148,7 +156,9 @@ const TYPE_TO_GROUP: Partial<Record<NotificationType, string>> = {
   club_world_opened: "social",
   club_world_locked: "social",
   creator_community_post: "social",
+  creator_followed_post: "social",
   club_post: "social",
+  club_chat: "social",
   world_update: "library",
   world_unpublished: "library",
   world_republished: "library",
@@ -248,7 +258,7 @@ async function notificationAllowed(
 
   const prefs = (row?.preferences ?? {}) as Record<string, unknown>;
   const notifPrefs = (prefs.notificationPreferences ?? {}) as Record<string, boolean>;
-  if (type === "creator_community_post" && notifPrefs.creatorPosts === false) return false;
+  if ((type === "creator_community_post" || type === "creator_followed_post") && notifPrefs.creatorPosts === false) return false;
   if (group && notifPrefs[group] === false) return false;
   return !isNotificationSubjectMuted(prefs, subject);
 }
@@ -465,7 +475,7 @@ export async function notifyMany(
     allowedIds = rows.filter((row) => {
       const prefs = (row.preferences ?? {}) as Record<string, unknown>;
       const notifPrefs = (prefs.notificationPreferences ?? {}) as Record<string, boolean>;
-      if (type === "creator_community_post" && notifPrefs.creatorPosts === false) return false;
+      if ((type === "creator_community_post" || type === "creator_followed_post") && notifPrefs.creatorPosts === false) return false;
       if (group && notifPrefs[group] === false) return false;
       return !isNotificationSubjectMuted(prefs, subject);
     }).map((row) => row.id);

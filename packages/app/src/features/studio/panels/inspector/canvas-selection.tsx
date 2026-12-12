@@ -118,8 +118,14 @@ export function ArrangeBar({ doc, pageId, ids, canvas, onEdit }: {
 /** What a layers row calls a part: its name, else its words (variables by
  *  name), else what it shows — so four meters read 好感度 / 体力 / …, not
  *  four rows of "状态条". */
+/** The names the starting chat page once gave its two parts, in English
+ *  whatever the creator's language: read as no name, so the layer shows the
+ *  part's kind in theirs. */
+const STARTER_NAMES: Partial<Record<UiElement["type"], string>> = { messages: "Transcript", composer: "Input" };
+
 function layerLabel(el: UiElement, kind: string, members: UiElement[], names: Map<string, string>): string {
-  if (el.name?.trim()) return el.name.trim();
+  const own = el.name?.trim();
+  if (own && own !== STARTER_NAMES[el.type]) return own;
   const named = (template: string | undefined) => (template ?? "")
     .replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, id: string) => names.get(id) ?? "…")
     .replace(/\s+/g, " ").trim();

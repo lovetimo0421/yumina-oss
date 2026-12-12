@@ -10,7 +10,7 @@ export const aiGenerationConfigSchema = z.object({
    * to set, and the same on every plan: what a plan buys is how much of the
    * WORLD we carry (memoryCap), which is charged separately.
    */
-  storyMemory: z.number().int().min(2048).max(200_000).optional(),
+  storyMemory: z.number().int().min(2048).max(2_000_000).optional(),
   /**
    * How large the recap of older scenes may grow, as a share of story memory
    * (shared/src/recap.ts). Absent = never chosen; resolveRecapShare decides.

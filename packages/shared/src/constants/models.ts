@@ -117,8 +117,8 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"thinkingmachines/inkling","descKey":"aiProvider.models.thinkingmachines_inkling","name":"Inkling","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":29,"inputPrice":1,"outputPrice":4.05,"contextWindow":1048576,"addedAt":"2026-09-19","recommendationRank":-10},
   {"id":"openai/gpt-4.1","descKey":"aiProvider.models.openai_gpt_4_1","name":"GPT-4.1","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":57.9,"inputPrice":2,"outputPrice":8,"contextWindow":1047576,"addedAt":"2026-09-19","recommendationRank":-11},
   {"id":"anthropic/claude-opus-4.5","descKey":"aiProvider.models.anthropic_claude_opus_4_5","name":"Claude Opus 4.5","scope":"play","tier":"ultra","minPlan":"plus","avgCostMushies":148.8,"inputPrice":5,"outputPrice":25,"contextWindow":200000,"addedAt":"2026-09-19","recommendationRank":166},
-  {"id":"google/gemini-4-argon","descKey":"aiProvider.models.google_gemini_4_argon","name":"Gemini 4 Argon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1048576,"addedAt":"2026-10-13","recommendationRank":79},
-  {"id":"google/gemini-4-carbon","descKey":"aiProvider.models.google_gemini_4_carbon","name":"Gemini 4 Carbon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1048576,"addedAt":"2026-11-10","recommendationRank":80},
+  {"id":"google/gemini-4-argon","descKey":"aiProvider.models.google_gemini_4_argon","name":"Gemini 4 Argon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1048576,"addedAt":"2026-10-13","recommendationRank":79},
+  {"id":"google/gemini-4-carbon","descKey":"aiProvider.models.google_gemini_4_carbon","name":"Gemini 4 Carbon","scope":"both","tier":"premium","minPlan":"go","avgCostMushies":119.1,"inputPrice":4,"outputPrice":20,"contextWindow":1048576,"addedAt":"2026-11-10","recommendationRank":80},
   {"id":"anthropic/claude-sonnet-5.5","descKey":"aiProvider.models.anthropic_claude_sonnet_5_5","name":"Claude Sonnet 5.5","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1000000,"addedAt":"2026-10-13","recommendationRank":81},
   {"id":"openai/gpt-6.1-sol","descKey":"aiProvider.models.openai_gpt_6_1_sol","name":"GPT-6.1 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1050000,"addedAt":"2026-10-13","recommendationRank":87},
   {"id":"anthropic/claude-opus-4.6","descKey":"aiProvider.models.anthropic_claude_opus_4_6","name":"Claude Opus 4.6","scope":"play","tier":"ultra","minPlan":"plus","avgCostMushies":148.8,"inputPrice":5,"outputPrice":25,"contextWindow":1000000,"addedAt":"2026-10-13","recommendationRank":115},
@@ -141,6 +141,8 @@ export const YUMINA_MODELS: YuminaModel[] = [
   {"id":"openai/gpt-6.2-sol","descKey":"aiProvider.models.openai_gpt_6_2_sol","name":"GPT-6.2 Sol","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":59.6,"inputPrice":2,"outputPrice":10,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":87},
   {"id":"openai/gpt-6.2-astra","descKey":"aiProvider.models.openai_gpt_6_2_astra","name":"GPT-6.2 Astra","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":238.1,"inputPrice":8,"outputPrice":40,"contextWindow":1050000,"addedAt":"2026-11-18","recommendationRank":116},
   {"id":"google/gemini-4-neon","descKey":"aiProvider.models.google_gemini_4_neon","name":"Gemini 4 Neon","scope":"both","tier":"ultra","minPlan":"plus","avgCostMushies":89.3,"inputPrice":3,"outputPrice":15,"contextWindow":1048576,"addedAt":"2026-11-20","recommendationRank":80},
+  {"id":"z-ai/glm-5.4","descKey":"aiProvider.models.z_ai_glm_5_4","name":"GLM 5.4","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":39.5,"inputPrice":1.4,"outputPrice":4.4,"contextWindow":1048576,"addedAt":"2026-12-07","recommendationRank":6},
+  {"id":"qwen/qwen4-35b-a3b","descKey":"aiProvider.models.qwen_qwen4_35b_a3b","name":"Qwen4 35B","scope":"play","tier":"budget","minPlan":"free","avgCostMushies":1.8,"inputPrice":0.06,"outputPrice":0.36,"contextWindow":1048576,"addedAt":"2026-12-07","recommendationRank":10},
   {"id":"aion-labs/aion-3.5","descKey":"aiProvider.models.aion_labs_aion_3_5","name":"Aion 3.5","scope":"play","tier":"premium","minPlan":"go","avgCostMushies":81.8,"inputPrice":3,"outputPrice":6,"contextWindow":262144,"addedAt":"2026-11-09","recommendationRank":-8},
   {"id":"minimax/minimax-m3.1-flash","descKey":"aiProvider.models.minimax_minimax_m3_1_flash","name":"MiniMax M3.1 Flash","scope":"both","tier":"budget","minPlan":"free","avgCostMushies":4.3,"inputPrice":0.15,"outputPrice":0.6,"contextWindow":1048576,"addedAt":"2026-11-09","recommendationRank":85},
   {"id":"nousresearch/hermes-4-405b","descKey":"aiProvider.models.nousresearch_hermes_4_405b","name":"Hermes 4 405B","scope":"play","tier":"standard","minPlan":"free","avgCostMushies":28.1,"inputPrice":1,"outputPrice":3,"contextWindow":131072,"addedAt":"2026-11-09","recommendationRank":11},
@@ -276,6 +278,17 @@ export const STUDIO_RECOMMENDED_MODEL = "anthropic/claude-sonnet-5";
  *  and complaint rate on text and logic work, so the first card gets built.
  *  Paid plans keep the recommended model. */
 export const STUDIO_FREE_DEFAULT_MODEL = "deepseek/deepseek-v4-pro";
+
+/** The workbench assistant's chat models (工坊「说出你想要的」): the free default, then one current model per family that
+ *  a creator can pick and pay for per reply. Update here when a family gets a newer model; an id that leaves
+ *  STUDIO_MODELS drops out of the menu by itself. Like Studio, any plan may pick any of them (no plan lock). */
+export const WORKBENCH_FREE_CHAT_MODEL = STUDIO_FREE_DEFAULT_MODEL;
+export const WORKBENCH_PAID_CHAT_MODELS = [
+  "anthropic/claude-sonnet-5.5",
+  "openai/gpt-6.2-sol",
+  "google/gemini-4-neon",
+  "anthropic/claude-opus-5.5",
+] as const;
 
 export function studioDefaultModel(plan: string | null | undefined): string {
   return !plan || plan === "free" ? STUDIO_FREE_DEFAULT_MODEL : STUDIO_RECOMMENDED_MODEL;

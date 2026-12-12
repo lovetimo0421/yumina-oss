@@ -312,7 +312,7 @@
       "community": "社群",
       "communityDesc": "你的論壇帖子的回覆、點贊和獎勵。",
       "games": "連線對局",
-      "gamesDesc": "你不在桌前時輪到你了，或遊戲裡提到了你。"
+      "gamesDesc": "你不在房間裡時輪到你了，或遊戲裡提到了你。"
     }
   },
   "display": {
@@ -363,6 +363,7 @@
       "title": "語音朗讀",
       "description": "用富有表現力的 AI 語音朗讀回覆。點擊訊息旁的小喇叭即可朗讀，也可以開啟下方的自動朗讀。",
       "offDescription": "預設關閉。開啟後可以讓回覆唸出聲，朗讀會消耗蘑菇幣。",
+      "onForGame": "語音朗讀已開啟，可以回到遊戲了。",
       "autoPlay": {
         "title": "自動朗讀",
         "description": "回覆還在生成時就開始出聲，邊寫邊唸。每條新回覆的合成都會消耗 mushies。"
@@ -482,6 +483,11 @@
       "ariaLabel": "模糊玻璃強度"
     },
     "autoSaves": "變更會自動儲存",
+    "communityTheme": {
+      "title": "社群",
+      "light": "淺色",
+      "dark": "深色"
+    },
     "library": {
       "title": "桌布庫",
       "description": "點選桌布即可選擇哪個頁面使用它。"
@@ -508,7 +514,7 @@
       },
       "library": {
         "label": "庫",
-        "description": "庫和建立選擇頁面"
+        "description": "庫、社群和建立選擇頁面"
       }
     },
     "unused": "未使用",

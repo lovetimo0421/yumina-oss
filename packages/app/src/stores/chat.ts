@@ -8,11 +8,13 @@ import { localizeChatError } from "@/lib/chat-errors";
 import i18n from "@/lib/i18n";
 import { pickModelFromPool, pickModelExcluding } from "@/lib/model-mix";
 import { floorMushies } from "@/lib/format-mushies";
+import { askBackgroundConsent } from "@/features/background-charges/background-consent-store";
 import { appendRegenSwipe } from "@/features/chat/turn-swipes";
 import { drawTurnImage } from "@/features/chat/turn-image-drawing";
 import { refreshMessageWindow } from "@/features/chat/refresh-message-window";
 import { kimiRepetitionOverride } from "@/lib/kimi-repetition";
 import { reasoningEffortForModel } from "@/features/local-model/thinking";
+import { localJobsInFlight } from "@/features/local-model/in-flight";
 import { signalTtsUserStop } from "@/lib/tts-stop-signal";
 import { getAudioScope, useAudioStore } from "./audio";
 import {
@@ -28,13 +30,15 @@ import { useUserProfileStore } from "./user-profile";
 import { fallbackDecision, fallbackRecord, parseFallbackError, type ModelFallbackRetry } from "../lib/model-fallback";
 import { CARD_CODE_REQUEST_HEADERS, DEFAULT_MODEL_FALLBACK_POLICY, type ModelFallbackNotice, type ModelFallbackRecord } from "@yumina/shared";
 import type { WorldDefinition, Effect, GameState, Worldbook } from "@yumina/engine";
+import { routeGuestWrite } from "@yumina/engine";
 import { safeParseWorldDef } from "@/lib/utils";
 import { hasGroupVoices, nextGroupVoice } from "@/features/chat/group-voices";
 import { withRuntimeState } from "@/features/studio/lib/runtime-state";
 import { appendRuntimeRecord, type RuntimeRecord, type RuntimeRecordKind } from "@/features/studio/lib/runtime-records";
 import { reportReloadState } from "@/lib/reload-safety";
+import { markPlayOpen } from "@/lib/play-open-trace";
 
-const isReplyCut = (v: unknown): v is "length" | "filter" => v === "length" || v === "filter";
+const isReplyCut = (v: unknown): v is "length" | "filter" | "dropped" => v === "length" || v === "filter" || v === "dropped";
 
 // ── Streaming Update Batcher ──
 //
@@ -152,7 +156,7 @@ export interface Message {
      *  refusal (set on the `done` SSE payload and persisted on the swipe). */
     refusal?: boolean;
     /** Stopped before the model finished (set on `done`, persisted on the swipe). */
-    cut?: "length" | "filter";
+    cut?: "length" | "filter" | "dropped";
     /** The model's thinking was saved; the bubble can open it again. */
     thought?: boolean;
     /** The player's message before this reply read as a real-life self-harm
@@ -239,6 +243,21 @@ function resolveErrorToast(errorCode: string, errorMsg: string, balance?: number
 /** Pill copy from the chat namespace, clamped to the pill's one line. */
 function chatPill(key: string, fallback: string, vars?: Record<string, unknown>): string {
   return toPillText(i18n.t(key, { ns: "chat", defaultValue: fallback, ...vars }));
+}
+
+/** 跨存档保留: the open game's current values of variables that persist for
+ *  the player. Sent with a restore/branch so values changed in the last second
+ *  (chat-view saves them after a short delay) are kept, not rolled back. */
+export function playerValuesNow(session: { world?: { schema?: unknown } | null } | null,gameState: Record<string, unknown>): Record<string, unknown> | undefined {
+  const def = safeParseWorldDef(session?.world?.schema);
+  const ids = (def?.variables ?? []).filter((v) => v.persist === "player").map((v) => v.id);
+  if (ids.length === 0) return undefined;
+  return Object.fromEntries(ids.filter((id) => gameState[id] !== undefined).map((id) => [id, gameState[id]]));
+}
+
+/** A save name for the server, or undefined to let it pick one. */
+function cleanName(name: unknown): string | undefined {
+  return typeof name === "string" && name.trim() ? name.trim() : undefined;
 }
 
 /** Revert/branch to a point older than any kept variable record leaves the
@@ -458,14 +477,18 @@ interface ChatState {
   // Revert & restart
   revertLastExchange: () => Promise<void>;
   revertToMessage: (messageId: string) => Promise<void>;
-  branchFromMessage: (messageId: string) => Promise<string | null>;
+  /** `options.name`: the new chat's name (default "<chat> · 分支 N"). */
+  branchFromMessage: (messageId: string, options?: { name?: string }) => Promise<string | null>;
   restartChat: () => Promise<void>;
 
   // Checkpoints
   checkpoints: Checkpoint[];
-  saveCheckpoint: () => Promise<void>;
+  /** `options.name`: the save's name (default "Checkpoint #N"). Resolves to the new checkpoint, or null. */
+  saveCheckpoint: (options?: { name?: string }) => Promise<Checkpoint | null>;
   loadCheckpoints: () => Promise<void>;
   restoreCheckpoint: (checkpointId: string) => Promise<void>;
+  /** Resolves true once renamed. */
+  renameCheckpoint: (checkpointId: string, name: string) => Promise<boolean>;
   deleteCheckpoint: (checkpointId: string) => Promise<void>;
 
   // Direct variable update (from custom components)
@@ -501,6 +524,9 @@ interface ChatState {
   // Prepend the previous page of history (older than the oldest loaded row).
   loadEarlierMessages: () => Promise<boolean>;
 }
+
+/** A story room friend's writes not yet confirmed by the server, by variable id. */
+const memberWrites = new Map<string, unknown>();
 
 /** The card's screen may change the game: the owner, or a member of the
  *  session's story room (whose chat is otherwise read-only). */
@@ -578,6 +604,25 @@ let _recoveryToken = 0;
 
 const RECOVERY_POLL_INTERVAL_MS = 5_000;
 const RECOVERY_POLL_WINDOW_MS = 120_000;
+/** Longest a reply this tab's own model is still writing keeps the wait open:
+ *  past the server's drain window, so it is the server that decides. */
+const LOCAL_RECOVERY_MAX_MS = 25 * 60_000;
+/** While the server still has the reply in progress (lib/turn-partial.ts), the page polls it this often. */
+const IN_FLIGHT_POLL_INTERVAL_MS = 2_500;
+/** The server refreshes its copy at least every 20 s; unchanged for longer means the turn ended. */
+const IN_FLIGHT_ALIVE_MS = 60_000;
+const IN_FLIGHT_LIST_EVERY_MS = 15_000;
+
+/**
+ * When the connection-loss wait ends. While this tab's local model is still
+ * writing, the reply is still coming (a deploy dropped the connection, not the
+ * turn), so the window stays open until it finishes and then runs its usual
+ * length, never past `localCap`.
+ */
+export function nextRecoveryDeadline(now: number, deadline: number, localCap: number, localRunning: number): number {
+  if (localRunning <= 0) return deadline;
+  return Math.min(localCap, Math.max(deadline, now + RECOVERY_POLL_WINDOW_MS));
+}
 
 /**
  * After a network-layer stream failure ("connection" origin) the server is
@@ -672,6 +717,39 @@ async function recoverFromConnectionLoss(opts: {
     return last.id !== lastMessageIdAtSend;
   };
 
+  /** The reply still being written, while the server has it (GET .../messages/in-flight). */
+  const fetchInFlight = async (): Promise<{ content: string; reasoning: string; at: number } | null> => {
+    try {
+      const res = await fetch(`${apiBase}/api/sessions/${sessionId}/messages/in-flight`, {
+        credentials: "include",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const { data } = await res.json();
+      return data && typeof data.content === "string" && typeof data.at === "number"
+        ? { content: data.content, reasoning: typeof data.reasoning === "string" ? data.reasoning : "", at: data.at }
+        : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** The turn failed on the server: its row carries the reason and the retry, as after any failed send. */
+  const failed = (list: Message[]) => {
+    cancelStreamingBatch();
+    _isSending = false;
+    setState({
+      messages: list,
+      isStreaming: false,
+      streamingContent: "",
+      streamingReasoning: "",
+      streamingSegments: [],
+      streamingBg: null,
+      streamStartTime: null,
+      abortController: null,
+    });
+  };
+
   const finish = (list: Message[]) => {
     const last = list[list.length - 1];
     const vars = (last?.stateSnapshot as { variables?: ChatState["gameState"] } | null | undefined)
@@ -748,11 +826,39 @@ async function recoverFromConnectionLoss(opts: {
     return;
   }
 
-  const deadline = Date.now() + RECOVERY_POLL_WINDOW_MS;
+  let deadline = Date.now() + RECOVERY_POLL_WINDOW_MS;
+  const localCap = Date.now() + LOCAL_RECOVERY_MAX_MS;
   let consecutiveFailures = first ? 0 : 1;
-  while (Date.now() < deadline) {
-    await new Promise((r) => window.setTimeout(r, RECOVERY_POLL_INTERVAL_MS));
+  const writing = { at: 0, seenAt: 0 };
+  let listedAt = Date.now();
+  while ((deadline = nextRecoveryDeadline(Date.now(), deadline, localCap, localJobsInFlight())) > Date.now()) {
+    const live = Date.now() - writing.seenAt < IN_FLIGHT_ALIVE_MS;
+    await new Promise((r) => window.setTimeout(r, live ? IN_FLIGHT_POLL_INTERVAL_MS : RECOVERY_POLL_INTERVAL_MS));
     if (cancelled()) return;
+    // The reply is still being written on the server: show it as it grows,
+    // and keep waiting for as long as it does.
+    const partial = await fetchInFlight();
+    if (cancelled()) return;
+    if (partial) {
+      if (partial.at !== writing.at) {
+        writing.at = partial.at;
+        writing.seenAt = Date.now();
+      }
+      if (Date.now() - writing.seenAt < IN_FLIGHT_ALIVE_MS) {
+        deadline = Math.max(deadline, Date.now() + RECOVERY_POLL_WINDOW_MS);
+        const shown = getState();
+        if (partial.content.length >= shown.streamingContent.length || partial.reasoning.length > shown.streamingReasoning.length) {
+          cancelStreamingBatch();
+          setState({
+            ...(partial.content.length >= shown.streamingContent.length && { streamingContent: partial.content }),
+            ...(partial.reasoning.length > shown.streamingReasoning.length && { streamingReasoning: partial.reasoning }),
+          });
+        }
+        // The saved reply only matters once the copy is gone; look now and then anyway.
+        if (Date.now() - listedAt < IN_FLIGHT_LIST_EVERY_MS) continue;
+      }
+    }
+    listedAt = Date.now();
     const list = await fetchList();
     if (cancelled()) return;
     if (!list) {
@@ -772,6 +878,12 @@ async function recoverFromConnectionLoss(opts: {
     }
     if (replyLanded(list, anchorIdx)) {
       finish(list);
+      return;
+    }
+    // The server gave up on this turn and said why on the player's row:
+    // show that now instead of waiting out the window for a reply that won't come.
+    if (sentContent !== null && list[anchorIdx]?.status === "failed") {
+      failed(list);
       return;
     }
   }
@@ -1001,6 +1113,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       const audioScope = getAudioScope();
 
+      // After the last game's audio is torn down, before the save is asked for.
+      markPlayOpen("fetch-start");
       const res = await fetch(`${apiBase}/api/sessions/${sessionId}`, {
         credentials: "include",
         cache: "no-store",
@@ -1009,6 +1123,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // can stay on the server (server lib/card-code/source.ts).
         headers: CARD_CODE_REQUEST_HEADERS,
       });
+      markPlayOpen("session-response");
 
       // Guard: if this load was superseded by a newer one, discard results
       if (controller.signal.aborted || shouldApply?.() === false) return;
@@ -1039,6 +1154,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
 
       const { data } = await res.json();
+      markPlayOpen("session-parsed");
 
       // Guard again after async JSON parsing
       if (controller.signal.aborted || shouldApply?.() === false) return;
@@ -1061,6 +1177,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             : [],
         );
       }
+      memberWrites.clear();
       set({
         session: data,
         messages: loadedMessages,
@@ -1075,6 +1192,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         error: null,
         lastSendFailure: null,
       });
+      markPlayOpen("state-set");
       // Every way into a story counts as playing it: a saved link, a reload,
       // a new session started from the play header, not just the Play button.
       if (!data.readOnly && !data.ephemeral && data.world?.id && data.userId === data.currentUser?.id) {
@@ -1769,6 +1887,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           modelFallback: fallbackRecord(retry, useModel),
           ...(get().liveScene && { scene: get().liveScene }),
           ...(note && { note }),
+          playerValues: playerValuesNow(get().session, get().gameState),
           overrides: {
             maxTokens: config.maxTokens,
             maxContext: config.maxContext,
@@ -2321,7 +2440,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       try {
         const res = await fetch(`${apiBase}/api/sessions/${session.id}/revert`, {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
           credentials: "include",
+          body: JSON.stringify({ playerValues: playerValuesNow(get().session, get().gameState) }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: "Revert failed" }));
@@ -2366,7 +2487,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ messageId }),
+          body: JSON.stringify({ messageId, playerValues: playerValuesNow(get().session, get().gameState) }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: "Revert failed" }));
@@ -2396,8 +2517,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 
-  branchFromMessage: async (messageId: string) => {
-    const { session, isStreaming } = get();
+  branchFromMessage: async (messageId: string, options?: { name?: string }) => {
+    const { session, isStreaming, gameState } = get();
     if (!session || isStreaming || _branchInFlight) return null;
     // No Retry: the caller navigates to the new session, so a retry from a pill
     // would branch with nowhere to go. The button that started it is still there.
@@ -2409,7 +2530,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ messageId }),
+        body: JSON.stringify({ messageId, name: cleanName(options?.name), playerValues: playerValuesNow(session, gameState) }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Branch failed" }));
@@ -2442,7 +2563,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const res = await fetch(`${apiBase}/api/sessions/${session.id}/restart`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         credentials: "include",
+        body: JSON.stringify({ playerValues: playerValuesNow(get().session, get().gameState) }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Restart failed" }));
@@ -2472,13 +2595,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  saveCheckpoint: async () => {
+  saveCheckpoint: async (options?: { name?: string }) => {
     const { session, isStreaming } = get();
-    if (!session || isStreaming) return;
+    if (!session || isStreaming) return null;
     const fail = () =>
       feedback.error(
         chatPill("feedback.checkpointSaveFailed", "Couldn't save the checkpoint"),
-        retryAction(() => void get().saveCheckpoint()),
+        retryAction(() => void get().saveCheckpoint(options)),
       );
 
     try {
@@ -2486,28 +2609,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
+        body: JSON.stringify({ name: cleanName(options?.name) }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Save failed" }));
         console.warn("Checkpoint save failed:", (err as { error: string }).error);
         fail();
-        return;
+        return null;
       }
       const { data } = await res.json();
+      const saved: Checkpoint = {
+        id: data.id,
+        name: data.name,
+        messageCount: data.messageCount,
+        createdAt: data.createdAt,
+      };
       // Add to local checkpoints list
-      set((s) => ({
-        checkpoints: [
-          {
-            id: data.id,
-            name: data.name,
-            messageCount: data.messageCount,
-            createdAt: data.createdAt,
-          },
-          ...s.checkpoints,
-        ],
-      }));
+      set((s) => ({ checkpoints: [saved, ...s.checkpoints] }));
+      return saved;
     } catch {
       fail();
+      return null;
     }
   },
 
@@ -2528,7 +2650,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   restoreCheckpoint: async (checkpointId: string) => {
-    const { session, isStreaming } = get();
+    const { session, isStreaming, gameState } = get();
     if (!session || isStreaming) return;
     const fail = () =>
       feedback.error(
@@ -2541,7 +2663,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         `${apiBase}/api/sessions/${session.id}/checkpoints/${checkpointId}/restore`,
         {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
           credentials: "include",
+          body: JSON.stringify({ playerValues: playerValuesNow(session, gameState) }),
         }
       );
       if (!res.ok) {
@@ -2563,6 +2687,41 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
     } catch {
       fail();
+    }
+  },
+
+  renameCheckpoint: async (checkpointId: string, name: string) => {
+    const { session } = get();
+    const trimmed = cleanName(name);
+    if (!session || !trimmed) return false;
+    const fail = () =>
+      feedback.error(
+        chatPill("feedback.checkpointRenameFailed", "Couldn't rename the checkpoint"),
+        retryAction(() => void get().renameCheckpoint(checkpointId, name)),
+      );
+
+    try {
+      const res = await fetch(
+        `${apiBase}/api/sessions/${session.id}/checkpoints/${encodeURIComponent(checkpointId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ name: trimmed }),
+        }
+      );
+      if (!res.ok) {
+        fail();
+        return false;
+      }
+      const { data } = await res.json();
+      set((s) => ({
+        checkpoints: s.checkpoints.map((cp) => (cp.id === checkpointId ? { ...cp, name: data?.name ?? trimmed } : cp)),
+      }));
+      return true;
+    } catch {
+      fail();
+      return false;
     }
   },
 
@@ -2600,8 +2759,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
     for (const tracker of sessionConfirmationWrites) {
       if (tracker.sessionId === writingSessionId) tracker.writes.set(id, value);
     }
+    // A friend in a story room: send only what they changed (their copy of the
+    // shared values may be behind the host's), and a per-player value goes to
+    // their own seat (每个玩家各一份; the server routes it the same way).
+    const member = get().session?.roomMember === true ? get().session : null;
+    if (member) memberWrites.set(id, value);
     set((s) => {
-      const nextVariables = { ...s.gameState, [id]: value };
+      const seated = member ? routeGuestWrite(safeParseWorldDef(member.world?.schema) ?? { variables: [] }, s.gameState, { [id]: value },
+        member.currentUser?.id ?? "", member.currentUser?.name ?? "") : null;
+      const nextVariables = (seated ? { ...s.gameState, ...seated } : { ...s.gameState, [id]: value }) as typeof s.gameState;
       const nextSession = s.session
         ? {
             ...s.session,
@@ -2632,7 +2798,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           // back the turnCount this tab loaded with, which rewound the turn
           // counter on every custom-UI write — reactions with `cooldownTurns`
           // then fired once and stayed locked out for the rest of the session.
-          state: { variables: get().gameState },
+          state: { variables: current.roomMember === true ? Object.fromEntries(memberWrites) : get().gameState },
         };
       };
       // 409 session_busy: the row is held by an in-flight turn (the server
@@ -2650,6 +2816,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (res.status === 409 && busyRetries < 5) {
             busyRetries += 1;
             setTimeout(() => queueSessionStatePatch(readPatch, send), 1500);
+          }
+          // Sent: forget the friend's writes that have not changed since.
+          if (res.ok) {
+            const sent = (patch.state as { variables?: Record<string, unknown> }).variables ?? {};
+            for (const [key, v] of Object.entries(sent)) if (memberWrites.get(key) === v) memberWrites.delete(key);
           }
           return res;
         });
@@ -2783,6 +2954,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
       if (!response.ok) return null;
       const data = ((await response.json()) as { data?: Record<string, unknown> }).data;
+      // The player has not allowed this card's AIs to spend mushies: ask now,
+      // while they are waiting for the answer (the call did not run).
+      if (data?.ok === false && data.reason === "consent") { askBackgroundConsent([data.consent]); return null; }
       if (!data || data.ok !== true || get().session?.id !== sessionId) return null;
       const answer = data.answer as { text: string; fields: Record<string, unknown>; fallback: boolean };
       const message = data.message as { id: string; role: "assistant"; content: string; createdAt: string } | null;
@@ -2884,7 +3058,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ index }),
+        body: JSON.stringify({ index, playerValues: playerValuesNow(get().session, get().gameState) }),
         signal,
       });
       if (!res.ok) throw new Error("Swipe failed");

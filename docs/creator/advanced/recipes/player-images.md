@@ -6,9 +6,9 @@ description: "Save pictures the player uploads with api.media and keep small rel
 
 # Player-Uploaded Images
 
-Save player pictures with `api.media`, and small related JSON with `api.sessionStorage`. Both belong to the current play session and can be read on another device signed into the same account. Creator-supplied images still go in **Panels → Assets** and are used through `@asset:` references.
+Save player pictures with `api.media`, and small related JSON with `api.sessionStorage`. Both belong to the current play session and can be read on another device signed into the same account. Creator-supplied images still go in the **Asset library** (click the cover on the card's block) and are used through `@asset:` references.
 
-The Player interface templates have no upload part, so this recipe needs interface code (**Panels → Interface code**).
+The Player interface templates have no upload part, so this recipe needs interface code (**Code** on the Player interface block).
 
 ## Choose where data belongs
 
@@ -66,8 +66,9 @@ To clear only the selection, use `api.sessionStorage.remove("selected-portrait",
 ## Limits and saved copies
 
 - Images: static JPEG/PNG/WebP, up to 16 MiB input and 40 million decoded pixels. The server creates a WebP display image up to 2048 pixels plus a thumbnail. This is not an original-file backup. Images use the account's existing asset capacity.
-- JSON: 32 KiB per serialized UTF-8 value; 256 KiB current values, 128 keys including tombstones, and 16 MiB value history per session; 1,000 mutations/hour across the owner's sessions.
-- A checkpoint restore that changes JSON shares these limits. A quota failure returns HTTP 413 and an hourly rate failure returns 429; the entire restore, including media and story state, rolls back. History is retained. Restoring unchanged values does not duplicate history and can proceed even at these JSON limits.
+- JSON: 32 KiB per serialized UTF-8 value; 256 KiB current values and 128 keys including tombstones per session; 1,000 mutations/hour across the owner's sessions.
+- Old values are kept so a branch from an earlier message starts with the data as it was then. Yumina manages this history itself (up to 16 MiB per session): when it fills, values nothing can lead back to go first, then the oldest. Saving never stops because of it, but a branch from a very old message can lack some keys.
+- A checkpoint restore that changes JSON shares these limits. A quota failure returns HTTP 413 and an hourly rate failure returns 429; the entire restore, including media and story state, rolls back. Restoring unchanged values does not add history and can proceed even at these JSON limits.
 - Checkpoints, same-account branches, and shared snapshots capture JSON and media references together. A checkpoint restore restores both. A share retains only its creation-time snapshot and does not receive later private additions.
 - Shared replays are read-only and follow existing visibility, world publication status, hidden/moderation status, and content-level rules. The sharer and card creator are privileged snapshot readers, including for hidden, unpublished, or sensitive snapshots; other viewers must pass the applicable checks. Unlisted shares are accessible by link. This does not grant the creator access to the owner's private live-session data, which remains owner-only.
 

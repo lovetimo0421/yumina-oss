@@ -1,5 +1,6 @@
 import { parseGuardedResponse, estimateTokens, stripStateReceipts, isAiReadable, isAiWritable, ThinkingTagFilter, type GuardedParseResult } from "@yumina/engine";
 import type { TurnOutputContext, ValidatedTurnOutput } from "../../lib/extension-hooks.js";
+import { LocalBridgeProvider } from "../../lib/llm/local-bridge.js";
 import { isJsonModeUnsupported, normalizeCorrectionJson, omitReadOnlyCorrectionWrites } from "./correction-format.js";
 
 export const STATE_GUARD_INSTRUCTIONS = `Platform State Update Guard: keep the card's existing state commands and narrative format. Prose alone does not update variables. After all text/directive/JSONPatch output, on its own final line emit exactly one receipt:
@@ -44,7 +45,16 @@ export class StateGuardError extends Error {
 const refused = (reason?: string) => /content_filter|SAFETY|refus|block/i.test(reason ?? "");
 const truncated = (reason?: string) => /length|max_tokens|MAX_TOKENS/i.test(reason ?? "");
 const CORRECTION_TIMEOUT_MS = 20_000;
-const TURN_DEADLINE_MS = 180_000;
+/** The check and its one correction, counted from when the reply is in, not
+ *  from the start of the turn: a local model that writes for minutes used to
+ *  leave no time at all, and its turns were delivered unverified. */
+const GUARD_DEADLINE_MS = 60_000;
+/** The same limits when the correction runs on the player's own model through
+ *  the browser bridge: it runs on their machine and costs nothing, and LM Studio
+ *  alone can take 25 s just to read the correction prompt. Must stay under
+ *  STATE_GUARD_STALE_MS (shared), after which a running check counts as dead. */
+const LOCAL_CORRECTION_TIMEOUT_MS = 180_000;
+const LOCAL_GUARD_DEADLINE_MS = 240_000;
 const MAX_CORRECTION_TOKENIZER_BYTES = 96_000;
 
 /** Persist useful provider categories, never raw messages which can echo
@@ -78,10 +88,31 @@ export function estimateCorrectionUsageTokens(text: string): number {
   return Math.ceil(Buffer.byteLength(text, "utf8") / 4);
 }
 
+export interface GuardLimits {
+  /** Whole guard, from when the reply is in. */
+  guardMs?: number;
+  /** The one correction call. */
+  correctionMs?: number;
+  /** Both, when the correction runs on the player's local model. */
+  localGuardMs?: number;
+  localCorrectionMs?: number;
+}
+
+/** The player's own model through the browser bridge (LM Studio, Ollama). */
+function isLocalBridgeModel(correction: { provider: unknown; model: string }): boolean {
+  return correction.provider instanceof LocalBridgeProvider || correction.model.startsWith("local/");
+}
+
 /** One generated correction on invalid output. A pre-output JSON-mode rejection
  * may negotiate once without that parameter, under the same deadline. */
-export async function guardTurnOutput(ctx: TurnOutputContext): Promise<ValidatedTurnOutput> {
+export async function guardTurnOutput(ctx: TurnOutputContext, limits: GuardLimits = {}): Promise<ValidatedTurnOutput> {
   const { audit } = ctx;
+  const guardMs = limits.guardMs ?? GUARD_DEADLINE_MS;
+  const correctionMs = limits.correctionMs ?? CORRECTION_TIMEOUT_MS;
+  const guardStartedAt = Date.now();
+  // Saved with the "repairing" progress: the "looks stuck" checks measure from
+  // here, not from the turn start.
+  audit.guardStartedAt = new Date(guardStartedAt).toISOString();
   audit.originalRaw = ctx.raw.slice(0, 65536);
   audit.originalRawTruncated = ctx.raw.length > 65536;
   audit.variableNames = Object.fromEntries(ctx.world.variables.slice(0, 1000).map((v) => [v.id, v.name.slice(0, 200)]));
@@ -116,7 +147,7 @@ export async function guardTurnOutput(ctx: TurnOutputContext): Promise<Validated
   };
   if (candidate.outcome === "invalid") {
     if (!await ctx.mayCorrect()) fail("disabled_or_stale");
-    const remaining = TURN_DEADLINE_MS - (Date.now() - Date.parse(audit.startedAt));
+    const remaining = guardMs - (Date.now() - guardStartedAt);
     if (remaining < 1000) return unverified("deadline");
     audit.outcome = "repairing";
     await ctx.progress(audit);
@@ -131,7 +162,10 @@ export async function guardTurnOutput(ctx: TurnOutputContext): Promise<Validated
     const controller = new AbortController();
     const onAbort = () => controller.abort(ctx.signal.reason);
     ctx.signal.addEventListener("abort", onAbort, { once: true });
-    const timeout = setTimeout(() => controller.abort(new Error("correction_timeout")), Math.min(remaining, CORRECTION_TIMEOUT_MS));
+    const correctionStartedAt = Date.now();
+    const armTimeout = (ms: number) => setTimeout(() => controller.abort(new Error("correction_timeout")), Math.max(0, ms));
+    // Cloud limits until the correction model is known; a local one gets more.
+    let timeout = armTimeout(Math.min(remaining, correctionMs));
     let output = "";
     let done = false;
     let finalReason: string | undefined;
@@ -143,6 +177,14 @@ export async function guardTurnOutput(ctx: TurnOutputContext): Promise<Validated
       const request = async () => {
         const correction = await ctx.resolveCorrection?.() ?? { provider: ctx.provider, model: ctx.model, maxContext: ctx.maxContext, apiKeyTier: audit.apiKeyTier };
         if (controller.signal.aborted) throw new StateGuardError("correction_timeout");
+        if (isLocalBridgeModel(correction)) {
+          clearTimeout(timeout);
+          const now = Date.now();
+          timeout = armTimeout(Math.min(
+            (limits.localGuardMs ?? LOCAL_GUARD_DEADLINE_MS) - (now - guardStartedAt),
+            (limits.localCorrectionMs ?? LOCAL_CORRECTION_TIMEOUT_MS) - (now - correctionStartedAt),
+          ));
+        }
         const inputBudget = Math.min(24_000, Math.max(0, correction.maxContext - 4608));
         if (boundedCorrectionInputTokens(data + CORRECTION_INSTRUCTIONS, correction.model) > inputBudget) {
           throw new StateGuardError("correction_context_limit");

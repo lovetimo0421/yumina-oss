@@ -14,7 +14,7 @@ import { useRoomChannel } from "./use-room-channel";
 /**
  * Ties the open chat to its story room. Attaches the room the session load
  * reported (`storyRoomCode`, host or member), drops it when the chat changes,
- * and opens one when the card page asked for "play with friends".
+ * and opens a room now when Studio's 开房间 brought the player here.
  */
 export function useRoomAttach(sessionId: string, isActive: boolean) {
   const session = useChatStore((s) => (s.session?.id === sessionId ? s.session : null));
@@ -29,17 +29,17 @@ export function useRoomAttach(sessionId: string, isActive: boolean) {
   useEffect(() => {
     if (!loadedId || !isActive) return;
     const wantsPublic = roomRequestIsPublic();
-    const wantsRoom = takeRoomRequest();
+    const wants = takeRoomRequest();
     if (typeof code === "string" && code) {
       void useRoomStore.getState().attachByCode(code, loadedId).then(() => {
         const { room, role } = useRoomStore.getState();
-        if (wantsRoom && room?.sessionId === loadedId && role === "host") openStoryRoomInvite(room);
+        if (wants && room?.sessionId === loadedId && role === "host") openStoryRoomInvite(room);
       });
       return;
     }
     const s = useChatStore.getState();
-    const owner = !s.readOnly && s.session?.userId === s.session?.currentUser?.id;
-    if (wantsRoom && owner && storyRoomSetting(s.session?.world ?? null)) {
+    if (!wants || s.readOnly || !storyRoomSetting(s.session?.world ?? null)) return;
+    if (s.session?.userId === s.session?.currentUser?.id) {
       void useRoomStore.getState().openForSession(loadedId, { invite: true, public: wantsPublic });
     }
   }, [loadedId, code, isActive]);
@@ -172,11 +172,23 @@ export function RoomController({ sessionId }: { sessionId: string }) {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
-  const { view } = useRoomChannel(code, {
+  const { view, connected } = useRoomChannel(code, {
     trackStream: true,
     onEvent: (name, data) => onEventRef.current(name, data),
   });
   const snap = view.snapshot;
+
+  // The channel reconnects by itself; the bar says so once it has been down a
+  // few seconds (not for the blink of a reconnect).
+  useEffect(() => {
+    const store = useRoomStore.getState();
+    if (connected || !code || view.closed || view.kicked) {
+      store.setOffline(false);
+      return;
+    }
+    const timer = window.setTimeout(() => useRoomStore.getState().setOffline(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [connected, code, view.closed, view.kicked]);
 
   useEffect(() => {
     if (snap && code && snap.room.code === code) useRoomStore.getState().setSnapshot(snap);

@@ -54,12 +54,9 @@ export function subscribeToRoom(
   if (!subscribers.has(key)) {
     subscribers.set(key, new Set());
   }
+  // One subscriber per open connection: a second tab of the same person is a
+  // second listener, not a replacement. Each connection removes itself on abort.
   const subs = subscribers.get(key)!;
-  for (const existing of subs) {
-    if (existing.userId === userId) {
-      subs.delete(existing);
-    }
-  }
   subs.add(sub);
 
   const channel = `room:${key}`;

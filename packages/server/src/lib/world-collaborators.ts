@@ -1,8 +1,9 @@
-import { eq, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { worlds } from "../db/schema.js";
 import { onWorldEvent, publishWorldEvent } from "./world-events.js";
 import { notify } from "./notify.js";
+import { worldLive } from "./world-trash.js";
 
 /**
  * Who may work on a world in Studio.
@@ -55,12 +56,12 @@ function grantSql(userId: string, editorOnly: boolean): SQL {
 
 /** Where-clause for a `worlds` query: rows `userId` may edit. */
 export function canEditWorldSql(userId: string): SQL {
-  return or(eq(worlds.creatorId, userId), grantSql(userId, true))!;
+  return and(worldLive, or(eq(worlds.creatorId, userId), grantSql(userId, true)))!;
 }
 
 /** Where-clause for a `worlds` query: rows `userId` may open in Studio (editors and viewers). */
 export function canOpenWorldSql(userId: string): SQL {
-  return or(eq(worlds.creatorId, userId), grantSql(userId, false))!;
+  return and(worldLive, or(eq(worlds.creatorId, userId), grantSql(userId, false)))!;
 }
 
 /** This person's access to this world, or null when they have none. */
@@ -68,7 +69,8 @@ export async function getWorldAccess(userId: string, worldId: string, executor: 
   const [w] = await executor
     .select({ id: worlds.id, creatorId: worlds.creatorId, languageGroupId: worlds.languageGroupId })
     .from(worlds)
-    .where(eq(worlds.id, worldId))
+    // A card its creator deleted is nobody's to open until they bring it back (lib/world-trash.ts).
+    .where(and(eq(worlds.id, worldId), worldLive))
     .limit(1);
   if (!w) return null;
   const base = { worldId: w.id, creatorId: w.creatorId, languageGroupId: w.languageGroupId ?? null };

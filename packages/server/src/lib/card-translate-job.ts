@@ -15,6 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { worldLive } from "./world-trash.js";
 import { estimateTokens } from "@yumina/engine";
 import { clampWorldTags } from "@yumina/shared";
 import { db } from "../db/index.js";
@@ -350,7 +351,7 @@ export const mushiesFor = (usd: number) => Math.max(1, Math.ceil((usd * STUDIO_A
 export interface TranslateQuote { sourceLang: CardLang; targetLang: CardLang; chars: { prose: number; code: number }; estimateMushies: number; quoteMushies: number; balance: number; existingVariantId: string | null; updatable: boolean }
 
 async function loadSource(userId: string, worldId: string) {
-  const [source] = await db.select().from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId))).limit(1);
+  const [source] = await db.select().from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId), worldLive)).limit(1);
   if (!source) throw new TranslateJobError("not_found", "World not found or not authorized");
   const copy = await resolveWorldCopyMaterial(source, userId);
   return { source, copy };

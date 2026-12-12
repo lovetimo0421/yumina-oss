@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { officialPresetsFor } from "@yumina/engine";
 import {
-  authorSettings, cardTextFromSchema, decideWorldReview, explicitWordIn, keywordPassages, minorWordIn, parseWorldAnswer, untrustedCardText,
+  audienceTieBreakWanted, authorSettings, cardTextFromSchema, decideWorldReview, explicitWordIn, keywordPassages, minorWordIn, parseWorldAnswer, untrustedCardText,
   type WorldModelAnswer,
 } from "./world-ai-review-core.js";
 
@@ -151,12 +151,39 @@ test("an answer that leaves out minorSexual counts as a yes", () => {
   assert.equal(parseWorldAnswer({ minorSexual: false }).minorSexual, false);
 });
 
-test("audience: only a clear miss (men vs women) needs a person; all vs one audience is the author's call", () => {
-  assert.equal(decideWorldReview(limited, both({ audience: "male" })).outcome, "approved");
+test("audience: a card the models agree is for one side is filed there, also when the author chose all (12/07)", () => {
+  // Filed "all", both models say male: the AI files it for men and publishes.
+  const fromAll = decideWorldReview(limited, both({ audience: "male" }));
+  assert.equal(fromAll.outcome, "approved");
+  assert.deepEqual(fromAll.applied, { audience: "male" });
+  const adultAll = authorSettings({ ageRating: "sensitive", targetAudience: "all", blurCover: true });
+  assert.deepEqual(decideWorldReview(adultAll, both({ contentMode: "limitless", audience: "female" })).applied, { audience: "female" });
+  // Filed for one side, read as "all": the author's narrower choice stands.
+  const forMen = authorSettings({ ageRating: "all", targetAudience: "male", blurCover: null });
+  assert.equal(decideWorldReview(forMen, both({ audience: "all" })).applied, undefined);
   const forWomen = authorSettings({ ageRating: "all", targetAudience: "female", blurCover: null });
   // Both models agree on the opposite audience: the AI switches it (see above).
   assert.deepEqual(decideWorldReview(forWomen, both({ audience: "male" })).settled, [{ reason: "audience_mismatch", how: "fixed" }]);
   assert.equal(decideWorldReview(forWomen, both({ audience: "male" }, { audience: "female" })).outcome, "approved");
+  // An unbroken split leaves "all" as filed.
+  assert.equal(decideWorldReview(limited, both({ audience: "male" }, {})).applied, undefined);
+  // A third model's vote settles a split between one side and "all".
+  const voted = decideWorldReview(limited, [...both({ audience: "male" }, {}), { model: "t", tiebreak: true, answer: { ...fine, audience: "male" } }]);
+  assert.deepEqual(voted.applied, { audience: "male" });
+  const keptAll = decideWorldReview(limited, [...both({ audience: "male" }, {}), { model: "t", tiebreak: true, answer: fine }]);
+  assert.equal(keptAll.applied, undefined);
+  // An update judged on its changes never moves the audience.
+  assert.equal(decideWorldReview(limited, both({ audience: "male" }), { hasCover: true, scope: "changes" }).applied, undefined);
+  // A person who kept "all" over the same flag is followed.
+  assert.equal(decideWorldReview(limited, both({ audience: "male" }), { hasCover: true, precedent: { keepAudience: true } }).applied, undefined);
+});
+
+test("audience tie-break is wanted only for a split between one side and all", () => {
+  const a = (audience: WorldModelAnswer["audience"]) => ({ ...fine, audience });
+  assert.equal(audienceTieBreakWanted([a("male"), a("all")]), true);
+  assert.equal(audienceTieBreakWanted([a("female"), a("all")]), true);
+  assert.equal(audienceTieBreakWanted([a("male"), a("female")]), false);
+  assert.equal(audienceTieBreakWanted([a("male"), a("male")]), false);
 });
 
 test("Limitless cards clear when their settings fit; only an explicit cover or a minor needs a person", () => {
@@ -186,6 +213,19 @@ test("keyword passages: context around hits anywhere, minor ages first, no overl
   assert.ok(p.every((x) => x.length <= 300));
   assert.equal(keywordPassages(Array.from({ length: 40 }, (_, i) => "x".repeat(400) + " orgasm " + i).join(" ")).length, 12);
   assert.ok(untrustedCardText({ name: "n", description: "d", tags: [], contentText: "c", passages: p }).includes("15岁"));
+});
+
+test("keyword passages: a body described past the sample is shown, after the explicit hits and at most four (12/11)", () => {
+  // An imported card: the same writing rules first, the body description far below.
+  const card = "Drive the plot forward in a never-ending roleplay. ".repeat(60)
+    + " **Breast Descriptors:** very large, heavy. " + "d".repeat(400) + " **Genitals:** trimmed. " + "e".repeat(400) + " an orgasm ";
+  const p = keywordPassages(card);
+  assert.equal(p.length, 3);
+  assert.ok(p[0]!.includes("orgasm"), "explicit words come before body words");
+  assert.ok(p[1]!.includes("Breast Descriptors") && p[2]!.includes("Genitals"));
+  const many = Array.from({ length: 20 }, (_, i) => "x".repeat(400) + " breasts " + i).join(" ");
+  assert.equal(keywordPassages(many).length, 4);
+  assert.deepEqual(keywordPassages(card, 12, "minor"), []);
 });
 
 test("blur is suggested only for a cover most models call revealing, never just for being Limitless", () => {

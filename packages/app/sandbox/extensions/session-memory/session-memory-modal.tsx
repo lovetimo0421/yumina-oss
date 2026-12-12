@@ -21,7 +21,7 @@ const MAX_SUMMARY_TRIGGER_TOKENS = 2_000_000;
 const DEFAULT_SUMMARY_RECENT_TAIL_TOKENS = 12_000;
 // Mirrors MAX_PINNED_MEMORY_CHARS on the server (session-memory-core.ts); the
 // route rejects longer bodies with a generic 400, so cap it at the textarea.
-const PINNED_MAX_CHARS = 6_000;
+const PINNED_MAX_CHARS = 12_000;
 const MIN_SUMMARY_RECENT_TAIL_TOKENS = 4_000;
 const MAX_SUMMARY_RECENT_TAIL_TOKENS = 2_000_000;
 
@@ -305,6 +305,8 @@ export function SessionMemoryModal({ open, onClose }: SessionMemoryModalProps) {
     if (saving || regenerating || compacting || savingPinned || resumingAutoCompaction) return;
     let cancelled = false;
     const poll = async () => {
+      // A hidden tab doesn't need live status; showing it again checks at once (below).
+      if (document.visibilityState === "hidden") return;
       try {
         const [memoryData, summaryData] = await Promise.all([
           api.getSessionMemory(),
@@ -334,9 +336,12 @@ export function SessionMemoryModal({ open, onClose }: SessionMemoryModalProps) {
     // Snappy while a job is mid-flight; light heartbeat otherwise so a job that
     // begins right after open is still picked up without constant refetching.
     const id = setInterval(poll, anyUpdating ? 1500 : 4000);
+    const onVisible = () => { if (document.visibilityState === "visible") void poll(); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [open, anyUpdating, editingMemory, editingSummary, editingSnippetId, editingPinned, saving, regenerating, compacting, savingPinned, resumingAutoCompaction]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1273,7 +1278,7 @@ export function SessionMemoryModal({ open, onClose }: SessionMemoryModalProps) {
                           {tt("Memory coverage unknown. Retry to repair.", "记忆覆盖范围未知，请重试修复。")}
                         </p>
                       )}
-                      {payload && (payload.status === "failed" || payload.pendingTurns === null || (payload.pendingTurns ?? 0) > 0) && (
+                      {payload && (payload.status === "failed" || payload.autoPaused || payload.pendingTurns === null || (payload.pendingTurns ?? 0) > 0) && (
                         <button
                           onClick={handleRetryMemory}
                           disabled={saving || regenerating || compacting || loading || editingMemory}

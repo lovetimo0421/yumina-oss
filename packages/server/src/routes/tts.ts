@@ -16,9 +16,9 @@
 
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { playSessions, messages, worlds, userAssets, user } from "../db/schema.js";
+import { playSessions, messages, worlds, userAssets, user, workbenchElements } from "../db/schema.js";
 import { WORKBENCH_OFFICIAL_USERNAME } from "@yumina/shared";
 import { authMiddleware } from "../middleware/auth.js";
 import {
@@ -40,6 +40,7 @@ import { isS3Configured, headObject, putObject, copyObject, deleteObject, getObj
 import { captureServerError } from "../lib/posthog.js";
 import { synthesizeSpeech, schedulePricingDriftCheck, billedTtsPricePerByte, TtsProviderError } from "../lib/tts/openrouter-tts.js";
 import { fishDirectFor, synthesizeFishWithWords, type WordTiming } from "../lib/tts/fish-tts.js";
+import { isClonedVoice } from "../lib/tts/my-voices.js";
 import { prepareTtsText, stripMarkupForTts, truncateAtBoundary } from "../lib/tts/text-prep.js";
 import { addEmotionCues, emotionTaggingEnabled } from "../lib/tts/emotion.js";
 import { castingEnabled, planReadout, type CastWorld, type PlannedSegment, type ReadoutPlan } from "../lib/tts/cast.js";
@@ -269,7 +270,7 @@ async function synthesizeAndBill(opts: {
   // On the platform's account, Fish itself reads it, with the word timings a live character's mouth follows.
   // Same voice and model; anything going wrong there falls back to OpenRouter below. A player's own key stays on
   // OpenRouter: that spend is theirs.
-  const direct = resolved.isByok ? undefined : fishDirectFor(model);
+  const direct = resolved.isByok ? undefined : fishDirectFor(model, { clonedVoice: model === TTS_MODEL && await isClonedVoice(voice) });
   if (direct) {
     try {
       const stamped = await synthesizeFishWithWords(direct, { input: spoken, voice });
@@ -662,11 +663,19 @@ const PREVIEW_LINES: Record<string, string> = {
 ttsRoutes.post("/tts/preview", async (c) => {
   const currentUser = c.get("user");
 
-  let body: { voice?: string; lang?: string; purpose?: string };
+  let body: { voice?: string; lang?: string; purpose?: string; element?: string };
   try {
     body = await c.req.json();
   } catch {
     return c.json({ error: "Invalid JSON body" }, 400);
+  }
+  // A plaza voice asked for by its element: how a club's voice is listened to by someone who has not taken it (its
+  // voice id is not handed out to them, lib/club-items.ts). Only a shared, approved voice answers.
+  if (typeof body.element === "string" && body.element) {
+    const [shared] = await db.select({ voice: workbenchElements.voice }).from(workbenchElements)
+      .where(and(eq(workbenchElements.id, body.element), eq(workbenchElements.kind, "voice"), eq(workbenchElements.visibility, "public"), sql`${workbenchElements.approvedSnapshot} IS NOT NULL`)).limit(1);
+    if (shared?.voice?.provider !== "fish") return c.json({ error: "Voice not found", code: "VOICE_UNAVAILABLE" }, 404);
+    body.voice = shared.voice.voiceId;
   }
 
   // Players hear samples once they've opted in to readout. A creator picking

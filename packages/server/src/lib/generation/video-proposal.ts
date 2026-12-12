@@ -31,3 +31,7 @@ export async function startPreparedVideo(..._args: unknown[]): Promise<any> {
 export function videoStartFailure(_error: unknown): { code: string; refunded: boolean } {
   return { code: "GENERATION_DISABLED", refunded: false };
 }
+
+export async function withFirstFrameShape(_userId: string, args: Record<string, unknown>, _offered: VideoModelSpec[] = []): Promise<Record<string, unknown>> {
+  return args;
+}

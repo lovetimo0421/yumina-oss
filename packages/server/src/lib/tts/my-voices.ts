@@ -262,3 +262,28 @@ async function editReadoutVoices(userId: string, edit: (list: TtsCustomVoice[]) 
     .set({ preferences: sql`coalesce(${user.preferences}, '{}'::jsonb) || ${JSON.stringify({ ttsCustomVoices: next })}::jsonb` })
     .where(eq(user.id, userId));
 }
+
+/** Fish voice ids cloned from a recording (any person's 我的声音 clone), refreshed every ten minutes. A clone reads
+ *  on S2.1 instead of S3 (lib/tts/fish-tts.ts). */
+let clonedVoiceIds: { ids: Set<string>; at: number } | null = null;
+let clonedVoiceLoad: Promise<Set<string>> | null = null;
+const CLONED_VOICE_TTL_MS = 10 * 60_000;
+
+export async function isClonedVoice(voiceId: string | undefined): Promise<boolean> {
+  if (!voiceId) return false;
+  if (!clonedVoiceIds || Date.now() - clonedVoiceIds.at > CLONED_VOICE_TTL_MS) {
+    clonedVoiceLoad ??= db.select({ voiceId: sql<string | null>`${workbenchElements.voice}->>'voiceId'` }).from(workbenchElements)
+      .where(and(eq(workbenchElements.kind, "voice"), sql`${workbenchElements.description} LIKE ${CLONE_MARK + "%"}`))
+      .then((rows) => new Set(rows.flatMap((r) => (r.voiceId ? [r.voiceId] : []))))
+      .then((ids) => { clonedVoiceIds = { ids, at: Date.now() }; return ids; })
+      .catch((err) => {
+        console.warn("[MyVoices] cloned voice list failed:", err instanceof Error ? err.message : err);
+        return clonedVoiceIds?.ids ?? new Set<string>();
+      })
+      .finally(() => { clonedVoiceLoad = null; });
+    return (await clonedVoiceLoad).has(voiceId);
+  }
+  return clonedVoiceIds.ids.has(voiceId);
+}
+
+export function _resetClonedVoicesForTest(): void { clonedVoiceIds = null; clonedVoiceLoad = null; }

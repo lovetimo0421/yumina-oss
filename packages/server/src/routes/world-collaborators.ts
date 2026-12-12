@@ -8,6 +8,7 @@
  */
 import { Hono } from "hono";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { worldLive } from "../lib/world-trash.js";
 import { db } from "../db/index.js";
 import { user, worldCollaborators, worlds } from "../db/schema.js";
 import { authMiddleware } from "../middleware/auth.js";
@@ -33,7 +34,7 @@ const isRole = (v: unknown): v is Role => v === "editor" || v === "viewer";
 /** The world when `userId` created it, else null. */
 async function ownedWorld(userId: string, worldId: string) {
   const [w] = await db.select({ id: worlds.id, name: worlds.name, creatorId: worlds.creatorId, thumbnailUrl: worlds.thumbnailUrl })
-    .from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId))).limit(1);
+    .from(worlds).where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId), worldLive)).limit(1);
   return w ?? null;
 }
 
@@ -428,7 +429,7 @@ worldCollaboratorRoutes.get("/invites", async (c) => {
   }).from(worldCollaborators)
     .innerJoin(worlds, eq(worlds.id, worldCollaborators.worldId))
     .innerJoin(user, eq(user.id, worlds.creatorId))
-    .where(and(eq(worldCollaborators.userId, me.id), eq(worldCollaborators.status, "pending")))
+    .where(and(eq(worldCollaborators.userId, me.id), eq(worldCollaborators.status, "pending"), worldLive))
     .orderBy(desc(worldCollaborators.createdAt));
   return c.json({ data: rows.map((r) => ({ ...r, thumbnailUrl: resolveImageCdn(r.thumbnailUrl) })) });
 });
@@ -440,7 +441,7 @@ worldCollaboratorRoutes.post("/invites/:worldId/:answer{accept|decline}", async 
   const answer = c.req.param("answer");
   const [row] = await db.select({ id: worldCollaborators.id, status: worldCollaborators.status, creatorId: worlds.creatorId })
     .from(worldCollaborators).innerJoin(worlds, eq(worlds.id, worldCollaborators.worldId))
-    .where(and(eq(worldCollaborators.worldId, worldId), eq(worldCollaborators.userId, me.id))).limit(1);
+    .where(and(eq(worldCollaborators.worldId, worldId), eq(worldCollaborators.userId, me.id), worldLive)).limit(1);
   if (!row || !holdsSeat(row.status)) return c.json({ error: "This invitation is no longer open", code: "GONE" }, 404);
   const ids = await grantWorldIds(worldId);
   if (answer === "decline") {
@@ -474,7 +475,7 @@ worldCollaboratorRoutes.get("/mine", async (c) => {
     JOIN worlds v ON v.creator_id = w.creator_id
       AND (v.id = w.id OR (w.language_group_id IS NOT NULL AND v.language_group_id = w.language_group_id))
     JOIN world_collaborators wc ON wc.world_id = v.id AND wc.status = 'accepted'
-    WHERE w.creator_id = ${me.id}
+    WHERE w.creator_id = ${me.id} AND w.deleted_at IS NULL
     GROUP BY w.id`);
   const rows = result.rows as Array<{ world_id: string; count: number }>;
   return c.json({ data: Object.fromEntries(rows.map((r) => [r.world_id, Number(r.count)])) });
@@ -487,10 +488,12 @@ worldCollaboratorRoutes.get("/shared", async (c) => {
     id: worlds.id, name: worlds.name, description: worlds.description, thumbnailUrl: worlds.thumbnailUrl,
     status: worlds.status, updatedAt: worlds.updatedAt, role: worldCollaborators.role, canPublish: worldCollaborators.canPublish,
     creatorId: worlds.creatorId, creatorName: user.name, creatorUsername: user.username,
+    // A game card plays straight in, with no save picker (the play flow branches on it).
+    gamePath: worlds.gamePath,
   }).from(worldCollaborators)
     .innerJoin(worlds, eq(worlds.id, worldCollaborators.worldId))
     .innerJoin(user, eq(user.id, worlds.creatorId))
-    .where(and(eq(worldCollaborators.userId, me.id), eq(worldCollaborators.status, "accepted")))
+    .where(and(eq(worldCollaborators.userId, me.id), eq(worldCollaborators.status, "accepted"), worldLive))
     .orderBy(desc(worlds.updatedAt));
   return c.json({ data: rows.map((r) => ({ ...r, thumbnailUrl: resolveImageCdn(r.thumbnailUrl) })) });
 });

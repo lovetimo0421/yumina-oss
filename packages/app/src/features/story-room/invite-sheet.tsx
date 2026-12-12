@@ -25,7 +25,7 @@ type Friend = { id: string; name: string; image: string | null; alias: string | 
 
 function targetLink(target: InviteTarget): { path: string; code: string } | null {
   if (target.kind === "story") return { path: new URL(roomJoinUrl(target.room.code)).pathname, code: target.room.code };
-  const path = tableInvitePath(target.worldId, `rules:${target.code}`);
+  const path = tableInvitePath(target.worldId, `${target.live ? "live" : "rules"}:${target.code}`);
   return path ? { path, code: target.code } : null;
 }
 
@@ -105,7 +105,7 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
     const r = await rulesTablesApi.setPublic(tableWorldId, tableCode, !tableVis.listed);
     setSavingPublic(false);
     if (r.ok) setTableVis({ ...tableVis, listed: r.listed });
-    else feedback.error(r.reason === "too-many-public-tables" ? t("storyRoom.tooManyTables") : t("storyRoom.updateFailed"));
+    else feedback.error(r.reason === "too-many-public-tables" ? t("storyRoom.tooManyRooms") : t("storyRoom.updateFailed"));
   };
 
   // How the table pays for AI (game-rt rules/room.ts): the host switches it;
@@ -193,7 +193,7 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
           <DialogDescription className={`mt-1 text-xs tabular-nums ${full ? "text-amber-300/90" : "text-white/65"}`}>
             {worldName
               ? [t("storyRoom.inviteTitle"), seats ? t("storyRoom.seatCount", { count: seats.taken, max: seats.max }) : null].filter(Boolean).join(" · ")
-              : seats ? t("storyRoom.seatCount", { count: seats.taken, max: seats.max }) : t("storyRoom.tableCode")}
+              : seats ? t("storyRoom.seatCount", { count: seats.taken, max: seats.max }) : t("storyRoom.roomCode")}
           </DialogDescription>
 
           {partySeats && seats && <SeatRow seats={partySeats} max={seats.max} className="mt-4" />}
@@ -227,8 +227,8 @@ function InviteSheetBody({ target }: { target: InviteTarget }) {
               className="mt-3 flex w-full items-center gap-3 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-left transition-colors hover:border-[#C9A25E]/45 disabled:opacity-60"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-foreground">{tableCode?.startsWith("live:") ? t("storyRoom.roomPublic") : t("storyRoom.tablePublic")}</span>
-                <span className="block text-[11px] text-white/55">{tableCode?.startsWith("live:") ? t("storyRoom.roomPublicHint") : t("storyRoom.tablePublicHint")}</span>
+                <span className="block text-sm font-semibold text-foreground">{t("storyRoom.roomPublic")}</span>
+                <span className="block text-[11px] text-white/55">{t("storyRoom.roomPublicHint")}</span>
               </span>
               <span className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", tableVis.listed ? "bg-[#C9A25E]" : "bg-white/15")}>
                 <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", tableVis.listed ? "left-[1.125rem]" : "left-0.5")} />

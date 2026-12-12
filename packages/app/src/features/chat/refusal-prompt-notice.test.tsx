@@ -17,8 +17,8 @@ test("refusal recovery opens Prompt Plaza, respects eligibility, and preserves e
   const navigations: string[] = [];
   let retries = 0;
   const prompts = { eligible: true, family: "other", familyLabel: "Other", boundPromptName: null, prompts: [] };
-  const api: Pick<SandboxedYuminaAPI, "mode" | "readOnly" | "isStreaming" | "language" | "selectedModel" | "playerPrompts" | "navigate"> = {
-    mode: "session", readOnly: false, isStreaming: false, language: "en", selectedModel: "test/model",
+  const api: Pick<SandboxedYuminaAPI, "mode" | "__readOnly" | "isStreaming" | "language" | "selectedModel" | "playerPrompts" | "navigate"> = {
+    mode: "session", __readOnly: false, isStreaming: false, language: "en", selectedModel: "test/model",
     playerPrompts: prompts, navigate: (path) => { navigations.push(path); },
   };
   const require = createRequire(import.meta.url);
@@ -69,15 +69,15 @@ test("refusal recovery opens Prompt Plaza, respects eligibility, and preserves e
     for (const state of [
       { playerPrompts: { ...prompts, eligible: false } },
       { playerPrompts: null },
-      { readOnly: true },
+      { __readOnly: true },
       { mode: "preview" as const },
     ]) {
-      Object.assign(api, { mode: "session", readOnly: false, playerPrompts: prompts }, state);
+      Object.assign(api, { mode: "session", __readOnly: false, playerPrompts: prompts }, state);
       await render();
       assert.equal(button("Open Prompt Plaza"), undefined);
       assert.equal(dom.window.document.querySelector('[role="status"]'), null);
     }
-    Object.assign(api, { mode: "session", readOnly: false, playerPrompts: prompts });
+    Object.assign(api, { mode: "session", __readOnly: false, playerPrompts: prompts });
     await render("blocked");
     assert.match(dom.window.document.body.textContent ?? "", /provider blocked this reply/);
     assert.equal(button("Open Prompt Plaza"), undefined, "provider filter failures need separate recovery guidance");

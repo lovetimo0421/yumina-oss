@@ -25,6 +25,8 @@ export interface MultiplayerForm {
   roles: MultiplayerRole[];
   rolesRequired: boolean;
   rulesFile: string | null;
+  /** A realtime game's rules file (exports step); with it the platform runs the room. */
+  realtimeFile: string | null;
   aiNames: string[];
   aiModel: string | null;
 }
@@ -50,6 +52,7 @@ export function multiplayerForm(raw: unknown): MultiplayerForm {
     roles: story.roles,
     rolesRequired: r.rolesRequired === true,
     rulesFile: rules.rulesFile,
+    realtimeFile: rules.realtimeFile,
     aiNames: rules.ai.names,
     aiModel: rules.ai.model,
   };
@@ -63,6 +66,7 @@ function untouched(form: MultiplayerForm): boolean {
     && form.roles.length === 0
     && !form.rolesRequired
     && !form.rulesFile
+    && !form.realtimeFile
     && form.aiNames.length === 0
     && !form.aiModel;
 }
@@ -73,7 +77,7 @@ function untouched(form: MultiplayerForm): boolean {
  * Off with nothing set is no setting at all.
  */
 export function multiplayerSetting(form: MultiplayerForm, raw?: unknown): WorldMultiplayerSettings | undefined {
-  const { enabled: _e, mode: _m, minSeats: _min, maxSeats: _max, roles: _r, rolesRequired: _rr, rulesFile: _f, ai: _ai, aiModel: _legacy, ...rest } = isObject(raw) ? raw : {};
+  const { enabled: _e, mode: _m, minSeats: _min, maxSeats: _max, roles: _r, rolesRequired: _rr, rulesFile: _f, realtimeFile: _rf, ai: _ai, aiModel: _legacy, ...rest } = isObject(raw) ? raw : {};
   if (!form.enabled && untouched(form) && Object.keys(rest).length === 0) return undefined;
   const seats = clampSeatRange(form.minSeats, form.maxSeats, "min");
   // ai keys the form has no field for (maxTokens) stay as they were.
@@ -92,6 +96,7 @@ export function multiplayerSetting(form: MultiplayerForm, raw?: unknown): WorldM
     ...(form.roles.length ? { roles: form.roles } : {}),
     ...(form.rolesRequired && form.roles.length ? { rolesRequired: true } : {}),
     ...(form.rulesFile ? { rulesFile: form.rulesFile } : {}),
+    ...(form.realtimeFile ? { realtimeFile: form.realtimeFile } : {}),
     ...(Object.keys(ai).length ? { ai } : {}),
   };
 }
@@ -125,6 +130,18 @@ export function rulesFileChoices(files: Record<string, string> | undefined): str
   return Object.keys(files)
     .filter((f) => /\.(m?js|cjs)$/i.test(f) && !f.startsWith("_bundles/"))
     .sort((a, b) => (a === "rules.js" ? -1 : b === "rules.js" ? 1 : a.localeCompare(b)));
+}
+
+/** Files that can be a realtime game: a plain module (not the interface's
+ *  .tsx) that exports `step`, which the server refuses a realtime file
+ *  without. game.ts first. */
+export function realtimeFileChoices(files: Record<string, string> | undefined): string[] {
+  if (!files) return [];
+  const exportsStep = /export\s+(?:(?:async\s+)?function\s+step\b|(?:const|let|var)\s+step\b|\{[^}]*\bstep\b[^}]*\})/;
+  return Object.entries(files)
+    .filter(([f, code]) => /\.(m?[jt]s)$/i.test(f) && !f.startsWith("_bundles/") && typeof code === "string" && exportsStep.test(code))
+    .map(([f]) => f)
+    .sort((a, b) => (a === "game.ts" ? -1 : b === "game.ts" ? 1 : a.localeCompare(b)));
 }
 
 // ── Roles ────────────────────────────────────────────────────────────────

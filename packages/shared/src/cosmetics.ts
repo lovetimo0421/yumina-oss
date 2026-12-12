@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LEVEL_BAND } from "./economy";
 
 /**
  * Cosmetics, the part Yumina ships (owner, 2026-12-02): avatar frames and nameplates, worn from the Cosmetics page
@@ -105,11 +106,11 @@ const JAM_ITEMS: CosmeticItem[] = JAM_COSMETIC_KEYS.flatMap(({ group, tier }) =>
 
 // ─── Level frames ──────────────────────────────────────────────────────────
 
-/** One painted frame for each ten account levels, from level 10 (the economy level, not any other). */
+/** One painted frame for each band of account levels (`LEVEL_BAND`), from the first band (the economy level, not any other). */
 export const LEVEL_FRAME_BANDS = 10;
 export const levelFrameId = (band: number) => `level_frame_${band}`;
 const LEVEL_ITEMS: CosmeticItem[] = Array.from({ length: LEVEL_FRAME_BANDS }, (_, i) => ({
-  id: levelFrameId(i + 1), slot: "avatar_frame" as const, config: { look: "painted" as const, band: i + 1 }, unlock: { kind: "level" as const, level: (i + 1) * 10 },
+  id: levelFrameId(i + 1), slot: "avatar_frame" as const, config: { look: "painted" as const, band: i + 1 }, unlock: { kind: "level" as const, level: (i + 1) * LEVEL_BAND },
 }));
 
 // ─── Membership frames ─────────────────────────────────────────────────────

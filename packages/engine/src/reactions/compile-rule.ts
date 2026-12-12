@@ -45,6 +45,8 @@ export function compileRuleToReaction(rule: Rule): Reaction {
     // without one is. The evaluator skips anything falsy, so reading the field
     // raw would quietly retire every rule that predates the flag.
     enabled: rule.enabled !== false,
+    // Kept by the author of a copied card: still kept once it is a behaviour.
+    ...(rule.sealed ? { sealed: rule.sealed } : {}),
   };
 }
 

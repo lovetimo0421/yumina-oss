@@ -13,7 +13,7 @@ import { MULTIPLAYER_AI_MAX_TOKENS, MULTIPLAYER_DEFAULT_SEATS, MULTIPLAYER_MAX_S
 import { catalogModelError, lookupCatalogModel } from "./model-catalog.js";
 
 const MAX_ROLES = MULTIPLAYER_MAX_SEATS * 2;
-const KEYS = new Set(["enabled", "mode", "minSeats", "maxSeats", "roles", "rolesRequired", "rulesFile", "ai", "aiModel"]);
+const KEYS = new Set(["enabled", "mode", "minSeats", "maxSeats", "roles", "rolesRequired", "rulesFile", "realtimeFile", "ai", "aiModel"]);
 
 export type MultiplayerArgOutcome =
   | { ok: true; value: Record<string, unknown>; notes: string[]; summary: string }
@@ -50,7 +50,7 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
   const adjusted: string[] = [];
   const notes: string[] = [];
   const unknown = Object.keys(raw).filter((k) => !KEYS.has(k));
-  if (unknown.length) errors.push(`multiplayer has no ${unknown.join(", ")} (keys: enabled, mode, minSeats, maxSeats, roles, rolesRequired, rulesFile, ai)`);
+  if (unknown.length) errors.push(`multiplayer has no ${unknown.join(", ")} (keys: enabled, mode, minSeats, maxSeats, roles, rolesRequired, rulesFile, realtimeFile, ai)`);
 
   const next: Record<string, unknown> = { ...stored };
   delete next.aiModel;
@@ -154,26 +154,38 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
     notes.push(`picking a role is required but there are ${next.roles.length} roles for up to ${maxSeats} seats: a table fills at ${next.roles.length}`);
   }
 
-  // Rules mode: the rules file must already be one of the interface files.
-  if (raw.rulesFile !== undefined) {
-    if (typeof raw.rulesFile !== "string" || !raw.rulesFile.trim()) errors.push("multiplayer.rulesFile must be a file path such as \"rules.js\"");
-    else next.rulesFile = cleanPath(raw.rulesFile);
-  } else if (typeof next.rulesFile === "string") {
-    next.rulesFile = cleanPath(next.rulesFile);
+  // Custom mode's game file: a rules file (turn-based) or a realtime rules
+  // file (realtime). Either must already be one of the interface files. With
+  // one named, the platform opens the room and draws the lobby itself.
+  for (const key of ["rulesFile", "realtimeFile"] as const) {
+    if (raw[key] === null || raw[key] === "") delete next[key];
+    else if (raw[key] !== undefined) {
+      if (typeof raw[key] !== "string") errors.push(`multiplayer.${key} must be a file path such as "${key === "rulesFile" ? "rules.js" : "game.ts"}", or null to clear it`);
+      else next[key] = cleanPath(raw[key] as string);
+    } else if (typeof next[key] === "string") {
+      next[key] = cleanPath(next[key] as string);
+    }
   }
-  // Custom mode (mode "rules"): the card's own code runs the game. A rules
-  // file is for turn-based tables the server judges; a realtime game uses a
-  // live room from the interface code and needs no file.
   if (mode === "rules" && enabled) {
     const files = draft.rootComponent?.files ?? {};
-    const path = typeof next.rulesFile === "string" ? next.rulesFile : "";
-    if (path && typeof files[path] !== "string") {
-      const js = Object.keys(files).filter((f) => /\.(m?js|cjs)$/.test(f));
-      errors.push(`"${path}" is not one of the card's interface files${js.length ? ` (JS files: ${js.slice(0, 8).join(", ")})` : ""}. Write the rules file with write_custom_ui, check it with check_rules, then set multiplayer.rulesFile`);
+    const rules = typeof next.rulesFile === "string" ? next.rulesFile : "";
+    const realtime = typeof next.realtimeFile === "string" ? next.realtimeFile : "";
+    const missing = (path: string, key: string, tool: string) => {
+      const code = Object.keys(files).filter((f) => /\.(m?[jt]sx?|cjs)$/.test(f) && !f.startsWith("_bundles/"));
+      errors.push(`"${path}" is not one of the card's interface files${code.length ? ` (code files: ${code.slice(0, 8).join(", ")})` : ""}. Write it with write_custom_ui, check it with check_rules, then set multiplayer.${key}${tool}`);
+    };
+    if (rules && realtime) {
+      errors.push("multiplayer takes one game file: rulesFile for a turn-based game or realtimeFile for a realtime one. Pass the other as null");
+    } else if (rules && typeof files[rules] !== "string") {
+      missing(rules, "rulesFile", "");
+    } else if (realtime && typeof files[realtime] !== "string") {
+      missing(realtime, "realtimeFile", "");
+    } else if (realtime && !/export\s+(?:async\s+)?function\s+step\b|export\s+const\s+step\b|export\s*\{[^}]*\bstep\b/.test(files[realtime] as string)) {
+      errors.push(`"${realtime}" has no step(): a realtime rules file exports config, setup() and step() (load_skill('multiplayer')). A turn-based rules file goes in multiplayer.rulesFile`);
     // The same look as the Studio's 联机 block (cardOpensRooms): bundled
     // libraries don't count as the card's own room code.
-    } else if (!path && !Object.entries(files).some(([file, code]) => !file.startsWith("_bundles/") && typeof code === "string" && usesRoomApi(code))) {
-      errors.push("custom multiplayer (mode \"rules\") needs the card's own multiplayer code first: a rules file for a turn-based table (then pass multiplayer.rulesFile), or a live room (api.room.join(\"live:\" + code)) in the interface for a realtime game. See load_skill(\"multiplayer\")");
+    } else if (!rules && !realtime && !Object.entries(files).some(([file, code]) => !file.startsWith("_bundles/") && typeof code === "string" && usesRoomApi(code))) {
+      errors.push("custom multiplayer (mode \"rules\") needs the card's game first: write a rules file (turn-based) or a realtime rules file (realtime), run check_rules on it, then pass it here as multiplayer.rulesFile or multiplayer.realtimeFile. load_skill('multiplayer') shows both");
     }
   }
 
@@ -228,8 +240,10 @@ export function resolveMultiplayerArg(draft: WorldDefinition, raw: unknown): Mul
     : read.mode === "story"
       ? `multiplayer on: story mode, ${read.minSeats}-${read.maxSeats} seats${read.roles.length ? `, ${read.roles.length} roles${read.rolesRequired ? " (picking one is required)" : ""}` : ""}`
       : read.rulesFile
-        ? `multiplayer on: custom mode with the rules file ${read.rulesFile}, ${read.minSeats}-${read.maxSeats} seats${read.ai.model ? `, AI seats play on ${read.ai.model}` : ""}. Run check_rules after every change to the rules file`
-        : `multiplayer on: custom mode run by the card's live room code, ${read.minSeats}-${read.maxSeats} seats`;
+        ? `multiplayer on: custom mode, the turn-based rules file ${read.rulesFile}, ${read.minSeats}-${read.maxSeats} seats${read.ai.model ? `, AI seats play on ${read.ai.model}` : ""}. Run check_rules after every change to the rules file`
+        : read.realtimeFile
+          ? `multiplayer on: custom mode, the realtime rules file ${read.realtimeFile}, ${read.minSeats}-${read.maxSeats} seats. Run check_rules after every change to it`
+          : `multiplayer on: custom mode run by the card's own room code, ${read.minSeats}-${read.maxSeats} seats`;
   return { ok: true, value: next, notes, summary };
 }
 

@@ -1,17 +1,21 @@
 ---
 title: "Earnings and payouts"
-description: "The Creator Dashboard shows how your worlds do and pays out money tips. You keep 80% after Stripe's fee, each tip is held 7 days, payouts start at $10, or spend tips on mushies with 5% extra."
+description: "Creator Hub shows how your worlds do and holds your Yume earnings. You keep 80% of tips, earnings are held 7 days, and they cash out at 60 cents per 100 Yume from $10, once a month, to PayPal or Stripe."
 ---
 
 # Earnings and payouts
 
-The Creator Dashboard, under **Me → Creator Center**, shows how your worlds are doing and pays out the money tips players send you. Mushie gifts go straight into your wallet.
+**Creator Hub**, from your profile, shows how your worlds are doing and holds what players pay you. It has four tabs: **Overview**, **Worlds**, **Club** and **Earnings**. The club tab is covered in [Clubs](./clubs.md).
 
-## What the numbers mean
+## Overview
 
-The dashboard compares the last 7 days with the 7 before, never calendar weeks, and never counts your own plays on your own cards.
+The **To do** cards at the top appear when something needs you: a click rate below three quarters of the site average with 200 or more impressions, a jump of 20 or more new players that is also 30% up on last week, or edits that have sat unpublished for 3 days.
 
-Pick a card to see its funnel. Each rate is shown against the site average: green above it, yellow slightly below, red well below.
+**Growth** shows **Plays**, **Hours played**, **Favorites** and **Comments** over 7 days, 28 days, 90 days or 1 year, each against the period before. Plays count playthroughs other people started.
+
+## Worlds
+
+Pick a card to see its funnel. The funnel compares the last 7 days with the 7 before, never calendar weeks, and never counts your own plays on your own cards. Each rate is shown against the site average: green above it, yellow slightly below, red well below.
 
 | Rate | How it is counted |
 |---|---|
@@ -22,23 +26,46 @@ Pick a card to see its funnel. Each rate is shown against the site average: gree
 
 "Not enough data" means the card has not reached the minimum yet: 200 impressions for click rate, 20 clicks for conversion, 20 plays for quality, 30 players last week for return rate.
 
-The **To do** cards at the top appear when something needs you: a click rate below three quarters of the site average with 200 or more impressions, a jump of 20 or more new players that is also 30% up on last week, or edits that have sat unpublished for 3 days.
+**How far players get** sits under the funnel once the card has 10 playthroughs. Of the playthroughs started in the last 30 days that sent a first message, it shows the share that reached turn 3, 5, 10, 20, 50 and 100. Branches are left out.
 
-## Getting paid
+Opening your own card from Discover or a notification shows its **Activity** as well, the same numbers Library shows you: unique players, average and total playtime, next to the public counts. Other players see only the public counts.
 
-Stripe takes its processing fee first, and what is left is split 80/20: you receive 80% and Yumina keeps 20%. On a $10 tip the card fee is about $0.59, leaving $9.41, so you get about $7.53 and Yumina about $1.88. Each tip is held for 7 days, the refund window, then becomes available.
+## Earnings
 
-To receive money, click **Set Up Payouts** and pick the country you live in. Stripe pays out to the US, UK, EU and EEA, Canada and Switzerland, and the country cannot be changed once the account is active. Stripe checks your identity and bank details. Once it approves, your available balance is paid out automatically whenever it reaches $10. Tax forms come from your Stripe dashboard once you cross your country's reporting threshold, and Yumina produces no separate tax documents.
+Your earnings are counted in Yume.
 
-Anywhere else, or if you would rather not set up payouts, **Spend on mushies** turns tip earnings into mushie packs with 5% extra, from 50 cents up. Only earnings past the 7-day hold can be spent, and what you spend is no longer paid out.
+| Source | What reaches you |
+|---|---|
+| Tips | 80% of the Yume the player sends |
+| Club subscriptions | 80% of the charge after card fees and tax, as the Yume that pay out those dollars |
 
-Mushie gifts carry no fee and no hold. Players can gift you mushies once your worlds together have 10 downloads and 100 messages. Money tips have no threshold.
+Each earning is held 7 days, then counts as **Ready to withdraw**. Ready earnings can be cashed out or spent on Yumina: when you tip someone or buy mushies and your own Yume run short, ready earnings cover the rest at full worth. Bought Yume never pay out; only earnings do.
+
+Cashed out, earned Yume pay 60 cents for every 100. On a 300 Yume tip you receive 240 Yume, which pay out $1.44.
+
+### Payout method
+
+The **Payout method** block on the **Earnings** tab holds where your money goes:
+
+- **Add PayPal** and save your PayPal email. PayPal payouts are sent by hand, usually within a few days.
+- **Connect Stripe**, pick the country you live in and finish Stripe's identity and bank checks. Stripe pays out to the US, the UK, the EU and EEA, Canada and Switzerland, and the country cannot be changed once the account is active. Once it shows **Verified**, payouts go there automatically. Change the bank account in **Manage**.
+
+### Request a payout
+
+Click **Request a payout**, choose PayPal or Stripe, and confirm. Payouts start at $10 (1,667 Yume), and you can request one a month. Some Stripe payouts are checked before they are sent. If Stripe can't take one, the Yume come back to your earnings.
+
+A dollar balance from the old card tips was moved into your Yume earnings at the same payout value. Anything left in dollars shows in a smaller block below and is paid to your Stripe account as before, from $10.
+
+### Mushie gifts
+
+Players can gift you mushies once your worlds together have 10 downloads and 100 messages. Gifts carry no fee and no hold, and go straight into your mushie wallet.
 
 ## Worlds that cover the screen
 
-The play header has the heart button players use to support you. A world with a fullscreen interface covers that header, so unless the world offers its own way in, players cannot tip you at all. Have your interface call `api.openSupport()` from somewhere calm, like a corner of the title or pause screen. It opens the same dialog, credited to this world, and you never handle payments yourself. Keep it small. A support prompt shown mid-scene, or right after a player loses, converts worse than one sitting quietly on a menu. Details in the [API reference](./advanced/08-api-reference).
+The play header has the Support button players use to tip you. A world with a fullscreen interface covers that header, so unless the world offers its own way in, players cannot tip you at all. Have your interface call `api.openSupport()` from somewhere calm, like a corner of the title or pause screen. It opens the same window, credited to this world, and you never handle payments yourself. Keep it small. A support prompt shown mid-scene, or right after a player loses, converts worse than one sitting quietly on a menu. Details in the [API reference](./advanced/08-api-reference).
 
 ## Related
 
 - [Publishing](./publishing.md)
+- [Clubs](./clubs.md)
 - [Supporting creators](../guide/supporting-creators.md), what your supporters see

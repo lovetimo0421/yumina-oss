@@ -1,4 +1,11 @@
 export type PlaytimeEvent = "resume" | "tick" | "pause" | "stop";
+
+/** How long after its last heartbeat a session still counts as open in front of the player.
+ *  The page sends a heartbeat every 30 seconds (it was 15, and 24% of all requests on
+ *  2026-12-06). Counted time is the seconds between heartbeats, never their number, so a
+ *  slower beat credits the same play. This window is two and a half beats: one late or
+ *  lost beat does not let another tab take the session over. */
+export const PLAYTIME_LIVE_MS = 75_000;
 export interface PlaytimeLease {
   leaseId: string | null;
   seenAt: Date | null;
@@ -16,7 +23,7 @@ export function playtimeDecision(
     !!lease.leaseId &&
     !owns &&
     !!lease.seenAt &&
-    now.getTime() - lease.seenAt.getTime() <= 45_000;
+    now.getTime() - lease.seenAt.getTime() <= PLAYTIME_LIVE_MS;
   if (lease.seenAt && now < lease.seenAt)
     return {
       accepted: false,
@@ -65,9 +72,6 @@ export function playtimeDecision(
     syncedAt,
   };
 }
-
-/** How long after its last heartbeat a session still counts as open in front of the player. */
-export const PLAYTIME_LIVE_MS = 45_000;
 
 /**
  * A player's time is counted in one world at a time (owner, 2026-12-04). With several sessions open and visible at

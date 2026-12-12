@@ -55,6 +55,7 @@ const STRINGS = {
   extTitle: { en: "Auto notes", zh: "自动要点", zhHant: "自動要點", ja: "自動メモ", es: "Notas automáticas", ko: "자동 노트", id: "Catatan otomatis", ru: "Автозаметки" },
   extBody: { en: "The AI keeps its own key facts", zh: "AI 自己记关键事实", zhHant: "AI 自己記關鍵事實", ja: "AI が重要な事実を自分でメモ", es: "La IA anota los datos clave", ko: "AI가 핵심 사실을 직접 기억해요", id: "AI mencatat fakta penting sendiri", ru: "ИИ сам запоминает ключевые факты" },
   extButton: { en: "Turn on", zh: "开启", zhHant: "開啟", ja: "オン", es: "Activar", ko: "켜기", id: "Aktifkan", ru: "Включить" },
+  roomReadOnly: { en: "In a public room, only the host can edit these.", zh: "公开房间里只有房主能改", zhHant: "公開房間裡只有房主能改", ja: "公開ルームではホストだけが編集できます", es: "En una sala pública, solo el anfitrión puede editarlas.", ko: "공개 방에서는 방장만 수정할 수 있어요", id: "Di ruangan publik, hanya tuan rumah yang bisa mengubahnya.", ru: "В публичной комнате их может менять только хозяин." },
   loadFailed: { en: "Couldn't load. Tap to retry.", zh: "没加载出来，点一下重试", zhHant: "沒載入出來，點一下重試", ja: "読み込めませんでした。タップで再試行", es: "No se pudo cargar. Toca para reintentar.", ko: "불러오지 못했어요. 탭해서 다시 시도하세요.", id: "Gagal memuat. Ketuk untuk mencoba lagi.", ru: "Не удалось загрузить. Нажми, чтобы повторить." },
 } satisfies Record<string, Record<Lang, string>>;
 
@@ -256,8 +257,9 @@ export function MemoryOverviewBar({ overview }: { overview: MemoryOverview }) {
   );
 }
 
-/** The player's pinned notes: free, never auto-edited, sent every turn. */
-export function PinnedNotesEditor({ overview, onSaved }: { overview: MemoryOverview; onSaved: (next: MemoryOverview) => void }) {
+/** The player's pinned notes: free, never auto-edited, sent every turn.
+ *  `readOnly`: a guest in a public story room reads the host's notes. */
+export function PinnedNotesEditor({ overview, onSaved, readOnly = false, tall = false }: { overview: MemoryOverview; onSaved: (next: MemoryOverview) => void; readOnly?: boolean; tall?: boolean }) {
   const api = useYumina();
   const lang = useLang();
   const s = (key: keyof typeof STRINGS) => STRINGS[key][lang];
@@ -294,12 +296,17 @@ export function PinnedNotesEditor({ overview, onSaved }: { overview: MemoryOverv
       <textarea
         id="core-memory-pinned"
         value={draft}
+        readOnly={readOnly}
         onChange={(e) => { setDraft(e.target.value); setStatus("idle"); }}
         placeholder={s("pinnedPlaceholder")}
-        rows={4}
-        className="w-full resize-y rounded-lg border border-white/[0.1] bg-black/25 px-3 py-2 text-[13px] leading-relaxed text-white/90 placeholder:text-white/30 focus:border-primary/50 focus:outline-none"
+        rows={tall ? 12 : 4}
+        className={readOnly
+          ? "w-full resize-none rounded-lg bg-white/[0.03] px-3 py-2 text-[13px] leading-relaxed text-white/80 focus:outline-none"
+          : "w-full resize-y rounded-lg border border-white/[0.1] bg-black/25 px-3 py-2 text-[13px] leading-relaxed text-white/90 placeholder:text-white/30 focus:border-primary/50 focus:outline-none"}
       />
-      <div className="flex items-center gap-2">
+      {readOnly ? (
+        <p className="text-[11px] text-white/45">{s("roomReadOnly")}</p>
+      ) : <div className="flex items-center gap-2">
         {showCount && (
           <span className={`text-[11px] tabular-nums ${tooLong ? "text-rose-300" : "text-white/40"}`}>
             {draft.length.toLocaleString()} / {overview.pinnedMaxChars.toLocaleString()}
@@ -316,7 +323,7 @@ export function PinnedNotesEditor({ overview, onSaved }: { overview: MemoryOverv
           {saving && <Loader2 className="h-3 w-3 animate-spin" />}
           {s("save")}
         </button>
-      </div>
+      </div>}
     </section>
   );
 }
@@ -370,6 +377,9 @@ export function CoreMemoryPanel({ open, onClose }: { open: boolean; onClose: () 
               ) : (
                 <div className="flex items-center justify-center py-12 text-white/40"><Loader2 className="h-4 w-4 animate-spin" /></div>
               )
+            ) : overview.room ? (
+              // A story room guest: the host's pinned notes are the room's; the rest of the memory is the host's own.
+              <PinnedNotesEditor overview={overview} onSaved={setOverview} readOnly={!overview.room.canEditPinned} tall />
             ) : (
               <>
                 <MemoryOverviewBar overview={overview} />

@@ -39,7 +39,10 @@ export interface StateValidationAudit {
   correctionModel?: string;
   correctionApiKeyTier?: string;
   stopReason?: string;
+  /** The turn start. */
   startedAt: string;
+  /** When the check itself began (the reply was in). Older rows lack it. */
+  guardStartedAt?: string;
   finishedAt?: string;
   elapsedMs?: number;
   baselineFingerprint: string;
@@ -49,4 +52,18 @@ export interface StateValidationAudit {
   changesTruncated?: boolean;
   /** True only inside the successful state/message transaction. */
   committed?: boolean;
+}
+
+/** A check still marked running this long after it began has died. Covers the
+ *  longest guard: a correction on the player's own local model, which may take
+ *  up to 240 s from when the reply is in. */
+export const STATE_GUARD_STALE_MS = 300_000;
+
+/** True when a validating/repairing check began so long ago that its process
+ *  must be gone. Measured from when the check began, not the turn start: a
+ *  local model can write for minutes before the check even starts. */
+export function stateGuardLooksStuck(audit: Pick<StateValidationAudit, "outcome" | "startedAt" | "guardStartedAt">, now = Date.now()): boolean {
+  if (audit.outcome !== "validating" && audit.outcome !== "repairing") return false;
+  const began = Date.parse(audit.guardStartedAt ?? audit.startedAt);
+  return now - began > STATE_GUARD_STALE_MS;
 }

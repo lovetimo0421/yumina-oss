@@ -335,8 +335,8 @@
       "title": "DeepSeek 收费说明",
       "body": "Yumina 已同步采用 DeepSeek 最新的收费费率，相关模型会自动按照新费率结算。"
     },
-    "costRange": "通常 ~{{typical}} · 最多 ~{{heavy}} 蘑菇币/回复",
-    "costForThisChat": "本聊天：~{{typical}} · 最多 ~{{heavy}} 蘑菇币/回复",
+    "costRange": "通常 ~{{typical}} · 偏多时 ~{{heavy}} 蘑菇币/回复",
+    "costForThisChat": "本聊天：~{{typical}} · 偏多时 ~{{heavy}} 蘑菇币/回复",
     "costHelpAria": "蘑菇币估算是怎么来的",
     "costHelpTitle": "蘑菇币估算是怎么来的",
     "costHelpBody": "这些数字是量出来的，不是承诺。我们统计该模型最近 7 天里每一次真实回复：“通常”是中位数，“最多”是十次里有九次不会超过的值。你自己的花费主要取决于模型每轮读了多少——到目前为止的聊天加上世界文本——所以长对话更贵、短对话更便宜。在聊天里，估算会按这个聊天当前的大小缩放。缓存的上下文和更短的回复会让它更低。",
@@ -474,6 +474,7 @@
     "checkpointSaveFailed": "无法保存存档",
     "checkpointRestoreFailed": "无法恢复存档",
     "checkpointDeleteFailed": "无法删除存档",
+    "checkpointRenameFailed": "无法重命名存档",
     "renameFailed": "无法重命名会话",
     "sessionDeleteFailed": "无法删除会话",
     "sessionCreateFailed": "无法创建会话"
@@ -521,6 +522,9 @@
       "title": "打开语音朗读？",
       "body": "这个故事想出声跟你说话。语音朗读会用 AI 声音念出台词，按字数消耗蘑菇币。随时可以在 设置 › 显示 / 语言 里关掉。",
       "confirm": "打开"
+    },
+    "gameAsks": {
+      "body": "这个游戏想出声跟你说话。语音朗读会用 AI 声音念出台词，按字数消耗蘑菇币。随时可以在 设置 › 显示 / 语言 里关掉。"
     },
     "liveAsk": {
       "title": "要听{{name}}说话吗？",
@@ -734,5 +738,12 @@
     "notHere": "不在这里？",
     "elsewhere": "其他国家或地区",
     "emergency": "如果现在有危险，请直接拨打当地急救电话。"
+  },
+  "cardSaveFile": {
+    "ask": {
+      "title": "保存文件？",
+      "body": "这个故事想把 {{name}} 保存到你的设备上。",
+      "confirm": "保存"
+    }
   }
 }

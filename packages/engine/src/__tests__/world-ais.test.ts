@@ -225,8 +225,10 @@ describe("an AI as a first-class item of the card", () => {
     expect(readAis(card.ais).map((a) => a.id)).toEqual(["story", "painter"]);
     const lowered = aisToStations(card);
     expect(lowered.worldbooks).toEqual([
-      { id: "painter", name: "Painter", activation: { mode: "always" }, order: 0, host: "card", station: { kind: "worker", trigger: { on: "ui" }, model: "a-picture-model" } },
+      { id: "painter", name: "Painter", activation: { mode: "always" }, order: 0, host: "card", station: { kind: "worker", makes: "picture", trigger: { on: "ui" }, model: "a-picture-model" } },
     ]);
+    // What it makes survives the trip back, so the card saves as it was written.
+    expect((stationsToAis({ worldbooks: lowered.worldbooks } as never) as { ais: WorldAi[] }).ais.find((a) => a.id === "painter")).toMatchObject({ makes: "picture", model: { role: "painter" } });
     // worldAis reads the list itself, so what the old shape cannot say is still there.
     const listed = worldAis(card);
     expect(listed.map((a) => [a.id, a.makes, a.role, a.model])).toEqual([["story", "words", "narrator", null], ["painter", "picture", "painter", "a-picture-model"]]);
@@ -310,5 +312,34 @@ describe.skipIf(samples.length === 0)("the cards and packs in the repository", (
     expect(lifted.ais.find((a) => a.id === "m1")?.when).toEqual({ kind: "after", ai: "" });
     expect(aisToStations(lifted).worldbooks?.[0]?.station?.trigger).toEqual({ on: "after", from: "" });
     expect(aiRoundTripDiff(card).filter((p) => p.endsWith(".station"))).toEqual([]);
+  });
+});
+
+describe("the lorebooks an AI is given by name", () => {
+  const fortune = (lore: string[] | undefined): Worldbook =>
+    book("fortune", { kind: "worker", trigger: { on: "ui" }, task: "Tell a fortune.", sees: { variables: ["luck"], ...(lore ? { lore } : {}) } }, { host: "card" });
+
+  it("are `sees.lore` on the stored card and `knows.books` on the AI, both ways", () => {
+    const card = { name: "Tavern", worldbooks: [book("cellar"), fortune(["card", "cellar"])] };
+    const lifted = stationsToAis(json(card)) as { ais: Array<{ id: string; knows: { books?: string[]; lore: string } }> };
+    const ai = lifted.ais.find((a) => a.id === "fortune")!;
+    expect(ai.knows.books).toEqual(["card", "cellar"]);
+    // `lore` still says what its kind gets when it names none
+    expect(ai.knows.lore).toBe("card");
+    expect(aisToStations(json(lifted))).toEqual(card);
+    expect(aiRoundTripDiff(card)).toEqual([]);
+  });
+
+  it("an empty list is kept: it means its own entries only", () => {
+    const card = { name: "Tavern", worldbooks: [{ ...fortune(undefined), station: { kind: "worker" as const, trigger: { on: "ui" as const }, task: "Tell a fortune.", sees: { lore: [] as string[] } } }] };
+    const lifted = stationsToAis(json(card)) as { ais: Array<{ knows: { books?: string[] } }> };
+    expect(lifted.ais.find((a) => "books" in a.knows)!.knows.books).toEqual([]);
+    expect(aisToStations(json(lifted))).toEqual(card);
+    expect(aiRoundTripDiff(card)).toEqual([]);
+  });
+
+  it("an AI that names none has no `books`", () => {
+    const lifted = stationsToAis(json({ name: "Tavern", worldbooks: [fortune(undefined)] })) as { ais: Array<{ id: string; knows: object }> };
+    expect(lifted.ais.find((a) => a.id === "fortune")!.knows).not.toHaveProperty("books");
   });
 });

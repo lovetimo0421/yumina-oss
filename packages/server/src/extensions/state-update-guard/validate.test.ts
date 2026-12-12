@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { GameStateManager, ResponseParser, estimateTokens, preloadTokenizer, type WorldDefinition } from "@yumina/engine";
+import { STATE_GUARD_STALE_MS, stateGuardLooksStuck } from "@yumina/shared";
 import type { TurnOutputContext, ValidatedTurnOutput } from "../../lib/extension-hooks.js";
 import type { GenerateParams, StreamChunk } from "../../lib/llm/types.js";
 import { guardTurnOutput, StateGuardError, boundedCorrectionInputTokens, estimateCorrectionUsageTokens } from "./validate.js";
@@ -36,7 +37,10 @@ const errorCode = (code: string) => (error: unknown) => error instanceof StateGu
 /** A correction that cannot finish falls back to the guard-off result: the
  * reply's own parsed text and commands, never the failed correction batch. */
 async function assertUnverified(ctx: TurnOutputContext, code: string): Promise<ValidatedTurnOutput> {
-  const out = await guardTurnOutput(ctx);
+  return assertUnverifiedWith(ctx, code);
+}
+async function assertUnverifiedWith(ctx: TurnOutputContext, code: string, limits?: Parameters<typeof guardTurnOutput>[1]): Promise<ValidatedTurnOutput> {
+  const out = await guardTurnOutput(ctx, limits);
   assert.equal(out.audit?.outcome, "unverified");
   assert.deepEqual(out.parsed.effects, ctx.parsed.effects);
   assert.ok(out.parsed.cleanText.trim() || out.parsed.effects.length, "the reply is still delivered");
@@ -603,9 +607,16 @@ test("disabled entitlement prevents correction", async () => {
   await assert.rejects(guardTurnOutput(f.ctx), errorCode("disabled_or_stale"));
   assert.equal(f.requests.length, 0);
 });
-test("expired turn deadline prevents correction", async () => {
-  const f = fixture(); f.ctx.audit.startedAt = new Date(Date.now() - 180_000).toISOString();
-  await assertUnverified(f.ctx, "deadline");
+test("a reply that took minutes to write still gets its correction", async () => {
+  // A local model can write for longer than the old whole-turn deadline.
+  const f = fixture(); f.ctx.audit.startedAt = new Date(Date.now() - 240_000).toISOString();
+  await guardTurnOutput(f.ctx);
+  assert.equal(f.requests.length, 1);
+  assert.ok(!f.ctx.audit.diagnostics.includes("deadline"));
+});
+test("the guard's own deadline, once spent, prevents correction", async () => {
+  const f = fixture(); f.ctx.mayCorrect = async () => { await new Promise((r) => setTimeout(r, 30)); return true; };
+  await assertUnverifiedWith(f.ctx, "deadline", { guardMs: 20, correctionMs: 20_000 });
   assert.equal(f.requests.length, 0);
 });
 test("insufficient context fails instead of dropping schema or original draft", async () => {
@@ -681,14 +692,72 @@ test("cancellation during asynchronous usage persistence cannot return a valid b
   assert.deepEqual(f.ctx.audit.usageLogIds, ["usage-cancelled"]);
 });
 
-test("remaining turn deadline bounds a non-cooperative provider", { timeout: 6000 }, async () => {
+test("the guard's remaining time bounds a non-cooperative provider", { timeout: 6000 }, async () => {
   const f = fixture();
-  f.ctx.audit.startedAt = new Date(Date.now() - 178_000).toISOString();
   f.ctx.provider.generateStream = async function* () { await new Promise(() => {}); };
   const start = Date.now();
-  await assertUnverified(f.ctx, "correction_timeout");
+  await assertUnverifiedWith(f.ctx, "correction_timeout", { guardMs: 2000, correctionMs: 20_000 });
   assert.ok(Date.now() - start < 5000);
   assert.equal(f.usages.length, 1);
+});
+
+function slowCorrection(model: string, delayMs: number) {
+  const requests: GenerateParams[] = [];
+  const provider: TurnOutputContext["provider"] = {
+    async *generateStream(params) {
+      requests.push(params);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delayMs);
+        params.signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+      });
+      if (params.signal?.aborted) return;
+      yield { type: "text", content: reviewedNone };
+      yield { type: "done", content: "", stopReason: "stop" };
+    },
+    async listModels() { return []; },
+  };
+  return { requests, resolve: async () => ({ provider, model, maxContext: 32_000, apiKeyTier: "byok" }) };
+}
+
+test("a correction on the player's local model gets the longer limits", { timeout: 6000 }, async () => {
+  const f = fixture();
+  const local = slowCorrection("local/qwen3-8b", 300);
+  f.ctx.resolveCorrection = local.resolve;
+  const result = await guardTurnOutput(f.ctx, { guardMs: 2000, correctionMs: 100, localGuardMs: 3000, localCorrectionMs: 2000 });
+  assert.equal(local.requests.length, 1);
+  assert.equal(result.audit?.outcome, "explicit-none");
+  assert.ok(!result.audit?.diagnostics.includes("correction_timeout"));
+  assert.ok(result.audit?.guardStartedAt, "the check records when it began");
+  assert.ok(Date.parse(result.audit!.guardStartedAt!) >= Date.parse(result.audit!.startedAt));
+});
+
+test("a cloud correction keeps the short limit", { timeout: 6000 }, async () => {
+  const f = fixture();
+  const cloud = slowCorrection("other/correction", 300);
+  f.ctx.resolveCorrection = cloud.resolve;
+  await assertUnverifiedWith(f.ctx, "correction_timeout", { guardMs: 2000, correctionMs: 100, localGuardMs: 3000, localCorrectionMs: 2000 });
+});
+
+test("a local correction is still bounded by its own limits", { timeout: 6000 }, async () => {
+  const f = fixture();
+  const local = slowCorrection("local/qwen3-8b", 60_000);
+  f.ctx.resolveCorrection = local.resolve;
+  const start = Date.now();
+  await assertUnverifiedWith(f.ctx, "correction_timeout", { guardMs: 2000, correctionMs: 100, localGuardMs: 3000, localCorrectionMs: 300 });
+  assert.ok(Date.now() - start < 2000);
+  const g = fixture();
+  g.ctx.resolveCorrection = slowCorrection("local/qwen3-8b", 60_000).resolve;
+  await assertUnverifiedWith(g.ctx, "correction_timeout", { guardMs: 2000, correctionMs: 100, localGuardMs: 300, localCorrectionMs: 5000 });
+});
+
+test("a check counts as stuck only well after it began, not after the turn began", () => {
+  const now = Date.now();
+  const at = (ms: number) => new Date(now - ms).toISOString();
+  const audit = { outcome: "repairing" as const, startedAt: at(400_000) };
+  assert.equal(stateGuardLooksStuck({ ...audit, guardStartedAt: at(200_000) }, now), false);
+  assert.equal(stateGuardLooksStuck({ ...audit, guardStartedAt: at(STATE_GUARD_STALE_MS + 1000) }, now), true);
+  assert.equal(stateGuardLooksStuck(audit, now), true, "older rows fall back to the turn start");
+  assert.equal(stateGuardLooksStuck({ ...audit, outcome: "valid-updates" }, now), false);
 });
 
 test("malformed structured output freezes only its complete narrative field", async () => {

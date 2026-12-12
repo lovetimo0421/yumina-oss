@@ -48,7 +48,7 @@ export function StateGuardModal({ open, onClose }: { open: boolean; onClose: () 
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={text[0]} className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-zinc-950 p-5 text-white shadow-2xl">
         <div className="mb-4 flex items-center justify-between gap-4"><h2 className="text-lg font-semibold">{text[0]}</h2><button ref={closeButton} onClick={onClose} className="rounded px-3 py-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2">{text[13]}</button></div>
         <StateGuardHistory key={api.sessionId} records={validationRecords(api.messages)} language={api.language}>
-        <StateGuardSettingsPanel key={api.sessionId} sessionId={api.sessionId} language={api.language} readOnly={api.readOnly} storyModel={api.selectedModel}
+        <StateGuardSettingsPanel key={api.sessionId} sessionId={api.sessionId} language={api.language} readOnly={api.__readOnly} storyModel={api.selectedModel}
           load={async () => { const settings = await api.getStateGuardSettings(); setOfficialModels(settings.officialModels !== false); return settings; }} save={(patch) => api.setStateGuardSettings(patch)}
           renderModel={(model, onClick) => <ModelTrigger model={parseStateGuardModel(model).model ?? api.selectedModel} provider={parseStateGuardModel(model).provider} showBalance={false} onClick={onClick} className="mx-0 min-h-11 max-w-full focus-visible:outline focus-visible:outline-2" />}
           getModels={async () => (await api.getModels("private")).models} chooseModel={(selected, save) => {

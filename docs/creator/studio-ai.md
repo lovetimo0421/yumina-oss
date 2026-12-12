@@ -1,6 +1,6 @@
 ---
 title: "The Creation assistant and your own AI"
-description: "The Creation assistant inside Studio builds lore, variables, behaviors and interfaces from a sentence, plans before it builds, reads your sticky notes, and can look facts up online."
+description: "The Creation assistant inside Studio builds lore, variables, behaviors and interfaces from a sentence, plans before it builds, reads your sticky notes, works from a book you attach, and can look facts up online."
 ---
 
 # The Creation Assistant and Your Own AI
@@ -9,7 +9,7 @@ The canvas has a built-in **Creation assistant**, and you can also hook up the C
 
 ## The Creation assistant
 
-Click **Creation assistant** in the top right of the canvas and its chat opens on the right. Tell it what you want in everyday words:
+Click the speech bubble (**Creation assistant**) at the right of the Studio top bar and its chat opens on the right. Tell it what you want in everyday words:
 
 > "Add a sly merchant called Vex who talks in riddles and has trust issues"
 
@@ -44,6 +44,13 @@ Each part also has **Write this one for me**. One click asks the assistant to wr
 
 The assistant reads every [sticky note](/creator/canvas) on the canvas and knows what each one is stuck to. If you have too many ideas to explain at once, stick them on as notes first, then tell it "go through the sticky notes and do all of these".
 
+### Attaching the original text
+
+For a card based on a book, attach the text itself: press the ＋ under the input box to attach a file, and pick a `.txt` or `.md` file. A text file over 200 KB isn't pasted into your message. It's kept with the card as a source text and shows as a chip above the input box with its length. The assistant searches it and reads the parts it needs, every time you work on this card. Smaller files go into the message as usual.
+
+- A card keeps up to 6 source texts, up to 40 MB each. Click the × on a chip to remove one
+- For a long book, the assistant can offer to read the whole thing first and turn it into a checked reference: plot, characters, places and terms, with quotes checked against the book. It tells you the time and the cost before it starts, runs for a while, and the chip shows its progress
+
 ### Looking things up online
 
 For fan cards and cards based on an existing work, the assistant looks up the canon facts it is unsure of (names, ages, relationships, abilities, the order of events) on fan wikis, Fandom and Wikipedia, and links its sources in the reply. You can also paste an address for it to read. It does not search for things you are inventing.
@@ -52,7 +59,7 @@ For fan cards and cards based on an existing work, the assistant looks up the ca
 - At most 12 searches and 24 pages per request
 - Some sites refuse to show pages to servers; the assistant then uses the search excerpt or another source
 - To keep it offline: open **Plan / Build** under the input box and untick **Web search** (remembered in this browser)
-- When the card has the original book attached, the book wins; the web only fills gaps
+- When the card has the original text attached, the text wins; the web only fills gaps
 
 ### If it breaks something
 

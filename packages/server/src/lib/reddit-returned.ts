@@ -5,3 +5,5 @@
 export async function rememberRedditMatchKeys(_userId: string, _keys: Record<string, unknown>): Promise<void> {}
 
 export function reportRedditReturn(_userId: string): void {}
+
+export function reportRedditMadeWorld(_userId: string): void {}

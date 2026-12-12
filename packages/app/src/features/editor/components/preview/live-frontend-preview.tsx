@@ -1,5 +1,6 @@
 import { previewMacroNames, resolveDisplayMacros } from "@/lib/resolve-display-macros";
 import { fetchAssetBytes } from "@/lib/fetch-asset-bytes";
+import { browserAskToSave, browserSaveFileEnv, cardSaveFileGate, saveCardFile } from "@/features/chat/card-save-file";
 import React, { createContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { previewPlaySettings } from "../../../../../sandbox/chat/play-settings-labels";
@@ -355,6 +356,12 @@ export function buildPreviewApi({ previewVars, worldName, mockMessages, play, en
     // file (Live2D, .vrm, .rig6) asks for it here, and without it the canvas showed "api.fetchAsset is not a
     // function" where the character should be.
     fetchAsset: (ref: string) => fetchAssetBytes(ref, import.meta.env.VITE_API_URL || ""),
+    // Same rules as play (card-save-file.ts): a tap, the allowed types, 32MB.
+    saveFile: (name: string, data: Blob | string) => saveCardFile(name, data, {
+      gate: cardSaveFileGate(), env: browserSaveFileEnv, available: true, ask: browserAskToSave,
+      // the card runs in this page here, so its blob: URL is ours to read
+      resolveBlobUrl: (url) => fetch(url).then((r) => (r.ok ? r.blob() : null)),
+    }),
     storage: {
       get: async (key: string) => previewStorage.get(key) ?? null,
       set: async (key: string, value: string) => { previewStorage.set(key, String(value)); },

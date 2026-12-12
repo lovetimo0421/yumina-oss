@@ -14,6 +14,7 @@ import { liveCharactersForUser } from "../rig/jobs.js";
 import { createElementSchema } from "./element-schema.js";
 import { notLiveSkillSql, skillMakesLive } from "./recipes.js";
 import { elementToJson, foreignImageAssets, publicElementToJson, sharedElementSql } from "./elements.js";
+import { lockedItems } from "../club-items.js";
 import { viewerContentLevel } from "../../routes/image-posts.js";
 
 type Result = { ok: boolean; result?: unknown; error?: string };
@@ -116,8 +117,12 @@ export async function runListElements(userId: string, input: Record<string, unkn
       ...(q ? [sql`(${workbenchElements.approvedSnapshot}->>'name' ILIKE ${"%" + q + "%"} OR ${workbenchElements.approvedSnapshot}->>'description' ILIKE ${"%" + q + "%"})`] : []),
       ...(hide.length ? [notInArray(workbenchElements.userId, hide)] : []), ...(scope === "used" ? [used] : [])))
     .orderBy(desc(workbenchElements.useCount)).limit(50);
-  return { ok: true, result: { elements: rows.map((r) => ({ ...publicElementToJson(r.element, r, !!r.used, userId),
-    note: r.used || r.element.userId === userId ? undefined : "The creator takes it in from the workbench before @name reaches it." })) } };
+  // a club's element still locked to the creator: listed, its voice id kept back (lib/club-items.ts)
+  const clubLocked = await lockedItems(userId, "element", rows.filter((r) => r.element.userId !== userId && !r.used).map((r) => r.element.id));
+  return { ok: true, result: { elements: rows.map((r) => (clubLocked.has(r.element.id)
+    ? { ...publicElementToJson(r.element, r, !!r.used, userId), voiceId: null, clubLocked: true, note: "For members of its creator's club: the creator joins the club on Yumina to take it." }
+    : { ...publicElementToJson(r.element, r, !!r.used, userId),
+      note: r.used || r.element.userId === userId ? undefined : "The creator takes it in from the workbench before @name reaches it." })) } };
 }
 
 export async function runCreateElement(userId: string, input: Record<string, unknown>): Promise<Result> {
@@ -167,7 +172,7 @@ export async function runListSkills(userId: string, input: Record<string, unknow
     .orderBy(input.sort === "new" || mine ? desc(workbenchSkills.createdAt) : desc(hot)).limit(40);
   const items = rows.map(({ skill: s, author }) => ({
     id: s.id, title: s.title, description: s.description, mode: s.mode, slots: s.slots, useCount: s.useCount, likeCount: s.likeCount,
-    official: s.isOfficial, author: author ?? "",
+    official: s.isOfficial, author: author ?? "", sealed: s.recipeHidden && s.userId !== userId,
   }));
   return { ok: true, result: { recipes: items } };
 }
@@ -180,6 +185,10 @@ export async function runUseSkill(userId: string, input: Record<string, unknown>
     || (row.skill.visibility === "public" && row.skill.status === "approved" && !row.isBanned && !(await hidden(userId)).includes(row.skill.userId)
       && (!skillMakesLive(row.skill) || await liveCharactersForUser(userId).catch(() => false))));
   if (!visible) return { ok: false, error: "No such skill." };
+  // A sealed recipe is never handed out (the workbench runs it on the server).
+  if (row.skill.recipeHidden && row.skill.userId !== userId) {
+    return { ok: false, error: "This recipe is sealed by its maker: it runs only in the workbench, which does not show its steps. The creator can use it there." };
+  }
   await db.update(workbenchSkills).set({ useCount: sql`${workbenchSkills.useCount} + 1` }).where(eq(workbenchSkills.id, id));
   return { ok: true, result: { id, title: row.skill.title, mode: row.skill.mode, slots: row.skill.slots, recipe: row.skill.recipe,
     note: "Fill each {slot} with what the creator gave ({previous} is the step before's output), then run the steps in order." } };

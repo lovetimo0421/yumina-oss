@@ -49,6 +49,8 @@ export type Room = {
   costMode?: CostMode;
   /** Listed on the card page for anyone to join. */
   isPublic?: boolean;
+  /** Players see what the others wrote before the round goes (false: only who acted). */
+  actionsVisible?: boolean;
   status: "open" | "closed";
   createdAt: string;
 };
@@ -91,8 +93,6 @@ export type RoundInfo = {
   windowMs: number;
   failedCode?: string | null;
   need?: { have: number; need: number } | null;
-  /** An untimed room: dueAt is the safety net that sends the round if someone stays silent. */
-  fallback?: boolean;
 };
 
 /** What a player joining mid-story reads first. */
@@ -215,7 +215,7 @@ export const storyRoomApi = {
   mute: (code: string, userId: string, minutes: number) =>
     call<unknown>(`/${enc(code)}/mute`, { method: "POST", body: { userId, minutes } }),
   close: (code: string) => call<unknown>(`/${enc(code)}/close`, { method: "POST", body: {} }),
-  update: (code: string, patch: { turnMode?: TurnMode; mergeWindowMs?: number; openToFriends?: boolean; spendCap?: number | null; costMode?: CostMode; isPublic?: boolean }) =>
+  update: (code: string, patch: { turnMode?: TurnMode; mergeWindowMs?: number; openToFriends?: boolean; spendCap?: number | null; costMode?: CostMode; isPublic?: boolean; actionsVisible?: boolean }) =>
     call<Room>(`/${enc(code)}`, { method: "PATCH", body: patch }),
   invite: (code: string, userIds: string[]) =>
     call<{ sent?: number }>(`/${enc(code)}/invite`, { method: "POST", body: { userIds } }),

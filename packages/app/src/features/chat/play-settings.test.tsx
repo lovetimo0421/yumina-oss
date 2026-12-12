@@ -81,7 +81,7 @@ test("shared and custom settings route to the official picker, preserve a draft,
     assert.equal(compiled.error, null);
     const Card = compiled.Component!;
     const render = (readOnly = false) => act(async () => {
-      root.render(<YuminaContext.Provider value={{ ...api, readOnly }}><PlaySettingsHost><Card /></PlaySettingsHost></YuminaContext.Provider>);
+      root.render(<YuminaContext.Provider value={{ ...api, __readOnly: readOnly }}><PlaySettingsHost><Card /></PlaySettingsHost></YuminaContext.Provider>);
     });
     const click = async (scope: ParentNode, name: string) => {
       const button = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name);

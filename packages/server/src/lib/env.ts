@@ -25,6 +25,11 @@ const envSchema = z.object({
     z.string().url().optional()
   ),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(100),
+  /** How long a deploy keeps the old instance up for a reply still being written
+   *  by a player's local model (lib/stream-registry.ts). 0 keeps the ordinary
+   *  50-second drain. Must stay below the service's Railway drainingSeconds,
+   *  or Railway kills the process mid-reply with no message to the player. */
+  LOCAL_REPLY_DRAIN_SECONDS: z.coerce.number().int().min(0).max(3600).default(0),
   IMAGE_EXECUTION_MODE: z.enum(["embedded", "external"]).default("embedded"),
   IMAGE_EVENT_MAX_CONNECTIONS: z.coerce.number().int().min(1).max(50_000).default(25_000),
   YUMINA_EDITION: z.enum(["hosted", "local"]).default("hosted"),
@@ -177,6 +182,15 @@ const envSchema = z.object({
   // Same capture, armed when the event loop stays saturated for a minute; at
   // most one per process every six hours. Zero disables it.
   RUNTIME_STALL_PROFILE_SECONDS: z.coerce.number().int().min(0).max(120).default(30),
+  // A main thread stuck this long in one synchronous call is killed so the platform restarts it
+  // (lib/freeze-watchdog.ts). 0 turns it off; off by default outside hosted production, where a
+  // debugger paused at a breakpoint would look the same.
+  FREEZE_RESTART_SECONDS: z.coerce.number().int().min(0).max(600)
+    .default(!IS_LOCAL && process.env.NODE_ENV === "production" ? 30 : 0),
+  // The Studio assistant's own service (routes/agent.ts, the outside-AI agent API and /mcp), on
+  // the private network. When set, this process relays those requests there and runs none of
+  // them itself (lib/studio-agent-proxy.ts). Unset: everything runs here, as before.
+  STUDIO_AGENT_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
   // PostHog analytics
   POSTHOG_API_KEY: z.string().default(""),
   POSTHOG_HOST: z.string().default("https://us.i.posthog.com"),
@@ -250,6 +264,14 @@ const envSchema = z.object({
   // The live-character build (comfyui_yumina_rig: layer split + rig build);
   // its edit-model drawings run on COMFY_IMAGE_DEPLOY_URL.
   COMFY_RIG_DEPLOY_URL: z.string().default(""),
+  /** Rig and LoRA-training deployments (URLs, comma-separated) whose build has the file nodes (YuminaRigFileIn/Out,
+   *  YuminaLoraFileIn/Out): projects, packs, turn bundles, datasets and LoRAs go in and out as plain files there, not
+   *  carrier PNGs (rig/deploy.ts). Any other keeps carrier PNGs. */
+  COMFY_FILE_DEPLOYS: z.string().default(""),
+  /** Rig deployments (URLs, comma-separated) whose build has YuminaRigBodyFill: a new character made there gets what
+   *  her hair hides of her body from a picture of the body alone (rig/partners.ts rigBodyPicture). Any other is
+   *  built as before. */
+  COMFY_BODY_FILL_DEPLOYS: z.string().default(""),
   // The live characters' own image deployment (the same models as COMFY_IMAGE_DEPLOY_URL): their drawings and head
   // turns run here, off the story illustrations' queue. Empty: they share COMFY_IMAGE_DEPLOY_URL.
   COMFY_RIG_IMAGE_DEPLOY_URL: z.string().default(""),
@@ -318,6 +340,9 @@ const envSchema = z.object({
   // "steps:cfg:sampler:scheduler" for it. Empty: 20:5:euler_ancestral:normal
   // (as good as 28 steps on 4 real turns, ~6.5s; bench 2026-11-14).
   PER_TURN_IMAGE_VIVID_SAMPLING: z.string().default(""),
+  // Workbench platform styles (their slugs, comma-separated) offered as story-illustration bases
+  // beside Anima and the vivid checkpoint; only SDXL ones that read tags are taken. Empty: none.
+  PER_TURN_IMAGE_SDXL_BASES: z.string().default(""),
   // "1": authors bind Anima LoRAs to a card (art style) and its characters,
   // players to their persona, and story illustrations are drawn with them.
   // The LoRAs are uploaded to the Comfy Cloud workspace library. Off: no UI,
@@ -332,6 +357,17 @@ const envSchema = z.object({
   // library and uploaded again on its next use. 0: never evicted.
   TURN_IMAGE_LORA_EVICT_DAYS: z.coerce.number().int().min(0).default(30),
   // What one account may keep in the Comfy library for this.
+  /** "0" turns off creators' own base models (SDXL checkpoints in the Comfy library). */
+  /** Story illustrations' polish: "", "hires", "face" or "hires,face" (illustrate.ts polishGraph). */
+  PER_TURN_IMAGE_POLISH: z.string().default(""),
+  /** The hires pass: scale:denoise:steps. */
+  PER_TURN_IMAGE_HIRES: z.string().default("1.5:0.4:14"),
+  PER_TURN_IMAGE_UPSCALER: z.string().default("RealESRGAN_x4plus_anime_6B.pth"),
+  /** "" (our deployment has no photo upscaler): a realistic base's second pass starts from a plain resize. */
+  PER_TURN_IMAGE_REAL_UPSCALER: z.string().default(""),
+  TURN_IMAGE_CHECKPOINTS: z.string().default(""),
+  /** Base models one account may keep (each ~7 GB; collected ones from the square don't count). */
+  TURN_IMAGE_CHECKPOINT_MAX_PER_USER: z.coerce.number().int().min(0).default(5),
   TURN_IMAGE_LORA_MAX_PER_USER: z.coerce.number().int().min(1).default(20),
   TURN_IMAGE_LORA_MAX_BYTES_PER_USER: z.coerce.number().int().min(1).default(4 * 1024 ** 3),
   // What a per-turn picture costs (mushies), and how many each account gets free.

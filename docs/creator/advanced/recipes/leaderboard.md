@@ -22,7 +22,7 @@ The assistant writes the submit and read code and draws the board to match the c
 
 ## Writing it yourself
 
-In interface code (**Panels → Interface code**), get `api` from `useYumina()`:
+In interface code (**Code** on the Player interface block), get `api` from `useYumina()`:
 
 - `api.leaderboard.submit(board, score, { details?, order? })`: submit when a run ends. Each player keeps only their best per board; it returns `{ ok, best, rank, total, improved }`.
 - `api.leaderboard.get(board, { range?, limit? })`: read the board. `range` is `"top"`, `"around"` (the places around you) or `"friends"` (you and your friends). Each row is `{ rank, playerId, name, image, score, details, me }`; the row with `me: true` is the player. `playerId` is one player's stable id on this card (the same on all its boards, never their account), so two players with the same name stay apart. It is also that player's seat id at the card's rules tables, so a lobby can match a row to a seat. `board.me` is the player's own place even when it is not on this page.

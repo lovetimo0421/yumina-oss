@@ -88,14 +88,29 @@ export function playXp(daySeconds: number[]): number {
 }
 
 /**
- * The experience a level needs in total (rule book 5.2). The first five are set by hand so the early levels
- * come quickly: 10 is a first sitting, 30 the second day, 310 about two weeks. From 6 on a curve takes over
- * that keeps steepening: 2,500 at level 10, 17,000 at 20, 961,000 at 100. There is no top level.
+ * The experience a level needs in total (rule book 5.2).
+ *
+ * Levels count twice as fast as the curve was first written (owner, 2026-12-05: levelling "feels not good", so
+ * "double it to like 200 levels", and "reaching 100lv hardness before is = 200lv now"). The experience is the
+ * same: level 2N needs what level N did, and the odd level between sits halfway. So every account's level
+ * doubled the day this shipped and nothing became easier to reach, only more often marked.
+ *
+ * The curve under it is unchanged (`stepNeeds`): its first five steps are set by hand so the early levels come
+ * quickly, then it keeps steepening. In today's levels: 10 is level 2 (a first sitting), 310 level 10 (about two
+ * weeks), 2,500 level 20, 17,000 level 40, 961,000 level 200. There is no top level.
  */
-const EARLY_LEVELS = [0, 10, 30, 75, 150, 310];
+/** How many levels one step of the curve is worth. Everything a level gives is counted in these (`LEVEL_BAND`). */
+export const LEVELS_PER_STEP = 2;
+/** The levels between one title and frame and the next: ten steps of the curve, as before. */
+export const LEVEL_BAND = 10 * LEVELS_PER_STEP;
+const EARLY_STEPS = [0, 10, 30, 75, 150, 310];
+function stepNeeds(step: number): number {
+  if (step <= 5) return EARLY_STEPS[Math.max(0, step)]!;
+  return Math.round(10 * step * step + 0.5 * step ** 3 + 40 * (step - 5) ** 2);
+}
 export function levelNeeds(level: number): number {
-  if (level <= 5) return EARLY_LEVELS[Math.max(0, level)]!;
-  return Math.round(10 * level * level + 0.5 * level ** 3 + 40 * (level - 5) ** 2);
+  const at = Math.max(0, level) / LEVELS_PER_STEP, step = Math.floor(at);
+  return Math.round(stepNeeds(step) + (stepNeeds(step + 1) - stepNeeds(step)) * (at - step));
 }
 
 /** The level some experience has reached, how far into it, and what the level costs. */
@@ -106,34 +121,76 @@ export function levelFromXp(xp: number): { level: number; into: number; need: nu
   return { level, into: have - levelNeeds(level), need: levelNeeds(level + 1) - levelNeeds(level) };
 }
 
-/** Voting in the Jam starts at level 1 (owner, 2026-11-30). */
-export const VOTE_FROM = 1;
+/** Voting in the Jam starts at 10 experience, a first sitting (owner, 2026-11-30: "level 1" on the first scale). */
+export const VOTE_FROM = 1 * LEVELS_PER_STEP;
 
-/** A vote's weight: none below level 1, then 1, and one more for every ten levels, to 5 at most. */
+/** A vote's weight: none below `VOTE_FROM`, then 1, and one more for every band of levels, to 5 at most. */
 export function voteWeight(level: number): number {
   if (!Number.isFinite(level) || level < VOTE_FROM) return 0;
-  return Math.min(5, Math.floor(level / 10) + 1);
+  return Math.min(5, Math.floor(level / LEVEL_BAND) + 1);
 }
 
 /**
- * Mushies paid once per account when it reaches a level milestone, beside the title and frame that level gives
- * (owner, 2026-12-03: "some very basic mushies rewards for levels alongside with the frame, like from 1000 mushies
- * to 10000"; rule book 5.4). The milestones are the ones the level sheet shows. Bonus mushies, like quest rewards.
+ * What levels give (owner, 2026-12-05: "think through what awards/frames/other cosmetics we give like a more
+ * proper one like a game/steam", then "maybe no need to give award every levels").
+ *
+ * A lasting account level pays at marks, the way Steam's level and Genshin's Adventure Rank do; a reward at
+ * every step belongs to a season pass that ends. So:
+ *   - every fifth level pays mushies (100 in the first band, 1,000 in the last);
+ *   - every tenth level pays a larger sum (`LEVEL_MILESTONES`);
+ *   - every twentieth also gives the band's title and painted frame, and a heavier vote up to the fifth.
+ * The rewards run to `LEVEL_TRACK_TOP`. Levels go on past it; nothing more is paid there.
+ *
+ * Mushies are Bonus mushies, like quest rewards, paid once per account when claimed in the Harbor
+ * (lib/economy-level-rewards.ts). The six milestones first written (2026-12-03, at 10 to 100 before levels
+ * doubled) keep their amounts and the name they were paid under (`ref`), so nobody is paid one twice.
  */
-export interface LevelReward { level: number; mushies: number }
-export const LEVEL_REWARDS: readonly LevelReward[] = [
-  { level: 10, mushies: 1_000 },
-  { level: 20, mushies: 2_000 },
-  { level: 30, mushies: 3_000 },
-  { level: 40, mushies: 5_000 },
-  { level: 50, mushies: 7_500 },
-  { level: 100, mushies: 10_000 },
+export const LEVEL_TRACK_TOP = 200;
+export interface LevelReward { level: number; mushies: number; /** What the payment is filed under; never changes once shipped. */ ref: string }
+/** The tenth levels: [level, mushies, ref]. */
+const LEVEL_MILESTONES: readonly (readonly [number, number, string])[] = [
+  [10, 500, "b10"], [20, 1_000, "10"], [30, 1_000, "b30"], [40, 2_000, "20"], [50, 2_000, "b50"],
+  [60, 3_000, "30"], [70, 3_000, "b70"], [80, 5_000, "40"], [90, 5_000, "b90"], [100, 7_500, "50"],
+  [110, 7_500, "b110"], [120, 7_500, "b120"], [130, 7_500, "b130"], [140, 7_500, "b140"], [150, 7_500, "b150"],
+  [160, 7_500, "b160"], [170, 7_500, "b170"], [180, 7_500, "b180"], [190, 7_500, "b190"], [200, 10_000, "100"],
 ];
-/** The mushies a milestone pays, 0 for a level that is not one. */
+/** What a level ending in 5 pays: 100 for each band begun. Nothing on any other level that is not a tenth. */
+export function levelGiftMushies(level: number): number {
+  if (!Number.isInteger(level) || level < 1 || level > LEVEL_TRACK_TOP || level % 5 !== 0 || level % 10 === 0) return 0;
+  return 100 * Math.min(10, Math.floor(level / LEVEL_BAND) + 1);
+}
+/** Every level that pays mushies, lowest first: the fifths and the tenths. */
+export const LEVEL_REWARDS: readonly LevelReward[] = Array.from({ length: LEVEL_TRACK_TOP }, (_, i) => {
+  const level = i + 1, mile = LEVEL_MILESTONES.find((each) => each[0] === level);
+  return mile ? { level, mushies: mile[1], ref: mile[2] } : { level, mushies: levelGiftMushies(level), ref: `l${level}` };
+}).filter((reward) => reward.mushies > 0);
+/** A milestone is a tenth level: the ones a player is told about, and the large marks on the track. */
+export const isLevelMilestone = (level: number) => level > 0 && level % 10 === 0 && level <= LEVEL_TRACK_TOP;
+
+/** One step of the track, for the screens: the mushies, and what else changes at this level. */
+export interface LevelStep {
+  level: number; mushies: number;
+  /** The band whose title and frame start here (1 to 10), at every twentieth level. */ band: number | null;
+  /** The vote's new weight, where it changes (the first vote, then each heavier one). */ vote: number | null;
+}
+export function levelStep(level: number): LevelStep {
+  const band = level > 0 && level % LEVEL_BAND === 0 && level <= LEVEL_TRACK_TOP ? level / LEVEL_BAND : null;
+  const vote = voteWeight(level) !== voteWeight(level - 1) ? voteWeight(level) : null;
+  return { level, mushies: levelRewardMushies(level), band, vote };
+}
+/** The next level after `level` that gives anything (mushies, a title and frame, a vote), or null past the last. */
+export function nextLevelStep(level: number): LevelStep | null {
+  for (let n = Math.max(0, Math.floor(level)) + 1; n <= LEVEL_TRACK_TOP; n++) {
+    const step = levelStep(n);
+    if (step.mushies || step.band || step.vote) return step;
+  }
+  return null;
+}
+/** The mushies a level pays, 0 off the track. */
 export function levelRewardMushies(level: number): number {
   return LEVEL_REWARDS.find((reward) => reward.level === level)?.mushies ?? 0;
 }
-/** Every milestone an account at `level` has reached, lowest first. */
+/** Every reward an account at `level` has reached, lowest first. */
 export function levelRewardsDue(level: number): LevelReward[] {
   return Number.isFinite(level) ? LEVEL_REWARDS.filter((reward) => level >= reward.level) : [];
 }
@@ -233,7 +290,8 @@ export const CREATOR_POOL = {
   minDaysPerWorld: 2,
   worldsPerPlayerDay: 3,
   minPlayers: 10,
-  minLevel: 1,
+  /** 10 experience, as when it was written as level 1. */
+  minLevel: 2,
   /** Days a payout is held before it can be withdrawn, like a tip. */
   holdDays: 7,
 } as const;

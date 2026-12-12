@@ -6,8 +6,9 @@
  * credited "Based on <original> by <author>" on its page. What stays closed:
  *
  *  - a copy of a card that is not on Discover right now. A DM-shared draft was
- *    handed to one person, not to the public; a card pulled after going live
- *    takes its copies dark anyway (lib/fork-orphan.ts).
+ *    handed to one person, not to the public. A card pulled after going live
+ *    leaves its copies with the people who made them, to play and edit, and
+ *    this is what keeps the pulled card from coming back to Discover as a copy.
  *  - a copy of a card whose author has since turned "let others edit" off.
  *    Remixes already live stay live; that switch is checked at submission.
  *

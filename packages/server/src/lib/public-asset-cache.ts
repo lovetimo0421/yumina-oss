@@ -19,9 +19,22 @@ const MUTABLE_BROWSER='public, max-age=300, stale-while-revalidate=86400';
 // pass it on). The edge keeps the old rule exactly: five minutes, then it must ask the origin, so a deleted
 // object is unreachable for new viewers within five minutes.
 const MUTABLE_EDGE='public, max-age=300, must-revalidate';
+// With purge on delete (lib/edge-purge.ts) the edge is told the moment a file is removed or replaced, so
+// its timer no longer has to bound that. CDN_EDGE_TTL_SECONDS then sets how long it may keep a file; an
+// hour or more also lets Cloudflare keep the resized copies it makes instead of resizing on every view.
+// Without both purge settings this stays at five minutes, whatever the variable says. A purge can still be
+// lost if a process dies in the moment between a delete and the request, so the value is also the longest
+// a deleted file can stay reachable in that case.
+export function edgeTtlSeconds(env:Record<string,string|undefined>=process.env):number {
+ if(!env.CLOUDFLARE_ZONE_ID||!env.CLOUDFLARE_PURGE_TOKEN)return 300;
+ const asked=Number(env.CDN_EDGE_TTL_SECONDS);
+ return Number.isInteger(asked)&&asked>300?Math.min(asked,30*86400):300;
+}
 export function publicAssetCacheControl(key:string):string {
  return isImmutable(key)?IMMUTABLE:MUTABLE_BROWSER;
 }
 export function publicAssetEdgeCacheControl(key:string):string {
- return isImmutable(key)?IMMUTABLE:MUTABLE_EDGE;
+ if(isImmutable(key))return IMMUTABLE;
+ const ttl=edgeTtlSeconds();
+ return ttl>300?`public, max-age=${ttl}`:MUTABLE_EDGE;
 }

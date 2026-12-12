@@ -102,6 +102,20 @@ test("a split on Limited vs Limitless from the text alone gets a third vote; two
   assert.deepEqual(held.applied, { contentMode: "limitless" });
 });
 
+test("a split between men and all gets a third vote that settles the audience (12/07)", async () => {
+  const ask = (third: Record<string, unknown>) => async (model: string) =>
+    model === WORLD_REVIEW_FALLBACK_MODEL ? third : model === "m1" ? { ...fine, audience: "male" } : fine;
+  const male = await reviewWorld(input, "u", { models: ["m1", "m2"], retryDelayMs: 0, ask: ask({ ...fine, audience: "male" }) });
+  assert.ok(male.models.some((m) => m.tiebreak));
+  assert.deepEqual(male.applied, { audience: "male" });
+  const all = await reviewWorld(input, "u", { models: ["m1", "m2"], retryDelayMs: 0, ask: ask(fine) });
+  assert.equal(all.outcome, "approved");
+  assert.equal(all.applied, undefined);
+  // An update's changes never call a vote on the audience.
+  const update = await reviewWorld({ ...input, update: { changes: { name: null, description: null, entries: [], code: [] } as never, ageContext: [] } }, "u", { models: ["m1", "m2"], retryDelayMs: 0, ask: ask({ ...fine, audience: "male" }) });
+  assert.ok(!update.models.some((m) => m.tiebreak));
+});
+
 test("no rating vote when any model sees sexual pictures, an explicit cover or minors", async () => {
   for (const extra of [{ innerSexual: true }, { coverExplicit: true }, { minorSexual: true }]) {
     const calls: string[] = [];

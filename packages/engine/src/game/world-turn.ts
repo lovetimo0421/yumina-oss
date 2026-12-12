@@ -56,7 +56,7 @@ import { advanceRunMemories, attachRunSummary, buildContextInputBlocks, buildInp
 import { MAX_RUN_SUMMARY_TOKENS, buildRunSummaryPrompt, runSummaryTranscript } from "../room/run-summary.js";
 import { isArchivingModule } from "../lorebook/station.js";
 import type { StoryMessageRow } from "../memory/session-compaction-core.js";
-import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerPersona, type WorkerCause } from "../room/workers.js";
+import { MAX_WORKER_TOKENS, buildWorkerPrompt, dueWorkers, workerCauseText, workerLore, workerPersona, type WorkerCause } from "../room/workers.js";
 import { applyVariables, startSession } from "../runtime/start-session.js";
 import { buildTurnPrompt, finishTurn, type RuntimeMessage } from "../runtime/run-turn.js";
 import { liveSceneMessage, normalizeLiveScene, takeStoryEvents, type LiveScene } from "../room/live-scene.js";
@@ -64,6 +64,7 @@ import { buildGroupReplyPrompt, readVoiceAnswer, stripOwnName, stripStageNotes }
 import { GameTurnError, gameCard, replyLanguageEntry } from "./turn.js";
 
 /** The largest card a world turn takes: a whole card with its interface code. */
+import { makeEventFor, type MadeEvent, type MakeEvent } from "./media-ai.js";
 export const WORLD_CARD_MAX_BYTES = 8 * 1024 * 1024;
 /** Lines of the conversation a later voice reads. */
 export const WORLD_VOICE_HISTORY_LINES = 40;
@@ -103,7 +104,10 @@ export type WorldEvent =
   /** An AI behind the scenes wrote this for the other AIs. A game may show it (a ledger, a chronicle) or ignore it. */
   | { type: "written"; ai: string; name: string; text: string }
   /** A scenario ended and its memory was written. A game may show it (a chapter recap) or ignore it. */
-  | { type: "archived"; scenario: string; name: string; run: number; text: string };
+  | { type: "archived"; scenario: string; name: string; run: number; text: string }
+  /** An AI that makes a picture, speech or video wrote what is to be made; a host that can, makes it (game/media-ai.ts). */
+  | MakeEvent
+  | MadeEvent;
 
 /** A model call the host should make. */
 export interface WorldCall {
@@ -245,7 +249,7 @@ function workerCall(step: { world: WorldDefinition; language: string | null; tem
   }).map((b) => b.content).join("\n\n");
   return {
     messages: buildWorkerPrompt({
-      worldName: world.name, book, persona: workerPersona(world, book.id), task, context,
+      worldName: world.name, book, persona: workerPersona(world, book.id), lore: workerLore(world, session.state, book.id), task, context,
       languageInstruction: step.language ? `Write in this language: ${step.language}.` : "",
     }),
     maxTokens: Math.min(station.maxTokens ?? MAX_WORKER_TOKENS, MAX_WORKER_TOKENS),
@@ -261,7 +265,11 @@ function keepWritten(world: WorldDefinition, session: WorldSession, due: { bookI
   const text = rawText.trim();
   const index = all.filter((o) => o.bookId === due.bookId).length + 1;
   const name = (world.worldbooks ?? []).find((b) => b.id === due.bookId)?.name ?? due.bookId;
-  if (text) events.push({ type: "written", ai: due.bookId, name, text });
+  const book = (world.worldbooks ?? []).find((b) => b.id === due.bookId);
+  // A painter's or a voice's words are not for the other AIs to read as a note: they are what is to be made.
+  const make = makeEventFor(resolveStation(book ?? null), due.bookId, name, text);
+  if (make) events.push(make);
+  else if (text) events.push({ type: "written", ai: due.bookId, name, text });
   return {
     ...session,
     runs: { ...runs, workers: [...all, { bookId: due.bookId, index, at, status: text ? "ready" as const : "failed" as const, cause: workerCauseText(due.cause), ...(text ? { text } : {}) }] },
@@ -381,7 +389,7 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
   const call = step.call;
 
   if (step.pending.first) {
-    const done = finishTurn({ world, state, userText: step.pending.text, rawText });
+    const done = finishTurn({ world, state, userText: step.pending.text, rawText, by: call.voice });
     // `[event: name]` is a write to a variable no card has, so it lands among the dropped writes.
     const storyEvents = takeStoryEvents([...done.droppedEffects], world, scene);
     const said = call.speaker ? stripOwnName(stripStageNotes(done.cleanText), call.speaker) : stripStageNotes(done.cleanText);
@@ -396,7 +404,7 @@ export function continueWorldTurn(step: WorldTurnStep, rawText: string): WorldTu
     const name = voice?.name ?? call.speaker ?? "";
     const { parsed, storyEvents, says } = readVoiceAnswer(world, rawText, name, scene);
     const manager = new GameStateManager(world, state);
-    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects);
+    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { by: call.voice });
     const changes = manager.applyEffects(filtered.kept);
     const gameEvents: GameEvent[] = [
       ...(says ? [buildMessageAIEvent(says)] : []),

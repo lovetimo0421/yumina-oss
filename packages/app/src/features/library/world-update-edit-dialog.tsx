@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createWorldUpdate, saveWorldUpdate, type WorldUpdateItem } from "./world-update-history-data";
+import { UpdateNoteDraftButton } from "./update-note-draft-button";
 
 interface UpdateDialogCallbacks {
   trigger: HTMLButtonElement;
@@ -133,7 +134,19 @@ function WorldUpdateDialog(props: (EditDialogProps & { mode: "edit" }) | (Create
             />
           </div>
           <div className="space-y-2">
-            <label htmlFor={`${id}-content`} className="block text-sm">{t("detail.updateContentLabel")}</label>
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <label htmlFor={`${id}-content`} className="block text-sm">{t("detail.updateContentLabel")}</label>
+              {props.mode === "create" && (
+                <UpdateNoteDraftButton
+                  worldId={props.worldId}
+                  title={title}
+                  content={content}
+                  setTitle={(next) => { setTitle(next); setError(null); }}
+                  setContent={(next) => { setContent(next); setError(null); }}
+                  disabled={saving}
+                />
+              )}
+            </div>
             <textarea
               id={`${id}-content`}
               value={content}

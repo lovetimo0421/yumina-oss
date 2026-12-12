@@ -824,3 +824,5 @@
   .mobile-studio-shell .phone-page-primary > button svg { width: 20px; height: 20px; flex-shrink: 0; color: currentColor; stroke-width: 2.25; }
   .mobile-studio-shell .phone-page-primary > button:active { transform: scale(0.96); }
 }
+/* The 联机 block's seats row: the phone's bigger steppers and the settings button only fit beside a label as wide as its word. */
+.mobile-studio-shell [data-mobile-board] [data-mp-seats-label] { width: auto; }

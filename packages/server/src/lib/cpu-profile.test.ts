@@ -65,3 +65,40 @@ test("a disabled or failing stall capture never throws into the runtime monitor"
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(errors.length, 1);
 });
+
+test("every process takes one baseline profile once warm, and a stall goes first", async () => {
+  let clock = 0, captures = 0;
+  const baselines: unknown[] = [], stalls: unknown[] = [];
+  const empty = { window_ms: 0, samples: 0, top: [] };
+  const feed = createStallProfiler({
+    captureMs: 30_000, baselineAfterMs: 1000, cooldownMs: 10_000, now: () => clock,
+    capture: async () => { captures++; return empty; },
+    onProfile: (_profile, trigger) => stalls.push(trigger),
+    onBaseline: (_profile, state) => baselines.push(state),
+    onError: error => { throw error; },
+  });
+  feed(0.4);
+  assert.equal(captures, 0, "not before the process is warm");
+  clock = 1000;
+  feed(0.9); feed(0.9);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stalls.length, 1, "a saturated replica reports the stall first");
+  assert.equal(baselines.length, 0);
+  clock = 1500;
+  feed(0.4);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(baselines, [{ event_loop_utilization: 0.4, uptime_ms: 1500 }]);
+  clock = 60_000;
+  feed(0.4); feed(0.4);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(captures, 2, "one baseline per process");
+});
+
+test("without a baseline handler nothing but stalls is captured", () => {
+  let clock = 0, captures = 0;
+  const feed = createStallProfiler({ captureMs: 1000, baselineAfterMs: 0, now: () => clock,
+    capture: async () => { captures++; return { window_ms: 0, samples: 0, top: [] }; },
+    onProfile: () => {}, onError: () => {} });
+  clock = 5000; feed(0.2); feed(0.2);
+  assert.equal(captures, 0);
+});

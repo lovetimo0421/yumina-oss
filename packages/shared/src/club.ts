@@ -3,10 +3,11 @@
  * Rules: docs/billing/2026-11-18-economy-rulebook.md section 8. Design: docs/billing/2026-12-01-economy-clubs.md.
  * Pure: no database, no clock of its own.
  */
+import type { ClubPostItem } from "./club-items.js";
 
 // ── Opening a club (8.1) ──
-/** The account level a creator needs. */
-export const CLUB_OPEN_LEVEL = 2;
+/** The account level a creator needs: 30 experience (level 2 before levels doubled, 2026-12-05). */
+export const CLUB_OPEN_LEVEL = 4;
 /** One public world must have this many players. */
 export const CLUB_OPEN_PLAYERS = 10;
 /** A player is another account with this many seconds in the world. */
@@ -40,6 +41,8 @@ export function clubPriceProblem(price: number, taken: readonly number[]): "rang
 export const CLUB_RANK_DESCRIPTION_MAX = 300;
 /** How long the club's own description may be: a short paragraph, shown on its card, page and join sheet. */
 export const CLUB_ABOUT_MAX = 500;
+/** How long the welcome a new member is sent may be (a direct message from the creator). */
+export const CLUB_WELCOME_MAX = 1000;
 
 /** The prices a club can still open a rank at: one rank to a price, five at most, one of them custom. */
 export function clubPricesLeft(taken: readonly number[]): { fixed: number[]; custom: number[] } {
@@ -147,6 +150,11 @@ export const CLUB_REPORT_REASONS = ["spam", "harass", "sexual", "hate", "scam", 
 export type ClubReportReason = (typeof CLUB_REPORT_REASONS)[number];
 export const CLUB_CHAT_LINE_MAX = 2000;
 export const CLUB_POST_MAX = 2000;
+export const CLUB_POST_TITLE_MAX = 80;
+/** How many of the club's worlds and items one post shows. */
+export const CLUB_POST_ITEMS_MAX = 9;
+/** How many pictures a post carries, uploaded for it rather than put in the club (owner, 2026-12-06: "就算不是作品，我也应该可以正常放些图片"). */
+export const CLUB_POST_IMAGES_MAX = 9;
 export const CLUB_POLL_OPTIONS_MAX = 6;
 export const CLUB_REPORT_NOTE_MAX = 300;
 /** The creator's mute lasts a day. */
@@ -249,18 +257,41 @@ export interface ClubView {
   id: string; creatorId: string; name: string; badgeName: string | null;
   /** A few lines about the club in the creator's words, and its cover picture. Empty and null when there are none. */
   about?: string; cover?: string | null;
-  /** The cover's upload id, which the creator sends back to keep it. Only in the creator's own view. */
-  coverId?: string | null;
+  /** The picture of the club's chat, which the creator uploads. Null when there is none. */
+  avatar?: string | null;
+  /** The cover's and the chat picture's upload ids, which the creator sends back to keep them. Only in the creator's own view. */
+  coverId?: string | null; avatarId?: string | null;
+  /** What each new member is sent as a direct message from the creator when they join. Only in the creator's own view. */
+  welcome?: string;
   state: ClubState;
   /** When the club closes, if the creator has given notice. */
   closesAt: string | null;
   members: number;
   ranks: ClubRankView[];
   worlds: ClubWorldView[];
+  /** What else the club holds: packs, models, elements and works still for members (club-items.ts). */
+  items?: import("./club-items.js").ClubViewItem[];
   /** How many club posts there are. Their text is only in the posts route, for those who can read it. */
+  /** The creator removed this viewer: joining is refused until the creator lets them back in. */
+  removed?: boolean;
   posts: number;
   /** The viewer's membership, when they have or had one. */
   mine: ClubMembershipView | null;
+  /** The viewer's fan badge, when they lit it by a tip. Left out for the creator and when this server has no fans yet. */
+  fan?: ClubFanBadge["badge"] | null;
+  /** The badge's four pictures (BADGE_ART_BANDS), as URLs; null where there is none. */
+  art?: (string | null)[];
+  /** The same pictures' upload ids, which the creator sends back to keep them. Only in the creator's own view. */
+  artIds?: (string | null)[];
+  /** The badge's colour for each band, and the picked people's own picture and colour (ClubBadgeDesign). */
+  tones?: (BadgeTone | null)[];
+  pickArt?: string | null; pickTone?: BadgeTone | null;
+  /** The picked people's picture's upload id. Only in the creator's own view. */
+  pickArtId?: string | null;
+  /** The title the people the creator picked carry. */
+  pickTitle?: string | null;
+  /** The viewer is one of the people the creator picked. */
+  picked?: boolean;
   /** The viewer is the creator. */
   self: boolean;
   /** The ways to pay for a membership this server has connected besides the card. Left out when there are none. */
@@ -281,12 +312,21 @@ export interface ClubMine {
   renameAt: string | null;
 }
 
-export interface ClubPostView { id: string; text: string; at: string; rankId: string }
+/** A post: its title ("" when it has none), its words, and the club's worlds and items it shows with them. */
+export interface ClubPostView {
+  id: string; title: string; text: string; at: string; rankId: string; items: ClubPostItem[];
+  /** The pictures uploaded for it, as addresses, in the creator's order. */ images?: string[];
+  /** On a post the viewer cannot read: the address of its first picture, blurred past recovery. */ veil?: string | null;
+}
+/** A post the viewer's rank does not open, as its title and what it shows. Never its words. */
+export type ClubPostTeaser = Omit<ClubPostView, "text" | "images">;
 export interface ClubPosts {
   /** The posts the viewer's rank opens, newest first. */
   posts: ClubPostView[];
   /** The rest, as one count and the nearest rank that opens any of them. No text. */
   locked: { count: number; rankId: string } | null;
+  /** Those of the rest that have a title, newest first: what the club's page shows of them. */
+  teasers: ClubPostTeaser[];
 }
 
 export interface ClubChatMember {
@@ -303,6 +343,8 @@ export type ClubChatLine =
 
 export interface ClubChatView {
   clubId: string; club: string; creatorId: string;
+  /** The chat's picture, when the creator gave it one. */
+  image?: string | null;
   members: number;
   /** Oldest first. */
   lines: ClubChatLine[];
@@ -330,8 +372,15 @@ export interface ClubPatronView { id: string; name: string | null; username: str
 /** A room in the viewer's list of conversations. */
 export interface ClubRoomView {
   clubId: string; club: string; creatorId: string; creatorName: string | null; creatorImage: string | null;
+  /** The chat's picture, when the creator gave it one. */
+  image?: string | null;
   self: boolean; lastAt: string | null; lastSays: string | null; pinned: boolean; notifications: boolean;
+  /** Lines by others the viewer has not read, 99 at most. */
+  unread?: number;
 }
+
+/** A list of conversations shows this many club rooms before the rest are folded away. */
+export const CLUB_ROOMS_SHOWN = 3;
 
 /** The badge a player wears beside their name across the site. */
 export interface ClubWornBadge {
@@ -341,8 +390,110 @@ export interface ClubWornBadge {
   level: number; number: number | null;
   /** The player no longer subscribes: the level is kept and the badge is grey. */
   grey: boolean;
-  /** The rank's own image, when the creator gave it one. */
+  /** The badge's picture for this level, or the rank's own, when the creator gave one. */
   image?: string | null;
+  /** A fan's badge: lit by a tip, not by joining. Drawn in the fan tone (rank is FAN_TONE). */
+  fan?: boolean;
+  /** The creator picked this player: the club's pick title, shown on the badge. */
+  pick?: string | null;
+  /** The colour the creator gave the badge at this level, or the picked people's (BadgeTone). */
+  tone?: BadgeTone | null;
+}
+
+// ── Fans and picks (owner, 2026-12-09) ──
+/** A fan who has not joined reaches this level and no further. */
+export const FAN_LEVEL_MAX = 10;
+/** The most points a fan's badge holds: one short of the level past the cap. */
+export const FAN_POINTS_MAX = BADGE_LEVELS[FAN_LEVEL_MAX]! - 1;
+/** A fan's badge, as ClubWornBadge.rank and ClubBadge's step. */
+export const FAN_TONE = -1;
+/** The first level of each of the badge's pictures: 1-5, 6-10, 11-15, 16-20. */
+export const BADGE_ART_BANDS = [1, 6, 11, 16] as const;
+/** Which of the badge's pictures a level shows, 0 to 3. */
+export function badgeArtBand(level: number): number {
+  let band = 0;
+  while (band + 1 < BADGE_ART_BANDS.length && level >= BADGE_ART_BANDS[band + 1]!) band += 1;
+  return band;
+}
+/** The picture a badge shows at a level: the band's own, else the nearest band below it with one, else the rank's. */
+export function badgeArtFor(art: readonly (string | null)[] | null | undefined, level: number, rankImage?: string | null): string | null {
+  for (let band = badgeArtBand(level); band >= 0; band--) if (art?.[band]) return art[band]!;
+  return rankImage ?? null;
+}
+/**
+ * A colour a creator gives the badge (owner, 2026-12-10: their own, from a colour wheel, not a set list): a band of
+ * levels, or the picked people's own badge. One colour, or a gradient from a to b at an angle in degrees. A badge
+ * with a colour is drawn filled, and its words in black or white, whichever reads on it (badgeInk).
+ */
+export interface BadgeTone { a: string; b?: string | null; angle?: number | null }
+const HEX = /^#[0-9a-f]{6}$/i;
+export const isBadgeTone = (value: unknown): value is BadgeTone => {
+  if (!value || typeof value !== "object") return false;
+  const tone = value as Record<string, unknown>;
+  if (typeof tone.a !== "string" || !HEX.test(tone.a)) return false;
+  if (tone.b !== undefined && tone.b !== null && (typeof tone.b !== "string" || !HEX.test(tone.b))) return false;
+  if (tone.angle !== undefined && tone.angle !== null && (typeof tone.angle !== "number" || !Number.isInteger(tone.angle) || tone.angle < 0 || tone.angle > 360)) return false;
+  return Object.keys(tone).every((key) => key === "a" || key === "b" || key === "angle");
+};
+/** The same tone, tidied for storing: lower-case colours, no gradient to itself, the angle only with a gradient. */
+export function cleanBadgeTone(tone: BadgeTone): BadgeTone {
+  const a = tone.a.toLowerCase();
+  const b = tone.b ? tone.b.toLowerCase() : null;
+  return b && b !== a ? { a, b, angle: tone.angle ?? 90 } : { a };
+}
+const luminance = (hex: string) => {
+  const channel = (at: number) => { const c = parseInt(hex.slice(at, at + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+};
+/**
+ * The ink a badge's words take on its colour: black or white, whichever reads better at the gradient's harder end
+ * (the words sit across all of it). The badge also gives them a faint halo of the other one.
+ */
+export function badgeInk(tone: BadgeTone): string {
+  const ends = [luminance(tone.a), luminance(tone.b ?? tone.a)];
+  const contrast = (x: number, y: number) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  const worst = (ink: number) => Math.min(...ends.map((end) => contrast(ink, end)));
+  return worst(1) >= worst(luminance("#1a1622")) ? "#ffffff" : "#1a1622";
+}
+/** The CSS background a tone paints. */
+export const badgeFill = (tone: BadgeTone) => (tone.b ? `linear-gradient(${tone.angle ?? 90}deg, ${tone.a}, ${tone.b})` : tone.a);
+
+/** A club badge as its creator designed it: a picture and a colour for each band, and the picked people's own. */
+export interface ClubBadgeDesign {
+  /** Pictures for BADGE_ART_BANDS, as URLs; null where there is none. */ art: (string | null)[];
+  /** Colours for the same bands; null keeps the rank's. */ tones: (BadgeTone | null)[];
+  /** The picked people's badge: its own picture and colour, else the band's. */ pickArt: string | null; pickTone: BadgeTone | null;
+}
+/** One of a player's own club badges: the club's design, and the title they carry there when picked. GET /clubs/my-looks. */
+export interface ClubMyLook extends ClubBadgeDesign { pick: string | null }
+export const NO_BADGE_DESIGN: ClubBadgeDesign = { art: [null, null, null, null], tones: [null, null, null, null], pickArt: null, pickTone: null };
+/** The colour a badge shows at a level: the band's own, else the nearest band below it with one. */
+export function badgeToneFor(tones: readonly (BadgeTone | null)[] | null | undefined, level: number): BadgeTone | null {
+  for (let band = badgeArtBand(level); band >= 0; band--) if (isBadgeTone(tones?.[band])) return tones![band]!;
+  return null;
+}
+/** How a badge is drawn at a level: the picked people's own look over the band's, the band's over the rank's picture. */
+export function badgeLookFor(design: Partial<ClubBadgeDesign> | null | undefined, level: number, opts: { rankImage?: string | null; picked?: boolean } = {}): { image: string | null; tone: BadgeTone | null } {
+  const image = badgeArtFor(design?.art, level, opts.rankImage);
+  const tone = badgeToneFor(design?.tones, level);
+  if (!opts.picked) return { image, tone };
+  return { image: design?.pickArt ?? image, tone: isBadgeTone(design?.pickTone) ? design!.pickTone! : tone };
+}
+
+/** The most people a creator picks out. */
+export const CLUB_PICKS_MAX = 10;
+
+/** Someone the creator picked out, or could: a member now or a fan. */
+export interface ClubPickPerson { id: string; name: string; username: string | null; image: string | null; member: boolean; picked: boolean }
+/** The creator's picks: the title they carry and who has it. */
+export interface ClubPicks { title: string | null; people: ClubPickPerson[] }
+/** A fan's badge in a club they are not in, as its fan sees it. */
+export interface ClubFanBadge {
+  clubId: string; creatorId: string; clubName: string; badgeName: string | null;
+  image: string | null;
+  /** The colour the creator gave the badge at this level (BadgeTone). */
+  tone?: BadgeTone | null;
+  badge: { points: number; level: number; into: number; need: number; worn: boolean };
 }
 
 /**
@@ -409,7 +560,11 @@ export type ClubRefusal =
   /** An application's setup: no valid ranks, a description or image this server cannot keep yet, no ranks to approve, a dropped rank someone holds, an image that is not the creator's. */
   | "bad_ranks" | "rank_words_unavailable" | "no_ranks" | "rank_has_members" | "price_too_near" | "bad_description" | "bad_image"
   | "already_member" | "not_member" | "payment_failed" | "payment_pending" | "billing_off"
+  /** Picking someone out: ten already, not a member now or a fan, no title yet, or this server has no picks yet. */
+  | "too_many_picks" | "cannot_pick" | "no_pick_title" | "fans_unavailable"
   | "world_not_found" | "not_your_world" | "already_public" | "club_only"
+  /** A pack, model, element or work (club-items.ts): not there, not the creator's, or this server has no table for them yet. */
+  | "item_not_found" | "not_your_item" | "items_unavailable"
   /** A world that opened is locked again only a day after it opened (`again`: from when). */
   | "relock_too_soon"
   | "creator_only" | "muted" | "removed" | "left" | "post_not_found" | "report_not_found"
@@ -476,7 +631,12 @@ export interface ClubDeskStats {
   /** Lines written in the club chat in the last 24 hours. */
   chatDay: number;
 }
-export interface ClubDesk { worlds: ClubDeskWorld[]; choices: ClubDeskChoice[]; stats: ClubDeskStats }
+export interface ClubDesk {
+  worlds: ClubDeskWorld[]; choices: ClubDeskChoice[]; stats: ClubDeskStats;
+  /** The club's packs, models, elements and works, and the creator's shared ones that could go in (club-items.ts). */
+  items?: import("./club-items.js").ClubDeskItem[];
+  itemChoices?: import("./club-items.js").ClubDeskItemChoice[];
+}
 
 /** A charge the creator can see and refund (GET /clubs/mine/charges): the last 90 days, newest first. */
 export interface ClubChargeView {

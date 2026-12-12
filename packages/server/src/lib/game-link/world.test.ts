@@ -180,3 +180,75 @@ test("a streamed turn whose first AI cannot answer is no turn; a later one that 
   assert.deepEqual(played.events.map((e) => e.type), ["line"]);
   assert.deepEqual(seen, ["events"]);
 });
+
+/** A card with a painter the game calls by name, a town crier, and a sketcher that works every turn. */
+const MEDIA_CARD = {
+  name: "Harbor",
+  entries: [{ content: "A small harbor town at dusk." }],
+  ais: [
+    { id: "story", name: "Story", when: { kind: "player-speaks" }, where: "card", knows: { lore: "play" }, makes: "words", model: { role: "narrator" } },
+    { id: "painter", name: "Painter", when: { kind: "called" }, where: "card", job: "Describe the scene as a picture.", knows: { lore: "card" }, makes: "picture", wordsTo: "story", model: { role: "painter" } },
+    { id: "crier", name: "Town crier", when: { kind: "called" }, where: "card", job: "Announce the news.", knows: { lore: "card" }, makes: "speech", wordsTo: "story", model: { role: "voice" } },
+    { id: "sketcher", name: "Sketcher", when: { kind: "turns", every: 1 }, where: "card", job: "Sketch what just happened.", knows: { lore: "own" }, makes: "picture", model: { role: "painter" } },
+  ],
+};
+
+test("a called painter: the host that can draw puts its picture right after what was asked for, and waits for it", async () => {
+  const { host } = scripted(["A lighthouse at dusk over a calm harbor."]);
+  const asked: Array<{ product: string; text: string; wait: boolean }> = [];
+  host.make = async (event, options) => {
+    asked.push({ product: event.product, text: event.text, wait: options.wait });
+    return { type: "made", ai: event.ai, name: event.name, product: event.product, url: "https://example.test/cdn/a1", assetId: "a1", cost: 21.6 };
+  };
+  const called = await callWorldAi(host, { card: MEDIA_CARD, req: worldAiSchema.parse({ card: { world: MEDIA_CARD }, ai: "painter", input: "the lighthouse" }) });
+  assert.deepEqual(asked, [{ product: "picture", text: "A lighthouse at dusk over a calm harbor.", wait: true }]);
+  assert.deepEqual(called.events, [
+    { type: "make", ai: "painter", name: "Painter", product: "picture", text: "A lighthouse at dusk over a calm harbor." },
+    { type: "made", ai: "painter", name: "Painter", product: "picture", url: "https://example.test/cdn/a1", assetId: "a1", cost: 21.6 },
+  ]);
+  assert.deepEqual(called.answer?.make, { product: "picture", text: "A lighthouse at dusk over a calm harbor." });
+});
+
+test("a host that cannot make it, or fails to, leaves what was asked for so the game can", async () => {
+  const none = scripted(["A lighthouse at dusk."]);
+  const plain = await callWorldAi(none.host, { card: MEDIA_CARD, req: worldAiSchema.parse({ card: { world: MEDIA_CARD }, ai: "painter" }) });
+  assert.deepEqual(plain.events.map((e) => e.type), ["make"]);
+
+  const refuses = scripted(["Hear ye! The ferry is late."]);
+  refuses.host.make = async () => null;
+  const spoken = await callWorldAi(refuses.host, { card: MEDIA_CARD, req: worldAiSchema.parse({ card: { world: MEDIA_CARD }, ai: "crier" }) });
+  assert.deepEqual(spoken.events.map((e) => e.type), ["line", "make"]);
+
+  const breaks = scripted(["A lighthouse at dusk."]);
+  breaks.host.make = async () => { throw new Error("provider down"); };
+  const failed = await callWorldAi(breaks.host, { card: MEDIA_CARD, req: worldAiSchema.parse({ card: { world: MEDIA_CARD }, ai: "painter" }) });
+  assert.deepEqual(failed.events.map((e) => e.type), ["make"]);
+});
+
+test("a painter that works every turn does not hold the turn up, plain or streamed", async () => {
+  const waits: boolean[] = [];
+  const make: NonNullable<WorldHost["make"]> = async (event, options) => {
+    waits.push(options.wait);
+    return { type: "made", ai: event.ai, name: event.name, product: event.product, url: null, id: "pic-1" };
+  };
+  const plain = scripted(["The boards creak under your boots.", "A lone figure on a wooden pier at dusk."]);
+  plain.host.make = make;
+  const played = await playWorldTurn(plain.host, { card: MEDIA_CARD, req: worldTurnSchema.parse({ card: { world: MEDIA_CARD }, text: "I walk to the pier." }), model: "m" });
+  assert.deepEqual(played.events.filter((e) => e.type === "make" || e.type === "made"), [
+    { type: "make", ai: "sketcher", name: "Sketcher", product: "picture", text: "A lone figure on a wooden pier at dusk." },
+    { type: "made", ai: "sketcher", name: "Sketcher", product: "picture", url: null, id: "pic-1" },
+  ]);
+
+  const streamed = scripted(["The boards creak under your boots.", "A lone figure on a wooden pier at dusk."]);
+  streamed.host.make = make;
+  const sent: unknown[] = [];
+  const told = await streamWorldTurn(streamed.host, { card: MEDIA_CARD, req: worldTurnSchema.parse({ card: { world: MEDIA_CARD }, text: "I walk to the pier.", stream: true }), model: "m" }, (m) => { sent.push(m); });
+  assert.deepEqual(told.events.map((e) => e.type), played.events.map((e) => e.type));
+  const streamedEvents = (sent as Array<{ event: string; data: { events?: Array<{ type: string }> } }>).filter((m) => m.event === "events").flatMap((m) => m.data.events ?? []);
+  assert.deepEqual(streamedEvents.map((e) => e.type), told.events.map((e) => e.type));
+  assert.deepEqual(waits, [false, false]);
+});
+
+test("the list of a card's AIs says what each one makes", () => {
+  assert.deepEqual(listWorldAis(MEDIA_CARD).map((ai) => [ai.id, ai.makes]), [["story", "words"], ["painter", "picture"], ["crier", "speech"], ["sketcher", "picture"]]);
+});

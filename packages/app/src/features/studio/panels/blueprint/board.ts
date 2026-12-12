@@ -58,7 +58,7 @@ export const AI_ROW_H = 34;
 export const AI_BAND_H = 24;
 /** The card's 联机 block (multiplayer-group.tsx): the mode and seats, what
  *  runs the game, and the buttons to try it. */
-export const MULTIPLAYER_BODY_H = 128;
+export const MULTIPLAYER_BODY_H = 186;
 /** Context is one of the things its AI knows, a line or two among them: it
  *  takes the room its rows need. (It had a 160px floor so it would not read
  *  as a footnote at the bottom of the tile, 10/7; it no longer stands

@@ -7,6 +7,7 @@ import { LocalModelStatus, currentOrigin, useCopyToast } from "./local-model-sta
 import { LocalModelInstaller } from "./local-model-installer";
 import { LocalModelHf } from "./local-model-hf";
 import { LocalModelThinking } from "./local-model-thinking";
+import { LocalModelReplyCap } from "./local-model-reply-cap";
 
 /**
  * Setup + status for running turns on the player's own GPU.
@@ -56,6 +57,8 @@ export function LocalModelPanel({ embedded = false }: { embedded?: boolean } = {
       </div>
 
       <LocalModelThinking />
+
+      <LocalModelReplyCap />
 
       <div className="mt-3 text-[10px] leading-relaxed text-sub/40">
         {t("localModel.caveats")}

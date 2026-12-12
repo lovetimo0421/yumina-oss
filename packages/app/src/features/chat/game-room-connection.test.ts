@@ -52,7 +52,8 @@ test("close resolves pending commands and stale close cannot destroy replacement
   const next=sockets[1]!;next.frame({t:"welcome"});assert.equal((await joining).ok,true);
   staleClose?.();const nextCommand=c.sendCommand("do");assert.equal(next.sent.length,1);
   next.close();assert.equal((await nextCommand).ok,false);assert.deepEqual(activeReloadHolds(),[]);
-  assert.deepEqual(frames.at(-1),{t:"status",state:"closed"});c.destroy();
+  // Dropped while in the room: it goes back in by itself.
+  assert.deepEqual(frames.at(-1),{t:"status",state:"reconnecting"});c.destroy();
 });
 test("unacknowledged command memory is bounded",async()=>{
   const s=new Socket(),c=new GameRoomConnection(()=>{},{fetch:async()=>assignment(),socket:()=>s as unknown as WebSocket});
@@ -74,4 +75,47 @@ test("rules tables send the card's world id, never fall back to a guest ticket, 
   const gated=new GameRoomConnection(()=>{}, {fetch:async()=>Response.json({error:"birth-year-required"},{status:403})});
   assert.equal((await gated.join("rules:AB12",{worldId:"world-1"})).reason,"birth-year-required");
   assert.deepEqual(activeReloadHolds(),[]);
+});
+
+test("a dropped connection goes back into the same room; the card hears the table again, not a second join", async()=>{
+  const sockets:Socket[]=[],frames:any[]=[],tickets:any[]=[];
+  const c=new GameRoomConnection(f=>frames.push(f),{retryDelaysMs:[1],fetch:async(_u,init)=>{tickets.push(JSON.parse(String(init?.body)));return assignment();},socket:()=>{const s=new Socket();sockets.push(s);return s as unknown as WebSocket;}});
+  const joining=c.join("rules:AB12",{worldId:"w1"});await wait();sockets[0]!.onopen?.();
+  sockets[0]!.frame({t:"welcome",seatId:"x1",tick:3,snap:{phase:"play",me:"x1"}});assert.equal((await joining).ok,true);
+  sockets[0]!.close();
+  assert.deepEqual(frames.at(-1),{t:"status",state:"reconnecting"});
+  await new Promise(r=>setTimeout(r,10));await wait();
+  assert.equal(sockets.length,2);assert.deepEqual(tickets[1],{roomId:"rules:AB12",worldId:"w1"});
+  sockets[1]!.onopen?.();sockets[1]!.frame({t:"welcome",seatId:"x1",tick:9,snap:{phase:"play",me:"x1",n:2}});
+  assert.deepEqual(frames.slice(-2),[{t:"status",state:"open"},{t:"snap",tick:9,body:{phase:"play",me:"x1",n:2}}]);
+  assert.equal((await c.sendCommand("noop").then(()=>sockets[1]!.sent.length)),2);
+  c.destroy();assert.deepEqual(activeReloadHolds(),[]);
+});
+test("a live room after a reconnect: only what changed is told (host, kept)", async()=>{
+  const sockets:Socket[]=[],frames:any[]=[];
+  const c=new GameRoomConnection(f=>frames.push(f),{retryDelaysMs:[1],fetch:async()=>assignment(),socket:()=>{const s=new Socket();sockets.push(s);return s as unknown as WebSocket;}});
+  const joining=c.join("live:AB12",{worldId:"w1"});await wait();
+  sockets[0]!.frame({t:"welcome",seatId:"p2",snap:{live:true,you:"p2",host:"p1",kept:{a:1},locked:false}});await joining;
+  sockets[0]!.close();await new Promise(r=>setTimeout(r,10));await wait();
+  const before=frames.length;
+  sockets[1]!.frame({t:"welcome",seatId:"p2",snap:{live:true,you:"p2",host:"p2",kept:{a:1},locked:false}});
+  assert.deepEqual(frames.slice(before),[{t:"status",state:"open"},{t:"event",name:"$host",body:{host:"p2",from:"p1"}}]);
+  c.destroy();
+});
+test("told why it closed (kicked, removed, replaced): no reconnect; a refusal on the way back ends it too", async()=>{
+  const sockets:Socket[]=[],frames:any[]=[];
+  const c=new GameRoomConnection(f=>frames.push(f),{retryDelaysMs:[1],fetch:async()=>assignment(),socket:()=>{const s=new Socket();sockets.push(s);return s as unknown as WebSocket;}});
+  let joining=c.join("live:AB12",{worldId:"w1"});await wait();sockets[0]!.frame({t:"welcome",snap:{live:true}});await joining;
+  sockets[0]!.frame({t:"bye",reason:"removed"});sockets[0]!.close();
+  assert.deepEqual(frames.slice(-2),[{t:"bye",reason:"removed"},{t:"status",state:"closed"}]);
+  await new Promise(r=>setTimeout(r,10));assert.equal(sockets.length,1);
+  // A server restart says goodbye too, but that one comes back.
+  joining=c.join("live:AB12",{worldId:"w1"});await wait();sockets[1]!.frame({t:"welcome",snap:{live:true}});await joining;
+  sockets[1]!.frame({t:"bye",reason:"server-restart"});sockets[1]!.close();
+  assert.deepEqual(frames.at(-1),{t:"status",state:"reconnecting"});
+  await new Promise(r=>setTimeout(r,10));await wait();
+  sockets[2]!.frame({t:"reject",reason:"room-full"});
+  assert.deepEqual(frames.at(-1),{t:"status",state:"closed",reason:"room-full"});
+  await new Promise(r=>setTimeout(r,10));assert.equal(sockets.length,3);
+  c.destroy();assert.deepEqual(activeReloadHolds(),[]);
 });

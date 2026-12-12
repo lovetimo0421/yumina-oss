@@ -25,8 +25,9 @@ import { SessionHeader } from "./session-header";
 import { SceneGalleryDialog, useSceneGallery } from "./scene-gallery";
 import { type YuminaAPI } from "@/features/studio/lib/custom-component-renderer";
 import { safeParseWorldDef } from "@/lib/utils";
+import { recordOnlyWorldDef } from "@/lib/record-only-world";
 import { absoluteImageUrl } from "@/lib/asset-url";
-import { expandMacros, resolveBackground } from "@yumina/engine";
+import { expandMacros, resolveBackground, viewForPlayer } from "@yumina/engine";
 import { chatBackgroundState } from "./chat-background-state";
 import { resolveDisplayMacros } from "@/lib/resolve-display-macros";
 import { TOP_EDGE_ALWAYS_PX, TOP_EDGE_PX } from "@/lib/top-edge-gate";
@@ -41,8 +42,8 @@ import { usePlaytimeTracker } from "./use-playtime-tracker";
 import { CombatPanel } from "./combat-panel";
 import { RoomBar } from "@/features/story-room/room-bar";
 import { RoomController, useRoomAttach } from "@/features/story-room/room-controller";
-import { routeSendToRoom, useRoomStore } from "@/features/story-room/room-store";
-import { storyRoomSetting, storyRoomUI } from "@/features/story-room/room-logic";
+import { openRoomEntry, routeSendToRoom, useRoomStore } from "@/features/story-room/room-store";
+import { platformLobby, storyRoomSetting, storyRoomUI } from "@/features/story-room/room-logic";
 import { WorldRenderer } from "./world-renderer";
 import { PersonaManagerDialog } from "./persona-manager-dialog";
 import { PromptComposerDialog } from "./prompt-composer-dialog";
@@ -342,9 +343,16 @@ export function ChatView({
   }, [isActive, readOnly, clockSeconds, session?.id, sessionId]);
 
   // Steam-style playtime heartbeat — pings server every 30s while tab is visible
+  // A read-only save on a taken-down card arrives without the card: it is shown with a plain stand-in.
   const worldDef = useMemo(
-    () => safeParseWorldDef(session?.world?.schema),
-    [session?.world?.schema],
+    () => safeParseWorldDef(session?.world?.schema) ?? (readOnly ? recordOnlyWorldDef(session?.world) : undefined),
+    [session?.world, readOnly],
+  );
+  // 每个玩家各一份: a friend in the room sees their own values of the per-player variables.
+  const viewerId = session?.currentUser?.id;
+  const playerVariables = useMemo(
+    () => (session?.roomMember && worldDef ? viewForPlayer(worldDef, gameState, viewerId) as typeof gameState : gameState),
+    [session?.roomMember, worldDef, gameState, viewerId],
   );
   const hasSessionMismatch = Boolean(session && session.id !== sessionId);
 
@@ -421,11 +429,11 @@ export function ChatView({
         || undefined;
     }
     return expandMacros(raw, worldDef, {
-      variables: gameState,
+      variables: playerVariables,
       turnCount: 0,
       metadata,
     } as any);
-  }, [worldDef, gameState, session]);
+  }, [worldDef, playerVariables, session]);
 
   // Auto-enter immersive mode for fullscreen components, unless the user
   // opted out via the autoFullscreenOnPlay preference — then the card opens
@@ -440,6 +448,9 @@ export function ChatView({
   // editor's. `takesOverScreen` gates all three: the ask, the auto-enter and
   // the Escape that would leave the page.
   const takesOverScreen = fullScreenMode && !embedded;
+  // A read-only save (not a friend's seat in a story room) has no input box, and with it none of the menu that
+  // leaves full screen: it opens in the normal layout, where the sidebar is the way back.
+  const recordView = Boolean(readOnly) && session?.roomMember !== true;
   // A phone is never asked (nothing to choose on one screen-sized window).
   // The second clause is the same phone held sideways, so turning it does not
   // bring the question up.
@@ -561,9 +572,15 @@ export function ChatView({
     })();
   }, [fullscreenPendingChoice]);
 
+  const recordOpenedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!takesOverScreen || !isActive) return;
-    if (autoFullscreenOnPlay && !shouldAskAutoFullscreen && !useUiStore.getState().theaterMode) {
+    // Full screen left on by the last game is dropped once, on opening the record; the sidebar button still works.
+    if (recordView && recordOpenedRef.current !== sessionId) {
+      recordOpenedRef.current = sessionId;
+      if (useUiStore.getState().theaterMode) toggleImmersive();
+    }
+    if (autoFullscreenOnPlay && !shouldAskAutoFullscreen && !recordView && !useUiStore.getState().theaterMode) {
       if (!isTouch || mobileAutoSystemFullscreen) {
         toggleImmersive();
       } else {
@@ -596,7 +613,7 @@ export function ChatView({
       document.removeEventListener("fullscreenchange", onFsChange);
       delete (window as any).__yuminaToggleImmersive;
     };
-  }, [takesOverScreen, toggleImmersive, isActive, isTouch, mobileAutoSystemFullscreen, autoFullscreenOnPlay, shouldAskAutoFullscreen, fullscreenPendingChoice]);
+  }, [takesOverScreen, toggleImmersive, isActive, isTouch, mobileAutoSystemFullscreen, autoFullscreenOnPlay, shouldAskAutoFullscreen, recordView, sessionId, fullscreenPendingChoice]);
 
   // ESC leaves full screen and does nothing more. A second Esc used to carry on back to the library, which threw
   // people out of a game they were only trying to un-full-screen, and games use Esc themselves. Leaving the game
@@ -780,8 +797,8 @@ export function ChatView({
         useChatStore.getState().executeActionAndWait(actionId, params),
       switchGreeting: (index: number) =>
         useChatStore.getState().switchGreeting(index),
-      variables: gameState,
-      globalVariables: gameState,
+      variables: playerVariables,
+      globalVariables: playerVariables,
       worldName: worldDef?.name ?? "",
       worldCover: absoluteImageUrl(session?.world?.thumbnailUrl),
       // Resolved here, not in the sandbox: only the host knows the cover URL
@@ -815,7 +832,7 @@ export function ChatView({
         return s.masterVolume;
       },
     }),
-    [gameState, resolvedMessages, resolveVariableKey, worldDef?.name, session?.currentUser, session?.room, session?.userId, session?.world?.id, session?.world?.thumbnailUrl]
+    [gameState, playerVariables, resolvedMessages, resolveVariableKey, worldDef?.name, session?.currentUser, session?.room, session?.userId, session?.world?.id, session?.world?.thumbnailUrl]
   );
 
   // Fullscreen components (like VN) handle streaming internally via
@@ -825,10 +842,10 @@ export function ChatView({
   // Only streamingBg is merged for immediate background transitions.
   const fullScreenVariables = useMemo(() => {
     if (isStreaming && streamingBg) {
-      return { ...gameState, currentBg: streamingBg };
+      return { ...playerVariables, currentBg: streamingBg };
     }
-    return gameState;
-  }, [gameState, isStreaming, streamingBg]);
+    return playerVariables;
+  }, [playerVariables, isStreaming, streamingBg]);
 
   const resolvedGreetingContent = useMemo(
     () => (greetingContent ? resolveDisplayMacros(greetingContent, displayUserName, displayCharName) : null),
@@ -1405,9 +1422,15 @@ function FullscreenFloatingBar({
   const filmOffered = useUserProfileStore((s) => s.profile?.filmOffered === true && s.profile?.preferences?.experimentalFilm === true);
   const isTouch = useTouchDevice();
   const chatReadOnly = useChatStore((s) => s.readOnly);
+  // The record of a save whose card was taken down: nothing more is written, so no model or memory to set.
+  const recordView = useChatStore((s) => s.readOnly && s.session?.roomMember !== true);
   // Search reads the player's own transcript; a story-room guest reads the host's.
   const ownsSession = useChatStore((s) => !!s.session?.userId && s.session.userId === s.session.currentUser?.id);
-  const storyRoomOffered = useChatStore((s) => !!storyRoomSetting(s.session?.world ?? null));
+  // 联机 in this menu is the room this chat is in: a story room, or the platform's room of a custom game.
+  const storyRoomOffered = useChatStore((s) => {
+    const lobby = platformLobby(s.session?.world ?? null);
+    return lobby === "story" || lobby === "game";
+  });
   const { t: tCommon } = useTranslation("common");
   const [visible, setVisible] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1598,7 +1621,7 @@ function FullscreenFloatingBar({
             setVisible(false);
           }}
           moreLabel={t("header.moreActions")}
-          modelLabel={t("view.switchModel")}
+          modelLabel={recordView ? undefined : t("view.switchModel")}
           gallery={
             gallery.images.length > 0
               ? {
@@ -1614,7 +1637,7 @@ function FullscreenFloatingBar({
           }
           // Memory is every player's now (pinned notes, how far back the AI
           // reads); the extension only adds the recap and auto notes to it.
-          memoryLabel={t("view.memoryPanel")}
+          memoryLabel={recordView ? undefined : t("view.memoryPanel")}
           searchLabel={ownsSession ? t("view.searchMessages") : undefined}
           onSearch={() => {
             // Handled like Memory: WorldRenderer → bridge → sandbox host mount.
@@ -1631,10 +1654,10 @@ function FullscreenFloatingBar({
             onSceneVideo();
             setVisible(false);
           } : undefined}
-          storyRoomLabel={!hideBack && !reviewGroupKey && !chatReadOnly && storyRoomOffered ? tCommon("storyRoom.playWithFriends") : undefined}
+          storyRoomLabel={!hideBack && !reviewGroupKey && !chatReadOnly && storyRoomOffered ? tCommon("storyRoom.online") : undefined}
           onStoryRoom={() => {
             const id = useChatStore.getState().session?.id;
-            if (id) void useRoomStore.getState().openForSession(id, { invite: true });
+            if (id) openRoomEntry(id);
             setVisible(false);
           }}
           fullscreenLabel={t("view.returnToFullscreen")}
@@ -1719,6 +1742,11 @@ function ImmersiveExitButton() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggle, isTouch]);
+
+  // On a computer there is nothing to draw: Esc and F11 leave full screen, and the bar at the top of the play
+  // screen has its own button. The corner button is for touch, where there is no key to press. It used to
+  // appear on a computer too, a black square under the pointer whenever it reached the top right corner.
+  if (!isTouch) return null;
 
   return (
     <div

@@ -33,10 +33,11 @@ export const TTS_MODEL_PRICES: Readonly<Record<string, number>> = {
 };
 
 /** Time-boxed provider promotions. Drama 3 launched at $10 per million bytes (80% off) until 2026-12-01 00:00 PT,
- *  per Fish's pricing page; an OpenRouter generation record on 2026-11-26 billed 101 bytes at $0.00101. After
- *  `until` the list price applies without a deploy. */
+ *  per Fish's pricing page; an OpenRouter generation record on 2026-11-26 billed 101 bytes at $0.00101. Fish then
+ *  extended it to 2026-12-14 (pricing page and OpenRouter both still at $10 on 2026-12-06). After `until` the list
+ *  price applies without a deploy. */
 export const TTS_PROMO_PRICES: Readonly<Record<string, { perByte: number; until: number }>> = {
-  [STUDIO_TTS_MODEL]: { perByte: 10 / 1_000_000, until: Date.parse("2026-12-01T08:00:00Z") },
+  [STUDIO_TTS_MODEL]: { perByte: 10 / 1_000_000, until: Date.parse("2026-12-15T08:00:00Z") },
 };
 
 export const ttsPricePerByte = (model: string, now: number = Date.now()): number => {

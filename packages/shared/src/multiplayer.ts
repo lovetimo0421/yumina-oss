@@ -3,6 +3,7 @@
  * Off unless the author turned it on. Two modes:
  *  - "story": friends share one session; the card's AI narrates merged rounds.
  *  - "rules": the card's own rules file runs on game-rt; empty seats can be AI.
+ *    A realtime game names its realtime rules file instead (realtimeFile).
  * Older rules cards stored `{ mode: "rules", rulesFile, minSeats, maxSeats, aiModel }`
  * without `enabled`; those count as on. A bare `{ roomId }` (the Krew sea) is not
  * this feature.
@@ -31,6 +32,10 @@ export interface MultiplayerSettings {
   roles: MultiplayerRole[];
   rolesRequired: boolean;
   rulesFile: string | null;
+  /** A realtime game's rules file (config / setup / step), run by game-rt in
+   *  a live room. With it the platform opens the room, draws the lobby and
+   *  starts the game; the card draws only the game. */
+  realtimeFile: string | null;
   /** Rules mode's AI seats: names, model, and how long a reply each may write
    *  (tokens; absent = a short move, MULTIPLAYER_AI_SEAT_TOKENS). */
   ai: { names: string[]; model: string | null; maxTokens?: number };
@@ -92,6 +97,7 @@ export function normaliseMultiplayer(raw: unknown): MultiplayerSettings | null {
     roles: mode === "story" ? roles : [],
     rolesRequired: mode === "story" && roles.length > 0 && m.rolesRequired === true,
     rulesFile: mode === "rules" ? str(m.rulesFile, 200) : null,
+    realtimeFile: mode === "rules" ? str(m.realtimeFile, 200) : null,
     ai: { names, model: str(ai.model, 120) ?? str(m.aiModel, 120), ...(aiTokens ? { maxTokens: aiTokens } : {}) },
   };
 }

@@ -1,6 +1,6 @@
 import { effectiveMaxTokens } from "./openrouter.js";
 import { getCatalogContextWindow } from "./model-catalog.js";
-import { DEFAULT_LOCAL_CONTEXT, clampLocalMaxTokens } from "./local-bridge.js";
+import { DEFAULT_LOCAL_CONTEXT, LOCAL_MAX_OUTPUT_TOKENS, clampLocalMaxTokens } from "./local-bridge.js";
 import { YUMINA_MODELS } from "@yumina/shared";
 
 const REGISTERED_CONTEXT_WINDOWS = new Map(YUMINA_MODELS.filter(model => model.addedAt).map(model => [model.id, model.contextWindow]));
@@ -114,6 +114,8 @@ export function clampMaxContextToModel(
   maxTokens: number | undefined,
   reasoningEffort: string | undefined,
   providerContextWindow?: number,
+  /** A local model's reply length cap, when the player set one (provider.getOutputCap). */
+  localOutputCap?: number,
 ): number {
   const providerWindow = typeof providerContextWindow === "number" && Number.isFinite(providerContextWindow) && providerContextWindow > 0
     ? providerContextWindow : Number.POSITIVE_INFINITY;
@@ -126,7 +128,10 @@ export function clampMaxContextToModel(
   // rejects a prompt with no user turn. Reserve what a local reply actually uses.
   const isLocal = modelId.startsWith("local/") || modelId.startsWith("ollama/");
   const outputReserve = isLocal
-    ? clampLocalMaxTokens(effectiveMaxTokens(maxTokens, reasoningEffort, modelId), reasoningEffort)
+    // Only the default reply, even when the player raised the cap: history comes before reply length, and
+    // the reply gets whatever room this prompt leaves at send time (localTurnMaxTokens).
+    ? clampLocalMaxTokens(effectiveMaxTokens(maxTokens, reasoningEffort, modelId), reasoningEffort,
+      Math.min(localOutputCap ?? LOCAL_MAX_OUTPUT_TOKENS, LOCAL_MAX_OUTPUT_TOKENS))
     : effectiveMaxTokens(maxTokens, reasoningEffort, modelId);
   // 256, not 4096: an 8K-window model reserving 4K has 3,481 left after the
   // 0.85 discount, and a 4,096 floor would hand back more than the window holds.

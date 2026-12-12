@@ -5,7 +5,7 @@ import type {
   LoreUiBinding,
   Worldbook,
 } from "@yumina/engine";
-import { LorebookMatcher, filterEntriesByActiveWorldbooks } from "@yumina/engine";
+import { LorebookMatcher, loreFor } from "@yumina/engine";
 import type { LorebookMatchResult } from "@yumina/engine";
 
 const matcher = new LorebookMatcher();
@@ -35,7 +35,7 @@ export function retrieveLorebookEntries(
   options: RetrievalOptions
 ): LorebookMatchResult {
   const entries = options.worldbooks?.length
-    ? filterEntriesByActiveWorldbooks(options.entries, options.worldbooks, options.state)
+    ? loreFor({ entries: options.entries, worldbooks: options.worldbooks }, options.state, { kind: "story" }).entries
     : options.entries;
   return matcher.matchWithBudget(
     entries,

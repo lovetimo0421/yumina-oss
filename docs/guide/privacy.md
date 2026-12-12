@@ -1,6 +1,6 @@
 ---
 title: "Privacy"
-description: "What stays private on Yumina. Your chats are yours alone, nothing you write trains an AI, and you can run the model on your own computer so nothing leaves it."
+description: "What stays private on Yumina. Your chats are yours alone, nothing you write trains an AI, and you can run the model on your own computer so no AI provider sees your story."
 ---
 
 # Privacy
@@ -13,7 +13,7 @@ Settings > Privacy sets who sees your profile: everyone, people you follow, or n
 
 ## Your AI traffic
 
-With your own key, your messages go to the provider you chose and we never bill them. With a model on your own computer through Ollama or LM Studio, nothing leaves your machine. Keys are stored encrypted and never shown again once saved.
+With your own key, your messages go to the provider you chose and we never bill them. With a model on your own computer through Ollama or LM Studio, no AI provider sees your text. Your chat is still saved on Yumina. To keep everything on your own machine, run the [open-source version](https://github.com/lovetimo0421/yumina-oss). Keys are stored encrypted and never shown again once saved.
 
 ## What we keep
 

@@ -1,6 +1,10 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { PLAYERS_KEY, perPlayerVariables, withSeatNames } from "@yumina/engine";
 import { db } from "../db/index.js";
-import { friendInvites, storyRoomActions, storyRoomMembers, storyRooms, user, worlds } from "../db/schema.js";
+import { friendInvites, playSessions, storyRoomActions, storyRoomMembers, storyRooms, user, worlds } from "../db/schema.js";
+import { normalizeGameState } from "./game-state.js";
+import { withSessionRowLock } from "./session-lock.js";
+import { loadSessionWorldDef } from "./world-def-cache.js";
 import { internalActorHeaders } from "./internal-actor.js";
 import { publishRoomEvent } from "./room-manager.js";
 import { redis } from "./redis.js";
@@ -23,6 +27,7 @@ import {
   overSpendCap,
   roomSpend,
   roundActionKey,
+  serializeRoom,
   storyRoomChannel,
   storyRoomJoinUrl,
   type StoryRoomContribution,
@@ -203,7 +208,7 @@ async function loadOpenActions(roomId: string) {
 }
 
 /** The round as it stands, from the shared state. */
-export async function computeRound(room: RoomRow, now = Date.now()): Promise<{ round: StoryRoomRound; fire: boolean }> {
+export async function computeRound(room: RoomRow, now = Date.now()): Promise<{ round: StoryRoomRound; fire: boolean; start?: true }> {
   const [members, actions, writing, lastDoneAt, failRecord] = await Promise.all([
     loadSeats(room.id),
     loadOpenActions(room.id),
@@ -223,6 +228,38 @@ export async function computeRound(room: RoomRow, now = Date.now()): Promise<{ r
   });
 }
 
+// ── Per-player variables ──────────────────────────────────────────────────
+
+/**
+ * 每个玩家各一份: the seat book names each player as the roster does this
+ * round (role, or their persona's name, and their account name), so the AI's
+ * `[hp@Name: …]` finds them. Only cards with per-player variables; a failure
+ * leaves last round's names and never stops the round.
+ */
+async function syncSeatNames(
+  room: RoomRow,
+  members: ReadonlyArray<{ userId: string; name: string; roleName: string | null }>,
+  personas: ReadonlyMap<string, { name: string }>,
+): Promise<void> {
+  try {
+    const worldDef = await loadSessionWorldDef(room.worldId, room.hostUserId);
+    if (!worldDef || !perPlayerVariables(worldDef).length) return;
+    const label = (m: (typeof members)[number]) => ({ userId: m.userId, name: m.name, role: m.roleName || personas.get(m.userId)?.name || null });
+    const host = members.find((m) => m.userId === room.hostUserId);
+    const guests = members.filter((m) => m.userId !== room.hostUserId).map(label);
+    await withSessionRowLock(room.sessionId, async (tx, row) => {
+      const state = normalizeGameState(worldDef, row.state);
+      const next = withSeatNames(state.variables, host ? label(host) : { name: "Host" }, guests);
+      if (!next) return;
+      await tx.update(playSessions)
+        .set({ state: { ...state, variables: { ...state.variables, [PLAYERS_KEY]: next } } as unknown as Record<string, unknown> })
+        .where(eq(playSessions.id, room.sessionId));
+    });
+  } catch (error) {
+    console.warn("[StoryRoomRunner] seat names not updated", errMsg(error));
+  }
+}
+
 // ── Claiming a round ──────────────────────────────────────────────────────
 
 export type ClaimedRound = {
@@ -240,6 +277,7 @@ export async function claimRoomRound(room: RoomRow): Promise<ClaimedRound | { er
   // The AI hears who is at the table on the first turn and whenever that
   // changed since the last turn it actually got.
   const personas = await loadPlayerPersonas(members.map((m) => m.userId));
+  await syncSeatNames(room, members, personas);
   // A room the host started short: the card's untaken roles stay in the story, played by the AI.
   const openRoles = room.minSeats === STORY_ROOM_STARTED_MIN_SEATS ? openRoleNames(await loadCardRoles(room.worldId), members) : [];
   const line = buildRosterLine(members.map((m) => ({ ...m, persona: personas.get(m.userId) ?? null })), openRoles);
@@ -400,11 +438,20 @@ export async function runRound(roomId: string, opts: { manual?: boolean } = {}):
     }
     if (!opts.manual) {
       // Re-check under the lock: another replica may have just sent it.
-      const { fire } = await computeRoundIgnoringLock(room);
+      const { fire, start } = await computeRoundIgnoringLock(room);
       if (!fire) {
         await release();
         void evaluateRoom(roomId);
         return { error: "nothing-to-send" };
+      }
+      // Everyone here acted below the card's minimum: start short, as the host's 人不够也开始 does.
+      if (start && room.minSeats > STORY_ROOM_STARTED_MIN_SEATS) {
+        const [updated] = await db.update(storyRooms).set({ minSeats: STORY_ROOM_STARTED_MIN_SEATS })
+          .where(and(eq(storyRooms.id, roomId), eq(storyRooms.status, "open"))).returning();
+        if (updated) {
+          room.minSeats = updated.minSeats;
+          await publish(roomId, "room", { room: serializeRoom(updated) });
+        }
       }
     }
     // The host's limit for this room: nothing goes out past it, whoever asks.

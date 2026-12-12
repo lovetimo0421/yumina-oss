@@ -74,7 +74,7 @@ export function usePromptsStatus(): string {
 /** The quick panel is only useful to a signed-in player in a real session. */
 export function usePromptsAvailable(): boolean {
   const api = useYumina();
-  return !!api.playerPrompts && api.mode === "session" && !api.readOnly;
+  return !!api.playerPrompts && api.mode === "session" && !api.__readOnly;
 }
 
 function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -308,9 +308,9 @@ export function RefusalBar({
   const [pickerOpen, setPickerOpen] = useState(false);
   if (dismissKey && dismissedRefusals.has(dismissKey)) return null;
 
-  const showPromptNotice = api.mode === "session" && !api.readOnly
+  const showPromptNotice = api.mode === "session" && !api.__readOnly
     && api.playerPrompts?.eligible === true;
-  const disabled = api.isStreaming || api.readOnly;
+  const disabled = api.isStreaming || api.__readOnly;
   const model = modelName(api.selectedModel) || t("currentModelFallback");
 
   const picker = (
@@ -419,11 +419,11 @@ export function RefusalBar({
 /** Under the last reply when it stopped before the model finished: the length
  *  limit, or the provider's content filter on a reply it still sent. Continue
  *  picks the story up in a new reply, with this model or another. */
-export function CutBar({ kind, className }: { kind: "length" | "filter"; className?: string }) {
+export function CutBar({ kind, className }: { kind: "length" | "filter" | "dropped"; className?: string }) {
   const api = useYumina();
   const t = usePromptsT();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const disabled = api.isStreaming || api.readOnly;
+  const disabled = api.isStreaming || api.__readOnly;
   const model = modelName(api.selectedModel) || t("currentModelFallback");
   const btn = "inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
   return (
@@ -431,7 +431,7 @@ export function CutBar({ kind, className }: { kind: "length" | "filter"; classNa
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="inline-flex min-h-8 items-center gap-1.5 font-medium text-muted-foreground">
           <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {kind === "filter" ? t("cutFilter", { model }) : t("cutLength")}
+          {kind === "filter" ? t("cutFilter", { model }) : kind === "dropped" ? t("cutDropped") : t("cutLength")}
         </span>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={disabled} onClick={() => api.continueLastMessage()} className={`${btn} border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20`}>
@@ -464,10 +464,10 @@ export function CutBar({ kind, className }: { kind: "length" | "filter"; classNa
 }
 
 /** Why the active swipe stopped early, if it did. */
-export function replyCutOf(message: SandboxMessage): "length" | "filter" | null {
+export function replyCutOf(message: SandboxMessage): "length" | "filter" | "dropped" | null {
   if (message.role !== "assistant") return null;
   const cut = message.swipes?.[message.activeSwipeIndex ?? 0]?.cut;
-  return cut === "length" || cut === "filter" ? cut : null;
+  return cut === "length" || cut === "filter" || cut === "dropped" ? cut : null;
 }
 
 // ─── Turn classification (shared by the bubble, the list banner and the host) ──
@@ -518,7 +518,7 @@ export function RefusalHost() {
   useStoreVersion();
   const api = useYumina();
   const retry = useRetryTrailingTurn();
-  if (transcriptMounts > 0 || api.mode !== "session" || api.readOnly || api.isStreaming) return null;
+  if (transcriptMounts > 0 || api.mode !== "session" || api.__readOnly || api.isStreaming) return null;
   const last = api.messages[api.messages.length - 1] as unknown as SandboxMessage | undefined;
   let kind: RefusalKind | null = null;
   let key: string | undefined;

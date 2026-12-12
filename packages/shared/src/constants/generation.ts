@@ -151,7 +151,12 @@ export const SMART_IMAGE_MODELS = [
   { id: "bytedance-seed/seedream-5-0-pro", key: "seedreamPro", family: "seedream", name: "Seedream 5.0 Pro", estimatedCostUsd: 0.093, resolution: "2K", quality: undefined, supportsSeed: true, supportsReference: true,
     resolutions: ["1K", "2K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "9:21", "2:1", "1:2"] },
-  // ── Nano Banana (Google). 2.1 succeeded 2 on 2026-10-06; 2 stays for its 512 tier until Google retires it. ──
+  // ── Nano Banana (Google). 2.1 succeeded 2 on 2026-10-06; 2 stays for its 512 tier until Google retires it.
+  //    3 (2026-12-08): an edit stays where the picture has it (eyes and mouths drawn on a face moved 0.1 px at
+  //    most, Seedream 5.0 Flash up to 3.5) and it cuts the background out when asked ($0.064 a 2K edit). ──
+  { id: "google/gemini-nano-banana-3", key: "nanoBanana3", family: "nanoBanana", name: "Nano Banana 3", estimatedCostUsd: 0.07, resolution: "2K", quality: undefined, supportsSeed: false, supportsReference: true,
+    resolutions: ["1K", "2K", "4K"],
+    aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "4:1", "1:4", "8:1", "1:8"] },
   { id: "google/gemini-nano-banana-2.1", key: "nanoBanana21", family: "nanoBanana", name: "Nano Banana 2.1", estimatedCostUsd: 0.07, resolution: "2K", quality: undefined, supportsSeed: false, supportsReference: true,
     resolutions: ["1K", "2K", "4K"],
     aspectRatios: ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "4:5", "5:4", "21:9", "4:1", "1:4", "8:1", "1:8"] },
@@ -305,7 +310,7 @@ export function getSmartImageModel(id: string = SMART_IMAGE_MODEL) {
 const SMART_IMAGE_MULTI_REFERENCES: Partial<Record<string, number>> = {
   "bytedance-seed/seedream-5-0-flash": 4, "bytedance-seed/seedream-5-0-lite": 4, "bytedance-seed/seedream-5-0-pro": 4,
   "bytedance-seed/seedream-5-5": 4,
-  "google/gemini-nano-banana-2.1": 4, "google/gemini-3.1-flash-image": 4, "google/gemini-3-pro-image": 4,
+  "google/gemini-nano-banana-3": 4, "google/gemini-nano-banana-2.1": 4, "google/gemini-3.1-flash-image": 4, "google/gemini-3-pro-image": 4,
   "openai/gpt-image-2.6-flare": 4, "openai/gpt-image-2.6-sunburst": 4, "openai/gpt-image-2": 4,
   "black-forest-labs/flux.2-pro": 4, "black-forest-labs/flux.2-max": 4,
 };
@@ -593,6 +598,19 @@ export const PLATFORM_STYLES: PlatformStyleInfo[] = [
     defaultNegative: "",
     recommended: { steps: 9, cfg: 1, sampler: "res_multistep", scheduler: "simple" },
     sourceUri: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/diffusion_models/z_image_turbo_bf16.safetensors",
+  },
+  {
+    // 写实 XL: CyberRealistic XL v10 (Civitai allows Rent and Sell, checked 2026-12-04). Photoreal SDXL,
+    // so creators' SDXL LoRAs still load and story illustrations can draw on it; reads sentences and tags.
+    slug: "realistic-xl",
+    checkpointFilename: "CyberRealisticXLPlay_V10.0_FP16.safetensors",
+    dialect: "prose",
+    surchargeMushies: 10,
+    defaultNegative: "anime, cartoon, illustration, drawing, painting, 3d render, cgi, doll, plastic skin, deformed, worst quality, low quality, blurry, watermark, text",
+    promptPrefix: "photograph, realistic",
+    recommended: { steps: 30, cfg: 4, sampler: "dpmpp_2m_sde", scheduler: "karras" },
+    sourceUri: "https://civitai.com/api/download/models/2840768?type=Model&format=SafeTensor&fp=fp16",
+    civitaiModelId: 312530, // CyberRealistic XL v10.0
   },
   {
     slug: "semireal",

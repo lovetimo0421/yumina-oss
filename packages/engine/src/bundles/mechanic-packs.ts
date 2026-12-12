@@ -145,7 +145,7 @@ function buildAffection(s: PackStrings): YuminaBundle | null {
         name: a.onThreshold,
         // Crossing, not "is above": a threshold that re-fires every turn while
         // the number stays high turns one story beat into nagging.
-        when: { eventType: "state:crossed", match: { variableId: { operator: "eq", value: affectionId }, direction: { operator: "eq", value: "above" }, threshold: { operator: "eq", value: 60 } } },
+        when: { eventType: "state:crossed", match: { variableId: { operator: "eq", value: affectionId }, direction: { operator: "eq", value: "rises-above" }, threshold: { operator: "eq", value: 60 } } },
         then: [tellAi(rid(pack, "threshold"), a.thresholdDirective)],
         maxFireCount: 1,
       }),

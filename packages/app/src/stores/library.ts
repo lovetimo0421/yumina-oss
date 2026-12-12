@@ -30,6 +30,8 @@ export interface LibraryItem {
   creatorUsername: string | null;
   creatorImage: string | null;
   worldAllowEdit?: boolean | null;
+  /** A taken-down card this player may still download or copy to My Projects: its author let others copy it. */
+  worldRemovedOpen?: boolean;
   worldAllowReviews?: boolean | null;
   worldLanguage?: string | null;
   worldLanguageGroupId?: string | null;
@@ -73,7 +75,8 @@ interface LibraryStore {
   refreshLibrary: () => Promise<void>;
   fetchMore: () => Promise<void>;
   addToLibrary: (worldId: string) => Promise<void>;
-  removeFromLibrary: (worldId: string) => Promise<void>;
+  /** Resolves to the Recently deleted batch id (for Undo), or null when nothing was removed. */
+  removeFromLibrary: (worldId: string) => Promise<string | null>;
   isInLibrary: (worldId: string) => boolean;
   markUpdateSeen: (worldId: string) => Promise<void>;
   setShelf: (worldId: string, shelf: LibraryShelf | null) => Promise<boolean>;
@@ -264,14 +267,18 @@ export const useLibraryStore = create<LibraryStore>()(
         method: "DELETE",
         credentials: "include",
       });
-      if (!res.ok) rollback();
-      if (res.ok) {
-        // Also drop the world from the mobile drawer's "recent worlds" list so
-        // removing it from the library doesn't leave a ghost entry behind.
-        useUiStore.getState().removeRecentPlayedWorld(worldId);
+      if (!res.ok) {
+        rollback();
+        return null;
       }
+      // Also drop the world from the mobile drawer's "recent worlds" list so
+      // removing it from the library doesn't leave a ghost entry behind.
+      useUiStore.getState().removeRecentPlayedWorld(worldId);
+      const body = await res.json().catch(() => null) as { data?: { trashId?: string } } | null;
+      return body?.data?.trashId ?? null;
     } catch {
       rollback();
+      return null;
     }
   },
 

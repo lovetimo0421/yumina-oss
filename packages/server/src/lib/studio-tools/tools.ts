@@ -67,7 +67,7 @@ export function generateImageTool(customStyles: readonly PlatformStyleInfo[] | n
     function: {
       name: "generate_image",
       description:
-        "Propose a new picture from Yumina's built-in image generator. Nothing is generated and nothing is charged until the creator presses Generate on the card this shows; they can edit the prompt there first. Use ONLY when the creator needs an image that does not exist yet (a map, a portrait, a scene, a cover) and asked for one or clearly wants one — never to decorate on your own initiative. Write `prompt` as a concrete visual description in English: subject, setting, style, lighting, composition (the system prompt's Writing-a-picture's-prompt note says how to make it look crafted). Never ask for text, letters or UI inside the picture. MUST NOT be combined with any other tool call in the same turn. After the creator confirms you receive the delivered @asset ref(s) and can place them with edit_custom_ui or write_entry (a cover is picked by the creator in the editor; no tool sets it).",
+        "Propose a new picture from Yumina's built-in image generator. Nothing is generated and nothing is charged until the creator presses Generate on the card this shows; they can edit the prompt there first. Use ONLY when the creator needs an image that does not exist yet (a map, a portrait, a scene, a cover) and asked for one or clearly wants one — never to decorate on your own initiative. Write `prompt` as a concrete visual description in English: subject, setting, style, lighting, composition (the system prompt's Writing-a-picture's-prompt note says how to make it look crafted). Never ask for text, letters or UI inside the picture. MUST NOT be combined with any other tool call in the same turn. After the creator confirms you receive the delivered @asset ref(s) and can place them with edit_custom_ui or write_entry, or make one the cover with set_cover.",
       parameters: {
         type: "object",
         properties: {
@@ -195,7 +195,7 @@ export const READ_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "list_loras",
-      description: "The creator's LoRAs that story illustrations can be drawn with (Anima family): id, name, status, trained words. Bind one to a character with write_entry imageLora (role 'character'), or to the whole card's art style with update_settings illustrationLora. Only 'ready' ones take effect; the creator imports new ones in the editor (Civitai link or .safetensors), not you.",
+      description: "The creator's LoRAs that story illustrations can be drawn with: id, name, family (anima or sdxl), status, trained words, and the base models offered (ours, and the creator's own or collected SDXL base models as 'model:<id>'). A LoRA only loads on a base of its own family: set update_settings illustrationBase to match. Bind one to a character with write_entry imageLora (role 'character'), or to the whole card's art style with update_settings illustrationLora. Only 'ready' ones take effect; the creator imports new ones (LoRAs or SDXL base models) in the 插图画风 window (Civitai or Hugging Face link, or .safetensors), not you.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -280,13 +280,13 @@ export const READ_TOOLS: ToolDefinition[] = [
     function: {
       name: "load_skill",
       description:
-        "Load detailed domain knowledge for a specific topic. Call this BEFORE writing audio tracks, lore-heavy content, a multiplayer setup or rules file, or editing the visual interface document (edit_ui_doc) — these domains have specific conventions not covered by tool definitions alone. Core skills (entries, variables, tsx, front-ui, world-design, rules) are already in your context.",
+        "Load detailed domain knowledge for a specific topic. Call this BEFORE work in a domain whose skill is not loaded yet — these domains have conventions the tool definitions alone do not cover. Core skills (entries, variables, rules, tsx, front-ui) are already in your context.",
       parameters: {
         type: "object",
         properties: {
           name: {
             type: "string",
-            description: 'Skill name: "play-settings" (required Settings button and explicit custom settings choices), "audio" (audio tracks), "lore" (advanced worldbuilding: codeification, layered faction systems), "multiplayer" (联机: friends playing one card together, story rooms and rules files) or "ui-doc" (visual interface document: part shapes + worked examples for edit_ui_doc). Core skills (entries, variables, tsx, front-ui, world-design, rules) are already loaded — do not reload them.',
+            description: 'Skill name: "world-design" (a whole card, or a system spanning 3+ things: stats, relationships, combat, branching, inventory, time, rosters), "tsx-3d" (3D scenes and 3D models in a card), "tsx-voice" (always-on microphone, spoken lines, character voices, live calls), "tsx-social" (leaderboards, player creations, shared player data), "ui-doc" (visual interface document: part shapes + worked examples for edit_ui_doc), "play-settings" (a frontend\'s Settings button and navigation), "audio" (audio tracks), "lore" (situations and layered worldbuilding), "multiplayer" (联机: friends playing one card together, story rooms and rules files) or "slim" (trimming a heavy lorebook). Core skills (entries, variables, rules, tsx, front-ui) are already loaded — do not reload them.',
           },
         },
         required: ["name"],
@@ -358,13 +358,17 @@ export const READ_TOOLS: ToolDefinition[] = [
     function: {
       name: "check_rules",
       description:
-        "Play the card's multiplayer rules file (settings.multiplayer.rulesFile, or `file`) against itself — free, no model call, nothing saved. Runs it in the same sandbox the game server uses, for `games` random tables (default 200, at most 500, about 20 seconds at most): random seat counts within the card's range, some seats AI, every move from timeout() or a random legal() move, now and then a junk move apply() should refuse; between moves, when the file has them, seat changes go to onSeat(), timers set in results fire onTimer() in random order, `ai` text requests come back to onAi() with a stub text (sometimes an error such as spend-limit, as a live table can send), `notify` entries are checked against the seats, and canTake() is asked. Returns a summary line plus: games finished/played, the longest game, errors (function, first message, phase, how often), junk moves rejected, the rules' own moves apply() refused, possible leaks (one seat's view showing another seat's hidden data: whose, to whom, which key), and the largest view / legal / aiPrompt sizes against the AI-seat limits, plus seatsAndTimers and aiAndNotices counts. Run it after every change to a rules file and before turning rules mode on; fix every error and leak, then run it again. It cannot judge whether the game is fun or what the AI seats will choose.",
+        "Play the card's multiplayer rules file (settings.multiplayer.rulesFile, or `file`) against itself — free, no model call, nothing saved. Runs it in the same sandbox the game server uses, for `games` random tables (default 200, at most 500, about 20 seconds at most): random seat counts within the card's range, some seats AI, every move from timeout() or a random legal() move, now and then a junk move apply() should refuse; between moves, when the file has them, seat changes go to onSeat(), timers set in results fire onTimer() in random order, `ai` text requests come back to onAi() with a stub text (sometimes an error such as spend-limit, as a live table can send), `notify` entries are checked against the seats, and canTake() is asked. Returns a summary line plus: games finished/played, the longest game, errors (function, first message, phase, how often), junk moves rejected, the rules' own moves apply() refused, possible leaks (one seat's view showing another seat's hidden data: whose, to whom, which key), and the largest view / legal / aiPrompt sizes against the AI-seat limits, plus seatsAndTimers and aiAndNotices counts. Run it after every change to a rules file and before turning rules mode on; fix every error and leak, then run it again. It cannot judge whether the game is fun or what the AI seats will choose. A REALTIME rules file (a module that exports step(), e.g. `file: \"game.ts\"`) is checked differently: the server's sandbox runs it for `seconds` of game time with `players` players pressing `inputs` (or, with none given, the keys step() reads from an input), someone leaving and coming back when the file has leave()/join(). Returns a summary line plus: stepMs (avg / p99 / max and the share of the server's budget), stateBytes, bytesPerSecond per player, repeatable (does step() give the same result when run again from the same state, as every browser does: `different` > 0 means the game keeps memory outside `state`), errors (load, setup or step failures with the step, numbers that became NaN, too slow, too much data, state too large) and warnings (state that keeps growing, list items without an id, smooth fields that name nothing).",
       parameters: {
         type: "object",
         properties: {
-          file: { type: "string", description: "The rules file among the interface files, e.g. \"rules.js\". Default: settings.multiplayer.rulesFile." },
-          games: { type: "number", description: "How many games to play, 1-500 (default 200)." },
+          file: { type: "string", description: "The rules file among the interface files, e.g. \"rules.js\" (turn-based) or \"game.ts\" (realtime). Default: settings.multiplayer.rulesFile; with none set, the one file that exports step()." },
+          games: { type: "number", description: "Turn-based: how many games to play, 1-500 (default 200)." },
           seed: { type: "number", description: "Optional: the same seed replays the same games." },
+          players: { type: "number", description: "Realtime: how many players, 1-16 (default 2)." },
+          seconds: { type: "number", description: "Realtime: game time to play, 2-60 (default 20)." },
+          inputs: { type: "array", items: { type: "object" }, description: "Realtime: what a player may be holding down, pressed at random, e.g. [{ \"up\": true }, { \"left\": true, \"fire\": true }]. Default: found from the keys step() reads." },
+          options: { type: "object", description: "Realtime: what the host would pass to start({ options })." },
         },
       },
     },
@@ -468,7 +472,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           name: { type: "string" },
           content: { type: "string", description: "Entry text sent to the LLM. Supports {{char}}, {{user}}, {{variableId}} macros." },
           portrait: { type: "string", description: "Character portrait @asset reference (role 'character' only). Empty string removes the portrait." },
-          portraitLive: { type: "string", description: "A live character (动态立绘) standing beside the chat (role 'character' only): \"@rig:<id>\" from make_live_character or the creator's live characters. No interface code needed: the card's chat shows her and the platform has the AI name her face at the start of each reply, so her expression follows the story. Empty string removes it. A card with its own interface shows her with <RigCharacter> instead (load_skill('tsx')). When she has her own voice and this write sets no voice, an entry with none takes hers; one with another voice keeps it (the result says so)." },
+          portraitLive: { type: "string", description: "A live character (动态立绘) standing beside the chat (role 'character' only): \"@rig:<id>\" from make_live_character or the creator's live characters. No interface code needed: the card's chat shows her and the platform has the AI name her face at the start of each reply, so her expression follows the story. Empty string removes it. A card with its own interface shows her with <RigCharacter> instead (load_skill('tsx-voice')). When she has her own voice and this write sets no voice, an entry with none takes hers; one with another voice keeps it (the result says so)." },
           imageLora: { type: "object", description: "Story-illustration LoRA: { modelId (from list_loras), weight? (0.1-1.5; default 0.9 for a character, 0.8 for the art style), trigger? (words that call it up; default its first trained word) }. modelId \"\" removes it.", properties: { modelId: { type: "string" }, weight: { type: "number" }, trigger: { type: "string" } }, required: ["modelId"] },
           voice: { type: "string", description: `Voice this character's dialogue is read aloud in when the player turns on voice readout (role 'character' only; the player's own voice pick yields to it). A fish.audio voice id, 32 lowercase hex. Curated: ${VOICE_CATALOG_LINES}. For the creator's own voices or the voice plaza, call list_voices. Match the character's gender/age/temperament and the card's language; set it only when the creator asks for voices or is setting up readout. Empty string removes it (the AI then casts one from the player's pool).` },
           role: { type: "string", enum: ["system", "character", "personality", "scenario", "lore", "plot", "style", "example", "greeting", "custom"], description: "'character' makes the entry a character: only then do portrait and voice apply (the editor's 「这是一个角色」 switch). Use it for every cast member's main entry." },
@@ -511,7 +515,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
       parameters: {
         type: "object",
         properties: {
-          id: { type: "string", description: "Kebab-case ID used in {{id}} macros and [id: op value] directives." },
+          id: { type: "string", description: "Kebab-case ID (\"combat-hp\"), used in {{id}} macros and [id: op value] directives." },
           name: { type: "string" },
           type: { type: "string", enum: ["number", "string", "boolean", "json"] },
           defaultValue: {
@@ -533,7 +537,12 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           deltaDown: { type: "number", description: "Precise tracking, numbers: the most it may fall in one turn (≥ 0). Default 15% of max−min, or 10 without a range." },
           deltaUp: { type: "number", description: "Precise tracking, numbers: the most it may rise in one turn (≥ 0). Default 15% of max−min, or 10 without a range." },
           options: { type: "array", items: { type: "string" }, description: "String variables: the fixed values it may take (e.g. mood: 平静/开心/生气). With options the variable is precise-tracked — the judge picks one each turn." },
+          set: {
+            description:
+              "The named set this variable is grouped in, e.g. { id: \"tavern-stats\", name: \"Tavern stats\" } or just \"tavern-stats\" for a set that already exists. A set named for the first time is created on the card, so one call makes the set and files the variable in it. Grouping only: it does not change when the variable is in play, whether it is kept, or who may write it. A custom AI can then be shown the whole set by naming it in sees.variables. \"\" takes the variable out of its set.",
+          },
           persist: { type: "string", enum: ["player"], description: "'player': kept for the player across every playthrough of the card (clears, unlocked endings, collected CGs) — a new chat starts from the saved value. Omit for ordinary per-chat state." },
+          perPlayer: { type: "boolean", description: "Multiplayer story (settings.multiplayer mode 'story'): every player in the room has their own value, like a character sheet (name, class, hp, inventory). Every player starts from defaultValue. The interface shows each player theirs; the AI sees everyone's and changes one with [id@PlayerName: …]. Behaviors that use it run once per player on that player's value (a press: only the presser's); {{id}} in entries reads the host's. Not secret (card code can read every seat), and not for formula variables. Playing alone it is an ordinary variable. false turns it off." },
           formula: { type: "string", description: "Number variables: a formula the engine works out after every change (公式数值), e.g. '基础攻击 * (1 + 等级 * 0.1)' or 'min(40, 40 - len({dead-names}))'. Names are variable names or ids ({name-with-symbols} braces); + - * / % ^, comparisons, && ||, and min max floor ceil round abs len sum clamp if. The AI reads it, never writes it. Use instead of asking the AI to keep a derived number in step." },
         },
         required: ["id"],
@@ -553,7 +562,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           name: { type: "string" },
           when: {
             type: "object",
-            description: "Event pattern: { eventType: 'turn:complete'|'message:user'|'message:ai'|'session:start'|'state:changed'|'state:crossed'|'action:fired'|'audio:track-ended'|'spatial:zone-enter'|'spatial:zone-leave'|'spatial:proximity-enter'|'spatial:interact'|'spatial:proximity-leave'|'spatial:scene-change'|'spatial:exit-overlap'|'clock:every', match?: { field: { operator, value } } }. 'clock:every' with match { seconds: { operator: 'eq', value: N } } runs every N seconds while the game is open. 'action:fired' events from a button may carry params (商品, 价格): read them anywhere in the behavior as {参数.名字} (condition values, effect values, notices).",
+            description: "Event pattern: { eventType: 'turn:complete'|'message:user'|'message:ai'|'session:start'|'state:changed'|'state:crossed'|'action:fired'|'clock:every', match?: { field: { operator, value } } }. 'clock:every' with match { seconds: { operator: 'eq', value: N } } runs every N seconds while the game is open. 'action:fired' events from a button may carry params (商品, 价格): read them anywhere in the behavior as {参数.名字} (condition values, effect values, notices).",
           },
           conditions: { type: "array", items: { type: "object", properties: { variableId: { type: "string" }, operator: { type: "string" }, value: {} } }, description: "State conditions: [{ variableId, operator, value }]" },
           conditionLogic: { type: "string", enum: ["all", "any"] },
@@ -588,7 +597,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
         properties: {
           id: { type: "string", description: "Filename inside rootComponent.files (e.g. 'index.tsx', 'homepage.tsx'). Non-filename IDs write to the entry file." },
           name: { type: "string" },
-          language: { type: "string", enum: ["tsx", "html", "markdown"], description: "Component language. 'tsx' (default): React with useYumina() hook. 'html': raw HTML/CSS/JS with window.yumina global. 'markdown': static content." },
+          language: { type: "string", enum: ["tsx", "html", "markdown"], description: "Leave it out: every file of the card's interface is TSX (React with the useYumina() hook)." },
           tsxCode: { type: "string", description: "Component source code. TSX for language='tsx', HTML for language='html', markdown for language='markdown'. Use useYumina() SDK only — never fetch/localStorage/window.location directly." },
           description: { type: "string" },
           visible: { type: "boolean" },
@@ -795,6 +804,11 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           playerName: { type: "string" },
           speakerBubbles: { type: "boolean", description: "The default chat splits one reply into a bubble per speaker when lines open with a character's name ('沈霏：…'). For group scenes / idol simulators." },
           composeAssist: { type: "boolean", description: "帮我写 in the player's input box (on by default): the AI writes the player's next move or expands what they typed, on the player's chosen model. Set false only when the player's own wording is the game (riddles, passwords, typed choices)." },
+          memories: {
+            type: "array",
+            items: { type: "object" },
+            description: "Names for what the card remembers. Replaces the whole list: [{ id, name, note? }]. A card remembers in four ways, each made by a field you already set, never by this list: the conversation (id \"conversation\", always there); a scenario's own memory (a narrator station with history \"own\" has id \"pool-<its id>\"; stations sharing a memoryPool have that pool's id); an AI's own thread (a called AI with sees.ownThread, id \"thread:<its id>\"); a worker's notes (a background worker, id \"notes:<its id>\"). Naming is optional and changes nothing the AI reads. A name for an id the card does not have is kept and unused, and the result lists the ids it does have.",
+          },
           replyRules: {
             type: "array",
             items: { type: "object" },
@@ -822,6 +836,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
               "Lore injection budget as a percent of maxContext (5–100, default 100 = no extra limit). Lower it (e.g. 25) to bound lore as a fraction of the window; never near 0, which drops every keyword entry. The effective ceiling is min(lorebookBudgetCap, lorebookBudgetPercent% of maxContext).",
           },
           illustrationLora: { type: "object", description: "Story-illustration LoRA: { modelId (from list_loras), weight? (0.1-1.5; default 0.9 for a character, 0.8 for the art style), trigger? (words that call it up; default its first trained word) }. modelId \"\" removes it.", properties: { modelId: { type: "string" }, weight: { type: "number" }, trigger: { type: "string" } }, required: ["modelId"] },
+          illustrationBase: { type: "string", description: "The base model story illustrations are drawn on: \"turbo\" (default, Anima), \"detailed\" (Anima), \"vivid\" (SDXL) or \"plat:<slug>\" (SDXL), or \"model:<id>\" (a creator's own SDXL base model; list_loras lists every one offered). The card's LoRAs must be of the same family (list_loras gives each one's family). Players can still pick their own. \"\" resets it." },
           narratorVoice: { type: "string", description: "Voice readout: the fish.audio voice id (32 hex, same catalog as write_entry.voice) narration is read in; a speaking character with no voice of its own falls to it too. Empty string removes it." },
           voiceInputMode: { type: "string", enum: ["confirm", "auto"], description: "Hold-to-talk voice input on release: 'confirm' (default) fills the input box for the player to review, 'auto' sends it as spoken. The player can override." },
           continuity: {
@@ -844,7 +859,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           },
           multiplayer: {
             type: "object",
-            description: "联机: whether friends can play this card together. Off by default; a card shows no multiplayer entry anywhere until it is on. Only the keys you pass change; null turns it off and keeps the rest. Load the multiplayer skill before setting it up. mode \"story\" (一起讲故事): friends share one session, each round's actions merge into one turn and the card's AI narrates it. mode \"rules\" (按规则对局): the card's rules file runs the game on the server and the card's interface is the table; the file must already be an interface file (write it, run check_rules, then set rulesFile here).",
+            description: "联机: whether friends can play this card together. Off by default; a card shows no multiplayer entry anywhere until it is on. Only the keys you pass change; null turns it off and keeps the rest. Load the multiplayer skill before setting it up. mode \"story\" (一起讲故事): friends share one session, each round's actions merge into one turn and the card's AI narrates it. mode \"rules\" (自定义): the card's own game runs on the server and the platform runs the room around it (open, invite, AI seats, start, who won, play again); the card's interface draws only the game. Name the game file: rulesFile for a turn-based rules file, realtimeFile for a realtime rules file (exports step). The file must already be an interface file: write it, run check_rules, then set it here.",
             properties: {
               enabled: { type: "boolean", description: "true = friends can join; false = off. Defaults to true on a first setup." },
               mode: { type: "string", enum: ["story", "rules"] },
@@ -860,7 +875,8 @@ export const WRITE_TOOLS: ToolDefinition[] = [
                 },
               },
               rolesRequired: { type: "boolean", description: "Story mode: a joiner must take a free role (default false). Needs roles." },
-              rulesFile: { type: "string", description: "Rules mode: the rules file's path among the interface files, e.g. \"rules.js\"." },
+              rulesFile: { type: "string", description: "Custom mode, turn-based: the rules file's path among the interface files, e.g. \"rules.js\". \"\" clears it." },
+              realtimeFile: { type: "string", description: "Custom mode, realtime: the realtime rules file's path (exports config, setup, step; bot for AI seats), e.g. \"game.ts\". \"\" clears it. One of rulesFile / realtimeFile." },
               ai: {
                 type: "object",
                 description: "Rules mode: seats the host fills with AI. names = what they are called; model = an exact catalog model id (default: a cheap one), also used for the rules' game-master `ai` calls; maxTokens = how long an AI seat's reply may be (default 300, enough for a move; raise it, up to 8192, for AI seats that talk at the table). The host pays for AI moves, or the table splits them when the host picks splitting.",
@@ -877,7 +893,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
     function: {
       name: "write_worldbook",
       description:
-        "Create or update a MODULE (worldbook). The editor shows it to the creator as a 情境 (situation; older screens said knowledge base): when the creator asks for a 情境 / situation / 副本 — a place, chapter or mode that only applies at certain times (\"玩家说到阁楼时进入\") — this is the tool: make the module with its activation and put its entries inside it, NOT a single keyword entry in Core. A named, independently-activatable container. It holds entries (write_entry { worldbookId }) AND variables (write_variable { worldbookId }) AND behaviors (write_behavior { worldbookId }) AND openings (greeting entries with worldbookId). While a module is INACTIVE, its entries leave the prompt, its variables leave <game-state> (values kept), and its behaviors never fire — one activation rule gates the whole mechanic. Use one module per country/route/chapter/system so a big card stays organized and within budget; members with no worldbookId live in the always-on Core (you do NOT create a module for Core). On the Studio Blueprint canvas each module renders as a container node and your writes appear live as nodes and wires while the creator watches. If the ID exists it updates only the provided fields. See the lore skill (\"Modules — one card, many worlds\") for the two-layer gating rule.",
+        "Create or update a MODULE (worldbook). The editor shows it to the creator as a 情境 (situation): when the creator asks for a 情境 / situation / 副本 — a place, chapter or mode that only applies at certain times (\"玩家说到阁楼时进入\") — this is the tool: make the module with its activation and put its entries inside it, NOT a single keyword entry in Core. A named, independently-activatable container. It holds entries (write_entry { worldbookId }) AND variables (write_variable { worldbookId }) AND behaviors (write_behavior { worldbookId }) AND openings (greeting entries with worldbookId). While a module is INACTIVE, its entries leave the prompt, its variables leave <game-state> (values kept), and its behaviors never fire — one activation rule gates the whole mechanic. Use one module per country/route/chapter/system so a big card stays organized and within budget; members with no worldbookId live in the always-on Core (you do NOT create a module for Core). On the Studio Blueprint canvas each module renders as a container node and your writes appear live as nodes and wires while the creator watches. If the ID exists it updates only the provided fields. See the lore skill (\"Modules — one card, many worlds\") for the two-layer gating rule.",
       parameters: {
         type: "object",
         properties: {
@@ -897,7 +913,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
           host: {
             type: "string",
             description:
-              "Only with a station: WHERE THIS AI LIVES — how the creator adds an AI now. \"card\" = on the card itself: it answers after the narrator every turn (two voices = a group chat). A situation's id = in that situation: while it is on, the AIs living there answer the player one after another INSTEAD of the narrator (one AI = it takes over there; two or more = a group chat). \"unplaced\" = not put anywhere, so off. Its own activation is ignored once it has a host; give it {mode:'always'}. Omit for the older shape (a situation that is itself an AI and decides by its own activation). \"\" removes it.",
+              "Only with a station: WHERE THIS AI LIVES — how the creator adds an AI now. \"card\" = on the card itself: it answers after the narrator every turn (two voices = a group chat). A situation's id = in that situation: while it is on, the AIs living there answer the player one after another INSTEAD of the narrator (one AI = it takes over there; two or more = a group chat). \"unplaced\" = not put anywhere, so off. Its own activation is ignored once it has a host; give it {mode:'always'}. Omit it for a situation that is itself an AI and switches on by its own activation. \"\" removes it.",
           },
           narratorHere: {
             type: "boolean",
@@ -948,7 +964,7 @@ export const WRITE_TOOLS: ToolDefinition[] = [
                 type: "string",
                 enum: ["archive", "keep"],
                 description:
-                  "narrator only. archive (DEFAULT) = when this module deactivates, its span leaves the AI's context and becomes one auto-generated summary, while the player's transcript keeps every word; re-activation starts a clean run. This IS 副本模式 — it is a property of being a narrator station, not a separate switch. keep = the span stays in context.",
+                  "narrator only. archive (DEFAULT) = when this module deactivates, its span leaves the AI's context and becomes one auto-generated summary, while the player's transcript keeps every word; re-activation starts a clean run. This is 副本模式 (a property of being a narrator station). keep = the span stays in context.",
               },
               archivePrompt: {
                 type: "string",
@@ -983,7 +999,11 @@ export const WRITE_TOOLS: ToolDefinition[] = [
               },
               sees: {
                 type: "object",
-                description: "Custom AI (自定义): what it is shown besides the card's always-sent lore and its own entries. { variables: [variable ids], history: N recent chat messages (0-60), ownThread: true to remember its own past calls and answers (one thread per AI — a phone contact, a character) }.",
+                description: "Custom AI (自定义): what it is shown besides the card's always-sent lore and its own entries. { variables: [variable ids; a variable set's id stands for every variable in that set], history: N recent chat messages (0-60), ownThread: true to remember its own past calls and answers (one thread per AI — a phone contact, a character), lore: [lorebook ids] to hand it chosen lorebooks in place of the card's always-sent lore ('card' is the card's own, any other id a module's entries; [] is its own entries only; omit to keep the default) }.",
+              },
+              writes: {
+                type: "object",
+                description: "Which variables this AI may change: { variables: [variable ids; a variable set's id stands for every variable in that set] }. Omit and the usual rules apply (aiAccess, when a variable is in play). With a list it may change only those, and still only the ones the usual rules allow; [] means none. A shopkeeper that may change only Coins: { variables: ['coins'] }. An output field routed to a variable outside the list is not written; the answer still returns it.",
               },
               pieces: {
                 type: "array",

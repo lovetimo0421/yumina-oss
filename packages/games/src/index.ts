@@ -21,6 +21,11 @@ export interface YuminaOptions {
    * `Card.hub(id)` names a card made in its editor.
    */
   selfHosted?: boolean;
+  /**
+   * Ask the player, at sign-in, to let this game make pictures, sound, video and 3D with their Yumina
+   * account (`picture()`, `music()`, `media()`). Leave it out for a game that makes neither: players are asked for less.
+   */
+  media?: boolean;
   /** The reply language, e.g. "en", "zh-Hans", "ja". */
   language?: string;
   /** The Yumina host. Defaults to https://yumina.io. */
@@ -107,6 +112,51 @@ export interface QrLink {
   cancel(): void;
 }
 
+/** What an open microphone hears, as it happens. */
+export type ListenEvent =
+  /** The session is open; `model` is the transcription model in use. */
+  | { k: "ready"; model: string }
+  /** Input loudness, 0 to 1, for an "I'm listening" ring. */
+  | { k: "level"; v: number }
+  /** The player started speaking. */
+  | { k: "speech" }
+  /** The player stopped speaking. */
+  | { k: "pause" }
+  /** The words so far for one utterance; `id` stays the same until its `final`. */
+  | { k: "partial"; id: string; text: string }
+  /** One utterance, finished. This is what to send as the player's line. */
+  | { k: "final"; id: string; text: string };
+
+export type ListenResult = { ok: true } | { ok: false; reason: "busy" | "unsupported" | "denied" | "unavailable" | "rate-limited" | "error" };
+
+export interface ListenOptions {
+  onEvent: (e: ListenEvent) => void;
+  /** The language the player speaks, e.g. "en", "zh-Hans". Defaults to the client's `language`. */
+  language?: string;
+  /** Names and unusual words to expect, separated by commas. Up to 400 characters. */
+  hint?: string;
+  /**
+   * "mini" (default): the line a moment after the player stops. "4o": the same from a larger
+   * model. "live": words while they are still talking and no `final`, so take a `partial` once
+   * its text has stopped changing; it does not use `hint` or `silenceMs`.
+   */
+  variant?: "mini" | "4o" | "live";
+  /** How long a silence ends an utterance, 200 to 1200 ms. Defaults to 450. */
+  silenceMs?: number;
+}
+
+export interface Listening {
+  /** Resolves when the session is over: `{ ok: true }` after `stop()` or the 15 minute cap, otherwise why it could not run. */
+  ended: Promise<ListenResult>;
+  /** Mute the microphone while your game's own voices play, so they are not transcribed. */
+  pause(paused: boolean): void;
+  stop(): void;
+}
+
+/** A listening session runs at most this long; open another one to go on. */
+const LISTEN_MAX_MS = 15 * 60_000;
+const LISTEN_LEVEL_INTERVAL_MS = 66;
+
 export class YuminaError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -128,11 +178,18 @@ const b64url = (bytes: Uint8Array): string => {
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
+/**
+ * Loads a Node built-in at run time. The name is a parameter, so no bundler finds a literal to
+ * resolve: a browser never reaches these lines, yet esbuild and webpack fail a browser build on
+ * an `import("crypto")` or `import("http")` they can see.
+ */
+const nodeModule = (name: string): Promise<unknown> => import(/* @vite-ignore */ /* webpackIgnore: true */ name);
+
 async function webCrypto(): Promise<Crypto> {
   const g = (globalThis as { crypto?: Crypto }).crypto;
   if (g?.subtle) return g;
   // Node 18 keeps Web Crypto on the module.
-  const mod = await import(/* @vite-ignore */ "node:crypto" as string) as { webcrypto: Crypto };
+  const mod = await nodeModule("node:crypto") as { webcrypto: Crypto };
   return mod.webcrypto;
 }
 
@@ -163,6 +220,67 @@ export interface YuminaSave {
   worlds: Record<string, WorldSession>;
 }
 
+/** What a Yumina host can do for a game (GET /capabilities). New features appear as new keys. */
+export interface Capabilities {
+  /** The game API's version. It changes only if existing games would break, and the old one stays served. */
+  protocol: number;
+  /** "yumina" for yumina.io, "self-hosted" for your own server, "unknown" when the host did not say. */
+  host: string;
+  /** Who pays for a model call here: the signed-in player, or the server's own keys. */
+  pays: string;
+  /** Whether the player must sign in before the game can call. */
+  signIn: boolean;
+  /** Each feature by name: turns, turnStream, memory, cards, worlds, worldStream, worldCallAi, worldQuiet, ownKey, playerAccount, chatCompletions, models, speech, quests. */
+  features: Record<string, boolean>;
+}
+
+/** A picture a game asked for. `urls` is empty until it is done; `cost` is what the player paid, in mushies. */
+export interface Picture {
+  id: string;
+  status: "running" | "succeeded" | "failed";
+  urls: string[];
+  /** The same pictures as ids in the player's library: what a media tool takes as an input. */
+  assetIds: string[];
+  model: string;
+  cost: number;
+  balance: number | null;
+  /** Why it failed, when it did. Nothing is charged for a picture that was not made. */
+  error?: string;
+}
+
+/** What a media tool made. `outputs` is empty until it is done; hand an output's `assetId` to another tool. */
+export interface Made {
+  id: string;
+  tool: string;
+  status: "running" | "succeeded" | "failed";
+  outputs: Array<{ url: string; assetId: string; kind: "image" | "video" | "audio" | "model3d" }>;
+  cost: number;
+  balance: number | null;
+  /** Why it failed, when it did. A failed run is refunded. */
+  error?: string;
+}
+
+function madeOf(body: Record<string, unknown>): Made {
+  const money = (body.yumina ?? {}) as { cost?: number; balance?: number | null };
+  const error = (body.error as { code?: unknown } | undefined)?.code;
+  return {
+    id: String(body.id ?? ""), tool: String(body.tool ?? ""), status: body.status === "succeeded" || body.status === "failed" ? body.status : "running",
+    outputs: Array.isArray(body.outputs) ? body.outputs as Made["outputs"] : [], cost: money.cost ?? 0, balance: money.balance ?? null,
+    ...(typeof error === "string" ? { error } : {}),
+  };
+}
+
+function pictureOf(body: Record<string, unknown>): Picture {
+  const images = Array.isArray(body.images) ? body.images as { url?: unknown; assetId?: unknown }[] : [];
+  const money = (body.yumina ?? {}) as { cost?: number; balance?: number | null };
+  const error = (body.error as { code?: unknown } | undefined)?.code;
+  return {
+    id: String(body.id ?? ""), status: body.status === "succeeded" || body.status === "failed" ? body.status : "running",
+    urls: images.map((image) => String(image.url ?? "")).filter(Boolean), assetIds: images.map((image) => String(image.assetId ?? "")).filter(Boolean), model: String(body.model ?? ""),
+    cost: money.cost ?? 0, balance: money.balance ?? null, ...(typeof error === "string" ? { error } : {}),
+  };
+}
+
 export class Memory {
   head: string | null = null;
   /** Call when a save is loaded, before the next line. `null` for a new game. */
@@ -179,7 +297,11 @@ export type WorldEvent =
   /** An AI behind the scenes wrote this for the other AIs. Show it (a ledger, a chronicle) or ignore it. */
   | { type: "written"; ai: string; name: string; text: string }
   /** A scenario ended and its memory was written. Show it (a chapter recap) or ignore it. */
-  | { type: "archived"; scenario: string; name: string; run: number; text: string };
+  | { type: "archived"; scenario: string; name: string; run: number; text: string }
+  /** An AI of the card that makes a picture, speech or video wrote what is to be made (`text`: the description, or the line). */
+  | { type: "make"; ai: string; name: string; product: "picture" | "speech" | "video"; text: string }
+  /** What the host made for the `make` event before it. `url` is null while a picture is still being drawn: read it with `pictureStatus(id)`. */
+  | { type: "made"; ai: string; name: string; product: "picture" | "speech" | "video"; url: string | null; id?: string; assetId?: string; cost?: number };
 
 /** A world as a save keeps it: its values and what was said. Opaque to the game; store it and hand it back. */
 export type WorldSession = { version: 1; state: { variables: Record<string, unknown> } & Record<string, unknown>; history: unknown[] };
@@ -224,7 +346,7 @@ export class World {
   constructor(private client: Yumina, readonly card: CardRef, /** The name this world is saved under. */ readonly name: string = "world") {}
 
   /** Starts a new game: the opening values and the card's greeting. No model call. */
-  open(options: { variables?: Record<string, unknown>; greeting?: number } = {}): Promise<{ events: WorldEvent[]; ais: Array<{ id: string; name: string }> }> {
+  open(options: { variables?: Record<string, unknown>; greeting?: number } = {}): Promise<{ events: WorldEvent[]; ais: Array<{ id: string; name: string; makes?: string }> }> {
     return this.client.enqueue(async () => {
       const out = await this.client.post("/worlds/open", { card: this.card, ...options });
       this.session = out.session as WorldSession;
@@ -349,6 +471,8 @@ export class Yumina {
   private access: { token: string; expires: number } | null = null;
   private refreshing: Promise<string> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  /** The open microphone, if any: one listening session at a time. */
+  private listening: object | null = null;
 
   constructor(private readonly options: YuminaOptions) {
     if (!options.clientId) throw new Error("Yumina: clientId is required.");
@@ -373,7 +497,7 @@ export class Yumina {
 
   private authorizeUrl(redirectUri: string, challenge: string, state: string, consent = false): string {
     const q = new URLSearchParams({
-      response_type: "code", client_id: this.options.clientId, redirect_uri: redirectUri, scope: SCOPES,
+      response_type: "code", client_id: this.options.clientId, redirect_uri: redirectUri, scope: this.options.media ? `${SCOPES} ai:media` : SCOPES,
       code_challenge: challenge, code_challenge_method: "S256", state, resource: this.api,
       ...(consent ? { prompt: "consent" } : {}),
     });
@@ -442,7 +566,7 @@ export class Yumina {
 
   /** Node or Electron main: open the system browser and listen on a loopback port for the answer. */
   async signInWithLoopback(open: (url: string) => void | Promise<void>): Promise<void> {
-    const http = await import(/* @vite-ignore */ "node:http" as string) as typeof import("node:http");
+    const http = await nodeModule("node:http") as typeof import("node:http");
     const p = await pkce();
     let server: import("node:http").Server | null = null;
     let port = 0;
@@ -551,6 +675,30 @@ export class Yumina {
     return await (await this.call(path)).json() as Record<string, unknown>;
   }
 
+  private caps: Promise<Capabilities> | null = null;
+
+  /**
+   * What this host can do, asked once and kept. No sign-in needed. Use it to show only what works
+   * here: voice exists on yumina.io and not on your own server, for example.
+   */
+  capabilities(): Promise<Capabilities> {
+    this.caps ??= (async () => {
+      const unknown: Capabilities = { protocol: 1, host: "unknown", pays: "player", signIn: !this.options.selfHosted, features: {} };
+      try {
+        const res = await this.fetcher(`${this.api}/capabilities`, { headers: this.options.selfHosted ? { "x-yumina-game": this.options.clientId } : {} });
+        if (!res.ok) return unknown;
+        const body = await res.json() as Partial<Capabilities>;
+        return { ...unknown, ...body, features: { ...(body.features ?? {}) } };
+      } catch { return unknown; }
+    })();
+    return this.caps;
+  }
+
+  /** Whether this host has a feature, by its name in `capabilities().features`. False when the host did not say. */
+  async supports(feature: string): Promise<boolean> {
+    return (await this.capabilities()).features[feature] === true;
+  }
+
   /** The player: name, balance, plan, default model, and where to top up. */
   me(): Promise<Record<string, unknown>> { return this.get("/me"); }
   /** The models this player can pick. */
@@ -568,6 +716,275 @@ export class Yumina {
     });
     const body = await res.json() as { speech: { url: string; voice: string; cached: boolean }; yumina?: { cost?: number } };
     return { ...body.speech, cost: body.yumina?.cost ?? null };
+  }
+
+  /**
+   * A picture from a description. The player pays, and the picture is also kept in their Yumina
+   * library. It takes from a few seconds to a minute or two, and this waits for it; with
+   * `wait: false` it resolves at once with `status: "running"` and `pictureStatus(id)` reads it later.
+   * Give your own `requestId` (8 to 64 letters, digits, - or _) to make a retry safe: the same id never draws twice.
+   * Needs `media: true` in the options, and a host that can draw (`supports("images")`).
+   */
+  async picture(prompt: string, options: { aspect?: string; model?: string; requestId?: string; wait?: boolean; signal?: AbortSignal } = {}): Promise<Picture> {
+    if (this.options.selfHosted) throw new YuminaError(503, "images_unavailable", "This server cannot make pictures yet.");
+    const res = await this.call("/images", {
+      method: "POST", headers: { "content-type": "application/json" }, signal: options.signal,
+      body: JSON.stringify({ prompt, ...(options.aspect ? { aspect: options.aspect } : {}), ...(options.model ? { model: options.model } : {}),
+        ...(options.requestId ? { requestId: options.requestId } : {}), ...(options.wait === false ? { wait: false } : {}) }),
+    });
+    let made = pictureOf(await res.json() as Record<string, unknown>);
+    // The host waits a while itself; a slow picture is read again here until it is done (three minutes at most).
+    for (let waited = 0; options.wait !== false && made.status === "running" && waited < 180_000; waited += 2_000) {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      if (options.signal?.aborted) break;
+      made = await this.pictureStatus(made.id);
+    }
+    return made;
+  }
+
+  /**
+   * A piece of music from a description: a 30-second clip, or `length: "full"` for a whole piece.
+   * The player pays and keeps the track. Needs `media: true` in the options, and a host that
+   * can make music (`supports("music")`).
+   */
+  async music(prompt: string, options: { length?: "clip" | "full"; name?: string; signal?: AbortSignal } = {}): Promise<{ url: string; seconds: number; format: string; cost: number }> {
+    if (this.options.selfHosted) throw new YuminaError(503, "music_unavailable", "This server cannot make music yet.");
+    const res = await this.call("/music", {
+      method: "POST", headers: { "content-type": "application/json" }, signal: options.signal,
+      body: JSON.stringify({ prompt, ...(options.length ? { length: options.length } : {}), ...(options.name ? { name: options.name } : {}) }),
+    });
+    const body = await res.json() as { music: { url: string; seconds: number; format: string }; yumina?: { cost?: number } };
+    return { url: body.music.url, seconds: body.music.seconds, format: body.music.format, cost: body.yumina?.cost ?? 0 };
+  }
+
+  /**
+   * A media tool: a sound effect, a song, a line in a voice, a background removed, an upscale, a
+   * talking video, a 3D model. `mediaTools()` lists them with the inputs each takes.
+   * A tool that takes a picture, sound or video takes an asset id (a picture's `assetIds[0]`, or an earlier run's `outputs[0].assetId`),
+   * so tools chain. The player pays and keeps what is made, and agrees to each price: call
+   * `mediaQuote()`, show the player its `cost`, and once they say yes pass it as `confirmMushies`.
+   * Without it, or with another number, the run is refused with `confirm_required` and nothing is
+   * charged. One run may cost at most what `mediaTools()` reports as `maxCost`.
+   * Quick tools resolve done; slow ones are read until done (ten minutes at most), or pass `wait: false`.
+   */
+  async media(tool: string, inputs: Record<string, unknown>, options: { confirmMushies?: number; requestId?: string; wait?: boolean; signal?: AbortSignal } = {}): Promise<Made> {
+    if (this.options.selfHosted) throw new YuminaError(503, "media_unavailable", "This server has no media tools yet.");
+    const res = await this.call("/media", {
+      method: "POST", headers: { "content-type": "application/json" }, signal: options.signal,
+      body: JSON.stringify({ tool, inputs, ...(options.confirmMushies !== undefined ? { confirmMushies: options.confirmMushies } : {}), ...(options.requestId ? { requestId: options.requestId } : {}), ...(options.wait === false ? { wait: false } : {}) }),
+    });
+    let made = madeOf(await res.json() as Record<string, unknown>);
+    for (let waited = 0; options.wait !== false && made.status === "running" && waited < 600_000; waited += 3_000) {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      if (options.signal?.aborted) break;
+      made = await this.mediaStatus(made.id);
+    }
+    return made;
+  }
+
+  /** A media run this game started for this player, by its id. */
+  async mediaStatus(id: string): Promise<Made> {
+    return madeOf(await this.get(`/media/${encodeURIComponent(id)}`));
+  }
+
+  /** The media tools this host has, the inputs each takes, and the most one run may cost a player. */
+  async mediaTools(): Promise<{ tools: Array<{ id: string; group: string; output: string; seconds: number; inputs: unknown[] }>; maxCost: number }> {
+    const body = await this.get("/media/tools");
+    return { tools: (body.data as never[]) ?? [], maxCost: Number(body.maxCost ?? 0) };
+  }
+
+  /** What a run would cost this player, and whether a game may start it. Nothing is charged. */
+  async mediaQuote(tool: string, inputs: Record<string, unknown>): Promise<{ cost: number; allowed: boolean; seconds: number }> {
+    const body = await this.post("/media/quote", { tool, inputs });
+    return { cost: Number(body.cost ?? 0), allowed: body.allowed === true, seconds: Number(body.seconds ?? 0) };
+  }
+
+  /** A picture this game started for this player, by its id. */
+  async pictureStatus(id: string): Promise<Picture> {
+    return pictureOf(await this.get(`/images/${encodeURIComponent(id)}`));
+  }
+
+  /**
+   * Open the microphone and hear the player (browsers only). One WebRTC connection carries the
+   * microphone to a transcription session that Yumina opens, so no key is in the page; the words
+   * come back through `onEvent` while the player talks. Free to the player.
+   *
+   * It runs beside turns, not in their queue: send each `final` to `say`, and `pause(true)`
+   * while a character's voice plays. One session at a time; a second call ends with `busy`.
+   * `ended` never rejects: it says why a session could not run (`denied`: the browser refused
+   * the microphone; `unsupported`: no microphone or no WebRTC, as in Node; `unavailable`: this
+   * host has no speech-to-text, as on your own server).
+   */
+  listen(options: ListenOptions): Listening {
+    const refused = (reason: Exclude<ListenResult, { ok: true }>["reason"]): Listening =>
+      ({ ended: Promise.resolve({ ok: false, reason }), pause: () => {}, stop: () => {} });
+    if (this.listening) return refused("busy");
+    if (this.options.selfHosted) return refused("unavailable");
+    const media = (globalThis as { navigator?: { mediaDevices?: MediaDevices } }).navigator?.mediaDevices;
+    if (typeof RTCPeerConnection === "undefined" || !media?.getUserMedia) return refused("unsupported");
+
+    const session = {};
+    this.listening = session;
+    let pc: RTCPeerConnection | null = null;
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+    let levelTimer: ReturnType<typeof setInterval> | null = null;
+    let maxTimer: ReturnType<typeof setTimeout> | null = null;
+    let paused = false;
+    let model = "";
+    // Speech sent, as this page counts it: reported when the session closes.
+    let speechMs = 0;
+    let speechAt = 0;
+    let over = false;
+    let settle!: (result: ListenResult) => void;
+    const ended = new Promise<ListenResult>((resolve) => { settle = resolve; });
+    const emit = (event: ListenEvent) => { if (!over) options.onEvent(event); };
+    const endSpeech = () => { if (speechAt) { speechMs += Date.now() - speechAt; speechAt = 0; } };
+    const finish = (result: ListenResult) => {
+      if (over) return;
+      over = true;
+      if (levelTimer) clearInterval(levelTimer);
+      if (maxTimer) clearTimeout(maxTimer);
+      try { pc?.close(); } catch { /* closed */ }
+      stream?.getTracks().forEach((t) => t.stop());
+      void ctx?.close().catch(() => {});
+      endSpeech();
+      if (model && speechMs > 0) {
+        // keepalive: the report still leaves when the page is closing.
+        void this.call("/listen/usage", {
+          method: "POST", keepalive: true, headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model, speechMs: Math.round(speechMs) }),
+        }).catch(() => undefined);
+      }
+      if (this.listening === session) this.listening = null;
+      settle(result);
+    };
+
+    void (async () => {
+      let mic: MediaStream;
+      try {
+        mic = await media.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (error) {
+        const name = (error as { name?: string } | null)?.name;
+        finish({ ok: false, reason: name === "NotAllowedError" || name === "SecurityError" ? "denied" : "unsupported" });
+        return;
+      }
+      // Stopped while the browser was still asking for the microphone.
+      if (over) { mic.getTracks().forEach((t) => t.stop()); return; }
+      stream = mic;
+      try {
+        const peer = pc = new RTCPeerConnection();
+        const track = mic.getAudioTracks()[0]!;
+        track.enabled = !paused;
+        peer.addTrack(track, mic);
+        const channel = peer.createDataChannel("oai-events");
+        const items = new Map<string, string>();
+        channel.onmessage = (message) => {
+          let ev: { type?: string; item_id?: string; delta?: string; transcript?: string };
+          try { ev = JSON.parse(String(message.data)); } catch { return; }
+          switch (ev.type) {
+            case "input_audio_buffer.speech_started":
+              if (!speechAt) speechAt = Date.now();
+              emit({ k: "speech" });
+              break;
+            case "input_audio_buffer.speech_stopped":
+              endSpeech();
+              emit({ k: "pause" });
+              break;
+            case "conversation.item.input_audio_transcription.delta": {
+              const id = ev.item_id ?? "";
+              const text = (items.get(id) ?? "") + (ev.delta ?? "");
+              items.set(id, text);
+              emit({ k: "partial", id, text });
+              break;
+            }
+            case "conversation.item.input_audio_transcription.completed": {
+              const id = ev.item_id ?? "";
+              items.delete(id);
+              emit({ k: "final", id, text: String(ev.transcript ?? "").trim() });
+              break;
+            }
+          }
+        };
+        peer.onconnectionstatechange = () => {
+          if (peer.connectionState === "failed" || peer.connectionState === "closed") finish({ ok: false, reason: "error" });
+        };
+
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        let res: Response;
+        try {
+          const language = options.language ?? this.options.language;
+          res = await this.call("/listen", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              sdp: offer.sdp, ...(language ? { language } : {}), ...(options.hint ? { hint: options.hint } : {}),
+              ...(options.variant ? { variant: options.variant } : {}), ...(options.silenceMs !== undefined ? { silenceMs: options.silenceMs } : {}),
+            }),
+          });
+        } catch (error) {
+          const status = error instanceof YuminaError ? error.status : 0;
+          // 404: a host from before it could listen.
+          finish({ ok: false, reason: status === 429 ? "rate-limited" : status === 503 || status === 404 ? "unavailable" : "error" });
+          return;
+        }
+        if (over) return;
+        model = res.headers.get("x-voice-model") ?? "";
+        await peer.setRemoteDescription({ type: "answer", sdp: await res.text() });
+        if (over) return;
+
+        // Input level, for the game's "I'm listening" ring.
+        try {
+          const audio = ctx = new AudioContext();
+          void audio.resume().catch(() => {});
+          const analyser = audio.createAnalyser();
+          analyser.fftSize = 512;
+          audio.createMediaStreamSource(mic).connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          let last = -1;
+          levelTimer = setInterval(() => {
+            if (paused) return;
+            analyser.getByteTimeDomainData(samples);
+            let sum = 0;
+            for (const value of samples) sum += ((value - 128) / 128) ** 2;
+            const level = Math.round(Math.min(1, Math.sqrt(sum / samples.length) * 4) * 20) / 20;
+            if (level !== last) { last = level; emit({ k: "level", v: level }); }
+          }, LISTEN_LEVEL_INTERVAL_MS);
+        } catch { /* the level is optional */ }
+
+        maxTimer = setTimeout(() => finish({ ok: true }), LISTEN_MAX_MS);
+        emit({ k: "ready", model });
+      } catch {
+        finish({ ok: false, reason: "error" });
+      }
+    })();
+
+    return {
+      ended,
+      pause: (value) => {
+        if (over || paused === value) return;
+        paused = value;
+        stream?.getAudioTracks().forEach((t) => { t.enabled = !value; });
+        if (value) endSpeech();
+      },
+      stop: () => finish({ ok: true }),
+    };
+  }
+
+  /**
+   * One recorded clip to text, for a push-to-talk button or anywhere `listen` cannot run (Node
+   * included). `audio` is up to 2 MB of webm, mp4, m4a, ogg, mp3, wav or aac, with its `type`
+   * set, as a `MediaRecorder` gives it. Free to the player.
+   */
+  async transcribe(audio: Blob, options: { language?: string; hint?: string } = {}): Promise<string> {
+    if (this.options.selfHosted) throw new YuminaError(503, "voice_input_unavailable", "This server has no speech-to-text yet.");
+    const form = new FormData();
+    form.append("file", audio, (audio as { name?: string }).name || "clip");
+    const language = options.language ?? this.options.language;
+    if (language) form.append("language", language);
+    if (options.hint) form.append("hint", options.hint);
+    const res = await this.call("/transcriptions", { method: "POST", body: form });
+    return String((await res.json() as { text?: unknown }).text ?? "");
   }
 
   /** Someone in your game the player can talk to. `id` is your own id for them; one memory per character per save. */

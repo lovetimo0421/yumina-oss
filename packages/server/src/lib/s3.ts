@@ -22,6 +22,12 @@ import {
   ListObjectsV2Command,
   CopyObjectCommand,
   type GetObjectCommandOutput,
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  ListMultipartUploadsCommand,
+  ListPartsCommand,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { readObjectBodyLimited } from "./read-object-limited.js";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -29,6 +35,7 @@ import type { Readable } from "node:stream";
 import { env, IS_DEV, IS_LOCAL_EDITION, PUBLIC_ORIGIN, STORAGE_DIR } from "./env.js";
 import { LocalDiskStorage } from "./storage/local-disk.js";
 import { copyAndVerifyObject, type VerifiedCopyMetadata } from "./s3-copy-verification.js";
+import { edgePurge } from "./edge-purge.js";
 
 export type StorageKind = "s3" | "local" | "none";
 
@@ -123,6 +130,72 @@ export async function generateUploadUrl(
   return getSignedUrl(getClient(), command, { expiresIn: options?.expiresIn ?? 3600 });
 }
 
+// ---------------------------------------------------------------------------
+// Multipart uploads (files past a single PUT's 5 GB: creators' base models)
+// ---------------------------------------------------------------------------
+
+/** The parts a file of this size is cut into: each `partBytes`, the last what is left. */
+export function multipartSizes(totalBytes: number, partBytes: number): number[] {
+  const parts = Math.ceil(totalBytes / partBytes);
+  return Array.from({ length: parts }, (_, i) => (i < parts - 1 ? partBytes : totalBytes - partBytes * (parts - 1)));
+}
+
+/** Starts a multipart upload and signs a PUT for each part (1-based), each for exactly its size, so the
+ *  file stored is the size declared (a part URL with no length would take up to 5 GB). S3 only. */
+export async function startMultipartUpload(key: string, totalBytes: number, partBytes: number, expiresIn = 6 * 3600): Promise<{ uploadId: string; urls: string[] }> {
+  if (useLocal()) throw new Error("MULTIPART_NOT_CONFIGURED");
+  const created = await getClient().send(new CreateMultipartUploadCommand({ Bucket: env.AWS_S3_BUCKET_NAME, Key: key, ContentType: "application/octet-stream" }));
+  const uploadId = created.UploadId!;
+  const urls = await Promise.all(multipartSizes(totalBytes, partBytes).map((size, i) =>
+    getSignedUrl(getClient(), new UploadPartCommand({ Bucket: env.AWS_S3_BUCKET_NAME, Key: key, UploadId: uploadId, PartNumber: i + 1, ContentLength: size }), { expiresIn })));
+  return { uploadId, urls };
+}
+
+/** Completes a multipart upload from the parts storage holds (the browser needn't read ETags). */
+export async function completeMultipartUpload(key: string, uploadId: string, expectedParts: number, expectedBytes?: number): Promise<void> {
+  const parts: { PartNumber: number; ETag: string }[] = [];
+  let bytes = 0;
+  let marker: string | undefined;
+  do {
+    const page = await getClient().send(new ListPartsCommand({ Bucket: env.AWS_S3_BUCKET_NAME, Key: key, UploadId: uploadId, PartNumberMarker: marker }));
+    for (const p of page.Parts ?? []) if (p.PartNumber && p.ETag) { parts.push({ PartNumber: p.PartNumber, ETag: p.ETag }); bytes += p.Size ?? 0; }
+    marker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
+  } while (marker);
+  if (parts.length !== expectedParts) throw new Error(`MULTIPART_INCOMPLETE ${parts.length}/${expectedParts}`);
+  if (expectedBytes !== undefined && bytes !== expectedBytes) throw new Error(`MULTIPART_SIZE ${bytes}/${expectedBytes}`);
+  parts.sort((a, b) => a.PartNumber - b.PartNumber);
+  await getClient().send(new CompleteMultipartUploadCommand({ Bucket: env.AWS_S3_BUCKET_NAME, Key: key, UploadId: uploadId, MultipartUpload: { Parts: parts } }));
+  edgePurge.key(key);
+}
+
+/** Drops multipart uploads started longer ago than `olderThanMs` and never finished: a closed tab mid-upload
+ *  leaves its parts stored (and billed), and our storage takes no lifecycle rule for them. Our part URLs live
+ *  6 hours, so an upload days old can't finish. Answers how many went. S3 only. */
+export async function abortStaleMultipartUploads(olderThanMs: number, now = Date.now()): Promise<number> {
+  if (useLocal()) return 0;
+  let dropped = 0;
+  let keyMarker: string | undefined;
+  let uploadIdMarker: string | undefined;
+  do {
+    const page = await getClient().send(new ListMultipartUploadsCommand({
+      Bucket: env.AWS_S3_BUCKET_NAME, KeyMarker: keyMarker, UploadIdMarker: uploadIdMarker, MaxUploads: 1000,
+    }));
+    for (const upload of page.Uploads ?? []) {
+      if (!upload.Key || !upload.UploadId || !upload.Initiated) continue;
+      if (now - upload.Initiated.getTime() < olderThanMs) continue;
+      await abortMultipartUpload(upload.Key, upload.UploadId);
+      dropped += 1;
+    }
+    keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+    uploadIdMarker = page.IsTruncated ? page.NextUploadIdMarker : undefined;
+  } while (keyMarker);
+  return dropped;
+}
+
+export async function abortMultipartUpload(key: string, uploadId: string): Promise<void> {
+  await getClient().send(new AbortMultipartUploadCommand({ Bucket: env.AWS_S3_BUCKET_NAME, Key: key, UploadId: uploadId })).catch(() => {});
+}
+
 /** Only call after authorizing a private media reference. Never persist this URL. */
 export async function generatePrivateReadUrl(key: string): Promise<string> {
   if (storageKind() !== "s3") throw new Error("MEDIA_NOT_CONFIGURED");
@@ -161,7 +234,7 @@ export async function headObject(key: string, options?: { signal?: AbortSignal }
  * `body` is an SDK stream for S3 or a Node `Readable` for local disk; both
  * consumers (`cdn.ts`, event-proof reads) already branch on `instanceof Readable`.
  */
-export async function getObject(key: string, opts?: { range?: string; signal?: AbortSignal }): Promise<{
+export async function getObject(key: string, opts?: { range?: string; ifNoneMatch?: string; signal?: AbortSignal }): Promise<{
   body: GetObjectCommandOutput["Body"] | Readable;
   contentType: string;
   contentLength: number | undefined;
@@ -178,6 +251,9 @@ export async function getObject(key: string, opts?: { range?: string; signal?: A
     // so audio/video seeks fetch only the requested slice. S3 answers ranged
     // GETs with 206 + ContentRange; un-ranged behavior is unchanged.
     ...(opts?.range ? { Range: opts.range } : {}),
+    // A cache re-checking a copy it already holds: storage answers 304 with no
+    // body (the SDK throws it, status 304) instead of sending the bytes again.
+    ...(opts?.ifNoneMatch ? { IfNoneMatch: opts.ifNoneMatch } : {}),
   });
   const response = await getClient().send(command, { abortSignal: opts?.signal });
   return {
@@ -242,6 +318,8 @@ export async function putObject(
     ContentType: contentType,
   });
   await getClient().send(command, { abortSignal: opts?.signal });
+  // New bytes under a key the edge may already hold (lib/edge-purge.ts).
+  edgePurge.key(key);
 }
 
 /** Copy an object server-side to a key that was never exposed by a presigned PUT. */
@@ -269,6 +347,7 @@ export async function copyObject(
   } else {
     await copy();
   }
+  edgePurge.key(destinationKey);
 }
 
 /** Delete an object (missing objects are not an error on either backend). */
@@ -280,7 +359,11 @@ export async function deleteObject(key: string): Promise<void> {
     Bucket: env.AWS_S3_BUCKET_NAME,
     Key: key,
   });
+  // Which asset records point here is read before the delete, while they may still exist.
+  const purge = edgePurge.before([key]);
   await getClient().send(command);
+  // The edge drops its copy, and the resized copies under its addresses, now.
+  purge();
 }
 
 /** Delete every object below a key prefix, in S3's native 1,000-key batches. */
@@ -300,8 +383,13 @@ export async function deletePrefix(prefix: string): Promise<number> {
       .map((object) => object.Key)
       .filter((key): key is string => !!key);
 
-    if (objects.length === 0) return deleted;
+    if (objects.length === 0) {
+      // One tag covers every file that was under the prefix, in any URL form.
+      edgePurge.prefix(prefix);
+      return deleted;
+    }
 
+    const purge = edgePurge.before(objects);
     const result = await getClient().send(new DeleteObjectsCommand({
       Bucket: env.AWS_S3_BUCKET_NAME,
       Delete: {
@@ -313,6 +401,7 @@ export async function deletePrefix(prefix: string): Promise<number> {
     if (result.Errors?.length) {
       throw new Error(`Failed to delete ${result.Errors.length} objects below ${prefix}`);
     }
+    purge();
     deleted += objects.length;
   }
 }

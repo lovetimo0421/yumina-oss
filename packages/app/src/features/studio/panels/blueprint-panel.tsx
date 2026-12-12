@@ -1322,6 +1322,7 @@ function BlueprintCanvas({
     if (g.kind === "rule" && g.id.startsWith("reaction:")) {
       const r = draftById.reactions.get(id);
       if (!r) return undefined;
+      if (r.sealed) return t("blueprint.sealed.behavior");
       // "2 effects" told nobody anything. The summary reads like the
       // behaviour itself: 好感度+5, damage:taken · →scream. The every-turn
       // case omits its when-part — the row's firedBy chip already says it.

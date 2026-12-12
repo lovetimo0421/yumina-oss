@@ -208,7 +208,7 @@ Click **Play** in the top bar.
 
 If you write your own interface, read the variable in the interface code. Everything above stays the same.
 
-**Panels → Interface code** → open `index.tsx` and replace the default `return <Chat />`:
+Click **Code** on the Player interface block, open `index.tsx` and replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -265,7 +265,7 @@ export default function MyWorld() {
 - `timeConfig` maps each period to an icon and colours
 - `isLastMsg` keeps the badge on the last message only. Remove that check to stamp every message with the time
 
-The status next to the file in **Panels → Interface code** should read a green **OK**.
+The status next to the file in **Interface code** should read a green **OK**.
 
 ---
 

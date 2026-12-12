@@ -1,13 +1,13 @@
 ---
 name: front-ui
-description: Design the world's rootComponent — its visual layer. One React root, multi-file virtual filesystem, compositional building blocks. Use when the user wants HUD, dashboard, layout, theme, panel, widget, or any visual UI.
+description: Design a hand-written card frontend (the rootComponent) — one React root, multi-file virtual filesystem, compositional building blocks. Use for HUD, dashboard, layout, theme, panel or widget work the ui-doc parts cannot express, or on a card whose frontend is already code.
 ---
 
 # Skill: Front UI Design
 
-Every world's visual layer is a single **rootComponent** — a virtual filesystem of `.tsx` files rooted at an entry file (typically `index.tsx`). There's no message-vs-app distinction; you compose what you want inside the entry file using the platform's building blocks.
+Interface requests the ui-doc parts can express (opening cards, forms, meters, lists, popups, buttons, restyles) go through `edit_ui_doc` — `load_skill("ui-doc")` — so the creator keeps editing them without code. This skill is for hand-written frontends: code the parts cannot express, or a card whose frontend is already code.
 
-Load **play-settings** when creating a frontend or rebuilding navigation. Add or reuse one Settings button directly on the gameplay screen. Its first press opens the shared panel. A separate shortcut, themed opener or custom settings page requires an explicit request.
+Every world's visual layer is a single **rootComponent** — a virtual filesystem of `.tsx` files rooted at an entry file (typically `index.tsx`). There's no message-vs-app distinction; you compose what you want inside the entry file using the platform's building blocks.
 
 ## Composition Patterns by Intent
 
@@ -25,9 +25,7 @@ All UI is React-based TSX compiled at runtime. Components run inside a sandboxed
 
 ## Verify visible changes
 
-Before fixing a missing widget, read the entry file and trace its imports and rendered JSX to the widget. Changing a sibling file does nothing unless the entry reaches and mounts it. Check the initial state too: a closed panel's opener must have its own active styles; placing those styles only inside the open panel leaves the opener unstyled.
-
-`validate_world` checks source structure and syntax, not rendered visibility or interactions. Treat unreachable-file warnings as a wiring check, and do not describe a component as visible or working solely because validation reports zero errors. When a creator reports that a fix did not appear, recheck mounting and style placement before spending another turn changing size, position, or z-index.
+A sibling file does nothing until the entry mounts it, and `validate_world` proves syntax, not visibility (the sandbox rules in the system prompt). Treat unreachable-file warnings as a wiring check, and look at the result with `screenshot_ui` when the look matters.
 
 ## Chat Building Block
 
@@ -57,49 +55,21 @@ The input box is ONE surface: `.play-composer-card` holds the textarea AND the t
 
 ## Full Takeover (no `<Chat>`)
 
-To take over the viewport entirely — no platform chat at all — simply don't render `<Chat>` in the entry file. Handle all chat display yourself:
-
-| Approach | What you get |
-|---|---|
-| `<Chat />` | Full chat experience out of the box — messages, input, streaming, editing, swipes, checkpoints. Add widgets around it. |
-| `<Chat renderBubble={...} />` | Same, but with custom message styling per bubble. |
-| Manual (no `<Chat />`) | You must handle everything yourself — see the table below. |
-
-**Manual mode only** — what you must implement:
+To take over the viewport entirely — no platform chat at all — don't render `<Chat>` in the entry file. Then the component must implement:
 
 | Hidden element | What the component must do instead |
 |---|---|
 | MessageList | Read `api.messages` and render messages yourself |
 | MessageInput | Provide your own `<input>` / `<textarea>`, call `api.sendMessage(text)`. Players expect the built-in input's two tools there too: Write for me (`await api.composeAssist({ text })` fills your box, never sends; hide it when `!api.composeAssistAllowed`) and Note to the AI (`api.sendMessage(text, undefined, { note })`) |
-| Session memory | The Settings button reaches Memory even with a custom composer. An enabled Session Memory extension appears under Extensions. Add a separate shortcut only on explicit request. |
+| Session memory | The shared Settings panel reaches Memory even with a custom composer; an enabled Session Memory extension appears under Extensions there. |
 | Greeting display | The greeting is `api.messages[0]` (first assistant message) — render it. Multiple greetings are built-in: create multiple `role: "greeting"` entries and use `api.switchGreeting(index)` to navigate |
 | Streaming text | Check `api.isStreaming`, render `api.streamingContent` |
 | Session header | Optionally add your own title/controls |
 
-## 拆积木 — decompose a hand-written frontend into style knobs
+## 拆积木 — style knobs for a hand-written frontend
 
-A card with a hand-written frontend (a preserved `uiDoc.base`, or any card whose rootComponent isn't `generatedFrom: "uiDoc"`) can have its **visual constants lifted out as knobs**: the creator then clicks the region on the builder canvas and edits 标题颜色 with a swatch — no code. When the creator asks to 拆积木 / "make the frontend visually editable" / "把前端拆成旋钮", this is the workflow.
-
-**Everything lands in ONE reply — the batch is atomic.** A half-done decomposition (code reads `K["…"]` but no groups installed) is rejected wholesale, so never split it across turns:
-
-1. **Read** the base file(s) with `read_entities` / `grep_world`. Identify the card's *visible regions* (banner, status bar, choices, narration…) and, in each, the **high-value constants**: theme colors, display strings, key font sizes/spacings. 3-8 groups with a handful of knobs each beats an exhaustive dump — lift what a creator would actually want to touch.
-2. **Rewrite** each constant with `edit_custom_ui` (exact-once search-replace, small chunks):
-   - Add `import K from "./_knobs";` at the top of every file you touch (the platform generates `_knobs.tsx` from the groups — you never write that file).
-   - Expression position: `color: "#8fe0ae"` → `color: K["night.title-color"]`
-   - JSX attribute: `color="#8fe0ae"` → `color={K["night.title-color"]}`
-   - JSX text: `>夜晚<` → `>{K["night.title-text"]}<`
-   - Inside a template literal: `` `2.85em` `` → `` `${K["night.title-size"]}em` `` (the **unit stays in the code**; the knob is the bare number)
-   - Tag each region's outermost JSX element with `data-knob-group="<group-id>"` — that's what the canvas hit-tests when the creator clicks.
-3. **Install** the groups with `write_ui_knob_groups`, as the LAST call of the same reply. Every knob's `value` is EXACTLY the literal you removed — **at default values the card must render pixel-identical to before**. That invariant is the whole deal: decomposition changes nothing the player sees.
-
-Knob design rules:
-- `id` is namespaced under its region with a dot: `night.title-color`. `label` is in the card's language.
-- `number` knobs: set `unit` ("em"/"px"/"rem"/"vw") plus sensible `min`/`max`/`step` — the inspector then offers a slider, and the canvas corner-handle can scale the region by drag. A unitless ratio (`line-height`) gets NO unit, so drag-scaling leaves it alone.
-- Gradients and long CSS values are `text` knobs (they still show a live swatch).
-- The validator rejects the batch if: a declared knob is never read as `K["id"]`; code reads a `K["…"]` that isn't declared; a file uses `K[…]` without importing `./_knobs`; a group id never appears as `data-knob-group`.
-- A card with no `uiDoc` yet is wrapped automatically (its frontend becomes the preserved base, byte-identical) — you do NOT need the creator to open the builder first.
-
-**After decomposition**: color/text/size changes covered by a knob go through `set_ui_knobs` — never `edit_custom_ui` — and the creator can also drag/click them on the canvas. Only structural changes (layout, new regions, logic) still edit code.
+When the creator asks to 拆积木 / make a hand-written frontend visually editable, follow `write_ui_knob_groups`' description: rewrite the chosen constants to `K["<id>"]` with `edit_custom_ui` (each file imports the root `_knobs` by its relative path: `"./_knobs"` at the root, `"../_knobs"` one folder down), tag each region with `data-knob-group`, and install the groups last in the same reply, values exactly the literals removed.
+After that, a colour, text or size a knob covers changes with `set_ui_knobs`, never by editing code; only structural changes edit code.
 
 ## Platform Conventions (do NOT reimplement)
 
@@ -109,11 +79,13 @@ Most UI does NOT need persistence — it should just render every time. Choose a
 
 | State is… | Use | Survives re-entry / reload? | In the LLM prompt? |
 |---|---|---|---|
-| **Player input or real progress** — entered name, chosen route/origin, starting stats, story flags the rules/branching depend on, day/sim counters | `api.setVariable(k,v)` / `api.variables[k]` | Yes — saved per-session, server-side | **YES** |
+| **Player input or real progress** — entered name, chosen route/origin, starting stats, story flags the rules/branching depend on, day/sim counters | `api.setVariable(k,v)` / `api.variables[k]` | Yes — saved per-session, server-side | Yes (aiAccess `write`/`read`) |
+| **UI state that must persist but the AI never needs** — a seen-tutorial flag, a UI-only counter | a variable with `aiAccess: "none"` | Yes — saved with the session | No |
+| **Progress across every playthrough** — clears, unlocked endings, collected CGs | a variable with `persist: "player"` | Yes — a new chat starts from the saved value | per its aiAccess |
 | **Transient / cosmetic UI** — open tab, scroll, hover, expand/collapse, whether a cutscene is currently playing | React `useState` | No (resets on remount) — and that's fine | No |
 | **Non-critical cross-session UI cache** — remembered theme, last-open tab | `api.storage` (localStorage) | Per-browser, per-world; `set` can drop | No |
 
-> ⚠️ **Every game variable is rendered into the `<game-state>` block sent to the model on every turn** (~10–20 tokens each, and it can echo into chat — only `ThinkingTagFilter` strips it). `setVariable` is NOT a quiet store. Keep the variable set small: variables are for state the **story / rules** care about, never for UI bookkeeping. Never mint per-animation / per-popup / per-tooltip "played" flags.
+> Every `write`/`read` variable is rendered into `<game-state>` on every turn (~10–20 tokens each); `aiAccess: "none"` and internal variables are not. Keep AI-visible variables to state the **story / rules** care about, and never mint per-animation / per-popup / per-tooltip "played" flags.
 
 **The one real persistence bug to prevent: never re-collect what the player already gave you.** If the player typed a name or picked a route/origin, store it in a variable and gate that input screen on whether the variable is set — so re-entering the session never re-asks:
 
@@ -121,25 +93,15 @@ Most UI does NOT need persistence — it should just render every time. Choose a
 // Onboarding / input — gate on a PERSISTED variable (reliable, survives re-entry)
 if (!api.variables["player_name"] && Object.keys(api.variables).length) return <Setup onDone={save} />;
 function save(name, routeIdx) {
-  // ORDER MATTERS — write setup answers BEFORE switchGreeting, never after.
-  // Choosing an opening resets the session to that opening's snapshot. The engine
-  // carries a variable across that reset ONLY if (a) it has scope:"setup" AND
-  // (b) it already exists in session state at the moment switchGreeting runs
-  // (preserveSetupScopedVariables copies setup vars from the CURRENT state into
-  // the adopted snapshot). So write first — give the engine something to preserve —
-  // then switch. Writing after the switch + a setTimeout races the snapshot-persist
-  // round-trip and intermittently loses, so the player's pick lands empty and the
-  // AI acts like nothing was chosen. This is non-deterministic: the same card can
-  // work one build and break the next.
-  api.setVariable("player_name", name);              // 1. write FIRST — var MUST be scope:"setup"
-  if (typeof routeIdx === "number" && api.switchGreeting) {
-    api.switchGreeting(routeIdx);                     // 2. then switch — engine preserves the setup var
-    setTimeout(function () { api.setVariable("player_name", name); }, 100); // 3. re-assert after reset settles
-  }
+  // Choosing an opening resets the session to that opening's snapshot; a
+  // scope:"setup" variable already in state is carried across. Write first,
+  // then switch: the switch waits for earlier writes, so no timer is needed.
+  api.setVariable("player_name", name);              // var MUST be scope:"setup"
+  if (typeof routeIdx === "number" && api.switchGreeting) api.switchGreeting(routeIdx);
 }
 ```
 
-> The variable you write here MUST carry `scope: "setup"` (see variables skill + world-design Pattern 7). Without it the engine wipes the pick on opening-switch regardless of ordering. With it, the **write-before-switch** order above is what actually makes the pick survive — a multi-character "pick your cast" gate (e.g. `selected-members`) breaks exactly this way when the frontend switches the greeting before writing the roster.
+> Without `scope: "setup"` (variables skill) a value written before the switch is wiped by it, and a later opening switch, rewind or branch resets it to the default; setup scope carries it through all of them. A "pick your cast" screen works the same way (world-design Pattern 7).
 
 Do **not** gate player input on `useState` (resets on remount) or on `api.storage` + `api.sessionId` (`sessionId` is `""` on the first render so the key drifts, and `localStorage` writes can drop) — both cause the "re-asks every time you re-enter" bug.
 
@@ -149,13 +111,9 @@ Do **not** gate player input on `useState` (resets on remount) or on `api.storag
 
 An NPC, a shopkeeper, a judge, a fortune teller: declare the AI on the card (`write_worldbook` with `host` and `station: { kind: "worker", trigger: { on: "ui" }, task, sees, output, onError }`) and call it by name with `api.callAi("<name>", input)`. The card holds its job, model, what it sees, its answer fields and its fallback; the answer comes back checked as `{ text, fields, fallback }`. The code holds no prompt. This is the default for any AI call that is part of the game: the creator can see and tune it on the canvas. See the `tsx` skill, **Pattern: A second AI the card declares**.
 
-### Raw side calls: `api.ai.complete` uses the player's model
+### Raw side calls and pictures for the model
 
-Only when a declared AI cannot do the job (text streamed into your own UI, image input, a message list the code builds itself). `api.ai.complete({ messages, includeLorebook, temperature, maxTokens })` runs a side LLM call (e.g. an in-world messenger/DM). With `context: "session"`, `worldbookIds: ["<module id>"]` limits its lore to those situations plus Core — this is how a call becomes a declared custom AI's implementation, and the canvas lists it under that AI. It uses the **player's currently selected chat model** and, by default, the player's own generation settings — that is the right default for almost every call. Pass `temperature` / `maxTokens` only when the call's job needs a fixed value, never just to "tune" the card: a rules judge, a scorer or anything that must answer JSON reliably → `temperature: 0.2`; a short in-character side chat that drifts OOC on weaker models → ~0.6–0.7 with a modest `maxTokens`. Values are clamped to safe ranges (temperature 0–1.5). Only pass `model` when the creator asks for one, and only an exact id from Yumina's model catalog — a player whose plan cannot run it falls back instead of failing. For coherent side chats the bigger levers are a strong identity anchor in the system prompt ("You ARE <character>; stay in character; never refuse") and enough recent main-story context.
-
-Use `context: "session"` when the side conversation should inherit the current/locked persona (excluding private notes), applicable enabled player prompts, generation preferences and native saved-state lore. In this mode matched lore is the default and scans all supplied user messages, including the original observation before a repair. Explicit maxTokens/temperature (clamped to safe ranges) take priority over player preferences and world settings; output stays capped at 8192 tokens. The parent supplies preferences; do not pass card-authored `overrides`. Caller system instructions and optional `responseFormat: {type:"json_object"}` follow narrative preferences. Validate machine-readable results. This does not load saved chat/summaries, apply effects or persist messages, and omitting context keeps existing raw behavior.
-
-For image posting/messenger features, pass the uploaded bytes to the model too: `api.sendMessage(text, attachments)` for story turns, or `api.ai.complete({ messages: [{ role: "user", content: text, attachments }] })` for side calls. Attachments use `{ type: "image", mimeType, name, data }` (bare base64). Showing an `<img>` or storing a URL in a variable alone does not let the model see it. Keep image drafts on failure, and let the player choose a model marked Vision. See the TSX SDK reference for limits and content-part support.
+`api.ai.complete` only when a declared AI cannot do the job (streamed text, image input, a message list the code builds); its options, `context: "session"` and image attachments are in the `tsx` skill (SDK table, the `ai.complete` rows; when to use it: "A raw side call"). Showing an `<img>` or storing a URL does not let the model see a picture: pass the bytes as attachments (`api.sendMessage(text, attachments)`).
 
 ### Frontend-controlled lore: `<LoreButton>` / `<LoreSlot>`
 
@@ -171,13 +129,9 @@ All of these persist on/off in a `__lore_{slotId}` game variable, so a player's 
 
 **Gating is real, not cosmetic.** The slot→entry wiring lives in `loreUiBindings` (a binding table set with `write_lore_binding`), separate from the TSX. A bound entry is **excluded from the prompt entirely until its slot is active** — even if the entry is `alwaysSend`. So a "secret" the player must unlock should be a bound entry behind a `<LoreButton>`/`<LoreSwitch>`; do NOT rely on prose like "only reveal after the player clicks" (the model would see it immediately). This complements worldbooks (which gate by activation mode); use these when the **player**, not a variable or opening, should control visibility. See the **lore** skill for the worldbook/route model.
 
-### Fullscreen / immersive mode is automatic
+### Fullscreen / immersive mode belongs to the platform
 
-Every rootComponent world auto-enters immersive mode on session load — browser Fullscreen API + hidden sidebar/header, in one go. Do NOT call `document.documentElement.requestFullscreen()`, `element.requestFullscreen()`, or track fullscreen state yourself from TSX — you will fight the platform's own state machine and cause the "video stops when I click" / "audio leaks after exit" class of bugs.
-
-### Fullscreen navigation
-
-The shared Settings panel includes Full screen and Support the maker when available. Keep game actions such as Case notes accessible from gameplay. Build a separate pause menu only when requested. Let platform dialogs handle Escape. A card without a pause menu leaves Escape to the platform.
+A rootComponent world may enter immersive mode on load (browser fullscreen + hidden sidebar/header), depending on the player's preference; phones get theater mode. Do NOT call `document.documentElement.requestFullscreen()`, `element.requestFullscreen()`, or track fullscreen state yourself from TSX — you will fight the platform's own state machine and cause the "video stops when I click" / "audio leaks after exit" class of bugs. The shared Settings panel holds Full screen and Support the maker. Build a pause menu only on request, and leave Escape to the platform and its dialogs.
 
 ### Binary assets: `api.fetchAsset()`, and why images are different
 
@@ -194,29 +148,13 @@ if (!r.ok) return;              // "bad-ref" | "http-404" | "too-large" | "unava
 loader.parse(r.bytes, "", onLoad);   // e.g. a GLB — parse(), never load(url)
 ```
 
-It takes an asset id, never a URL — a card reads its own assets and nothing else. 32MB ceiling per call.
+It takes an asset id, never a URL — a card reads its own assets and nothing else. 32MB ceiling per call. 3D scenes: `tsx-3d` skill.
 
 **Never let a missing asset be fatal.** Keep the flat colour / placeholder the material or component already had and carry on: a deleted asset or an offline moment should look worse, never render a black screen.
 
 ### Supporting the creator: `api.openSupport()`
 
-The play header carries a heart button that opens the platform's tip dialog (dollar tip / mushie gift, attributed to this world). A fullscreen takeover **covers that header**, and the shared Settings panel provides Support the maker for eligible players.
-
-Call `api.openSupport()` — same dialog, same attribution, no payment code of your own. **Never build your own tip/payment/donation UI**: you cannot take money, and a fake one is a scam surface.
-
-It returns a promise, and you must `await` it:
-
-```js
-const r = await api.openSupport();
-if (!r.opened) {
-  // "self" = the viewer IS the creator · "signed-out" · "unavailable" = editor preview
-  showNote(r.reason === "self" ? "You are the creator" : "Sign in to support");
-}
-```
-
-The dialog cannot open for the creator (nobody tips themselves) — and **the creator is the first person who will ever press this button**, while testing their own card. A silent no-op reads as a broken button, so always surface the reason.
-
-Add a dedicated support shortcut only if the creator explicitly asks for one.
+A fullscreen takeover covers the play header's heart button; the shared Settings panel still offers Support the maker. A dedicated support button, only on request, calls `await api.openSupport()` and shows the `reason` when it returns `{opened:false}` (the creator testing their own card always gets `"self"`) — `tsx` skill SDK table. **Never build your own tip/payment/donation UI**: you cannot take money, and a fake one is a scam surface.
 
 ### Audio: prefer `api.playAudio()` over `<audio>` / `<video muted={false}>`
 
@@ -248,4 +186,4 @@ React.useEffect(function() {
 }, []);
 ```
 
-Without this cleanup, users hear ghost audio seconds after navigating away. This is the #1 reported "our video is buggy" symptom — fix it by default.
+Without this cleanup, players hear ghost audio seconds after navigating away.

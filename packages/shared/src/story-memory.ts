@@ -23,7 +23,15 @@
 /** Suggested and new-account default. */
 export const SUGGESTED_STORY_MEMORY = 16_000;
 export const MIN_STORY_MEMORY = 2_048;
-export const MAX_STORY_MEMORY = 200_000;
+/**
+ * The most a player may ask for. It matches the overall limit's own maximum
+ * (`maxContext` in ai-generation.ts), so the dial never stops below what a
+ * model can read: a turn still caps it at the overall limit in force, which
+ * the server has already clamped to the plan and to the model's window.
+ * It was 200,000 until 2026-12-05, which cut own-key players on larger
+ * models short.
+ */
+export const MAX_STORY_MEMORY = 2_000_000;
 
 export interface StoryMemoryInput {
   /** What the account has saved, if it has ever chosen. */
@@ -60,7 +68,7 @@ export interface StoryMemoryResolution {
  * Resolve the effective story memory for one turn.
  *
  * Never returns more than `maxContext`: the overall ceiling still wins, so a
- * Free account that chose 200,000 is still bounded by its 64,000 plan cap.
+ * Free account that chose 2,000,000 is still bounded by its 64,000 plan cap.
  */
 export function resolveStoryMemory(input: StoryMemoryInput): StoryMemoryResolution {
   const ceiling = Math.max(MIN_STORY_MEMORY, Math.floor(input.maxContext));

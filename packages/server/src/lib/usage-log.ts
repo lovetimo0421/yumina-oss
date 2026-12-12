@@ -34,7 +34,7 @@ type UsageLogInsert = typeof usageLogs.$inferInsert;
 export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-design" | "byok-only"> = {
   send: "billed",
   // Music generation (Lyria through OpenRouter): one charge per piece,
-  // taken from the provider-reported cost in routes/music.ts.
+  // taken from the provider-reported cost in lib/music/make-music.ts.
   music: "billed",
   // Scene video (routes/realtime-video.ts): Comfy GPU seconds per clip, the director's
   // calls and fal stream seconds, each charged at provider cost × FILM_MARKUP.
@@ -65,6 +65,11 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   // unless STATE_UPDATE_GUARD_DEFAULT=on.
   "state-update-guard-default": "free-by-design",
   "studio-agent": "billed",
+  // The workbench assistant (routes/workbench-assistant.ts): a paid chat model is charged per call at the Studio
+  // markup; the default model is free to the creator by owner decision (2026-12-11), capped per creator per day
+  // (lib/workbench/assistant-limits.ts FREE_DAILY_BUDGET_USD).
+  "workbench-assistant": "billed",
+  "workbench-assistant-free": "free-by-design",
   "studio-playtest": "billed",
   // Studio assistant web_search (lib/studio-web-search.ts): one platform-key
   // search per call, charged from the creator's balance at the Studio markup.
@@ -183,8 +188,13 @@ export const USAGE_ENDPOINT_BILLING_POLICY: Record<string, "billed" | "free-by-d
   "tts-fish": "billed",
   // Hold-to-talk transcription: free to every player by owner decision
   // (2026-09-28), always on the platform key; ~$0.002 per minute of speech,
-  // bounded by the per-user clip rate limit in routes/voice-input.ts.
+  // bounded by the per-user clip rate limit (lib/stt/voice-input.ts). A game
+  // asking through the AI gateway logs the same row with its client_id.
   "voice-input": "free-by-design",
+  // Open mic (a card's voice.listen, a game's /listen): free the same way, one
+  // session counting as one clip against that limit. The row is the browser's
+  // own count of the speech it sent, at OpenAI's per-minute price.
+  "voice-input-live": "free-by-design",
   // Native public balance transport: provider modality cost × declared1.20;
   // undelivered output exemptions retain real spend, no elapsed-time billing.
   voice: "billed",
@@ -286,7 +296,7 @@ export async function recordUsageLog(row: UsageLogInsert, options?: {database?: 
     // this writer. Load it after module initialization to avoid a router cycle.
     // Capture the event time now so crossing a reward reset cannot move it.
     const at = new Date();
-    // A new ad signup playing again on day 1 or 2 is the conversion ads optimize for.
+    // A new signup who gets hooked or comes back is the conversion ads optimize for.
     reportRedditReturn(values.userId);
     void import("./quest-auto-collect.js")
       .then(({ scheduleQuestCollect }) => scheduleQuestCollect(values.userId, at))

@@ -4,7 +4,7 @@
  * an OpenAI client library unchanged. 401/403 also carry the RFC 6750
  * `WWW-Authenticate: Bearer …` challenge.
  */
-export type GatewayStatus = 400 | 401 | 402 | 403 | 404 | 409 | 413 | 429 | 500 | 502 | 503 | 504;
+export type GatewayStatus = 400 | 401 | 402 | 403 | 404 | 409 | 413 | 415 | 429 | 500 | 502 | 503 | 504;
 
 export class GatewayError extends Error {
   constructor(

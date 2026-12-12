@@ -34,6 +34,7 @@ export const DOCS_URLS = {
   get interfaceTemplates() { return url("/creator/advanced/publishing-deep#interface-templates"); },
   get shareableInterface() { return url("/creator/advanced/publishing-deep#shareable-interface"); },
   get components() { return url("/creator/advanced/custom-ui-deep"); },
+  get cardCode() { return url("/creator/advanced/card-code"); },
   get audio() { return url("/creator/advanced/audio-deep"); },
   get sceneImages() { return url("/creator/visuals-audio"); },
   // Player-facing answers, linked from where the question comes up in the app.

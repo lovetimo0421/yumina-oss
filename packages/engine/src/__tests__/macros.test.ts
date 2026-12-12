@@ -743,6 +743,15 @@ describe("expandMacros", () => {
         "{{not a var}}"
       );
     });
+
+    it("resolves kebab-case and non-Latin variable ids", () => {
+      const state = createMockGameState({
+        variables: { "combat-hp": 40, "好感度": 12, "艾琳·好感": 3, "स्वास्थ्य": 9 },
+      });
+      expect(expandMacros("HP {{combat-hp}}, 好感 {{好感度}}", bareWorld(), state)).toBe("HP 40, 好感 12");
+      expect(expandMacros("{{艾琳·好感}} {{स्वास्थ्य}}", bareWorld(), state)).toBe("3 9");
+      expect(expandMacros("{{no-such-var}}", bareWorld(), state)).toBe("{{no-such-var}}");
+    });
   });
 
   // ── Unknown macros ──

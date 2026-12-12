@@ -235,7 +235,7 @@ export function PageBar({
 export function ElementPanel({
   doc, selectedElementId, selectionIds, variables, canvas, onAddVariable,
   editPageId, onEditPage, greetings = [], tracks = [], onAdded, worldId,
-  onSelectPart, hiddenIds = [], onToggleHidden, onNewPage,
+  onSelectPart, hiddenIds = [], onToggleHidden, onNewPage, platformChat,
 }: {
   doc: UiDoc;
   /** The uiDoc element the creator clicked, or null when nothing is selected. */
@@ -269,6 +269,10 @@ export function ElementPanel({
   worldId?: string | null;
   /** The layers list picked a part; `additive` adds it to the selection. */
   onSelectPart?: (elementId: string, additive: boolean) => void;
+  /** A blank card's platform chat, as the document its 对话 design starts:
+   *  styling it keeps the platform's chat (surface "chat"), as the assistant's
+   *  set_chat does, instead of handing the page over to a chat part. */
+  platformChat?: UiDoc | null;
   /** Parts hidden in the editor only (the layers list's eye). */
   hiddenIds?: string[];
   onToggleHidden?: (elementId: string) => void;
@@ -457,15 +461,29 @@ export function ElementPanel({
     // The platform chat under a card that places none of its own is not a part
     // the canvas can select, so its look and 特殊写法 sit here, with the page.
     const stockChat = doc.surface === "chat" && !doc.base && !uiDocDrawsChat(doc);
+    const stockDoc = platformChat ?? (stockChat ? doc : null);
+    // A page that draws its conversation with one part (the starting chat
+    // page, a blank card's included) keeps that part's look and 特殊写法 here
+    // too, so the creator does not have to find the part on the canvas first.
+    const pageChats = !stockDoc && addPageId
+      ? ((doc.pages ?? []).find((p) => p.id === addPageId)?.elements ?? []).filter((el): el is Extract<UiElement, { type: "chat" | "messages" }> => el.type === "chat" || el.type === "messages")
+      : [];
+    const pageChat = pageChats.length === 1 ? pageChats[0]! : null;
     return (
       <div className="flex h-full min-h-0 flex-col overflow-y-auto">
         {pageBar}
         {addPageId && <PageVariables doc={doc} pageId={addPageId} variables={variables} onEdit={edit} />}
         {addPageId && <PageBackground doc={doc} pageId={addPageId} worldId={worldId} onEdit={edit} />}
-        {stockChat && (
+        {stockDoc && (
           <>
             <div className="border-b border-border/50 px-3 pb-1 pt-2.5 text-[13px] font-semibold">{t(partKindKeys("chat") as never)}</div>
-            <StockChatDesignEditor doc={doc} edit={edit} worldId={worldId} />
+            <StockChatDesignEditor doc={stockDoc} edit={edit} worldId={worldId} />
+          </>
+        )}
+        {pageChat && addPageId && (
+          <>
+            <div className="border-b border-border/50 px-3 pb-1 pt-2.5 text-[13px] font-semibold">{t(partKindKeys("chat") as never)}</div>
+            <MessageDesignEditor lead={pageChat} doc={doc} pageId={addPageId} edit={edit} worldId={worldId} />
           </>
         )}
         {addMenu}

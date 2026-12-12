@@ -87,6 +87,9 @@ export const HOSTED_FILES = [
   // the illustration LoRA picker and its model window (hosted LoRA training)
   "features/editor/components/illustration-lora-field",
   "features/editor/components/lora-window",
+  // the 画风 window (base model + art-style LoRA) every illustration entry opens, and chat's host for it
+  "features/editor/components/style-window",
+  "features/chat/style-lora-picker",
   // the live character (动态立绘) picker on a character entry, and her pop-out window for streaming apps
   "features/editor/components/entry-live-character-field",
   "routes/live.$assetId",

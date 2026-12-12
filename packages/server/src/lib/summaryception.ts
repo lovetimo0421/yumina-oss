@@ -2,6 +2,7 @@ import { assertPriorCoverage, continuitySnapshotGuard, LAYERED_INPUT_FIELDS } fr
 import { NARRATIVE_EVIDENCE_RULES, stripNarrativeReasoning } from "./narrative-evidence.js";
 import { isDegenerateSessionMemoryText } from "./session-memory-core.js";
 import { usageObservation } from "./usage-observation.js";
+import { stripClosingFence } from "@yumina/engine";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
@@ -231,7 +232,7 @@ function enqueueSummaryceptionJob<T>(sessionId: string, job: () => Promise<T>): 
 }
 
 function stripCodeFence(text: string): string {
-  return text.trim().replace(/^```(?:markdown|md|text)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  return stripClosingFence(text.trim().replace(/^```(?:markdown|md|text)?\s*/i, "")).trim();
 }
 
 /**
@@ -755,7 +756,7 @@ export async function getSummaryceptionPromptBlock(sessionId: string): Promise<s
   return formatSummaryceptionForPrompt(await loadSnippets(sessionId));
 }
 
-export async function getSummaryceptionStats(row: typeof playSessions.$inferSelect): Promise<SummaryceptionStats> {
+export async function getSummaryceptionStats(row: Omit<typeof playSessions.$inferSelect, "state" | "runMemories">): Promise<SummaryceptionStats> {
   const snippets = await loadSnippets(row.id);
   const summary = assembleSummaryceptionText(snippets);
   const model = await chatRunModel(row.userId, "summary", row.summaryceptionModel || row.summaryModel);

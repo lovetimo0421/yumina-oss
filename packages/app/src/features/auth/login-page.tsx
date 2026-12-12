@@ -1,8 +1,8 @@
 import { useState, useCallback, useRef, useLayoutEffect } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { clearSessionCache, signIn, signOut, useSession } from "@/lib/auth-client";
-import { markLoginComplete } from "@/lib/auth-guard";
+import { authClient, clearSessionCache, signIn, signOut, useSession } from "@/lib/auth-client";
+import { markLoginComplete, recentAuthLoss } from "@/lib/auth-guard";
 import { getAuthErrorKey } from "@/lib/auth-errors";
 import { isCardReturnTo, isGameReturnTo, markAuthReturn, readSafeAuthReturnTo } from "@/lib/auth-return";
 import { isCreatorHost } from "@/lib/creator-hub-url";
@@ -55,7 +55,8 @@ export function LoginPage() {
   // the hub without flashing the login form. Replaces the old route-level
   // beforeLoad guard, which blocked every /login navigation on a session fetch.
   useLayoutEffect(() => {
-    if (session) {
+    if (!session) return;
+    const bounce = () => {
       // The guard that sent us here may still hold a cached "signed out";
       // without this the destination bounces straight back to /login.
       clearSessionCache();
@@ -81,7 +82,18 @@ export function LoginPage() {
         to: returnTo ?? getLandingRoute(),
         replace: true,
       });
-    }
+    };
+    if (!recentAuthLoss()) { bounce(); return; }
+    // A 401 just sent this tab here, yet the page still reads as signed in: the
+    // signed session cookie can outlive the sign-in for a few minutes. Ask the
+    // server itself; if the sign-in is gone, drop it and stay on the form
+    // instead of bouncing back into another 401.
+    let live = true;
+    authClient.getSession({ query: { disableCookieCache: true } })
+      // Only a clear "no session" signs out; an error (429, 5xx) keeps the old bounce.
+      .then((res) => { if (!live) return; if (res.error || res.data?.user) bounce(); else void signOut(); })
+      .catch(() => { if (live) bounce(); });
+    return () => { live = false; };
   }, [session, router, returnTo]);
 
   const handleLogin = async (e: React.FormEvent) => {

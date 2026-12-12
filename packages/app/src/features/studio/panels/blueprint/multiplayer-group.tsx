@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, BookOpenText, Code2, Columns2, ImagePlus, Loader2, Plus, Settings2, UserRound, UserRoundPlus, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenText, Code2, Columns2, Dices, Gamepad2, ImagePlus, Loader2, Plus, Settings2, Sparkles, UserRound, UserRoundPlus, Users, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AssetPicker } from "@/features/editor/asset-picker";
 import { resolveImageUrl } from "@/lib/asset-url";
@@ -31,6 +31,7 @@ import {
   removeRole,
   roleSourceEntries,
   rulesFileChoices,
+  realtimeFileChoices,
   updateRole,
   MAX_AI_NAMES,
   MAX_ROLES,
@@ -39,6 +40,8 @@ import {
 import { MULTIPLAYER_MAX_SEATS, MULTIPLAYER_MIN_SEATS } from "@yumina/shared";
 import { MULTIPLAYER_BODY_H } from "./board";
 import { openSelfTest } from "@/features/studio/self-test-view";
+import { confirmAction } from "@/components/ui/global-confirm-dialog";
+import { isDefaultIndex, starterGame, type StarterKind } from "@/features/studio/lib/multiplayer-starters";
 
 /** The card's 联机 chip on the board opens the card settings here. A flag,
  *  not only an event: the group may not be mounted yet when it is asked. */
@@ -88,10 +91,11 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
     setSettings("multiplayer", multiplayerSetting({ ...multiplayerForm(current), ...patch }, current));
   };
   const rulesFiles = useMemo(() => rulesFileChoices(files), [files]);
+  const realtimeFiles = useMemo(() => realtimeFileChoices(files), [files]);
   // Custom mode picks rules.js when the card has one; a realtime card has none.
   const pickRules = (patch: Partial<MultiplayerForm>) => {
     const next = { ...form, ...patch };
-    write(next.mode === "rules" && !next.rulesFile ? { ...patch, rulesFile: defaultRulesFile(files) } : patch);
+    write(next.mode === "rules" && !next.rulesFile && !next.realtimeFile ? { ...patch, rulesFile: defaultRulesFile(files) } : patch);
   };
 
   const body = (
@@ -146,7 +150,7 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
             </Row>
             {form.mode === "story"
               ? <StoryRoles form={form} entries={entries} write={write} />
-              : <CustomGame form={form} rulesFiles={rulesFiles} opensRooms={cardOpensRooms(files)} write={write} />}
+              : <CustomGame form={form} rulesFiles={rulesFiles} realtimeFiles={realtimeFiles} opensRooms={cardOpensRooms(files)} write={write} />}
             <TryTable story={form.mode === "story"} noGame={form.mode === "rules" && !hasGame(form, files)} className="mt-3" />
           </>
         )}
@@ -157,6 +161,84 @@ export function MultiplayerGroup({ card = false }: { card?: boolean } = {}) {
 }
 
 type Entry = { id: string; name?: string; role?: string; enabled?: boolean; alwaysSend?: boolean; variableBound?: boolean; conditions?: unknown[]; portrait?: string };
+
+/**
+ * A custom card with no game yet: the two kinds of game it can be. Each one
+ * offers the two ways to make it: the assistant (the request goes in its box;
+ * the creator adds what the game is and sends it), or by hand (a small whole
+ * game of that kind goes into the card's code, the setting names its file, and
+ * the code opens). This is where a creator says "turn-based" or "realtime": the
+ * setting itself only knows 自定义, and what runs the game follows from the code.
+ */
+function GameKinds({ min, max, write, onOpenFile }: { min: number; max: number; write: (patch: Partial<MultiplayerForm>) => void; onOpenFile?: (file: string, line: number) => void }) {
+  const { t, i18n } = useTranslation("editor");
+  const worldId = useEditorStore((s) => s.serverWorldId ?? s.worldDraft.id);
+  const ask = (kind: StarterKind) => {
+    useStudioStore.getState().setAssistantMode("build");
+    window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
+      detail: { prompt: t(kind === "turns" ? "blueprint.multiplayer.askTurns" : "blueprint.multiplayer.askRealtime", { min, max }), requestId: crypto.randomUUID(), ...(worldId ? { worldId } : {}) },
+    }));
+  };
+  const writeMyself = async (kind: StarterKind) => {
+    const starter = starterGame(kind, i18n.language);
+    const state = useEditorStore.getState();
+    const root = state.worldDraft.rootComponent;
+    const current = root?.files ?? {};
+    const next = { ...current };
+    // The card's own interface is kept beside the game's, never thrown away.
+    const index = current["index.tsx"];
+    if (index !== undefined && !isDefaultIndex(index)) {
+      if (!await confirmAction(t("blueprint.multiplayer.replaceIndex"), { title: t("blueprint.multiplayer.writeMyself") })) return;
+      let keep = "index-old.tsx";
+      for (let n = 2; keep in current; n++) keep = `index-old-${n}.tsx`;
+      next[keep] = index;
+    }
+    for (const [name, code] of Object.entries(starter.files)) {
+      if (name !== "index.tsx" && name in current && current[name] !== code) {
+        let keep = name.replace(/(\.[^.]+)$/, "-old$1");
+        for (let n = 2; keep in current; n++) keep = name.replace(/(\.[^.]+)$/, `-old-${n}$1`);
+        next[keep] = current[name]!;
+      }
+      next[name] = code;
+    }
+    state.updateRootComponent({ files: next, entryFile: "index.tsx" });
+    write(starter.setting);
+    if (onOpenFile) onOpenFile(starter.open, 1);
+    else window.dispatchEvent(new CustomEvent("yumina:studio-open-code", { detail: { file: starter.open, line: 1 } }));
+  };
+  return (
+    <div data-mp-kinds="" className="nodrag flex min-w-0 flex-1 gap-1.5">
+      {([
+        { kind: "turns", label: t("blueprint.multiplayer.turnBased"), eg: t("blueprint.multiplayer.turnBasedEg"), Icon: Dices },
+        { kind: "realtime", label: t("blueprint.multiplayer.realtime"), eg: t("blueprint.multiplayer.realtimeEg"), Icon: Gamepad2 },
+      ] as const).map(({ kind, label, eg, Icon }) => (
+        <DropdownMenu key={kind}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-mp-kind={kind}
+              className="group flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-left transition-colors hover:border-[rgba(240,198,116,0.45)] hover:bg-[rgba(240,198,116,0.07)]"
+            >
+              <Icon className="h-3.5 w-3.5 shrink-0 text-foreground/60 group-hover:text-[#f5d48a]" />
+              <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                <span className="block truncate text-[11.5px] font-semibold text-foreground/85 first-letter:uppercase group-hover:text-[#f5d48a]">{label}</span>
+                <span className="truncate text-[10.5px] text-foreground/55">{eg}</span>
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={() => ask(kind)} data-mp-kind-ask={kind}>
+              <Sparkles className="h-3.5 w-3.5" /> {t("blueprint.multiplayer.askAssistantWrite")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { void writeMyself(kind); }} data-mp-kind-myself={kind}>
+              <Code2 className="h-3.5 w-3.5" /> {t("blueprint.multiplayer.writeMyself")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ))}
+    </div>
+  );
+}
 
 /** A role's picture: the author's own pick, or (shown, not stored) its linked character's portrait. */
 function RolePicture({ value, own, onChange }: { value?: string; own: boolean; onChange: (image: string | undefined) => void }) {
@@ -300,40 +382,28 @@ function StoryRoles({ form, entries, write }: { form: MultiplayerForm; entries: 
   );
 }
 
-function CustomGame({ form, rulesFiles, opensRooms, write }: { form: MultiplayerForm; rulesFiles: string[]; opensRooms: boolean; write: (patch: Partial<MultiplayerForm>) => void }) {
+function CustomGame({ form, rulesFiles, realtimeFiles, opensRooms, write }: { form: MultiplayerForm; rulesFiles: string[]; realtimeFiles: string[]; opensRooms: boolean; write: (patch: Partial<MultiplayerForm>) => void }) {
   const { t } = useTranslation("editor");
   const [aiName, setAiName] = useState("");
-  const worldId = useEditorStore((s) => s.serverWorldId ?? s.worldDraft.id);
-  const choices = form.rulesFile && !rulesFiles.includes(form.rulesFile) ? [form.rulesFile, ...rulesFiles] : rulesFiles;
-  const askAssistant = () => {
-    useStudioStore.getState().setAssistantMode("build");
-    window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
-      detail: { prompt: t("blueprint.multiplayer.askCustom", { min: form.minSeats, max: form.maxSeats }), requestId: crypto.randomUUID(), ...(worldId ? { worldId } : {}) },
-    }));
-  };
+  // A realtime game's file is a plain module too: it is not offered as a rules file.
+  const turnFiles = rulesFiles.filter((f) => !realtimeFiles.includes(f));
+  const choices = form.rulesFile && !turnFiles.includes(form.rulesFile) ? [form.rulesFile, ...turnFiles] : turnFiles;
+  const liveChoices = form.realtimeFile && !realtimeFiles.includes(form.realtimeFile) ? [form.realtimeFile, ...realtimeFiles] : realtimeFiles;
   const addName = () => {
     if (!aiName.trim()) return;
     write({ aiNames: addAiName(form.aiNames, aiName) });
     setAiName("");
   };
   // Nothing in the card opens a room yet: 「和好友一起玩」 would have nothing to open.
-  const empty = !form.rulesFile && !opensRooms;
+  const empty = !form.rulesFile && !form.realtimeFile && !opensRooms;
   return (
     <>
       {empty && (
-        <div data-mp-custom-empty="" className="flex items-center gap-2 rounded-lg border border-dashed border-white/15 px-2.5 py-2 text-[11.5px] text-foreground/60">
-          <span className="min-w-0 flex-1">{t("blueprint.multiplayer.noGameCode")}</span>
-          <button
-            type="button"
-            onClick={askAssistant}
-            data-mp-ask-rules=""
-            className="shrink-0 rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
-          >
-            {t("blueprint.multiplayer.askAssistant")}
-          </button>
+        <div data-mp-custom-empty="" className="flex">
+          <GameKinds min={form.minSeats} max={form.maxSeats} write={write} />
         </div>
       )}
-      {choices.length > 0 && (
+      {!form.realtimeFile && choices.length > 0 && (
         <Row label={t("blueprint.multiplayer.rulesFile")}>
           <select
             aria-label={t("blueprint.multiplayer.rulesFile")}
@@ -350,7 +420,24 @@ function CustomGame({ form, rulesFiles, opensRooms, write }: { form: Multiplayer
       {form.rulesFile && !rulesFiles.includes(form.rulesFile) && (
         <p className="text-[11.5px] text-red-300/90" data-mp-file-missing={form.rulesFile}>{t("blueprint.multiplayer.fileMissing", { file: form.rulesFile })}</p>
       )}
-      {form.rulesFile && (
+      {!form.rulesFile && liveChoices.length > 0 && (
+        <Row label={t("blueprint.multiplayer.realtime")}>
+          <select
+            aria-label={t("blueprint.multiplayer.realtime")}
+            value={form.realtimeFile ?? ""}
+            onChange={(e) => write({ realtimeFile: e.target.value || null, rulesFile: null })}
+            data-mp-realtime-file={form.realtimeFile ?? ""}
+            className={cn(rowControl, "font-mono")}
+          >
+            <option value="">{t("blueprint.multiplayer.noRules")}</option>
+            {liveChoices.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+        </Row>
+      )}
+      {form.realtimeFile && !realtimeFiles.includes(form.realtimeFile) && (
+        <p className="text-[11.5px] text-red-300/90" data-mp-file-missing={form.realtimeFile}>{t("blueprint.multiplayer.fileMissing", { file: form.realtimeFile })}</p>
+      )}
+      {(form.rulesFile || form.realtimeFile) && (
         <Field label={t("blueprint.multiplayer.aiSeats")}>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1">
@@ -410,7 +497,7 @@ async function newSession(): Promise<{ worldId: string; sessionId: string } | nu
   return { worldId, sessionId: data.id };
 }
 
-/** 「开一桌」: a real table on the saved card, the way a player would open
+/** 「开房间」: a real room on the saved card, the way a player would open
  *  one: a new play session, and for story mode the room with its invite sheet. */
 function useOpenTable() {
   const { t } = useTranslation("common");
@@ -456,11 +543,13 @@ function useSelfTest() {
 const goldButton = "inline-flex items-center justify-center gap-2 rounded-lg border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-3 py-2 text-[12.5px] font-semibold text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)] disabled:opacity-50";
 const plainButton = "inline-flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[12.5px] font-semibold text-foreground/80 transition-colors hover:border-white/25 hover:text-foreground disabled:opacity-50";
 
-/** 「开一桌」, and for a custom card 「自己测」 beside it. */
+/** 「开房间」, and for a custom card 「自己测」 beside it. */
 /** A custom-mode card has something to play: its rules file exists, or its
- *  interface opens a room. Without it 「开一桌」 would open plain single play. */
+ *  interface opens a room. Without it 「开房间」 would open plain single play. */
 function hasGame(form: MultiplayerForm, files: Record<string, string> | undefined): boolean {
-  return (!!form.rulesFile && typeof files?.[form.rulesFile] === "string") || cardOpensRooms(files);
+  return (!!form.rulesFile && typeof files?.[form.rulesFile] === "string")
+    || (!!form.realtimeFile && typeof files?.[form.realtimeFile] === "string")
+    || cardOpensRooms(files);
 }
 
 function TryTable({ story, noGame = false, className }: { story: boolean; noGame?: boolean; className?: string }) {
@@ -472,11 +561,12 @@ function TryTable({ story, noGame = false, className }: { story: boolean; noGame
     <div className={cn("flex gap-2", className)}>
       <button type="button" disabled={table.busy || noGame} onClick={() => void table.open(story)} data-mp-try="" className={cn(goldButton, "flex-1 disabled:opacity-40")}>
         {table.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Users className="h-3.5 w-3.5" />}
-        {story ? t("storyRoom.tab.openRoom") : t("storyRoom.tab.openTable")}
+        {t("storyRoom.openRoom")}
       </button>
-      {/* Two windows side by side: a desktop thing. */}
+      {/* Two windows of the creator: side by side, or one at a time on a phone. A story room
+          seats accounts, so a 标准 card is tried with a friend (or a second account). */}
       {!story && (
-        <button type="button" disabled={self.busy || noGame} onClick={() => void self.open()} data-mp-self-test="" className={cn(plainButton, "hidden flex-1 disabled:opacity-40 md:inline-flex")}>
+        <button type="button" disabled={self.busy || noGame} onClick={() => void self.open()} data-mp-self-test="" className={cn(plainButton, "flex-1 disabled:opacity-40")}>
           {self.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Columns2 className="h-3.5 w-3.5" />}
           {te("blueprint.multiplayer.selfTest")}
         </button>
@@ -506,10 +596,12 @@ export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
   const write = (patch: Partial<MultiplayerForm>) => {
     const current = useEditorStore.getState().worldDraft.settings?.multiplayer;
     const next = { ...multiplayerForm(current), ...patch };
-    if (next.mode === "rules" && next.rulesFile === null && patch.mode === "rules") next.rulesFile = defaultRulesFile(files);
+    if (next.mode === "rules" && next.rulesFile === null && !next.realtimeFile && patch.mode === "rules") next.rulesFile = defaultRulesFile(files);
     setSettings("multiplayer", multiplayerSetting(next, current));
   };
   const story = form.mode === "story";
+  // A custom card with no game yet: the row offers the two kinds a game can be.
+  const pickKind = !story && !readOnly && !form.rulesFile && !form.realtimeFile && !hasGame(form, files);
   const askAssistant = () => {
     useStudioStore.getState().setAssistantMode("build");
     window.dispatchEvent(new CustomEvent<StudioAskDetail>(STUDIO_ASK_EVENT, {
@@ -522,34 +614,39 @@ export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
     // Its own clicks stay its own: the board would otherwise select the block
     // under them, which undid the settings button's selection.
     <div data-mp-block="" onClick={(e) => e.stopPropagation()} className="flex flex-col gap-2.5 px-2.5 pb-2.5 pt-2" style={{ height: MULTIPLAYER_BODY_H }}>
+      {/* The two modes say what each is, as in the card settings: the bare
+          「标准 / 自定义」 left a creator guessing which one a game is. */}
+      <div role="radiogroup" aria-label={t("blueprint.multiplayer.mode")} className="nodrag grid shrink-0 grid-cols-2 gap-1.5" data-mp-mode="">
+        {([
+          { value: "story", label: t("blueprint.multiplayer.story"), sub: t("blueprint.multiplayer.storySub"), Icon: BookOpenText },
+          { value: "rules", label: t("blueprint.multiplayer.rules"), sub: t("blueprint.multiplayer.rulesSub"), Icon: Code2 },
+        ] as const).map(({ value, label, sub, Icon }) => {
+          const on = form.mode === value;
+          return (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={readOnly}
+              onClick={() => write({ mode: value })}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+                on ? "border-[rgba(240,198,116,0.55)] bg-[rgba(240,198,116,0.09)]" : "border-white/[0.08] bg-white/[0.02] hover:border-white/20",
+              )}
+            >
+              <Icon className={cn("h-3.5 w-3.5 shrink-0", on ? "text-[#f5d48a]" : "text-foreground/45")} />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className={cn("text-[11.5px] font-semibold", on ? "text-[#f5d48a]" : "text-foreground/80")}>{label}</span>
+                <span className="truncate text-[10.5px] text-foreground/50">{sub}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex items-center gap-2">
-        <div role="radiogroup" aria-label={t("blueprint.multiplayer.mode")} className="nodrag flex shrink-0 rounded-lg border border-white/10 p-0.5">
-          {([
-            { value: "story", label: t("blueprint.multiplayer.story"), Icon: BookOpenText },
-            { value: "rules", label: t("blueprint.multiplayer.rules"), Icon: Code2 },
-          ] as const).map(({ value, label, Icon }) => {
-            const on = form.mode === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={readOnly}
-                onClick={() => write({ mode: value })}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
-                  on ? "bg-[rgba(240,198,116,0.14)] text-[#f5d48a]" : "text-foreground/55 hover:text-foreground",
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <span className="flex-1" />
-        <span className="text-[11px] text-foreground/50">{t("blueprint.multiplayer.seats")}</span>
+        <span data-mp-seats-label="" className="w-14 shrink-0 text-[11px] text-foreground/50">{t("blueprint.multiplayer.seats")}</span>
         <span className={cn("nodrag flex items-center gap-1", readOnly && "pointer-events-none opacity-60")} aria-disabled={readOnly || undefined}>
           <Stepper
             label={t("blueprint.multiplayer.seatsMin")}
@@ -567,10 +664,14 @@ export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
             onChange={(n) => { if (readOnly) return; const r = clampSeatRange(form.minSeats, n, "max"); write({ minSeats: r.min, maxSeats: r.max }); }}
           />
         </span>
+        <span className="flex-1" />
+        <button type="button" onClick={onOpenSettings} aria-label={t("blueprint.multiplayer.moreSettings")} title={t("blueprint.multiplayer.moreSettings")} className="nodrag shrink-0 rounded p-1 text-foreground/45 transition-colors hover:text-foreground">
+          <Settings2 className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      <div className="flex min-h-[30px] items-center gap-2">
-        <span className="w-14 shrink-0 text-[11px] text-foreground/50">{story ? t("blueprint.multiplayer.rolesShort") : t("blueprint.multiplayer.game")}</span>
+      <div className="flex min-h-[38px] items-center gap-2">
+        {!pickKind && <span className="w-14 shrink-0 text-[11px] text-foreground/50">{story ? t("blueprint.multiplayer.rolesShort") : t("blueprint.multiplayer.game")}</span>}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {story ? (
             form.roles.length ? (
@@ -591,20 +692,25 @@ export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
             )
           ) : !hasGame(form, files) ? (
             <>
-              {form.rulesFile ? (
-                <span className="truncate text-[11.5px] text-red-300/90" data-mp-file-missing={form.rulesFile}>{t("blueprint.multiplayer.fileMissing", { file: form.rulesFile })}</span>
-              ) : (
+              {form.rulesFile || form.realtimeFile ? (
+                <>
+                  <span className="truncate text-[11.5px] text-red-300/90" data-mp-file-missing={form.rulesFile ?? form.realtimeFile}>{t("blueprint.multiplayer.fileMissing", { file: form.rulesFile ?? form.realtimeFile })}</span>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={askAssistant}
+                      data-mp-ask-rules=""
+                      className="nodrag rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
+                    >
+                      {t("blueprint.multiplayer.askAssistant")}
+                    </button>
+                  )}
+                </>
+              ) : readOnly ? (
                 <span className="text-[11.5px] text-foreground/60">{t("blueprint.multiplayer.noGameCode")}</span>
-              )}
-              {!readOnly && (
-                <button
-                  type="button"
-                  onClick={askAssistant}
-                  data-mp-ask-rules=""
-                  className="nodrag rounded-md border border-[rgba(240,198,116,0.35)] bg-[rgba(240,198,116,0.1)] px-2 py-1 text-[11px] font-medium text-[#f5d48a] transition-colors hover:bg-[rgba(240,198,116,0.18)]"
-                >
-                  {t("blueprint.multiplayer.askAssistant")}
-                </button>
+              ) : (
+                // No game yet: the two kinds it can be, each a request to the assistant.
+                <GameKinds min={form.minSeats} max={form.maxSeats} write={write} onOpenFile={onOpenFile} />
               )}
             </>
           ) : (
@@ -615,21 +721,24 @@ export function MultiplayerBlockBody({ readOnly, onOpenFile, onOpenSettings }: {
                   <span className="shrink-0 text-foreground/45">{t("blueprint.multiplayer.turnBased")}</span>
                 </button>
               )}
-              {spots.filter((s) => s.file !== form.rulesFile).slice(0, 2).map((s) => (
+              {form.realtimeFile && (
+                <button type="button" onClick={() => onOpenFile(form.realtimeFile!, 1)} className={chip} data-mp-block-file={form.realtimeFile}>
+                  <span className="truncate font-mono">{form.realtimeFile}</span>
+                  <span className="shrink-0 text-foreground/45">{t("blueprint.multiplayer.realtime")}</span>
+                </button>
+              )}
+              {spots.filter((s) => s.file !== form.rulesFile && s.file !== form.realtimeFile).slice(0, 2).map((s) => (
                 <button key={s.file} type="button" onClick={() => onOpenFile(s.file, s.line)} className={chip} data-mp-block-file={s.file}>
                   <span className="truncate font-mono">{s.file}:{s.line}</span>
                   <span className="shrink-0 text-foreground/45">{t("blueprint.multiplayer.realtime")}</span>
                 </button>
               ))}
-              {form.rulesFile && form.aiNames.length > 0 && (
+              {(form.rulesFile || form.realtimeFile) && form.aiNames.length > 0 && (
                 <button type="button" onClick={onOpenSettings} className={chip}>{t("blueprint.multiplayer.aiCount", { count: form.aiNames.length })}</button>
               )}
             </>
           )}
         </div>
-        <button type="button" onClick={onOpenSettings} aria-label={t("blueprint.multiplayer.moreSettings")} title={t("blueprint.multiplayer.moreSettings")} className="nodrag shrink-0 rounded p-1 text-foreground/45 transition-colors hover:text-foreground">
-          <Settings2 className="h-3.5 w-3.5" />
-        </button>
       </div>
 
       {!readOnly && <TryTable story={story} noGame={!story && !hasGame(form, files)} className="nodrag mt-auto" />}

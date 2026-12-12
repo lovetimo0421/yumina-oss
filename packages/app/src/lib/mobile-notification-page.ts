@@ -13,6 +13,11 @@ export function installMobileNotificationPage(view: Window, panel: HTMLElement):
   const previousPage = root.getAttribute("data-mobile-page-scroll");
   const controls = panel.querySelector<HTMLElement>(".notification-panel-controls");
   if (app) app.inert = true;
+  // The page is glass over the wallpaper the app is standing in, as the panel is on a computer. The app
+  // itself is hidden while this page is open, so its painting is carried over by address.
+  const shell = view.document.querySelector(".app-shell-root");
+  const painting = shell ? view.getComputedStyle(shell).getPropertyValue("--menu-painting").trim() : "";
+  if (painting && painting !== "none") root.style.setProperty("--notification-painting", painting);
   root.setAttribute("data-mobile-notification-page", "");
   view.scrollTo({ top: 0, left: 0, behavior: "instant" });
   const measure = () => {
@@ -27,6 +32,7 @@ export function installMobileNotificationPage(view: Window, panel: HTMLElement):
     disposed = true;
     observer.disconnect();
     root.removeAttribute("data-mobile-notification-page");
+    root.style.removeProperty("--notification-painting");
     if (app) app.inert = previousInert;
     resumeCapture();
     // A route change owns its own restoration. Normal close restores before

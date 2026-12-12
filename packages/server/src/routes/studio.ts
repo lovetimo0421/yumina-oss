@@ -8,8 +8,6 @@ import { worlds, studioConversations, worldSnapshots, playSessions, user } from 
 import { summarizeSnapshotTimeline } from "../lib/studio-tools/snapshot-summary.js";
 import { authMiddleware } from "../middleware/auth.js";
 import type { AppEnv } from "../lib/types.js";
-import { readTemplateContent, readTemplateMeta } from "../lib/studio-tools/index.js";
-import { getTemplateCatalogSummary } from "../lib/studio-skills/index.js";
 import { isS3Configured, generateUploadUrl, getObjectBuffer, deleteObject } from "../lib/s3.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
 import {
@@ -23,6 +21,8 @@ import { BIBLE_SUFFIX, readDigestStatus, stopDigests } from "../lib/studio-sourc
 import { loadRunCosts } from "../lib/studio-run-costs.js";
 import { redactSchemaFor } from "../lib/sealed-entries.js";
 import { canEdit, getWorldAccess } from "../lib/world-collaborators.js";
+import { runWorldOp } from "../lib/world-ops.js";
+import { checkRateLimit } from "../middleware/rate-limit.js";
 
 const studioRoutes = new Hono<AppEnv>();
 
@@ -111,34 +111,6 @@ studioRoutes.get("/access", (c) => {
   return c.json({ data: { blueprint: blueprintAccessFor(user.role) } });
 });
 
-// ── Template API ──
-
-// GET /api/studio/templates — List all available templates
-studioRoutes.get("/templates/list", async (c) => {
-  const summary = getTemplateCatalogSummary();
-  return c.json({ data: { summary } });
-});
-
-// GET /api/studio/templates/:id — Get template metadata + content
-studioRoutes.get("/templates/:templateId", async (c) => {
-  const templateId = c.req.param("templateId");
-
-  const meta = readTemplateMeta(templateId);
-  if (!meta) {
-    return c.json({ error: `Template not found: ${templateId}` }, 404);
-  }
-
-  const content = readTemplateContent(templateId);
-
-  return c.json({
-    data: {
-      id: templateId,
-      meta,
-      content,
-    },
-  });
-});
-
 // ── Conversation Persistence ──
 
 // GET /api/studio/:worldId/conversations — List conversations
@@ -218,6 +190,19 @@ studioRoutes.get("/:worldId/station-activity", async (c) => {
 });
 
 // POST /api/studio/:worldId/conversations — Create a new conversation
+// The 检查 button in the code editor: the assistant's check_rules, for someone writing the game by hand.
+studioRoutes.post("/:worldId/check-rules", async (c) => {
+  const currentUser = c.get("user");
+  const worldId = c.req.param("worldId");
+  const body = await c.req.json<{ file?: unknown }>().catch(() => ({} as { file?: unknown }));
+  const file = typeof body.file === "string" ? body.file.slice(0, 200) : "";
+  if (!file) return c.json({ error: "Name the file." }, 400);
+  if (await checkRateLimit(`check-rules:${currentUser.id}`, 20)) return c.json({ error: "Too many checks; wait a minute." }, 429);
+  const result = await runWorldOp({ userId: currentUser.id, worldId, name: "check_rules", args: { file }, actor: "studio" });
+  if (!result.ok) return c.json({ error: result.error }, result.error === "Card not found." ? 404 : 400);
+  return c.json({ data: result.result });
+});
+
 studioRoutes.post("/:worldId/conversations", async (c) => {
   const currentUser = c.get("user");
   const worldId = c.req.param("worldId");

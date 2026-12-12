@@ -168,3 +168,30 @@ test("reasoning frames signal activity without leaking into the text", () => {
   assert.deepEqual(deltas, ["hi"]);
   assert.equal(done, "hi");
 });
+
+test("a caller that can retry hears about a cut stream instead of an empty success", () => {
+  let interrupted: string | null = null;
+  let done: string | null = null;
+  const reader = createSideCallStreamReader({
+    onDelta: () => {},
+    onDone: (t) => { done = t; },
+    onError: () => {},
+    onInterrupted: (t) => { interrupted = t; },
+  });
+  reader.push(`event: text\ndata: ${JSON.stringify({ content: "half" })}\n\n`);
+  reader.end();
+  assert.equal(interrupted, "half");
+  assert.equal(done, null);
+});
+
+test("a SERVER_RESTART error frame is an interruption for a retrying caller, an error otherwise", () => {
+  const frame = `event: error\ndata: ${JSON.stringify({ error: "The server is restarting", code: "SERVER_RESTART" })}\n\n`;
+  let interrupted = false;
+  const a = createSideCallStreamReader({ onDelta: () => {}, onDone: () => {}, onError: () => {}, onInterrupted: () => { interrupted = true; } });
+  a.push(frame);
+  assert.equal(interrupted, true);
+
+  const plain = record();
+  plain.reader.push(frame);
+  assert.equal(plain.error, "The server is restarting");
+});

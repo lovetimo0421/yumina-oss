@@ -11,7 +11,7 @@ The Creation assistant inside Studio does the same work with no setup. Connect y
 
 ## Quick start
 
-1. Click **Connect your AI** in the top bar of Studio or the AI Generation workbench (on a phone, open the ⋮ menu).
+1. In Studio, click the AI logos in the top bar, beside **Collaborate**; they open **Connect your AI**. The Atelier has a **Connect an AI** button too, and on a phone it's in the ⋯ menu.
 2. Pick your tool. Claude, Cursor, VS Code and Kiro have one-click buttons, and every client uses `https://yumina.io/mcp`.
 3. Click **Allow** on the Yumina page that opens.
 4. Send your AI a first message. The dialog notices the connection and says so.
@@ -134,7 +134,7 @@ Reading, writing, static checks, simulations and 0-move UI screenshots are free.
 
 - **No password in any config file.** Sign-in is OAuth 2.1 with PKCE. The AI gets a short-lived `cards` token, and the consent page lists what it covers.
 - **It cannot publish.** On a published card, its edits wait as unpublished changes until you submit them. It cannot change your password or account settings.
-- **A checkpoint before every change.** ⋮ → Change History shows "Before: Claude", or whichever AI it was, and you can roll back to it. At most one per AI every 15 minutes.
+- **A checkpoint before every change.** ⋮ → **Version History** → **What the assistant changed** opens Change History, which shows "Before: Claude", or whichever AI it was, and you can roll back to it. At most one per AI every 15 minutes.
 - **Limits catch a runaway agent.** 30 playtest turns, 20 pictures, 20 media-tool runs, 10 videos and 30 screenshots an hour, and 20 new cards a day.
 
 You should still:

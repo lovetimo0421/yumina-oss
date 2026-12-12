@@ -1,6 +1,6 @@
 ---
 title: "Bundles, forking and export"
-description: "How others fork your card, how to bundle one system (variables, behaviors, interface, audio) for another card, and what the full JSON export contains."
+description: "How others fork and remix your card, how to bundle one system (variables, behaviors, interface, audio) for another card, and what the full JSON export contains."
 ---
 # Bundles, forking and export
 
@@ -10,13 +10,15 @@ Publishing itself is on [Publishing](/creator/publishing). This page is about th
 
 When a world is published and allows derivative works, other users can make their own copy:
 
-1. A complete copy is created, owned by the forker
+1. A copy is created, owned by the forker. If you chose **Allowed, keep part**, the entries you kept come across blank: the forker can move, switch off or delete them, but never read or rewrite them, and the copy plays only on the official API
 2. The name is auto-incremented: if the original is "Dark Forest," your copy is "Dark Forest (1)"; fork again and it's "Dark Forest (2)"
 3. The copy starts as a draft and isn't published automatically
-4. Preserves all original tags, description, cover, schema, and content
+4. Preserves the original tags, description, cover, schema, and content (except kept entries)
 5. Original world's `downloadCount` increases by 1
 6. The copy's `sourceWorldId` points back to the original for traceability
 7. Any referenced assets (like images) are copied over too
+
+The forker can publish the copy as a remix while your original is live and still allows derivative works. Its page says "Based on" your card, and you get a notification when it goes live. If you later switch derivative works to **Not Allowed**, copies of your card can't be published from then on. The switch itself is described in [Publishing](/creator/publishing#how-to-publish).
 
 ## Bundles
 
@@ -44,7 +46,7 @@ Click **⋮ → Save as template or pack** in the canvas top bar. Fill in a name
 
 If the card has its own interface code, a **Visual layer** checkbox includes it. Once it's checked, **When others install it** appears below, listing which samples get swapped when someone installs the interface; see [Making an interface others can use](#shareable-interface). Audio tracks are always included.
 
-Click **Save to Library**. The bundle is saved to your bundle library (**Panels → Marketplace → My Library**).
+Click **Save to Library**. The bundle is saved to your bundle library (**Resource market → My Library**; **Resource market** sits next to **＋** in the toolbar at the bottom of the board).
 
 **Choices on import**
 
@@ -99,9 +101,9 @@ You can also tell the assistant "I'll share this interface, keep the people in a
 
 **Sharing Bundles**
 
-A saved Bundle is private by default. Set it to **Public** in the bundle editor and other creators can search, preview, and install it from **Panels → Marketplace → Hub**.
+A saved Bundle is private by default. Set it to **Public** in the bundle editor and other creators can search, preview, and install it from **Resource market → Hub**.
 
-You can also click **Download JSON** on a bundle and send the file to friends for manual import (**⋮ → Import Bundle**, or **Import from file** in **Panels → Marketplace**).
+You can also click **Download JSON** on a bundle and send the file to friends for manual import (**⋮ → Import Bundle**, or **Import from file** in **Resource market**).
 
 To share a single [scenario](/creator/modules), use **Share this scenario** in its settings. It's saved to your bundles the same way.
 
@@ -127,7 +129,7 @@ Note: the sharing variant grouping key (`languageGroupId`) is stored on the worl
 Uses for full export:
 - **Backup.** Export periodically as a local copy.
 - **Version control.** Commit to a git repo to track changes. Export before major revisions as a manual save point.
-- **Collaborating.** Send the JSON to a collaborator and they can import it and work on their own account.
+- **Handing over a copy.** Send the JSON to someone and they can import it into their own account. To work on the same card together instead, use **Collaborate** in the Studio top bar; see [Working with others](/creator/canvas#working-with-others).
 - **Migration.** The planned offline version uses the same format.
 
 To import, use **Import File** in **Card settings** (this replaces the current card's content), or **⋮ → Import Bundle** for bundles. The importer recognizes Yumina world JSON, SillyTavern character cards (including PNG-embedded V2 cards), and Bundle JSON.
@@ -153,7 +155,7 @@ Packaging steps:
 
 To share it, set the bundle to **Public** so it shows up in the Hub, or click **Download JSON** and send the file.
 
-Someone who has the Bundle opens their own card and installs it from **Panels → Marketplace**, or clicks **⋮ → Import Bundle** for a file. Variable name conflicts are handled automatically.
+Someone who has the Bundle opens their own card and installs it from **Resource market**, or clicks **⋮ → Import Bundle** for a file. Variable name conflicts are handled automatically.
 
 ---
 

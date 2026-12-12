@@ -31,7 +31,7 @@ test("lease ownership, repeated heartbeat, stale requests and suspended tabs", (
     0,
   );
   assert.equal(
-    playtimeDecision(lease, "resume", "b", new Date(+at + 46_000)).accepted,
+    playtimeDecision(lease, "resume", "b", new Date(+at + 76_000)).accepted,
     true,
   );
 });
@@ -40,7 +40,7 @@ test("reacquiring the same lease after a failed tick preserves elapsed playtime"
   const at = new Date("2026-09-16T00:00:00Z");
   const lease = { leaseId: "a", seenAt: at, syncedAt: at };
   assert.equal(playtimeDecision(lease, "resume", "a", new Date(+at + 20_000), true).deltaSeconds, 20);
-  assert.equal(playtimeDecision(lease, "resume", "b", new Date(+at + 46_000)).deltaSeconds, 0);
+  assert.equal(playtimeDecision(lease, "resume", "b", new Date(+at + 76_000)).deltaSeconds, 0);
   assert.equal(playtimeDecision(lease, "resume", "a", new Date(+at + 91_000)).deltaSeconds, 0);
 });
 
@@ -89,4 +89,26 @@ test("several sessions open at once: only the one last played in counts", () => 
   const all = [a, b, c, tie];
   assert.equal(all.filter((x) => playtimeCounts(x, all.filter((y) => y !== x))).length, 1);
   assert.equal([a, tie].filter((x) => playtimeCounts(x, [a, tie].filter((y) => y !== x))).length, 1);
+});
+
+test("a 30 second heartbeat credits the same time as a 15 second one, and survives one lost beat", () => {
+  const at = new Date("2026-12-07T00:00:00.000Z");
+  const run = (stepMs: number, beats: number, skip = -1) => {
+    let lease = { leaseId: "a", seenAt: at, syncedAt: at }, total = 0;
+    for (let i = 1; i <= beats; i++) {
+      if (i === skip) continue;
+      const now = new Date(+at + i * stepMs);
+      const d = playtimeDecision(lease, "tick", "a", now);
+      assert.equal(d.accepted, true);
+      total += d.deltaSeconds;
+      lease = { leaseId: "a", seenAt: now, syncedAt: d.syncedAt! };
+    }
+    return total;
+  };
+  assert.equal(run(15_000, 20), 300);
+  assert.equal(run(30_000, 10), 300);
+  assert.equal(run(30_000, 10, 4), 300, "the beat after a lost one carries its seconds");
+  // One late beat (60 s since the last) does not hand the session to another tab.
+  const held = playtimeDecision({ leaseId: "a", seenAt: at, syncedAt: at }, "resume", "b", new Date(+at + 60_000));
+  assert.equal(held.reason, "lease-held");
 });

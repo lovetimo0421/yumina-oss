@@ -138,7 +138,6 @@ export function startingUiDoc(height = 812): UiDoc {
           {
             id: `messages-${uid()}`,
             type: "messages",
-            name: "Transcript",
             x: 0,
             y: 0,
             w: UI_CANVAS_W,
@@ -147,7 +146,6 @@ export function startingUiDoc(height = 812): UiDoc {
           {
             id: `composer-${uid()}`,
             type: "composer",
-            name: "Input",
             x: 0,
             y: height - composerH,
             w: UI_CANVAS_W,

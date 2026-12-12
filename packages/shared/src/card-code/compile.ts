@@ -15,6 +15,7 @@
  */
 
 import { transform } from "sucrase";
+import { matchInCode, replaceInCode } from "./code-mask.js";
 import { codeRevision, createCodeDiagnostic, type CodeDiagnostic } from "./diagnostics.js";
 import { COMPILED_FORMAT_VERSION, hashRootFiles, type CompiledRoot } from "./format.js";
 
@@ -64,6 +65,8 @@ export interface ParsedImport {
 /**
  * Parse import statements from code.
  * Only handles relative imports (./xxx) — platform globals don't need import.
+ * An `import … from "./x"` inside a string or comment is text, not a
+ * dependency (see code-mask.ts).
  */
 export function parseImports(code: string): ParsedImport[] {
   const imports: ParsedImport[] = [];
@@ -71,8 +74,7 @@ export function parseImports(code: string): ParsedImport[] {
   // Match: import [default] [{ named }] [* as ns] from './path'
   const importRegex = /import\s+(?:(?:([A-Za-z_$][\w$]*)(?:\s*,\s*)?)?(?:\{([^}]*)\})?(?:\*\s+as\s+([A-Za-z_$][\w$]*))?)\s+from\s+['"](\.[^'"]+)['"]\s*;?/g;
 
-  let match: RegExpExecArray | null;
-  while ((match = importRegex.exec(code)) !== null) {
+  for (const match of matchInCode(code, importRegex)) {
     const [statement, defaultName, namedStr, nsName, specifier] = match;
 
     const namedImports: Array<[string, string]> = [];
@@ -224,24 +226,27 @@ export function compileFile(
     }
   }
 
-  // Strip import statements (we handle imports at the bundle level)
-  code = code.replace(/import\s+.*?\s+from\s+['"][^'"]+['"]\s*;?/g, "");
+  // Strip import statements (we handle imports at the bundle level). Every
+  // rewrite below skips matches inside strings and comments (code-mask.ts).
+  code = replaceInCode(code, /import\s+.*?\s+from\s+['"][^'"]+['"]\s*;?/g, "");
   // Also strip bare imports: import './styles.css'
-  code = code.replace(/import\s+['"][^'"]+['"]\s*;?/g, "");
+  code = replaceInCode(code, /import\s+['"][^'"]+['"]\s*;?/g, "");
 
   // Detect and strip exports, capture names
   let defaultExportName: string | null = null;
   const namedExports = new Map<string, string>();
 
   // export default function Foo() → function Foo()
-  code = code.replace(
+  code = replaceInCode(
+    code,
     /export\s+default\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
     (m, name) => { defaultExportName = name; return m.replace(/^export\s+default\s+/, ""); },
   );
 
   // export default class Foo → class Foo
   if (!defaultExportName) {
-    code = code.replace(
+    code = replaceInCode(
+      code,
       /export\s+default\s+class\s+([A-Za-z_$][\w$]*)/,
       (m, name) => { defaultExportName = name; return m.replace(/^export\s+default\s+/, ""); },
     );
@@ -249,35 +254,40 @@ export function compileFile(
 
   // export default <expr> → var __default__ = <expr>
   // Guard: if regex 1 already captured a named default, skip — otherwise a
-  // surviving "export default" inside a comment/string would overwrite
-  // defaultExportName to a variable that was never actually declared.
+  // second `export default` would overwrite defaultExportName to a variable
+  // that was never actually declared.
   if (!defaultExportName) {
-    code = code.replace(
+    code = replaceInCode(
+      code,
       /export\s+default\s+/,
       () => { defaultExportName = "__yumina_default__"; return "var __yumina_default__ = "; },
     );
   }
 
   // export function Foo() → function Foo(); track as named export
-  code = code.replace(
+  code = replaceInCode(
+    code,
     /export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/g,
     (m, name) => { namedExports.set(name, name); return m.replace(/^export\s+/, ""); },
   );
 
   // export const Foo = ... → const Foo = ...; track as named export
-  code = code.replace(
+  code = replaceInCode(
+    code,
     /export\s+(const|let|var)\s+([A-Za-z_$][\w$]*)/g,
     (_, kind, name) => { namedExports.set(name, name); return `${kind} ${name}`; },
   );
 
   // export class Foo → class Foo; track as named export
-  code = code.replace(
+  code = replaceInCode(
+    code,
     /export\s+class\s+([A-Za-z_$][\w$]*)/g,
     (m, name) => { namedExports.set(name, name); return m.replace(/^export\s+/, ""); },
   );
 
   // export { Foo, Bar } → strip, track names
-  code = code.replace(
+  code = replaceInCode(
+    code,
     /export\s*\{([^}]+)\}\s*;?/g,
     (_, names: string) => {
       for (const part of names.split(",")) {

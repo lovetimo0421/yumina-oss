@@ -26,6 +26,7 @@
     "alphabetical": "按字母",
     "recent": "最近",
     "added": "添加时间",
+    "lastUpdated": "最近更新",
     "releaseDate": "发布日期"
   },
   "games": {
@@ -37,7 +38,7 @@
     "emptyCta": "浏览发现页",
     "loadMore": "加载更多",
     "removeFromLibrary": "从库中移除",
-    "removeConfirm": "从库中移除 <strong>{{name}}</strong> 将永久删除你所有的存档和游玩记录。",
+    "removeConfirm": "从库中移除 <strong>{{name}}</strong> 会同时删除它的所有存档。48 小时内可以在库页面最下方的「最近删除」里恢复。",
     "removeAction": "移除",
     "sessionHistorySoon": "会话历史即将推出",
     "filterEmpty": "没有符合的游戏"
@@ -255,7 +256,6 @@
     "announcement": "公告",
     "about": "简介",
     "noDescriptionAvailable": "暂无描述。",
-    "orphanedMessage": "原始世界已被创作者下架。此复刻版本无法再访问。",
     "export": "导出",
     "noLongerAvailable": "不再可用",
     "viewHistory": "查看历史",
@@ -359,8 +359,8 @@
     "deleteCount": "删除 ({{count}})",
     "deleteTitle": "删除 {{count}} 个项目？",
     "deleteTitle_other": "删除 {{count}} 个项目？",
-    "deleteConfirmGames": "从你的库中移除 <strong>{{count}}</strong> 个游戏？这些游戏的所有存档和游玩记录将被永久删除。",
-    "deleteConfirmProjects": "永久删除 <strong>{{count}}</strong> 个项目？此操作无法撤销。已发布的世界也会从所有玩家的库中移除。",
+    "deleteConfirmGames": "从库中移除 <strong>{{count}}</strong> 个游戏？它们的存档也会删除，48 小时内可以在「最近删除」里恢复。",
+    "deleteConfirmProjects": "48 小时内可以在「最近删除」里恢复。",
     "deleteConfirmProjectsPublishedBlocked": "所选项目中有 {{count}} 个是已发布的。出于安全考虑，请逐个删除已发布的项目。",
     "deleteConfirmAssets": "永久删除 <strong>{{count}}</strong> 个媒体？此操作无法撤销。",
     "deleteConfirmBundles": "永久删除 <strong>{{count}}</strong> 个资源包？此操作无法撤销。",
@@ -373,15 +373,16 @@
     "editAsMyProject": "编辑为我的项目",
     "editAsMyProjectDesc": "这是由 {{creator}} 发布的游戏。创建 <strong>{{name}}</strong> 的可编辑副本到你的项目？你将能够自由编辑和自定义。",
     "createCopy": "创建副本",
+    "savesFollowCopy": "你在原作上的存档会转到副本上。",
     "cancel": "取消",
     "deleteGame": "删除游戏",
     "deleteProject": "删除项目",
-    "deleteConfirm": "确定要删除 <strong>{{name}}</strong> 吗？此操作无法撤销。",
-    "deletePublishedWarning": "你即将<strong>永久删除</strong>已发布的世界 <strong>{{name}}</strong>。所有在库中收藏了此世界的玩家都将失去访问权限。此操作<strong>无法撤销</strong>。",
+    "deleteConfirm": "确定要删除 <strong>{{name}}</strong> 吗？48 小时内可以在「最近删除」里恢复。",
+    "deletePublishedWarning": "你即将删除已发布的世界 <strong>{{name}}</strong>。所有在库中收藏了此世界的玩家都将失去访问权限。48 小时内可以在「最近删除」里恢复。",
     "deleteTypeConfirm": "输入 <strong>{{name}}</strong> 以确认：",
     "deleteAction": "删除",
     "deletePermanently": "永久删除",
-    "deleteIrreversible": "卡里的一切都会一起删掉，包括 AI 助手做的内容和你们的对话。此操作无法撤销。",
+    "deleteIrreversible": "卡里的一切都会一起删掉，包括 AI 助手做的内容和你们的对话。48 小时内可以在「最近删除」里恢复。",
     "authorDoesNotAllowEditing": "作者不允许编辑",
     "deleteProjectConsequenceFiles": "可编辑项目及其本地数据会被永久删除。",
     "deletePublishedConsequence": "已收藏这个世界的玩家将失去访问权限。",
@@ -424,7 +425,6 @@
     "failedToShare": "分享失败",
     "unpublishedCannotShare": "未发布的卡片无法分享。",
     "failedToDownload": "下载失败",
-    "failedToExport": "导出失败",
     "failedToCreateRoom": "创建房间失败",
     "failedToDownloadWorld": "下载世界失败",
     "createBundleFailed": "无法创建资源包",
@@ -629,7 +629,7 @@
       "errorQuota": "套餐存储空间不足",
       "errorImport": "导入失败",
       "tabMine": "我的",
-      "tabCommunity": "社区",
+      "tabCommunity": "广场",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "底模"
@@ -723,11 +723,11 @@
       "notReady": "准备中…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "动漫",
+        "name": "经典动漫",
         "variant": "经典"
       },
       "nsfw-anime": {
-        "name": "无限制动漫",
+        "name": "亮彩",
         "variant": "经典"
       },
       "realistic": {
@@ -745,25 +745,30 @@
       "surchargeChip": "+{{count}} 蘑菇币",
       "version": "版本",
       "anime-new": {
-        "name": "动漫 · 新番",
+        "name": "新番",
         "variant": "新番"
       },
       "anime-story": {
-        "name": "动漫 · 剧情",
+        "name": "动画电影",
         "variant": "剧情"
       },
       "anime-anima": {
-        "name": "动漫 · Anima",
+        "name": "精绘",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "无限制动漫 · Anima",
+        "name": "精绘 · 无限制",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "写实人像"
       }
     },
     "videoStyleFromReference": "视频会沿用参考图的画风。",
     "makeReference": "先生成一张",
     "errors": {
+      "CLUB_ONLY": "这个模型仅社团成员可用。",
+      "CLUB_CHECK_FAILED": "暂时无法确认社团权限，请稍后再试。",
       "TIMED_OUT": "生成耗时过长已被停止，请重试。",
       "INTERRUPTED": "服务器更新打断了这次生成，本次未扣款，请重新生成。",
       "NEVER_STARTED": "任务未能启动，请重试。",
@@ -890,7 +895,8 @@
         "seedreamLite": "快",
         "seedreamPro": "均衡",
         "seedream55": "最新 · 可出透明底",
-        "nanoBanana21": "最新 · 改图强",
+        "nanoBanana3": "最新 · 改图不走位",
+        "nanoBanana21": "改图强",
         "nanoBanana2": "有 512",
         "nanoBananaPro": "高质",
         "gptImage26Flare": "精致 · 快",
@@ -942,7 +948,7 @@
     "customWorkshopLink": "选择模型与 LoRA →",
     "changeReference": "更换参考图",
     "workflow": {
-      "baseModel": "基础模型",
+      "baseModel": "底模",
       "platformModel": "内置模型",
       "manageModels": "添加和管理模型",
       "moreParameters": "更多参数",
@@ -2126,6 +2132,14 @@
           "name": "整套换构图",
           "hint": "整套一起换构图（比如都改成全身），约 6 分钟"
         }
+      },
+      "motions": {
+        "picked": "已选动作",
+        "always": "一定会带上",
+        "remove": "去掉 {{name}}",
+        "search": "搜动作",
+        "full": "最多 {{count}} 个，去掉一个才能再加。",
+        "none": "没有这个名字的动作"
       }
     },
     "quick": {
@@ -2700,9 +2714,9 @@
       "custom": {
         "change": "换底模",
         "ownBase": "我的底模",
-        "platform": "平台底模",
+        "platform": "推荐",
         "mine": "我的底模",
-        "community": "社区底模",
+        "community": "广场",
         "videoLora": "视频 LoRA",
         "mismatch": "不适合当前底模",
         "mismatchShort": "不适合",
@@ -2710,18 +2724,19 @@
         "addLora": "加 LoRA",
         "tab": {
           "mine": "我的",
-          "community": "社区",
+          "community": "广场",
           "link": "导入"
         },
-        "noMine": "还没有 LoRA，去社区挑一个或粘贴 LoRA 链接",
-        "noCommunity": "社区里还没有 LoRA",
+        "noMine": "还没有 LoRA，去广场挑一个或粘贴 LoRA 链接",
+        "noCommunity": "广场里还没有 LoRA",
         "linkHint": "粘贴 LoRA 链接，下载同步要几分钟",
         "size": "尺寸",
         "advanced": "高级",
-        "weight": "权重",
+        "weight": "强度",
         "dice": "随机一个种子",
         "upload": "上传 .safetensors",
-        "uploading": "上传中 {{pct}}%"
+        "uploading": "上传中 {{pct}}%",
+        "moreBases": "导入或上传底模…"
       },
       "say": {
         "title": "让{{name}}说一段话",
@@ -3075,7 +3090,7 @@
       },
       "source": {
         "cloud": "通用模型",
-        "own": "画风模型"
+        "own": "底模 + LoRA"
       },
       "refine": "继续改图",
       "shareUpload": {
@@ -3117,7 +3132,11 @@
         "untitled": {
           "music": "未命名音乐",
           "sfx": "未命名音效"
-        }
+        },
+        "models": "用到的模型",
+        "addModel": "加模型",
+        "prompt": "提示词",
+        "promptPh": "画这张图用的提示词（选填）"
       },
       "myWork": "我做过的",
       "skillPublish": {
@@ -3180,7 +3199,11 @@
         "promptHidden": "作者没有公开提示词",
         "keptMine": "仅自己可见",
         "prev": "上一个",
-        "next": "下一个"
+        "next": "下一个",
+        "models": "用到的模型",
+        "prompt": "提示词",
+        "settings": "参数",
+        "size": "尺寸"
       },
       "player": {
         "label": "正在播放",
@@ -3204,9 +3227,9 @@
       },
       "connectAi": "连接 AI",
       "lora": {
-        "import": "已有 LoRA 文件？导入",
-        "square": "LoRA 广场",
-        "mine": "我的 LoRA",
+        "import": "已有模型文件？导入",
+        "square": "模型广场",
+        "mine": "我的模型",
         "confirmDelete": "删除「{{name}}」？用到它的卡之后会不带它画。",
         "confirmRemove": "把「{{name}}」移出我的 LoRA？",
         "attach": "用到角色",
@@ -3215,7 +3238,7 @@
         "pickShots": "训练图画好了，去挑选",
         "openTraining": "打开",
         "inMine": "已在我的 LoRA",
-        "addToMine": "加进我的 LoRA",
+        "addToMine": "收藏",
         "attachTitle": "用在……",
         "attached": "好了，之后的插图会用它",
         "cardStyle": "这张卡的画风",
@@ -3227,7 +3250,8 @@
         "failed": "没能完成，请再试一次",
         "before": "没有 LoRA",
         "after": "用了 LoRA",
-        "emptyLine": "没有 LoRA 时同一个角色每张都不一样；用了 LoRA 就是同一个人"
+        "emptyLine": "没有 LoRA 时同一个角色每张都不一样；用了 LoRA 就是同一个人",
+        "attachBase": "用到卡上"
       },
       "ask": {
         "placeholder": "说出你想做的东西",
@@ -3403,6 +3427,67 @@
           "eye-zoom": "推进瞳孔",
           "smell-lens": "凑近镜头"
         }
+      },
+      "assistant": {
+        "free": "免费",
+        "usedUp": "今日已用完",
+        "perReply": "约 {{low}}–{{high}}/条",
+        "newChat": "新对话",
+        "view": "看大图",
+        "resume": "继续上次的对话",
+        "addMusic": "配上音乐",
+        "reply": "接着说",
+        "slow": "发得太快了，稍等一下。",
+        "failed": "没能回复。",
+        "voice": "声音设计",
+        "line": "配音",
+        "keep": "留下这个",
+        "kept": "已留下",
+        "model": "对话模型",
+        "more": "更多"
+      },
+      "shell": {
+        "chats": "对话",
+        "closeMenu": "收起侧栏",
+        "openMenu": "展开侧栏",
+        "download": "下载",
+        "emptyFolder": "这个文件夹还是空的。把素材拖到它上面就能放进来。",
+        "emptyLibrary": "做好的东西会出现在这里。",
+        "everything": "全部",
+        "folderName": "文件夹名字",
+        "folders": "文件夹",
+        "hideLibrary": "收起素材",
+        "keyMove": "选择",
+        "keyOpen": "打开",
+        "library": "素材",
+        "made": "做过的",
+        "make": "建好",
+        "more": "加载更多",
+        "moveTo": "移到",
+        "newFolder": "新建文件夹",
+        "nothingFound": "没找到",
+        "openLibrary": "打开我的素材",
+        "paletteHint": "搜做过的东西、对话和工具",
+        "pick": "选中",
+        "picked": "已选 {{count}} 个",
+        "removeChat": "删掉这段对话",
+        "removeChatHint": "删掉这段对话（做好的东西还在素材里）",
+        "saveTo": "存到 {{name}}",
+        "saveToHead": "做好的东西存到",
+        "saveToLabel": "存到",
+        "savedIn": "已存到「{{name}}」",
+        "savingHere": "现在做好的东西存在这里",
+        "savingHereShort": "存到这",
+        "search": "搜索",
+        "searchAll": "搜索",
+        "searchFiles": "搜文件名",
+        "showInLibrary": "在素材里看",
+        "thisChat": "这段对话",
+        "toChat": "放进对话",
+        "today": "今天",
+        "tools": "工具",
+        "unpick": "取消",
+        "yesterday": "昨天"
       }
     },
     "loraTrain": {
@@ -3586,5 +3671,17 @@
   "hidden": {
     "hide": "在库中隐藏",
     "show": "在库中显示"
+  },
+  "recentlyDeleted": {
+    "link": "最近删除",
+    "title": "最近删除",
+    "description": "删除的存档和项目在这里保留 48 小时，之后彻底删除。",
+    "empty": "最近 48 小时没有删除过存档或项目",
+    "saves": "{{count}} 个存档 · {{messages}} 条消息",
+    "libraryOnly": "没有存档",
+    "hoursLeft": "还剩 {{count}} 小时",
+    "restore": "恢复",
+    "restored": "已恢复「{{name}}」",
+    "project": "项目"
   }
 }

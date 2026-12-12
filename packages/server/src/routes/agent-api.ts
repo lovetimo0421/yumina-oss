@@ -61,7 +61,7 @@ const STUDIO_NOTE =
 
 /** Both instruction sets: multiplayer games are buildable here, and where a creator takes a real gap. */
 const MULTIPLAYER_AND_LIMITS =
-  "Games friends play together (联机: party, board and card games, werewolf, PvP, realtime racing or shooting) are built in the card itself; the card's 联机 setting is 标准 (one shared story, no code) or 自定义 (the card's own code: a rules file for turn-based play, a live room for realtime play). load_skill('multiplayer') before saying what can or can't be done. " +
+  "Games friends play together (联机: party, board and card games, werewolf, PvP, realtime racing or shooting) are built in the card itself; the card's 联机 setting is 标准 (one shared story, no code) or 自定义 (the card's own game: a rules file the server judges for turn-based play, or a realtime rules file the server runs many times a second for realtime play; the setting names that file and the platform runs the room around it, so the card draws only the game). Which one: do things in the game keep moving by themselves while nobody presses anything? Yes is realtime. load_skill('multiplayer') before saying what can or can't be done. " +
   "When the creator wants something Yumina really cannot do yet: check first, say so plainly, offer the closest thing that works, and point them to the community's Feedback board (反馈建议), https://yumina.io/app/community/feedback, where the Yumina team reads requests. Never invent a workaround that only pretends to work, and never promise the team will add it. ";
 
 const INSTRUCTIONS =
@@ -69,7 +69,7 @@ const INSTRUCTIONS =
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
   "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
-  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules'); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
+  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules') (and tsx-3d for 3D, tsx-voice for a microphone or spoken lines); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
   "After a batch of writes, validate_world, then simulate_behaviors or playtest with a few player moves and read what changed. " +
   MULTIPLAYER_AND_LIMITS +
   "The creator sees every write appear in their open editor. Never publish; that stays with the creator. " +
@@ -147,7 +147,7 @@ const ACCOUNT_INSTRUCTIONS =
   "Entries are lore the AI reads; variables are the state; situations (worldbooks) are parts of the card that switch on, each with its own AI or none. " +
   "get_world's stickyNotes are the creator's sticky notes from the canvas, each with what it is stuck to: read them as the creator's own instructions about those parts. " +
   "A situation whose station.kind is 'custom', or a behavior with custom: true, is a slot the creator declared for you to implement in code; its sticky note says what, and get_world's customSlots says how. " +
-  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules'); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
+  "Before writing interface parts, code or behaviors, load_skill('ui-doc') / load_skill('tsx') / load_skill('rules') (and tsx-3d for 3D, tsx-voice for a microphone or spoken lines); inspect existing picture assets with view_asset and check the rendered screen with screenshot_ui. " +
   "After a batch of writes, validate_world, then simulate_behaviors or playtest with a few player moves and read what changed. " +
   MULTIPLAYER_AND_LIMITS +
   "The creator sees every write appear in their open editor. Never publish; that stays with the creator. " +

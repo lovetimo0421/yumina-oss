@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { GameStateManager, PromptBuilder } from "@yumina/engine";
 import type { GameState, WorldDefinition } from "@yumina/engine";
 import { db } from "../db/index.js";
@@ -11,9 +11,10 @@ import { loadSessionWorldDef } from "./world-def-cache.js";
  * edited text is history, not a template. The session lock serializes this
  * repair with persona selection and message mutations. */
 export async function refreshSessionGreeting(sessionId: string, userId: string, worldDef?: WorldDefinition) {
-  const [meta] = await db.select({ worldId: playSessions.worldId, state: playSessions.state }).from(playSessions)
+  // Only the turn count, not the whole state (it can be megabytes, and every open of a save runs this).
+  const [meta] = await db.select({ worldId: playSessions.worldId, turnCount: sql<string | null>`${playSessions.state}->>'turnCount'` }).from(playSessions)
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)));
-  if (!meta || Number(meta.state?.turnCount ?? 0) > 0) return null;
+  if (!meta || Number(meta.turnCount ?? 0) > 0) return null;
   const world = worldDef ?? await loadSessionWorldDef(meta.worldId, userId);
   if (!world) return null;
   return db.transaction(async (tx) => {

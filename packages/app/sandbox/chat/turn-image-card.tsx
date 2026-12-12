@@ -8,7 +8,7 @@ import { resolveSandboxImageSrc } from "./markdown";
 import { removeTurnImage, splitTurnImages } from "./turn-image-embeds";
 import { swipeIndexOf } from "./edit-target";
 import { TurnImageDrawingLabel } from "./turn-image-state";
-import { useTurnImageSettings } from "./turn-images";
+import { turnImageBaseLabel, useTurnImageSettings } from "./turn-images";
 import { OwnPromptForm, turnImageCost } from "./turn-image-prompt";
 
 type T = ReturnType<typeof makeChatT>;
@@ -36,6 +36,7 @@ const Icon = {
   prev: <path d="m15 18-6-6 6-6" />,
   next: <path d="m9 18 6-6-6-6" />,
   album: <><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></>,
+  style: <><circle cx="13.5" cy="6.5" r="1" /><circle cx="17.5" cy="10.5" r="1" /><circle cx="8.5" cy="7.5" r="1" /><circle cx="6.5" cy="12.5" r="1" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.6 1.6 0 0 1 1.6-1.7h2c3.1 0 5.6-2.5 5.6-5.6C22 6 17.5 2 12 2Z" /></>,
   share: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18" /></>,
 };
 function Svg({ children, size = 16 }: { children: React.ReactNode; size?: number }) {
@@ -48,9 +49,9 @@ function Svg({ children, size = 16 }: { children: React.ReactNode; size?: number
 /**
  * A reply's picture. At rest it is only the picture; one small control in its
  * corner (shown on hover, faint but always there on touch screens) opens a
- * menu over the picture: redraw, redraw with a note, redraw from the player's
- * own prompt, the story's album, and (for the player who owns the chat)
- * remove this picture.
+ * menu over the picture: the card's 画风, redraw, redraw with a note, redraw
+ * from the player's own prompt, then one row of the story's album and (for the
+ * player who owns the chat) post and remove.
  * Tapping the picture shows it large. A reply that was redrawn keeps every
  * picture drawn for it; a small "‹ 2/3 ›" in the other corner steps between
  * them, and the one picked is saved as the reply's picture.
@@ -64,7 +65,7 @@ export function TurnImageCard({ embed, message, api, t }: { embed: string; messa
   const [large, setLarge] = useState(false);
   const [album, setAlbum] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const { settings, refresh } = useTurnImageSettings(api);
+  const { settings, refresh, pickLora } = useTurnImageSettings(api);
   const wrapRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const drawing = message.turnImage?.status === "drawing";
@@ -98,7 +99,7 @@ export function TurnImageCard({ embed, message, api, t }: { embed: string; messa
   // Players asked to drop a picture they didn't like without losing the reply
   // (redraw was the only way out). Removing is an edit of the reply's text, so
   // it is offered only where an edit could be saved: the player's own live chat.
-  const canRemove = message.role === "assistant" && api.mode === "session" && !api.readOnly
+  const canRemove = message.role === "assistant" && api.mode === "session" && !api.__readOnly
     && api.capabilities?.canUseSessionApis !== false;
   // Stepping saves the pick as the reply's picture, so it is offered where
   // that save can happen; elsewhere the picked one is simply shown.
@@ -133,13 +134,26 @@ export function TurnImageCard({ embed, message, api, t }: { embed: string; messa
   const addChip = (chip: string) => setNote((v) => (v.trim() ? `${v.trim()}${t("turnImageNoteJoin")}${chip}` : chip));
   // 生图广场: the player's own picture, from their own live chat.
   const path = turnImagePath(embed);
-  const canPublish = message.role === "assistant" && api.mode === "session" && !api.readOnly
+  const canPublish = message.role === "assistant" && api.mode === "session" && !api.__readOnly
     && api.capabilities?.canUseSessionApis !== false && !!path && !!api.publishTurnImage;
   const publish = () => {
     setOpen(false);
     setLarge(false);
     if (path) void api.publishTurnImage?.(message.id, path);
   };
+
+  // 画风 for this card (base model + art-style LoRA), as in the chat 「+」 menu: the host's 画风 window. A
+  // changed style is what the next redraw uses, so the menu comes back for it.
+  const card = settings?.card;
+  const canStyle = canRemove && !!card && ((settings?.bases?.length ?? 0) > 1 || !!settings?.lorasOffered);
+  const baseName = (key: string) => turnImageBaseLabel(settings, t, key);
+  const pickStyle = async () => {
+    setOpen(false);
+    setAsking(null);
+    if (await pickLora()) setOpen(true);
+  };
+  const row = "hover-surface grid w-full grid-cols-[16px_1fr_auto] items-center gap-2 rounded-lg px-2 py-1.5 text-left";
+  const tile = "hover-surface flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] leading-tight text-muted-foreground hover:text-foreground";
 
   return (
     <div ref={wrapRef} className="group relative my-3 w-full" style={{ maxWidth: "24rem" }}>
@@ -180,22 +194,33 @@ export function TurnImageCard({ embed, message, api, t }: { embed: string; messa
       )}
 
       {open && (
-        <div role="menu" className="absolute bottom-12 right-2 z-20 w-64 origin-bottom-right rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
-          <button type="button" role="menuitem" onClick={() => redraw()}
-            className="hover-surface grid w-full grid-cols-[20px_1fr_auto] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm">
-            <span className="text-muted-foreground"><Svg>{Icon.redraw}</Svg></span>{t("turnImageRedraw")}
+        <div role="menu" className="absolute bottom-11 right-2 z-20 w-56 origin-bottom-right rounded-xl border border-border bg-popover p-1 text-[13px] text-popover-foreground shadow-xl">
+          {canStyle && card && (
+            <>
+              <button type="button" role="menuitem" data-turn-image-style onClick={() => void pickStyle()}
+                className="hover-surface grid w-full grid-cols-[16px_auto_1fr_12px] items-center gap-2 rounded-lg px-2 py-1.5 text-left">
+                <span className="text-muted-foreground"><Svg size={15}>{Icon.style}</Svg></span>
+                {t("turnImageStyle")}
+                <span className="truncate text-right text-[12px] text-muted-foreground">
+                  {card.pick ? baseName(card.pick) : baseName(card.effective)}{card.styleLora?.used ? ` · ${card.styleLora.name}` : ""}
+                </span>
+                <span className="text-muted-foreground"><Svg size={12}>{Icon.next}</Svg></span>
+              </button>
+              <div className="mx-1.5 my-1 h-px bg-border" />
+            </>
+          )}
+          <button type="button" role="menuitem" onClick={() => redraw()} className={row}>
+            <span className="text-muted-foreground"><Svg size={15}>{Icon.redraw}</Svg></span>{t("turnImageRedraw")}
             <span className="text-[11px] text-muted-foreground">{cost}</span>
           </button>
           {settings?.fine && (
-            <button type="button" role="menuitem" onClick={() => redraw(undefined, true)}
-              className="hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm">
-              <span className="text-muted-foreground"><Svg>{Icon.fine}</Svg></span>
-              <span className="grid leading-tight">{t("turnImageFine")}<span className="text-[11px] text-muted-foreground">{t("turnImageFineHint")}</span></span>
+            <button type="button" role="menuitem" title={t("turnImageFineHint")} onClick={() => redraw(undefined, true)} className={row}>
+              <span className="text-muted-foreground"><Svg size={15}>{Icon.fine}</Svg></span>{t("turnImageFine")}
             </button>
           )}
           <button type="button" role="menuitem" aria-expanded={asking === "note"} onClick={() => setAsking((a) => (a === "note" ? null : "note"))}
-            className={`hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm ${asking === "note" ? "bg-accent" : ""}`}>
-            <span className="text-muted-foreground"><Svg>{Icon.note}</Svg></span>{t("turnImageRedrawWithNote")}
+            className={`${row} ${asking === "note" ? "bg-accent" : ""}`}>
+            <span className="text-muted-foreground"><Svg size={15}>{Icon.note}</Svg></span>{t("turnImageRedrawWithNote")}
           </button>
           {asking === "note" && (
             <div className="grid gap-2 px-1.5 pb-2 pt-1">
@@ -216,28 +241,28 @@ export function TurnImageCard({ embed, message, api, t }: { embed: string; messa
             </div>
           )}
           <button type="button" role="menuitem" aria-expanded={asking === "prompt"} onClick={() => setAsking((a) => (a === "prompt" ? null : "prompt"))}
-            className={`hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm ${asking === "prompt" ? "bg-accent" : ""}`}>
-            <span className="text-muted-foreground"><Svg>{Icon.prompt}</Svg></span>{t("turnImageOwnPrompt")}
+            className={`${row} ${asking === "prompt" ? "bg-accent" : ""}`}>
+            <span className="text-muted-foreground"><Svg size={15}>{Icon.prompt}</Svg></span>{t("turnImageOwnPrompt")}
           </button>
           {asking === "prompt" && <OwnPromptForm t={t} cost={cost} label={t("turnImageRedraw")} onSubmit={(prompt) => redraw(undefined, false, prompt)} />}
           <div className="mx-1.5 my-1 h-px bg-border" />
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); setAlbum(true); }}
-            className="hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm">
-            <span className="text-muted-foreground"><Svg>{Icon.album}</Svg></span>{t("turnImageAlbum")}
-          </button>
-          {canRemove && (
-            <button type="button" role="menuitem" onClick={() => void remove()}
-              className={`hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm ${confirmRemove ? "text-destructive" : ""}`}>
-              <span className={confirmRemove ? "text-destructive" : "text-muted-foreground"}><Svg>{Icon.remove}</Svg></span>
-              {confirmRemove ? t("turnImageRemoveConfirm") : t("turnImageRemove")}
+          {/* the things done with the picture itself: one row of small buttons */}
+          <div className="flex">
+            <button type="button" role="menuitem" aria-label={t("turnImageAlbum")} onClick={() => { setOpen(false); setAlbum(true); }} className={tile}>
+              <Svg size={15}>{Icon.album}</Svg><span>{t("turnImageAlbumShort")}</span>
             </button>
-          )}
-          {canPublish && (
-            <button type="button" role="menuitem" onClick={publish}
-              className="hover-surface grid w-full grid-cols-[20px_1fr] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm">
-              <span className="text-muted-foreground"><Svg>{Icon.share}</Svg></span>{t("turnImagePublish")}
-            </button>
-          )}
+            {canPublish && (
+              <button type="button" role="menuitem" aria-label={t("turnImagePublish")} onClick={publish} className={tile}>
+                <Svg size={15}>{Icon.share}</Svg><span>{t("turnImagePublishShort")}</span>
+              </button>
+            )}
+            {canRemove && (
+              <button type="button" role="menuitem" aria-label={confirmRemove ? t("turnImageRemoveConfirm") : t("turnImageRemove")} onClick={() => void remove()}
+                className={`${tile} ${confirmRemove ? "text-destructive" : ""}`}>
+                <Svg size={15}>{Icon.remove}</Svg><span>{confirmRemove ? t("turnImageRemoveConfirmShort") : t("turnImageRemoveShort")}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

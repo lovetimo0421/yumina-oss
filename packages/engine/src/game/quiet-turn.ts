@@ -132,7 +132,7 @@ export function continueQuietTurn(step: QuietTurnStep, rawText: string): QuietTu
   if (storyEvents.length > 0) {
     manager.setMetadata("storyEventsAt", { ...firedAt, ...Object.fromEntries(storyEvents.map((name) => [name, step.pending.askedAt])) });
   }
-  const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects);
+  const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { by: step.speaker.id });
   const changes = manager.applyEffects(filtered.kept);
   const gameEvents: GameEvent[] = [
     ...(says ? [buildMessageAIEvent(says)] : []),

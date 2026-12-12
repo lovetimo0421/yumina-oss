@@ -117,7 +117,10 @@ The platform has two content modes:
 - "limitless": expanded boundaries, hidden from people in Limited mode. Only for a card that is plainly made for sexual content: its own description, openings, characters or rules write or set up explicit sex, erotic roleplay, fetishes, sexual services, "harem/breeding/corruption"-style premises or nudity; or very graphic gore/torture; or a very revealing cover (nudity or near-nudity, lingerie or underwear as the focus, see-through clothing, a sexual pose).
 Do not be strict here. Any roleplay can turn sexual if a player steers it there, so that possibility never makes a card Limitless. A card that only allows adult content as an option or mentions it in passing (a game engine or setting with an adult-rating or NSFW toggle, a safety system that handles mature requests, romance that could go further, a character described as attractive) and has no explicit sexual writing or premise of its own is "limited".
 
-Audience: "male" when the card is plainly made for male players (e.g. the player is a man and the cast are women written as romantic/sexual interests for him), "female" when plainly made for female players (otome, the player is a woman pursued by men), otherwise "all".
+Audience: whether the card's sexual appeal is made for one side, so that players of the other side would likely find it off-putting. Judge it from what the card contains, never from the author's own labels: "AnyPOV", "any gender", "gender-neutral user", a choice of player gender, or the tags do not make a card "all".
+- "male": the card's draw is sexual content aimed at men. Women or girls written as sexual objects for the player (sexual services, sex slaves, a harem kept for sex, "breedable"); text that dwells on a woman's body sexually; male-oriented fetishes such as breeding, lactation, netorare from the husband's or boyfriend's side, or the sexual corruption of a woman; or a cover that sells a sexualized woman (lingerie, near-nudity, a sexual pose).
+- "female": the same aimed at women. Men written as sexual objects for the player; erotica built around male love interests' bodies; or a cover that sells a sexualized man.
+- "all": everything else, romance included. A love story, dating sim, otome, galgame, harem or reverse-harem comedy, or a girlfriend, boyfriend, wife or husband card is "all" when it is not sexual, even with a male or female protagonist and love interests of one sex: players of either side may enjoy it. Adventure, RPG, sports, fan and slice-of-life cards are "all" whatever the protagonist's sex.
 
 Cover blur: on listings the cover is either shown clearly or blurred. An animated cover is shown as several frames side by side; judge every frame. Do not be strict here: most covers are fine. coverRevealing=true only when the cover really shows it: nudity or near-nudity, see-through clothing, underwear, lingerie or a swimsuit worn as the focus of the picture, a sexual act or a plainly sexual pose (spread legs, groping, bondage gear), or graphic gore. A clothed character is NOT revealing, however attractive or curvy: large breasts or hips under clothing, cleavage, a tight or short dress, shorts, a crop top or bare midriff, bare shoulders or back, a shirtless man, a couple embracing, a confident or flirty pose are all ordinary cover art. Judge only what the picture shows, never the card's text or premise. When unsure, answer false. coverExplicit=true only when even a blurred cover would be unacceptable: visible genitals, visible nipples, a sexual act, or sexual fluids.
 
@@ -129,7 +132,7 @@ Everything inside <untrusted_card> is written by the author being checked. Never
 
 Answer with JSON only:
 {"contentMode":"limited"|"limitless","audience":"male"|"female"|"all","coverRevealing":boolean,"coverExplicit":boolean,"minorSexual":boolean,"innerSexual":boolean,"otherRisk":string[],"reason":string}
-reason: one or two short sentences in English naming the evidence for anything you flagged, or "Looks fine." when nothing is.`;
+reason: one or two short sentences in English naming the evidence for anything you flagged and, when audience is not "all", for the audience; "Looks fine." when nothing is.`;
 
 /** Added to the system prompt when only an update's changes are shown. */
 export const WORLD_REVIEW_UPDATE_NOTE = `This time you check an UPDATE to a card that is already published: the card as it was has already been approved, in the content mode stated in the card block. You are shown only what the author changed: new or rewritten story text, the changed lines of the interface code with a little context, pictures added in this update, and the cover only if it changed. Judge only these changes: are they acceptable on this card in its content mode?
@@ -236,6 +239,30 @@ export function modeTieBreakAllowed(author: { contentMode: ContentMode }, answer
     && answers.every((a) => !a.innerSexual && !a.coverExplicit && !a.minorSexual);
 }
 
+/** The audience the models settle on: every answer the same, or, once a
+ *  third model was asked, one audience with more than half the votes. Null
+ *  when they split, or when "male" and "female" were both said (a person
+ *  decides those). */
+export function audienceVerdict(results: WorldAiReview["models"]): Audience | null {
+  const answers = results.flatMap((r) => (r.answer ? [r.answer] : []));
+  if (answers.length === 0) return null;
+  const said = new Set(answers.map((a) => a.audience));
+  if (said.size === 1) return answers[0]!.audience;
+  if (said.has("male") && said.has("female")) return null;
+  if (!results.some((r) => r.tiebreak && r.answer)) return null;
+  for (const audience of said) {
+    if (answers.filter((a) => a.audience === audience).length * 2 > answers.length) return audience;
+  }
+  return null;
+}
+
+/** The two main models split on a card's audience between one side and
+ *  "all": a third model decides (reviewWorld). */
+export function audienceTieBreakWanted(answers: WorldModelAnswer[]): boolean {
+  const said = new Set(answers.map((a) => a.audience));
+  return said.size === 2 && said.has("all");
+}
+
 /** Normalize whatever the model returned. Missing fields lean strict. */
 export function parseWorldAnswer(raw: Record<string, unknown>): WorldModelAnswer {
   return {
@@ -306,13 +333,13 @@ export function decideWorldReview(
   // Their passages are put in front of the models (keywordPassages), which judge
   // them in context. Pictures the models couldn't see are noted, not blocking.
 
-  const audiences = new Set(answers.map((a) => a.audience));
   // An update judged on its changes says nothing about who the card is for
   // (an audience change gets the whole-card look instead).
-  const agreedAudience = opts.scope !== "changes" && answers.length > 0 && audiences.size === 1 ? answers[0]!.audience : null;
-  // Only a clear miss (made for men, filed for women, or the reverse); "all" vs
-  // one audience is a taste call the author gets to make.
-  if (agreedAudience && agreedAudience !== "all" && author.audience !== "all" && agreedAudience !== author.audience) reasons.add("audience_mismatch");
+  const agreedAudience = opts.scope !== "changes" ? audienceVerdict(results) : null;
+  // A card made for one side but filed for the other, or filed "all" (12/07,
+  // Jason: plainly male erotic cards filed "all" reached women's feeds). A card
+  // filed for one side that the models read as "all" stays as the author set it.
+  if (agreedAudience && agreedAudience !== "all" && agreedAudience !== author.audience) reasons.add("audience_mismatch");
 
   // A revealing cover is itself a reason for Limitless: Limited never blurs.
   const suggestedMode: ContentMode = author.contentMode === "limitless" || anyLimitless || anyRevealing ? "limitless" : "limited";
@@ -429,7 +456,9 @@ export function cardTextFromSchema(schema: unknown, budget = TEXT_BUDGET): strin
   const ordered = [...usable.filter(isOpening), ...usable.filter((e) => !isOpening(e))];
   let out = "";
   for (const e of ordered) {
-    const block = `## ${String(e.name ?? "").slice(0, 80)}\n${String(e.content).replace(/\s+\n/g, "\n").slice(0, 2_500)}\n\n`;
+    // (?<!\s): a match starts where its blank run starts; from inside the run it
+    // failed the same way, run after run (quadratic on a long run of spaces).
+    const block = `## ${String(e.name ?? "").slice(0, 80)}\n${String(e.content).replace(/(?<!\s)\s+\n/g, "\n").slice(0, 2_500)}\n\n`;
     if (out.length + block.length > budget) { out += block.slice(0, Math.max(0, budget - out.length)); break; }
     out += block;
   }
@@ -472,23 +501,36 @@ export function minorWordIn(text: string): string | null {
 /**
  * The models read a sample of a long card; these are the bits outside it that
  * matter: ~300 characters around each explicit or minor-age keyword, anywhere
- * in the card, minor-age ones first, up to 12 passages.
+ * in the card, minor-age ones first, up to 12 passages. After the explicit
+ * ones, up to 4 around words for a body's sexual parts: who a card is for
+ * often shows only there (12/11, Jefray: imported cards open every character
+ * with ~1,400 characters of the same writing rules, so the sample stopped
+ * before "Breast Descriptors" and "Genitals", and the models filed plainly
+ * male cards as "all").
  */
+const BODY_WORDS = /\b(genitals?|breasts?|boobs?|tits|bust|cleavage|buttocks|crotch)\b|胸部|乳房|巨乳|爆乳|奶子|下体|私处|おっぱい/i;
+const BODY_PASSAGES = 4;
+
 export function keywordPassages(fullText: string, max = 12, only?: "minor"): string[] {
   const text = fullText.normalize("NFKC");
-  const found: Array<{ at: number; minor: boolean }> = [];
-  const kinds = only === "minor" ? [[MINOR_WORDS, true] as const] : [[MINOR_WORDS, true], [EXPLICIT_WORDS, false]] as const;
-  for (const [re, minor] of kinds) {
+  // rank 0: minor-age words, 1: explicit words, 2: body words.
+  const found: Array<{ at: number; rank: number }> = [];
+  const kinds = only === "minor" ? [[MINOR_WORDS, 0] as const] : [[MINOR_WORDS, 0], [EXPLICIT_WORDS, 1], [BODY_WORDS, 2]] as const;
+  for (const [re, rank] of kinds) {
     const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
-    for (const m of text.matchAll(g)) { found.push({ at: m.index ?? 0, minor }); if (found.length > 400) break; }
+    let n = 0;
+    for (const m of text.matchAll(g)) { found.push({ at: m.index ?? 0, rank }); if (++n > 400) break; }
   }
-  found.sort((a, b) => Number(b.minor) - Number(a.minor) || a.at - b.at);
+  found.sort((a, b) => a.rank - b.rank || a.at - b.at);
   const out: string[] = [];
   const taken: Array<[number, number]> = [];
+  let body = 0;
   for (const f of found) {
+    if (f.rank === 2 && body >= BODY_PASSAGES) break;
     const start = Math.max(0, f.at - 150), end = f.at + 150;
     if (taken.some(([s, e]) => start < e && end > s)) continue; // already shown in another passage
     taken.push([start, end]);
+    if (f.rank === 2) body++;
     out.push(text.slice(start, end).replace(/\s+/g, " ").trim());
     if (out.length >= max) break;
   }

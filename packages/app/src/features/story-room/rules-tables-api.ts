@@ -29,6 +29,8 @@ export type PublicTable = {
   password: boolean;
   /** Live rooms: what the host's card put on the listing. */
   meta: Record<string, unknown> | null;
+  /** The host is a friend of the viewer. */
+  friend?: boolean;
 };
 
 export type TableVisibility = { listed: boolean; host: boolean; canList: boolean };
@@ -46,7 +48,21 @@ async function call<T>(path: string, init?: RequestInit): Promise<{ ok: true; da
 
 const enc = encodeURIComponent;
 
+async function game<T>(path: string): Promise<{ ok: true; data: T } | { ok: false; reason: string }> {
+  try {
+    const r = await fetch(`${apiBase}/api/game/${path}`, { credentials: "include" });
+    const body = await r.json().catch(() => null);
+    return r.ok && body && "data" in body ? { ok: true, data: body.data as T } : { ok: false, reason: body?.error || (r.status === 401 ? "sign-in" : "failed") };
+  } catch {
+    return { ok: false, reason: "network" };
+  }
+}
+
 export const rulesTablesApi = {
+  /** The viewer's own rooms of this card, and friends' rooms they may walk into (private ones too, when the host lets friends in). */
+  near: (worldId: string) => game<{ mine: PublicTable[]; friends: PublicTable[] }>(`rooms-near/${enc(worldId)}`),
+  /** A code typed on the card page: the room, when there is one of this card now. */
+  byCode: (worldId: string, code: string) => game<{ code: string; live: boolean; worldId: string }>(`room-code/${enc(worldId)}/${enc(code)}`),
   list: (worldId: string) => call<PublicTable[]>(enc(worldId)),
   visibility: (worldId: string, code: string) => call<TableVisibility>(`${enc(worldId)}/${enc(code)}`),
   async setPublic(worldId: string, code: string, listed: boolean): Promise<{ ok: true; listed: boolean } | { ok: false; reason: string }> {

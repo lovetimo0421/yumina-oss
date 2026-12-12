@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { user, worlds, playSessions, creditWallets, apiKeys, modelPrices, usageLogs } from '../db/schema.js';
 import { completionRoutes } from './completions.js';
+import { drainStreams } from '../lib/stream-registry.js';
 import { OpenRouterProvider } from '../lib/llm/openrouter.js';
 import { encryptApiKey } from '../lib/crypto.js';
 import { env } from '../lib/env.js';
@@ -103,6 +104,23 @@ test('actual side-completion route bounds, forwards, prices and fails closed on 
   assert.equal(logged.filter(row => row.apiKeyTier === 'byok').length, 1);
   assert.equal(logged.length, 4, 'protected-world call neither ran nor billed under the private key');
   await db.update(worlds).set({ allowCustomApi: true }).where(eq(worlds.id, worldId));
+  await t.test('a deploy cutting the call tells the browser SERVER_RESTART and bills nothing', async () => {
+    t.mock.method(OpenRouterProvider.prototype, 'generateStream', async function* (params: GenerateParams) {
+      yield { type: 'text' as const, content: 'half' };
+      await new Promise<void>(resolve => params.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      const err = new Error('aborted'); err.name = 'AbortError'; throw err;
+    });
+    const pending = send({ responseFormat: format });
+    const response = await pending;
+    const reading = response.text();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const drained = await drainStreams(0, 2_000);
+    assert.equal(drained.abortedCount, 1);
+    const events = await reading;
+    assert.match(events, /event: error\ndata: .*"code":"SERVER_RESTART"/);
+    assert.doesNotMatch(events, /event: done/);
+    assert.equal((await db.select().from(usageLogs).where(eq(usageLogs.userId, id))).length, 4, 'a cut call is not billed');
+  });
   await t.test('request cancellation after upstream done suppresses final success and billing', async () => {
     const abort = new AbortController();
     t.mock.method(OpenRouterProvider.prototype, 'generateStream', async function* () {

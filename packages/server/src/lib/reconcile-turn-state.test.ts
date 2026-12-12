@@ -57,6 +57,22 @@ describe("reconcileTurnState", () => {
     assert.equal(merged.variables["player-location"], "houtu");
   });
 
+  it("keeps a room friend's own write that landed during the reply (每个玩家各一份)", () => {
+    const world = { ...worldDef, variables: [...worldDef.variables, { id: "hp", name: "hp", type: "number" as const, defaultValue: 100, perPlayer: true }] };
+    const st = (v: Record<string, unknown>) => normalizeGameState(world, { variables: v });
+    const seats = (bob: Record<string, unknown>, cy?: Record<string, unknown>) => ({
+      host: { name: "Ann" },
+      seats: { bob: { name: "Bob", v: bob }, ...(cy ? { cy: { name: "Cy", v: cy } } : {}) },
+    });
+    // The reply read Bob mid-setup and took 15 hp off him; meanwhile Bob saved
+    // the rest of his sheet and Cy joined with hers.
+    const base = st({ __players: seats({ hp: 100 }) });
+    const live = st({ __players: seats({ hp: 100, "setup-complete": true, "player-name": "Mo" }, { hp: 80 }) });
+    const turn = st({ __players: seats({ hp: 85 }) });
+    const merged = reconcileTurnState(world, live, base, turn);
+    assert.deepEqual(merged.variables.__players, seats({ hp: 85, "setup-complete": true, "player-name": "Mo" }, { hp: 80 }));
+  });
+
   it("lets the turn win on a key it actually changed", () => {
     const base = state({ affinity: 10 });
     const live = state({ affinity: 10, "player-location": "inn" });

@@ -1,3 +1,4 @@
+import { saveFileThroughHost } from "./save-file";
 import { useLegacyGallery, type LegacyGalleryOptions } from './legacy-gallery';
 import { createContext, useContext } from "react";
 import type {
@@ -13,6 +14,8 @@ import type {
   LiveCanonEntryInput,
 } from "@yumina/shared";
 import type { ReplyRule } from "@yumina/engine";
+import type { RealtimeGame } from "@yumina/shared";
+import { createRoomRealtime, isRealtimeFrame, type RoomRealtime, type RoomRealtimeHandle } from "./room-realtime";
 import type { MessageButtonColor, PlayFontSize, SandboxCapabilities, SandboxEntry, SandboxLoreUiBinding, SandboxWorldbook, SandboxMode, SandboxState, LocalBridgeChannelData, TtsChannelData, VoiceInputChannelData, VoicePlaybackFrame, HostWindowChannelData, StoryRoomChannelData } from "./protocol";
 import { wrapMessage, postToParentWindow, type ApiCallMessage } from "./protocol";
 import { renderMarkdown } from "./chat/markdown";
@@ -110,6 +113,9 @@ export interface BranchContext {
 export interface SandboxedYuminaAPI {
   /** Internal compatibility hook for recognized legacy gallery sources. */
   __useLegacyGallery?: (options: LegacyGalleryOptions) => ReturnType<typeof useLegacyGallery>;
+  /** Internal: owner-only actions are off (someone else's session, or a story room guest). The platform's own
+   * chat parts read this; `readOnly` is what the card sees, and a story room guest is a player there (false). */
+  __readOnly?: boolean;
   /** Parent-owned microphone/transport; live use requires explicit host consent and an OpenAI BYOK. */
   realtimeVoice: VoiceAPI;
   /** Realtime video the host plays over a rectangle the card reserves (see RealtimeVideoAPI). */
@@ -238,8 +244,12 @@ export interface SandboxedYuminaAPI {
    * Returns the new session id, or null if the call failed (e.g. during
    * streaming, on a multiplayer session, or on a message that no longer
    * exists).
+   *
+   * `options.name` names the new chat (default "<chat name> · 分支 N").
+   * Variables marked `persist: "player"` keep the player's current values in
+   * the new chat; every other variable comes from the message's snapshot.
    */
-  branchFromMessage: (messageId: string) => Promise<string | null>;
+  branchFromMessage: (messageId: string, options?: { name?: string }) => Promise<string | null>;
   /**
    * Return the current session's branch context: itself, its parent (if any),
    * its sibling branches (same parent, different id), and its direct
@@ -254,6 +264,10 @@ export interface SandboxedYuminaAPI {
   deleteSession: (sessionId: string) => Promise<void>;
   // Replaces: fetch('/api/sessions?worldId=...')
   listSessions: (worldId: string) => Promise<Array<Record<string, unknown>>>;
+  /** Rename one of this card's chats (an id from listSessions or
+   *  branchFromMessage). Resolves true once renamed; false for a blank name or
+   *  a chat that isn't this card's. */
+  renameSession: (sessionId: string, name: string) => Promise<boolean>;
   // Replaces: window.location = ...
   navigate: (path: string) => void;
 
@@ -325,6 +339,14 @@ export interface SandboxedYuminaAPI {
    *  `too-large` (32MB ceiling), `unavailable`, or a network message. Always
    *  check `ok` before touching `bytes`. */
   fetchAsset: (ref: string) => Promise<{ ok: boolean; bytes?: ArrayBuffer; contentType?: string; error?: string }>;
+  /** Save a file the card made to the player's device: call it from a tap (one file per tap;
+   *  when the browser doesn't pass the tap to the host, the player confirms once in Yumina's dialog).
+   *  `data` is a Blob, text, or a `data:`/`blob:` URL the card made (e.g. `canvas.toDataURL("image/png")`).
+   *  png, jpeg, webp, gif, json and txt only, 32MB at most; the extension follows the content.
+   *  On a phone the share sheet opens ("Save to Files" keeps the bytes as they are).
+   *  Resolves `{saved:true}`, or `{saved:false}` when the player closes the share sheet or that dialog;
+   *  rejects with "needs a tap" (a second file from one tap), "already asking the player", "file type not allowed", "too large" or "not available here". */
+  saveFile: (name: string, data: Blob | string) => Promise<{ saved: boolean }>;
   /** Resolves once the switch has been applied (the opening's variables
    *  restored), so a card can write its own variables after it. Calling it
    *  without awaiting works as it always did. */
@@ -418,7 +440,9 @@ export interface SandboxedYuminaAPI {
    *  reason: "consent" | "declined" | "credits" | "busy" | "limit" | "nothing" |
    *  "cancelled" | "off" | "unavailable" | "invalid". */
   images: {
-    generate: (request: { subject?: string; look?: string; scene?: string; drawId?: string }) => Promise<{ ok: boolean; url?: string; reason?: string; charged?: number; freeLeft?: number; price?: number }>;
+    /** Optional for one picture: `style` (a built-in base), `shot` (framing), `background` (plain, e.g. "green"),
+     *  `reference` (a url generate returned, or "@asset:<id>": the subject is drawn from it). */
+    generate: (request: { subject?: string; look?: string; scene?: string; drawId?: string; style?: string; shot?: string; background?: string; reference?: string }) => Promise<{ ok: boolean; url?: string; reason?: string; error?: string; charged?: number; freeLeft?: number; price?: number }>;
     /** Stop a picture still drawing (the `drawId` you passed to generate); its mushies come back. */
     cancel: (drawId: string) => Promise<boolean>;
   };
@@ -429,13 +453,15 @@ export interface SandboxedYuminaAPI {
   /** Offer a reply's picture (its `/cdn/key/…` path) to the gallery (生图广场). Resolves true once posted. */
   publishTurnImage?: (messageId: string, imageUrl: string) => Promise<boolean>;
   /** Whether per-turn illustration is available to this player (server flag + their experimental opt-in), and their auto switch */
-  getTurnImageSettings: () => Promise<{ available: boolean; auto: boolean; price?: number; freeLeft?: number; unlimited?: boolean; fine?: boolean; style?: string; styles?: string[] } | null>;
+  getTurnImageSettings: () => Promise<import("./chat/turn-images").TurnImageSettings | null>;
   /** Open the host's mushie top-up popup. */
   openCreditTopUp: () => void;
   /** Turn "illustrate every reply" on or off for this player */
   setAutoTurnImages: (on: boolean) => Promise<boolean>;
-  /** Pick how this player's illustrations are drawn ("default", "detailed" or "vivid") */
+  /** Pick the base this card's illustrations are drawn on for this player ("follow", or a base key such as "turbo", "vivid") */
   setTurnImageStyle: (style: string) => Promise<boolean>;
+  /** Open the host's LoRA picker for this player's art-style LoRA on this card; true when it changed */
+  pickTurnImageStyleLora: () => Promise<boolean>;
   /** Regenerate the last assistant message. It follows the note the turn was
    *  sent with, or the one the player has open in the composer now. */
   regenerateMessage: (messageId: string) => void;
@@ -449,12 +475,18 @@ export interface SandboxedYuminaAPI {
   clearPendingChoices: () => void;
   /** Navigate to a different swipe (left/right) */
   swipeMessage: (messageId: string, direction: "left" | "right") => Promise<Record<string, unknown>>;
-  /** Save a checkpoint */
-  saveCheckpoint: () => Promise<void>;
+  /** Save a checkpoint. `options.name` names it (default "Checkpoint #N").
+   *  Resolves to the new checkpoint ({ id, name, messageCount, createdAt }),
+   *  or null when it could not be saved. */
+  saveCheckpoint: (options?: { name?: string }) => Promise<{ id: string; name: string; messageCount: number; createdAt: string } | null>;
   /** Load checkpoints (result pushed via state update) */
   loadCheckpoints: () => Promise<void>;
-  /** Restore a saved checkpoint */
+  /** Restore a saved checkpoint. The chat's messages are replaced by the
+   *  checkpoint's; variables marked `persist: "player"` keep their current
+   *  values, every other variable goes back to the checkpoint. */
   restoreCheckpoint: (checkpointId: string) => Promise<void>;
+  /** Rename a checkpoint of this chat. Resolves true once renamed. */
+  renameCheckpoint: (checkpointId: string, name: string) => Promise<boolean>;
   /** Delete a checkpoint */
   deleteCheckpoint: (checkpointId: string) => Promise<void>;
   /** Show a toast notification in the parent UI */
@@ -769,9 +801,10 @@ export interface SandboxedYuminaAPI {
      *  On load: `const code = await api.room.pendingTable(); if (code) await api.room.join("rules:" + code)`
      *  (or `"live:" + code` for a live room). */
     pendingTable: () => Promise<string | null>;
-    /** True, read once, when the player started the card from 「和好友一起玩」 / 「开一桌」
-     *  (a card set to custom multiplayer): go straight to the card's own multiplayer
-     *  lobby and open a room. On load, check `pendingTable()` first (an invite wins). */
+    /** True, read once, when a room was asked for outside the card's own code: 开房间 in
+     *  Studio's 联机 block, or 开房间 on the platform's room panel (the one a card that
+     *  lists no rooms itself gets). Open a new room straight away. On load: `pendingTable()`
+     *  first (an invite wins), then `pendingHost()`. */
     pendingHost: () => Promise<boolean>;
     /** This card's public tables and live rooms (custom mode), the ones hosts listed: draw your
      *  own lobby from it instead of keeping a list yourself. Free seats first,
@@ -796,6 +829,8 @@ export interface SandboxedYuminaAPI {
           password: boolean;
           /** Live rooms: the host's "meta" (`name` = the room's title; other keys the card's own), or null. */
           meta: Record<string, unknown> | null;
+          /** The host is this player's friend (好友在玩): worth showing first. */
+          friend?: boolean;
         }> }
       | { ok: false; reason: string }
     >;
@@ -805,6 +840,19 @@ export interface SandboxedYuminaAPI {
      *  to the table or live room this player joined ("rules:CODE" / "live:CODE"). Reasons: not-host,
      *  card-not-published, too-many-public-tables, no-table. */
     setPublic: (listed: boolean, roomId?: string) => Promise<{ ok: true; listed: boolean } | { ok: false; reason: string }>;
+    /** A realtime game (racing, shooting, fighting, anything that moves without waiting
+     *  for a turn) run on Yumina's server, in a live room: every player's screen answers
+     *  their own keys at once, whatever their ping, and nobody's browser is the referee.
+     *  The game is one file of the card, a plain module both sides run:
+     *    export const config = { tickRate: 60, smooth: ["x", "y"], angles: ["a"] };
+     *    export function setup({ players, options, random }) { return state; }
+     *    export function step(state, inputs, { dt, tick, random, players, emit }) { ... }
+     *    export function result(state) { return null; }   // optional: non-null ends the game
+     *  In the card: `import * as game from "./game"`, join a live room, then
+     *  `const rt = api.room.realtime("game.ts", game)`; the host calls `rt.start()`,
+     *  everyone calls `rt.input({ ... })` and draws `rt.state()` each frame.
+     *  Calling it again with the same file and module returns the same handle. */
+    realtime: (file: string, game: RealtimeGame) => RoomRealtime;
   };
   /** The card's own high-score boards, the way Steam does leaderboards: name a
    *  board, submit scores, read slices; draw the board yourself. Each player
@@ -1148,6 +1196,55 @@ export const FACE_FRAME_EVENT = 'yumina:face-frame';
  *  `window` by component-host when the parent relays a frame from the game
  *  WebSocket; api.room.on* subscribers listen. */
 export const ROOM_FRAME_EVENT = "yumina:room-frame";
+/** The seat id of the room this card joined (api.room.join), for api.room.realtime. */
+let roomSeatId: string | null = null;
+/** Who hosts that room (its seat id): the host's browser plays a realtime game's AI seats. */
+let roomHostId: string | null = null;
+let activeRealtime: { file: string; game: RealtimeGame; handle: RoomRealtimeHandle } | null = null;
+/** The room the platform joined for this card (a card whose 联机 setting names
+ *  its game file and that opens no room itself): its last snapshot, handed to
+ *  every api.room.onFrame as it subscribes, so a card drawn after the join
+ *  still starts from the room as it is. */
+let platformRoom: { roomId: string; snap: Record<string, unknown> | null } | null = null;
+
+const hostOf = (snap: unknown): string | null => {
+  const host = (snap as { host?: unknown } | null)?.host;
+  return typeof host === "string" ? host : null;
+};
+/** The room as the platform joined it (`platform-joined`), left it (`platform-left`), and its host as it changes. */
+function onPlatformRoomFrame(frame: Record<string, unknown>) {
+  if (frame.t === "platform-joined") {
+    if (activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.forget();
+    const snap = (frame.snap && typeof frame.snap === "object" ? frame.snap : null) as Record<string, unknown> | null;
+    roomSeatId = typeof frame.seatId === "string" ? frame.seatId : null;
+    roomHostId = hostOf(snap);
+    platformRoom = { roomId: String(frame.roomId ?? ""), snap };
+    const running = snap?.rt;
+    if (roomSeatId && running && activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.adopt(running);
+    return;
+  }
+  if (frame.t === "platform-left") {
+    roomSeatId = null;
+    roomHostId = null;
+    platformRoom = null;
+    if (activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.forget();
+    return;
+  }
+  if (frame.t === "snap" && frame.body && typeof frame.body === "object") {
+    const host = hostOf(frame.body);
+    if (host) roomHostId = host;
+    if (platformRoom) platformRoom.snap = frame.body as Record<string, unknown>;
+    return;
+  }
+  if (frame.t === "event" && frame.name === "$host") {
+    const host = hostOf(frame.body);
+    if (host) roomHostId = host;
+    if (platformRoom?.snap && host) platformRoom.snap = { ...platformRoom.snap, host };
+  }
+}
+if (typeof window !== "undefined") {
+  window.addEventListener(ROOM_FRAME_EVENT, (e) => onPlatformRoomFrame((e as CustomEvent).detail as Record<string, unknown>));
+}
 
 /** Sandbox-local event name for "open the session-memory panel". Dispatched on
  *  `window` by component-host when the parent play-controls bar asks for it;
@@ -1321,6 +1418,8 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     state.mode === "guest-preview" ? guestPreviewCapabilities : sessionCapabilities
   );
   const sessionApisAvailable = capabilities.canUseSessionApis && Boolean(state.sessionId);
+  // A story room guest plays in the host's session: owner-only things stay off, but to the card they are a player.
+  const roomGuest = !!state.storyRoom && state.storyRoom.isHost === false;
   const promptAuth = () => {
     if (capabilities.requiresAuth) postToParent("sendMessage", [""]);
   };
@@ -1437,7 +1536,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       return () => window.removeEventListener(STORY_EVENT, handler);
     },
     executeActionAndWait: async (actionId, params) => {
-      if (!sessionApisAvailable || state.readOnly || state.mode !== "session") throw new Error("Actions are unavailable in this view.");
+      if (!sessionApisAvailable || (state.readOnly && !roomGuest) || state.mode !== "session") throw new Error("Actions are unavailable in this view.");
       if (typeof actionId !== "string" || !actionId) throw new Error("Invalid action ID.");
       const result = await socialCall("executeActionAndWait", params && typeof params === "object" ? [actionId, params] : [actionId], 35_000);
       if (result?.applied !== true || !result.variables || typeof result.variables !== "object" || Array.isArray(result.variables) || !Array.isArray(result.firedIds)) throw new Error("Action did not confirm saved state.");
@@ -1447,8 +1546,10 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     // Session management (async)
     revertToMessage: (messageId) =>
       sessionApisAvailable ? callParent("revertToMessage", [messageId]) : guardedCall(undefined),
-    branchFromMessage: (messageId) =>
-      sessionApisAvailable ? callParent("branchFromMessage", [messageId]) : guardedCall(null),
+    branchFromMessage: (messageId, options) =>
+      sessionApisAvailable
+        ? callParent("branchFromMessage", typeof options?.name === "string" ? [messageId, { name: options.name }] : [messageId])
+        : guardedCall(null),
     getBranchContext: () => sessionApisAvailable
       ? callParent<BranchContext>("getBranchContext", [])
       : guardedCall<BranchContext>({
@@ -1471,6 +1572,8 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       sessionApisAvailable ? callParent("deleteSession", [sessionId]) : guardedCall(undefined),
     listSessions: (worldId) =>
       sessionApisAvailable ? callParent("listSessions", [worldId]) : guardedCall([]),
+    renameSession: (sessionId, name) =>
+      sessionApisAvailable ? callParent("renameSession", [sessionId, name]) : guardedCall(false),
     navigate: (path) => postToParent("navigate", [path]),
 
     // UI controls
@@ -1520,6 +1623,7 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
         [ref],
         30_000,
       ).catch((e) => ({ ok: false, error: String(e?.message ?? e).slice(0, 120) })),
+    saveFile: (name, data) => saveFileThroughHost(name, data, callParent),
     // Awaitable: the host answers once the swipe is applied. A host that
     // never answers (or an older one) only costs the timeout, and a failure
     // resolves too — a card waiting on this must not be left hanging.
@@ -1602,11 +1706,13 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       : guardedCall(false, true),
     getTurnImageSettings: () => sessionApisAvailable ? callParent("getTurnImageSettings", []) : Promise.resolve(null),
     // A cold GPU, the pay dialog and the drawing together can take minutes.
+    // The Studio preview of a card its viewer may edit draws too (the host
+    // sets studioImages; the server checks the editor and bills them).
     images: {
-      generate: (request) => sessionApisAvailable
+      generate: (request) => sessionApisAvailable || state.studioImages === true
         ? callParent("images.generate", [request ?? {}], 600_000)
         : guardedCall({ ok: false, reason: "unavailable" }, true),
-      cancel: (drawId) => sessionApisAvailable ? callParent("images.cancel", [drawId], 35_000) : guardedCall(false, true),
+      cancel: (drawId) => sessionApisAvailable || state.studioImages === true ? callParent("images.cancel", [drawId], 35_000) : guardedCall(false, true),
     },
     cancelTurnImage: (messageId) => sessionApisAvailable ? callParent("cancelTurnImage", [messageId], 35_000) : guardedCall(false, true),
     selectTurnImage: (messageId, key, swipeIndex) => sessionApisAvailable
@@ -1617,6 +1723,8 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     openCreditTopUp: () => { if (sessionApisAvailable) void callParent("openCreditTopUp", []); },
     setAutoTurnImages: (on) => sessionApisAvailable ? callParent("setAutoTurnImages", [on]) : guardedCall(false, true),
     setTurnImageStyle: (style) => sessionApisAvailable ? callParent("setTurnImageStyle", [style]) : guardedCall(false, true),
+    // The player browses and picks in a window: no short timeout.
+    pickTurnImageStyleLora: () => sessionApisAvailable ? callParent("pickTurnImageStyleLora", [], 30 * 60_000) : guardedCall(false, true),
     regenerateMessage: (messageId) => {
       if (!sessionApisAvailable) { promptAuth(); return; }
       const note = takeTurnNote(undefined, turnStarts);
@@ -1631,9 +1739,12 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     restartChat: () => { if (sessionApisAvailable) postToParent("restartChat", []); else promptAuth(); },
     clearPendingChoices: () => { if (sessionApisAvailable) postToParent("clearPendingChoices", []); },
     swipeMessage: (messageId, direction) => sessionApisAvailable ? callParent("swipeMessage", [messageId, direction]) : guardedCall({}),
-    saveCheckpoint: () => sessionApisAvailable ? callParent("saveCheckpoint", []) : guardedCall(undefined, true),
+    saveCheckpoint: (options) => sessionApisAvailable
+      ? callParent("saveCheckpoint", typeof options?.name === "string" ? [{ name: options.name }] : [])
+      : guardedCall(null, true),
     loadCheckpoints: () => sessionApisAvailable ? callParent("loadCheckpoints", []) : guardedCall(undefined),
     restoreCheckpoint: (checkpointId) => sessionApisAvailable ? callParent("restoreCheckpoint", [checkpointId]) : guardedCall(undefined, true),
+    renameCheckpoint: (checkpointId, name) => sessionApisAvailable ? callParent("renameCheckpoint", [checkpointId, name]) : guardedCall(false),
     deleteCheckpoint: (checkpointId) => sessionApisAvailable ? callParent("deleteCheckpoint", [checkpointId]) : guardedCall(undefined),
     showToast: (message, type) => postToParent("showToast", [message, type]),
 
@@ -1653,7 +1764,8 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     sendFailureNonce: state.sendFailureNonce ?? 0,
     errorCode: state.errorCode ?? null,
     streamingReasoning: state.streamingReasoning ?? "",
-    readOnly: state.readOnly ?? false,
+    readOnly: !!state.readOnly && !roomGuest,
+    __readOnly: !!state.readOnly,
     checkpoints: state.checkpoints ?? [],
     greetingContent: state.greetingContent ?? null,
     canvasMode: state.canvasMode ?? "custom",
@@ -1929,14 +2041,36 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
     // Multiplayer room — parent holds the WebSocket, frames arrive as
     // ROOM_FRAME_EVENT window events (relayed by component-host).
     room: {
-      join: (roomId, opts) => callParent("room.join", opts ? [roomId, opts] : [roomId], 20_000),
-      leave: () => postToParent("room.leave", []),
+      join: (roomId, opts) => callParent<{ ok: boolean; seatId?: string }>("room.join", opts ? [roomId, opts] : [roomId], 20_000).then((joined) => {
+        // Another room: nothing of the last room's game carries over (seat ids repeat from room to room).
+        if (joined?.ok && activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.forget();
+        // The seat this player holds: a realtime game's inputs are keyed by it.
+        roomSeatId = joined?.ok && typeof joined.seatId === "string" ? joined.seatId : null;
+        roomHostId = joined?.ok ? hostOf((joined as { snap?: unknown }).snap) : null;
+        // A game already on in that room: the handle picks it up from the welcome.
+        const running = (joined as { snap?: { rt?: unknown } } | null)?.snap?.rt;
+        if (roomSeatId && running && activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.adopt(running);
+        return joined;
+      }),
+      leave: () => {
+        roomSeatId = null;
+        roomHostId = null;
+        if (activeRealtime && !activeRealtime.handle.closed) activeRealtime.handle.forget();
+        postToParent("room.leave", []);
+      },
       sendInput: (body) => postToParent("room.input", [body]),
       send: (data, to) => postToParent("room.send", [data, to ?? null]),
       sendCommand: (name, body) => callParent("room.cmd", [name, body]),
       act: (action) => callParent("room.cmd", ["act", { action }]),
       onFrame: (cb) => {
-        const handler = (e: Event) => cb((e as CustomEvent).detail as Record<string, unknown>);
+        const handler = (e: Event) => {
+          const frame = (e as CustomEvent).detail as Record<string, unknown>;
+          // A realtime game's frames (30 a second) go to its handle (room.realtime), not here.
+          if (!isRealtimeFrame(frame) && frame.t !== "platform-joined" && frame.t !== "platform-left") cb(frame);
+        };
+        // A room the platform joined: start from where it is now.
+        const now = platformRoom?.snap;
+        if (now) queueMicrotask(() => { if (platformRoom?.snap === now) cb({ t: "snap", body: now }); });
         window.addEventListener(ROOM_FRAME_EVENT, handler);
         return () => window.removeEventListener(ROOM_FRAME_EVENT, handler);
       },
@@ -1946,6 +2080,24 @@ export function buildAPI(state: SandboxState): SandboxedYuminaAPI {
       pendingHost: () => callParent("room.pendingHost", []).then((v) => v === true),
       listTables: (opts) => callParent("room.listTables", opts ? [opts] : [], 15_000),
       setPublic: (listed, roomId) => callParent("room.setPublic", [listed === true, roomId ?? null], 15_000),
+      realtime: (file, game) => {
+        const name = String(file ?? "");
+        if (activeRealtime && !activeRealtime.handle.closed && activeRealtime.file === name && activeRealtime.game === game) return activeRealtime.handle;
+        activeRealtime?.handle.close();
+        const handle = createRoomRealtime(name, game, {
+          call: callParent,
+          post: postToParent,
+          frames: (cb) => {
+            const handler = (e: Event) => cb((e as CustomEvent).detail as Record<string, unknown>);
+            window.addEventListener(ROOM_FRAME_EVENT, handler);
+            return () => window.removeEventListener(ROOM_FRAME_EVENT, handler);
+          },
+          me: () => roomSeatId,
+          isHost: () => !!roomSeatId && roomSeatId === roomHostId,
+        });
+        activeRealtime = { file: name, game, handle };
+        return handle;
+      },
     },
     leaderboard: {
       submit: (board, score, opts) => callParent("leaderboard.submit", [board, score, opts ?? {}], 15_000),

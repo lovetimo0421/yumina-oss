@@ -41,7 +41,7 @@ save.yumina = yumina.save();   // when the game saves
 yumina.load(save.yumina);      // when a save is loaded (null for a new game)
 ```
 
-Get a `clientId` by registering your game at [yumina.io/app/developer](https://yumina.io/app/developer). The full guide is in [`docs/developers`](../../docs/developers/javascript.md).
+Get a `clientId` by registering your game at [yumina.io/app/developer](https://yumina.io/app/developer). The full guide is in [the developer docs](https://docs.yumina.io/developers/javascript).
 
 Using a coding assistant? Point it at [`AGENTS.md`](AGENTS.md) in this package first. It tells the assistant what Yumina already does, so it does not write its own prompt and memory code.
 
@@ -57,7 +57,12 @@ Using a coding assistant? Point it at [`AGENTS.md`](AGENTS.md) in this package f
 | `world(card).open()`, `.say(text, options)`, `.callAi(name, input)` | A whole card: every AI in it, shared values, AIs called by name |
 | `save()`, `load(saved)` | One object for your save file: characters' memory and every world's session |
 | `speak(text, { voice })`, `voices()` | Have a line read aloud |
-| `me()`, `models()`, `cards()` | The player, their models, cards made for your game |
+| `picture(prompt)`, `music(prompt)` | A picture or a piece of music, paid by the player and kept in their library (`media: true`) |
+| `media(tool, inputs)`, `mediaTools()`, `mediaQuote()` | Picture, sound, video and 3D tools: sound effects, songs, voices, upscaling, a talking video, a 3D model |
+| `listen({ onEvent })` | Browser: open the microphone and get the player's words while they talk |
+| `transcribe(blob)` | One recorded clip to text, for push-to-talk or where `listen` cannot run |
+| `me()`, `models()`, `cards()` | The player (balance, plan, whether voice is on), their models, cards made for your game |
+| `capabilities()`, `supports(feature)` | What this host can do, asked once with no sign-in |
 
 Calls throw `YuminaError` with `status`, `code`, `needsSignIn` and `needsMushies`.
 

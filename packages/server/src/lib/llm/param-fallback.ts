@@ -50,6 +50,38 @@ export function parseUnsupportedParam(errorText: string): string | null {
   return null;
 }
 
+/** Google (Gemini's OpenAI-compatible endpoint) refuses every unknown field at
+ *  once, one line each: `Invalid JSON payload received. Unknown name
+ *  "frequency_penalty": Cannot find field.` Inside the error body the quotes
+ *  arrive JSON-escaped. */
+const UNKNOWN_NAME = /Unknown name\s+\\?["'`]([a-zA-Z][a-zA-Z0-9_]*)\\?["'`]/gi;
+
+/**
+ * Every parameter an upstream error names as unsupported, snake_case, without
+ * repeats. Google lists all the fields it refuses in one error, so dropping
+ * only the first would spend the single retry and fail on the next one.
+ */
+export function parseUnsupportedParams(errorText: string): string[] {
+  if (!errorText) return [];
+  const names = new Set<string>();
+  for (const m of errorText.matchAll(UNKNOWN_NAME)) names.add(toSnakeCase(m[1]!));
+  const single = parseUnsupportedParam(errorText);
+  if (single) names.add(single);
+  return [...names];
+}
+
+/** Strip every named parameter the body carries; null when it carries none of them. */
+export function stripParamsFromBody(
+  body: Record<string, unknown>,
+  paramNames: string[],
+): Record<string, unknown> | null {
+  const present = paramNames.filter((name) => name in body);
+  if (present.length === 0) return null;
+  const next = { ...body };
+  for (const name of present) delete next[name];
+  return next;
+}
+
 /**
  * Strip a known-rejected parameter from a body, preserving stream/messages/etc.
  * Returns null if the param wasn't present (so we don't loop on the same error).

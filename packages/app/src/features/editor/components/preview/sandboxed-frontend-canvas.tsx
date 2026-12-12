@@ -56,6 +56,11 @@ export function SandboxedFrontendCanvas({ previewVars, greetingId, play = null, 
   const worldbooks = useEditorStore((s) => s.worldDraft.worldbooks);
   const replyRules = useEditorStore((s) => s.worldDraft.replyRules);
   const backgrounds = useEditorStore((s) => s.worldDraft.backgrounds);
+  // api.images.generate draws here only for a saved card this person may edit
+  // (not a guest, a viewer or an admin inspecting); the server checks again
+  // and bills the person previewing.
+  const studioImageWorldId = useEditorStore((s) => (s.serverWorldId && !s.guestMode && !s.readOnlyInspect
+    && s.access?.role !== "viewer" ? s.serverWorldId : undefined));
 
   // The picture behind the chat, resolved the way play resolves it: by the
   // opening being previewed and the preview's variables.
@@ -149,6 +154,9 @@ export function SandboxedFrontendCanvas({ previewVars, greetingId, play = null, 
         <WorldRenderer
           entryFile={rootComponent.entryFile}
           files={rootComponent.files}
+          // A copy whose original author kept the interface has its compiled
+          // code only (RootComponent.sealed): run that.
+          precompiled={rootComponent.compiled?.sourceOmitted ? rootComponent.compiled : undefined}
           variables={previewVars}
           variableDefs={variableDefs ?? []}
           api={api}
@@ -163,6 +171,7 @@ export function SandboxedFrontendCanvas({ previewVars, greetingId, play = null, 
           loreUiBindings={loreUiBindings ?? []}
           worldbooks={worldbooks ?? []}
           replyRules={replyRules}
+          studioImageWorldId={studioImageWorldId}
         />
       )}
       {!interactive && <div className="absolute inset-0" aria-hidden="true" />}

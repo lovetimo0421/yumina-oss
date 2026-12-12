@@ -35,11 +35,15 @@ export const updateWorldSchema = z.object({
   isNsfw: z.boolean().optional(),
   allowEdit: z.boolean().optional(),
   allowCustomApi: z.boolean().optional(),
-  // Entries and folders the author keeps to themselves when others remix the
-  // card. null clears the choice.
+  // What the author keeps to themselves when others remix the card: entries
+  // and folders, variables' AI text, behaviours, the interface code. null
+  // clears the choice.
   retained: z.object({
     entryIds: z.array(z.string().max(200)).max(2000),
     folderIds: z.array(z.string().max(200)).max(2000),
+    variableIds: z.array(z.string().max(200)).max(2000).optional(),
+    behaviorIds: z.array(z.string().max(200)).max(2000).optional(),
+    ui: z.boolean().optional(),
   }).nullable().optional(),
   allowReviews: z.boolean().optional(),
   allowSessionSharing: z.boolean().optional(),
@@ -92,6 +96,8 @@ export const adminUpdateWorldSchema = z.object({
   allowLiveCanonAdditions: z.boolean().optional(),
   allowLiveCanonAllState: z.boolean().optional(),
   blurCover: z.boolean().nullable().optional(),
+  /** With status unpublished or rejected: what the creator is told (else a standard line). */
+  note: z.string().trim().max(1000).optional(),
 });
 
 export type CreateWorldSchema = z.infer<typeof createWorldSchema>;

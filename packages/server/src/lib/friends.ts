@@ -25,6 +25,20 @@ export async function areFriends(userA: string, userB: string): Promise<boolean>
   return edges === 2;
 }
 
+/** Which of `others` are friends of `userId` (mutual follows): one query, for a list that marks them. */
+export async function friendsAmong(userId: string, others: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(others)].filter((id) => id && id !== userId);
+  if (ids.length === 0) return new Set();
+  const result = await db.execute(sql`
+    SELECT f1.following_id AS id
+    FROM follows f1
+    JOIN follows f2
+      ON f2.follower_id = f1.following_id AND f2.following_id = f1.follower_id
+    WHERE f1.follower_id = ${userId} AND f1.following_id IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+  `);
+  return new Set((result.rows as Array<{ id: string }>).map((r) => r.id));
+}
+
 export type FriendSummary = {
   id: string;
   name: string;

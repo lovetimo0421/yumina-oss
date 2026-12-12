@@ -5,6 +5,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import { readPublic } from "../../db/index.js";
+import { creditedRows, creditsForCreator, loadCopyCreditsOrNone } from "../copy-credit.js";
 
 // Every metric is an aggregate over a user's whole history (messages, usage
 // logs, sessions), recomputed from fire-and-forget hooks and the daily batch.
@@ -35,14 +36,18 @@ export async function computeMetric(metricKey: string, userId: string): Promise<
           SELECT count(DISTINCT f.user_id)::int AS value
           FROM favorites f JOIN worlds w ON f.world_id = w.id
           WHERE w.creator_id = ${userId} AND f.user_id <> w.creator_id`);
-      case "max_world_distinct_players":
+      case "max_world_distinct_players": {
+        // Players in other people's copies of a card count for it too (lib/copy-credit.ts).
+        const sessions = creditedRows("play_sessions", ["world_id", "user_id", "ephemeral"],
+          creditsForCreator(await loadCopyCreditsOrNone(readPublic()), userId));
         return scalar(sql`
           SELECT COALESCE(MAX(c), 0)::int AS value FROM (
             SELECT count(DISTINCT ps.user_id) c
-            FROM play_sessions ps JOIN worlds w ON ps.world_id = w.id
+            FROM ${sessions} ps JOIN worlds w ON ps.world_id = w.id
             WHERE w.creator_id = ${userId} AND ps.ephemeral = false AND ps.user_id <> w.creator_id
             GROUP BY ps.world_id
           ) x`);
+      }
       case "creator_quality_worlds":
         return scalar(sql`SELECT count(*)::int AS value FROM worlds WHERE creator_id = ${userId} AND is_published = true AND average_rating >= 4.5 AND review_count >= 20`);
       case "max_lang_group_size":
@@ -177,7 +182,17 @@ export async function computeMetric(metricKey: string, userId: string): Promise<
       case "own_model_call_count":
         return scalar(sql`SELECT count(*)::int AS value FROM usage_logs WHERE user_id = ${userId} AND api_key_tier = 'byok'`);
       case "distinct_models_used":
-        return scalar(sql`SELECT count(DISTINCT model)::int AS value FROM usage_logs WHERE user_id = ${userId}`);
+        // Same count as count(DISTINCT model), but it steps from one model to the next through
+        // usage_logs_user_model_idx (one probe per model) instead of counting every row: a heavy player's
+        // ~90k rows took ~1.2 s (2026-12-04 slow log).
+        return scalar(sql`
+          WITH RECURSIVE used AS (
+            (SELECT model FROM usage_logs WHERE user_id = ${userId} AND model IS NOT NULL ORDER BY model LIMIT 1)
+            UNION ALL
+            SELECT (SELECT u.model FROM usage_logs u WHERE u.user_id = ${userId} AND u.model > used.model ORDER BY u.model LIMIT 1)
+            FROM used WHERE used.model IS NOT NULL
+          )
+          SELECT count(model)::int AS value FROM used`);
       case "fast_followup_count":
         return scalar(sql`
           SELECT count(*)::int AS value FROM (

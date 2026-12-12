@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { COMPILED_FORMAT_VERSION } from "@yumina/shared";
 import { db } from "../../db/index.js";
 import type { CompileJob, CompileOutcome } from "./worker.js";
+import type { CompiledRoot } from "@yumina/shared/card-code";
 
 /** Queued rows hold their files (a few MB each on the heaviest cards), so the
  *  queue stays short; a card that misses it is queued by its next player. */
@@ -29,6 +30,12 @@ const JOB_TIMEOUT_MS = 30_000;
 /** A card that would not compile (or carries an embedded file) is not retried
  *  for this long, unless its code changes. */
 const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
+/** A kept compile whose worker was restarted (its own timeout, or another
+ *  card's) is tried again after this long, not on every read meanwhile. */
+const WORKER_LOST_RETRY_MS = 30 * 60 * 1000;
+/** A kept interface bigger than this is not compiled here (it would hold the
+ *  shared worker past its timeout); it goes out as no interface at all. */
+const MAX_KEPT_SOURCE_CHARS = 4_000_000;
 
 interface Pending {
   worldId: string;
@@ -96,6 +103,20 @@ function compileInWorker(job: Omit<CompileJob, "id">): Promise<CompileOutcome | 
   });
 }
 
+/** Writes a stamp only while the row's code is still exactly what was compiled
+ *  and has no current stamp of its own. */
+function writeStamp(worldId: string, entryFile: string, compiled: CompiledRoot, filesJson: string) {
+  return db.execute(sql`
+    UPDATE worlds
+       SET schema = jsonb_set(schema, '{rootComponent,compiled}', ${JSON.stringify(compiled)}::jsonb, true)
+     WHERE id = ${worldId}
+       AND schema->'rootComponent'->'files' = ${filesJson}::jsonb
+       AND coalesce(nullif(schema->'rootComponent'->>'entryFile', ''), 'index.tsx') = ${entryFile}
+       AND ((schema->'rootComponent'->'compiled'->>'compilerVersion') IS DISTINCT FROM ${String(COMPILED_FORMAT_VERSION)}
+         OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${compiled.filesHash})
+  `);
+}
+
 async function drain(): Promise<void> {
   if (running) return;
   running = true;
@@ -111,15 +132,7 @@ async function drain(): Promise<void> {
           }
           continue;
         }
-        const written = await db.execute(sql`
-          UPDATE worlds
-             SET schema = jsonb_set(schema, '{rootComponent,compiled}', ${JSON.stringify(outcome.compiled)}::jsonb, true)
-           WHERE id = ${item.worldId}
-             AND schema->'rootComponent'->'files' = ${outcome.filesJson}::jsonb
-             AND coalesce(nullif(schema->'rootComponent'->>'entryFile', ''), 'index.tsx') = ${item.entryFile}
-             AND ((schema->'rootComponent'->'compiled'->>'compilerVersion') IS DISTINCT FROM ${String(COMPILED_FORMAT_VERSION)}
-               OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${outcome.compiled.filesHash})
-        `);
+        const written = await writeStamp(item.worldId, item.entryFile, outcome.compiled, outcome.filesJson);
         const count = (written as { rowCount?: number | null }).rowCount ?? 0;
         if (count > 0) console.info(`[card-code] stamped ${item.worldId} (${outcome.ms}ms)`);
         // No row: the code changed meanwhile (its new version gets its own key),
@@ -174,4 +187,71 @@ export function stampCompiledLater(
     files: files as Record<string, string>,
   });
   void drain();
+}
+
+const compilingNow = new Map<string, Promise<CompiledRoot | null>>();
+
+/**
+ * An interface its author keeps from others (lib/sealed-entries.ts) may only
+ * go out as compiled code, so a read that finds it without a current stamp
+ * waits for one here instead of sending the source. Same worker and same
+ * worker as the queue, minified (minify.ts) and written back; reads of the
+ * same version share one compile.
+ * null: it did not compile, or stamping is off; the reader then gets no
+ * interface at all (lib/sealed-entries.ts blankRoot), never the source.
+ */
+export function compileKeptNow(world: { id: string; updatedAt: Date | string | null; schema: unknown }): Promise<CompiledRoot | null> {
+  if (disabled()) return Promise.resolve(null);
+  const rc = (world.schema as { rootComponent?: { entryFile?: unknown; files?: unknown } } | null)?.rootComponent;
+  const files = rc?.files;
+  if (!files || typeof files !== "object" || Array.isArray(files) || Object.keys(files).length === 0) return Promise.resolve(null);
+  if (!Object.values(files).every((code) => typeof code === "string")) return Promise.resolve(null);
+  const version = world.updatedAt instanceof Date ? world.updatedAt.toISOString() : String(world.updatedAt ?? "");
+  const key = `kept:${world.id}@${version}`;
+  const gaveUpAt = givenUp.get(key);
+  if (gaveUpAt && Date.now() - gaveUpAt < RETRY_AFTER_MS) return Promise.resolve(null);
+  const inProgress = compilingNow.get(key);
+  if (inProgress) return inProgress;
+  let chars = 0;
+  for (const code of Object.values(files) as string[]) chars += code.length;
+  if (chars > MAX_KEPT_SOURCE_CHARS) {
+    if (!gaveUpAt) console.warn(`[card-code] kept interface of ${world.id} is ${chars} chars, too big to compile here; players get the default screen`);
+    givenUp.set(key, Date.now());
+    return Promise.resolve(null);
+  }
+  const entryFile = typeof rc.entryFile === "string" && rc.entryFile ? rc.entryFile : "index.tsx";
+  const job = (async () => {
+    const outcome = await compileInWorker({ entryFile, files: files as Record<string, string>, kept: true });
+    // null: the worker was restarted (this card's timeout or another's): tried
+    // again in half an hour. A compile that failed is not retried soon.
+    if (!outcome) {
+      givenUp.set(key, Date.now() - RETRY_AFTER_MS + WORKER_LOST_RETRY_MS);
+      return null;
+    }
+    if (!outcome.compiled || outcome.compiled.minified !== true) {
+      givenUp.set(key, Date.now());
+      console.warn(`[card-code] kept interface of ${world.id} did not ${outcome.minifyError ? `minify (${outcome.minifyError})` : "compile"}; players get the default screen`);
+      return null;
+    }
+    const kept: CompiledRoot = outcome.compiled;
+    try {
+      const written = await db.execute(sql`
+        UPDATE worlds
+           SET schema = jsonb_set(schema, '{rootComponent,compiled}', ${JSON.stringify(kept)}::jsonb, true)
+         WHERE id = ${world.id}
+           AND schema->'rootComponent'->'files' = ${outcome.filesJson}::jsonb
+           AND coalesce(nullif(schema->'rootComponent'->>'entryFile', ''), 'index.tsx') = ${entryFile}
+           AND ((schema->'rootComponent'->'compiled'->>'compilerVersion') IS DISTINCT FROM ${String(COMPILED_FORMAT_VERSION)}
+             OR (schema->'rootComponent'->'compiled'->>'filesHash') IS DISTINCT FROM ${kept.filesHash}
+             OR (schema->'rootComponent'->'compiled'->>'minified') IS DISTINCT FROM 'true')
+      `);
+      if (((written as { rowCount?: number | null }).rowCount ?? 0) > 0) console.info(`[card-code] stamped kept ${world.id} (${outcome.ms}ms)`);
+    } catch (err) {
+      // This reader still gets the compiled code; the next one compiles again.
+      console.error(`[card-code] stamping kept ${world.id} failed:`, err instanceof Error ? err.message : err);
+    }
+    return kept;
+  })().finally(() => compilingNow.delete(key));
+  compilingNow.set(key, job);
+  return job;
 }

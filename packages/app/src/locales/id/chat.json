@@ -336,8 +336,8 @@
       "title": "Harga DeepSeek",
       "body": "Yumina kini memakai tarif harga terbaru DeepSeek. Model-model ini otomatis dihitung dengan tarif baru."
     },
-    "costRange": "biasanya ~{{typical}} · hingga ~{{heavy}} mushies/balasan",
-    "costForThisChat": "chat ini: ~{{typical}} · hingga ~{{heavy}} mushies/balasan",
+    "costRange": "biasanya ~{{typical}} · kadang ~{{heavy}} mushies/balasan",
+    "costForThisChat": "chat ini: ~{{typical}} · kadang ~{{heavy}} mushies/balasan",
     "costHelpAria": "Cara kerja estimasi mushies",
     "costHelpTitle": "Cara kerja estimasi mushies",
     "costHelpBody": "Estimasi dihitung dari balasan 7 hari terakhir. Biaya biasanya adalah nilai median; 90% balasan berbiaya lebih rendah dari estimasi tertinggi. Chat dan deskripsi dunia yang lebih panjang biasanya lebih mahal. Estimasi di dalam chat menyesuaikan ukuran chat saat ini. Teks yang di-cache dan balasan yang lebih pendek bisa lebih murah.",
@@ -478,6 +478,7 @@
     "checkpointSaveFailed": "Tidak bisa menyimpan checkpoint",
     "checkpointRestoreFailed": "Tidak bisa memulihkan checkpoint",
     "checkpointDeleteFailed": "Tidak bisa menghapus checkpoint",
+    "checkpointRenameFailed": "Tidak bisa mengganti nama checkpoint",
     "renameFailed": "Tidak bisa mengganti nama sesi",
     "sessionDeleteFailed": "Tidak bisa menghapus sesi",
     "sessionCreateFailed": "Tidak bisa membuat sesi"
@@ -523,6 +524,9 @@
       "title": "Aktifkan pembacaan suara?",
       "body": "Cerita ini ingin berbicara langsung denganmu. Pembacaan suara membacakan dialog dengan suara AI dan memakai mushies per karakter. Kamu bisa mematikannya kapan saja di Pengaturan › Tampilan / Bahasa.",
       "confirm": "Aktifkan"
+    },
+    "gameAsks": {
+      "body": "Game ini ingin berbicara langsung denganmu. Pembacaan suara membacakan dialog dengan suara AI dan memakai mushies per karakter. Kamu bisa mematikannya kapan saja di Pengaturan › Tampilan / Bahasa."
     },
     "liveAsk": {
       "title": "Dengarkan suara {{name}}?",
@@ -723,5 +727,12 @@
     "notHere": "Sedang di tempat lain?",
     "elsewhere": "Negara lain",
     "emergency": "Kalau kamu dalam bahaya sekarang, langsung hubungi nomor darurat setempat."
+  },
+  "cardSaveFile": {
+    "ask": {
+      "title": "Simpan file?",
+      "body": "Cerita ini ingin menyimpan {{name}} ke perangkatmu.",
+      "confirm": "Simpan"
+    }
   }
 }

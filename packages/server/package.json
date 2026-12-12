@@ -57,6 +57,7 @@
     "dotenv": "^16",
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.41.0",
+    "esbuild": "^0.27.3",
     "hono": "^4.12.25",
     "ioredis": "^5.10.1",
     "jsonrepair": "^3.13.3",

@@ -3,6 +3,18 @@ import { user, adminActions } from "../db/schema.js";
 import type { db } from "../db/index.js";
 import { muteExpiresAt, type MuteDuration } from "@yumina/shared";
 import { invalidateSessionUser } from "./session-user-cache.js";
+import { publishRoomEvent } from "./room-manager.js";
+
+/** The event a person's open tabs receive on their live channel, at connect and on every change. */
+export const USER_MUTE_EVENT = "user_mute";
+
+/** Tell a person's open tabs their mute changed. Nothing polls for this any more;
+ *  a tab that misses it is told again when its live channel reconnects. With no
+ *  state given, the tabs ask the server. Call after the write has committed and
+ *  the session-user cache is dropped. */
+export function announceUserMute(userId: string, state?: { isMuted: boolean; mutedUntil: string | null }): void {
+  void publishRoomEvent(`user:${userId}`, USER_MUTE_EVENT, state ?? {}).catch(() => {});
+}
 
 export async function setUserMute(database: Pick<typeof db, "transaction">, actorId: string, targetId: string, duration: MuteDuration | null, now = new Date()) {
   if (actorId === targetId) return "self" as const;
@@ -27,5 +39,6 @@ export async function setUserMute(database: Pick<typeof db, "transaction">, acto
   // middleware reads; without this a mute (or unmute) lagged up to a minute.
   // After commit, so a concurrent auth cannot re-cache the old row.
   if (result === "ok") await invalidateSessionUser(targetId);
+  if (result === "ok") announceUserMute(targetId, { isMuted: duration !== null, mutedUntil: mutedUntil?.toISOString() ?? null });
   return result;
 }

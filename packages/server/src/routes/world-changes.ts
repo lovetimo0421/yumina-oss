@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { and, desc, eq, or, sql } from "drizzle-orm";
+import { worldLive } from "../lib/world-trash.js";
 import { MAX_VERSION_NOTE_LENGTH } from "@yumina/shared";
 import { db, flagWrite, readOwn } from "../db/index.js";
 import { user, worlds, worldPendingEdits } from "../db/schema.js";
@@ -54,7 +55,7 @@ worldChangeRoutes.get("/import-matches", authMiddleware, async (c) => {
       sourceWorldId: worlds.sourceWorldId,
     })
     .from(worlds)
-    .where(and(eq(worlds.creatorId, me), or(...conds), sql`coalesce(${worlds.status}, '') <> 'unpublished'`))
+    .where(and(eq(worlds.creatorId, me), worldLive, or(...conds), sql`coalesce(${worlds.status}, '') <> 'unpublished'`))
     .orderBy(desc(worlds.updatedAt))
     .limit(MAX_MATCHES);
 

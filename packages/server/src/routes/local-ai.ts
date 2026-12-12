@@ -3,11 +3,13 @@ import { stream } from "hono/streaming";
 import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { worldLive } from "../lib/world-trash.js";
 import { readOwn } from "../db/index.js";
 import { user, worlds } from "../db/schema.js";
 import { AUTH_MODE, env } from "../lib/env.js";
 import { GatewayError, errorBody } from "../lib/ai-gateway/errors.js";
 import { generateOwnKey, passedOwnKey, undeliveredError, type OfficialGeneration } from "../lib/ai-gateway/generate.js";
+import { gameApiCapabilities } from "../lib/game-link/capabilities.js";
 import { MemoryError } from "../lib/game-link/memory.js";
 import { completeTurn, lineStreamer, memoryList, type TurnHost } from "../lib/game-link/play.js";
 import {
@@ -58,6 +60,9 @@ const OWNER: TurnCaller = { building: true, approvedVersion: null, reviewed: tru
 const reply = (c: Context, error: GatewayError) => c.json(errorBody(error), error.status);
 
 localAiRoutes.use("*", async (c, next) => { await next(); c.header("Cache-Control", "no-store"); });
+
+// What this host can do, before anything else: a game asks it first, signed in or not.
+localAiRoutes.get("/capabilities", (c) => c.json(gameApiCapabilities("self-hosted")));
 localAiRoutes.onError((error, c) => {
   if (error instanceof GatewayError) return reply(c, error);
   console.error("[local-ai] unexpected error:", error instanceof Error ? error.message : error);
@@ -66,7 +71,7 @@ localAiRoutes.onError((error, c) => {
 localAiRoutes.notFound((c) => reply(c, new GatewayError(404, "not_found", `No such endpoint: ${c.req.method} ${c.req.path}`)));
 
 localAiRoutes.use("*", async (c, next) => {
-  if (c.req.method === "OPTIONS") return next();
+  if (c.req.method === "OPTIONS" || c.req.path.endsWith("/capabilities")) return next();
   // Single-user: the request must come from this machine's own address, and, when a browser sent
   // it, from a page on that address. Another site's page gives itself away by its Origin.
   let userId: string | null = null;
@@ -131,7 +136,7 @@ localAiRoutes.get("/cards", async (c) => {
   const rows = await (await readOwn(userId)).select({
     id: worlds.id, name: worlds.name, description: worlds.description, thumbnailUrl: worlds.thumbnailUrl, language: worlds.language, gameId: worlds.gameId,
   }).from(worlds)
-    .where(and(eq(worlds.creatorId, userId), gameId ? eq(worlds.gameId, gameId) : isNotNull(worlds.gameId)))
+    .where(and(eq(worlds.creatorId, userId), worldLive, gameId ? eq(worlds.gameId, gameId) : isNotNull(worlds.gameId)))
     .orderBy(desc(worlds.updatedAt)).limit(50);
   return c.json({
     object: "list", game: gameId,

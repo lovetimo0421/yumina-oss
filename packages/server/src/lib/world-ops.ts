@@ -107,7 +107,7 @@ const VIEW_ASSET: ToolDefinition = {
 /** The assistant's load_skill says the core skills are already in its prompt;
  *  an outside agent has none of them, and a long skill must come in pages
  *  that fit a tool result (Claude Code caps one at ~25k tokens). */
-const SKILL_NAMES = ["core", "entries", "variables", "rules", "tsx", "front-ui", "world-design", "lore", "audio", "slim", "ui-doc", "multiplayer", "play-settings"];
+const SKILL_NAMES = ["core", "entries", "variables", "rules", "tsx", "tsx-3d", "tsx-voice", "tsx-social", "front-ui", "world-design", "lore", "audio", "slim", "ui-doc", "multiplayer", "play-settings"];
 const SKILL_PAGE_CHARS = 24_000;
 /** Tools a skill may name that only the Studio assistant has (it talks to the creator in Studio). */
 const STUDIO_ONLY_TOOLS = ["ask_user", "propose_job"];
@@ -116,7 +116,7 @@ const LOAD_SKILL: ToolDefinition = {
   function: {
     name: "load_skill",
     description:
-      "How Yumina cards are written (authoring manuals — not media recipes, which are list_recipes / use_recipe). Load core once before your first write in a conversation (how to plan, write and check a card), and a kind's skill before writing that kind of thing: entries (lore & characters), variables, rules (behaviors), tsx (the card's interface code), front-ui (interface design), world-design (structuring a whole card), lore, audio, ui-doc (editing a card's ready-made interface: parts, knobs, openings), slim (cutting what a card sends every turn), multiplayer (friends playing the card together: story rooms, rules files, check_rules). Long skills come in pages: the first page says how many; ask for the next with page.",
+      "How Yumina cards are written (authoring manuals — not media recipes, which are list_recipes / use_recipe). Load core once before your first write in a conversation (how to plan, write and check a card), and a kind's skill before writing that kind of thing: entries (lore & characters), variables, rules (behaviors), tsx (the card's interface code), tsx-3d (3D scenes and models), tsx-voice (microphone, spoken lines, voices, live calls), tsx-social (leaderboards, player creations), front-ui (interface design), world-design (structuring a whole card), lore, audio, ui-doc (editing a card's ready-made interface: parts, knobs, openings), play-settings (a frontend's Settings button and navigation), slim (cutting what a card sends every turn), multiplayer (friends playing the card together: story rooms, turn-based rules files, realtime games the server runs, check_rules). Long skills come in pages: the first page says how many; ask for the next with page.",
     parameters: {
       type: "object",
       properties: {

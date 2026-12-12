@@ -6,8 +6,13 @@
  * WebSocket would have needed the same DNS-only carve-out we gave rt.yumina.io.
  *
  *   POST /announce   what models this machine has (also refreshes the TTL)
- *   GET  /poll       SSE; each `job` event is one turn to run locally
- *   POST /report     tokens flowing back — chunk / done / error
+ *   GET  /poll       SSE; each `job` event is one turn to run locally, and a
+ *                    `cancel` event names one the server stopped waiting for
+ *   POST /report     tokens flowing back — chunk / done / error — plus
+ *                    `working` while the model hasn't written anything for a
+ *                    while, so a slow load or prefill isn't taken for a dead
+ *                    tab. Answers `cancelled: true` for an abandoned job, so
+ *                    a tab that missed the `cancel` event still stops its model.
  *
  * `/report` is deliberately separate from `/poll` rather than duplex: browsers
  * can't stream a request body reliably, and a POST per batch (~150ms of tokens)
@@ -24,6 +29,7 @@ import {
   submitEvent,
   type AdvertisedModel,
 } from "../lib/local-bridge/registry.js";
+import { LOCAL_MAX_OUTPUT_CAP, LOCAL_MIN_OUTPUT_CAP } from "../lib/llm/local-bridge.js";
 
 const localBridgeRoutes = new Hono<AppEnv>();
 
@@ -46,11 +52,16 @@ function sanitizeModels(input: unknown): AdvertisedModel[] {
     const ctx = typeof rec.contextLength === "number" && Number.isFinite(rec.contextLength)
       ? Math.max(1024, Math.min(1_048_576, Math.floor(rec.contextLength)))
       : undefined;
+    // The window bound is applied where the turn is built (localOutputCap); this only keeps the number sane.
+    const maxOutput = typeof rec.maxOutput === "number" && Number.isFinite(rec.maxOutput)
+      ? Math.max(LOCAL_MIN_OUTPUT_CAP, Math.min(LOCAL_MAX_OUTPUT_CAP, Math.floor(rec.maxOutput)))
+      : undefined;
     out.push({
       id,
       ...(typeof rec.name === "string" && rec.name.length <= MAX_MODEL_ID && { name: rec.name }),
       ...(ctx !== undefined && { contextLength: ctx }),
       ...(rec.thinks === true && { thinks: true }),
+      ...(maxOutput !== undefined && { maxOutput }),
     });
   }
   return out;
@@ -69,13 +80,21 @@ localBridgeRoutes.get("/poll", async (c) => {
 
   return streamSSE(c, async (stream) => {
     let disposed = false;
-    const dispose = addConnection(currentUser.id, (job) => {
-      // Fire-and-forget: writeSSE rejects only when the socket is already gone,
-      // and addConnection's caller marks the connection dead on throw.
-      void stream.writeSSE({ event: "job", data: JSON.stringify(job) }).catch(() => {
-        /* socket closed — the disposer below runs on abort */
-      });
-    });
+    const dispose = addConnection(
+      currentUser.id,
+      (job) => {
+        // Fire-and-forget: writeSSE rejects only when the socket is already gone,
+        // and addConnection's caller marks the connection dead on throw.
+        void stream.writeSSE({ event: "job", data: JSON.stringify(job) }).catch(() => {
+          /* socket closed — the disposer below runs on abort */
+        });
+      },
+      (requestId) => {
+        void stream.writeSSE({ event: "cancel", data: JSON.stringify({ requestId }) }).catch(() => {
+          /* socket closed — the tab learns from its next report instead */
+        });
+      },
+    );
 
     const cleanup = () => {
       if (disposed) return;
@@ -102,6 +121,23 @@ localBridgeRoutes.get("/poll", async (c) => {
   });
 });
 
+/** Longest tab report of why a job broke that the log keeps. */
+const MAX_DETAIL_CHARS = 1000;
+
+/**
+ * A tab whose job ended badly says what the browser reported and the state of
+ * the tab then (`failureDetail` in the app's bridge). It goes to the server log
+ * only, so a dropped connection to a player's model can be told apart later.
+ */
+function logFailureDetail(userId: string, body: { requestId: string; kind?: string; stopReason?: string; detail?: unknown }): void {
+  if (typeof body.detail !== "string" || !body.detail.trim()) return;
+  // Every field is the browser's word: one line each, bounded, so a report can't forge or flood log lines.
+  const line = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max).replace(/\s+/g, " ") : "");
+  const stopReason = line(body.stopReason, 64);
+  const what = stopReason ? `${line(body.kind, 16)}/${stopReason}` : line(body.kind, 16);
+  console.warn(`[LocalBridge] tab ${what} user=${userId} job=${line(body.requestId, 8)} ${line(body.detail, MAX_DETAIL_CHARS)}`);
+}
+
 localBridgeRoutes.post("/report", async (c) => {
   const body = await c.req.json<{
     requestId?: string;
@@ -111,6 +147,7 @@ localBridgeRoutes.post("/report", async (c) => {
     message?: string;
     stopReason?: string;
     usage?: { promptTokens?: number; completionTokens?: number };
+    detail?: unknown;
   }>().catch(() => null);
 
   if (!body?.requestId || typeof body.requestId !== "string") {
@@ -128,13 +165,16 @@ localBridgeRoutes.post("/report", async (c) => {
       return c.json({ error: "delta too large" }, 413);
     }
     if (delta.length > 0 || reasoning.length > 0) {
-      submitEvent({ kind: "chunk", requestId: body.requestId, delta, ...(reasoning && { reasoning }) });
+      const result = submitEvent({ kind: "chunk", requestId: body.requestId, delta, ...(reasoning && { reasoning }) });
+      if (result === "cancelled") return c.json({ ok: true, cancelled: true });
     }
     return c.json({ ok: true });
   }
 
+  if (body.kind === "done" || body.kind === "error") logFailureDetail(c.get("user").id, { ...body, requestId: body.requestId });
+
   if (body.kind === "done") {
-    submitEvent({
+    const result = submitEvent({
       kind: "done",
       requestId: body.requestId,
       ...(typeof body.stopReason === 'string' && { stopReason: body.stopReason.slice(0, 64) }),
@@ -145,18 +185,25 @@ localBridgeRoutes.post("/report", async (c) => {
         },
       }),
     });
-    return c.json({ ok: true });
+    return c.json({ ok: true, ...(result === "cancelled" && { cancelled: true }) });
   }
 
   if (body.kind === "error") {
     const message = typeof body.message === "string" && body.message.trim().length > 0
       ? body.message.slice(0, 500)
       : "Your local model reported an error.";
-    submitEvent({ kind: "error", requestId: body.requestId, message });
-    return c.json({ ok: true });
+    const result = submitEvent({ kind: "error", requestId: body.requestId, message });
+    return c.json({ ok: true, ...(result === "cancelled" && { cancelled: true }) });
   }
 
-  return c.json({ error: "kind must be chunk, done, or error" }, 400);
+  if (body.kind === "working") {
+    // The runtime has written nothing lately (loading, reading a long prompt)
+    // but the tab is alive. Keeps the turn from timing out; carries nothing.
+    const result = submitEvent({ kind: "working", requestId: body.requestId });
+    return c.json({ ok: true, ...(result === "cancelled" && { cancelled: true }) });
+  }
+
+  return c.json({ error: "kind must be chunk, done, error, or working" }, 400);
 });
 
 export default localBridgeRoutes;

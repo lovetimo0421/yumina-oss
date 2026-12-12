@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FEATURED_POOL_GAMES, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TABS, featuredLineup, featuredPoolDecisions, featuredTab, featuredTabTakes, type FeaturedPoolOverride } from "@yumina/shared";
-import { cautiousRate, computePoolState, dealRows, gameLabelCandidates, playedOthers, type GameLabelCandidateRow, type PoolWorldInput } from "./featured-pool.js";
+import { FEATURED_POOL_GAMES, FEATURED_POOL_MULTIPLAYER, FEATURED_POOL_RISING, featuredTabIsOpen, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TABS, featuredLineup, featuredPoolDecisions, featuredTab, featuredTabTakes, type FeaturedPoolOverride } from "@yumina/shared";
+import { cautiousRate, computePoolState, dealRows, gameLabelCandidates, newGamesFirst, playedOthers, type GameLabelCandidateRow, type PoolWorldInput } from "./featured-pool.js";
 
 const NOW = new Date("2026-11-24T08:00:00Z");
 const world = (id: string, over: Partial<PoolWorldInput> = {}): PoolWorldInput => ({ id, creatorId: `creator-${id}`, groupId: id, tags: [], publishedAt: new Date("2026-01-01T00:00:00Z"), players: 100, stayed: 60, wide: false, isGame: false, ...over });
@@ -52,8 +52,12 @@ test("across every tab together the pool proposes a creator's best five worlds, 
   const tagsFor = (i: number) => i % 3 === 0 ? ["动漫"] : i % 3 === 1 ? ["游戏"] : ["角色卡"];
   const studio = Array.from({ length: 9 }, (_, i) => world(`studio-${i}`, { creatorId: "studio", stayed: 99 - i, tags: tagsFor(i), isGame: i % 3 === 1 }));
   const state = compute(catalogue(studio));
-  const proposed = new Set(Object.values(state.tabs).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)));
-  assert.deepEqual([...proposed].sort(), ["studio-0", "studio-1", "studio-2", "studio-3", "studio-4"]);
+  // Games has no creator limits while there are few games (FEATURED_POOL_GAMES_RULES).
+  const limited = (s: typeof state) => Object.entries(s.tabs).filter(([id]) => id !== "games").map(([, tab]) => tab);
+  assert.deepEqual(state.tabs.games!.ranked.map(w => w.worldId), ["studio-1", "studio-4", "studio-7"]);
+  const proposed = new Set(limited(state).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)));
+  // The fifth, studio-4, is a game: All holds it (four a tab) and Games shows it.
+  assert.deepEqual([...proposed].sort(), ["studio-0", "studio-1", "studio-2", "studio-3"]);
   // On All the tab limit of four still applies on top, so the fifth is held there too.
   assert.deepEqual(state.tabs.all!.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId), ["studio-0", "studio-1", "studio-2", "studio-3"]);
   assert.deepEqual(state.tabs.anime!.ranked.map(w => w.worldId), ["studio-0", "studio-3"]);
@@ -61,12 +65,14 @@ test("across every tab together the pool proposes a creator's best five worlds, 
   assert.deepEqual(state.tabs.roleplays!.ranked.map(w => w.worldId), ["studio-2"]);
   // Removing one of the five frees its place for the creator's next best.
   const afterRemoval = compute(catalogue(studio), ["studio-1"]);
-  assert.deepEqual([...new Set(Object.values(afterRemoval.tabs).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)))].sort(),
+  assert.deepEqual([...new Set(limited(afterRemoval).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)))].sort(),
     ["studio-0", "studio-2", "studio-3", "studio-4", "studio-5"]);
   // A new world with only Rising's player count still counts as one of the five.
   const fresh = world("studio-new", { creatorId: "studio", players: 12, stayed: 12, publishedAt: new Date(NOW.getTime() - 3 * 86_400_000) });
   const withNew = compute(catalogue([...studio, fresh]));
-  assert.ok(withNew.tabs.rising!.ranked.some(w => w.worldId === "studio-new") !== [...new Set(Object.values(withNew.tabs).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)))].includes("studio-4"));
+  const withNewProposed = new Set(limited(withNew).flatMap(tab => tab.ranked.filter(w => w.creatorId === "studio").map(w => w.worldId)));
+  assert.ok(withNewProposed.size <= 4, "the game among the five still takes its place, shown on Games");
+  assert.equal(withNew.tabs.rising!.ranked.some(w => w.worldId === "studio-new"), withNewProposed.has("studio-new"));
 });
 
 test("Rising is the same rule among worlds published in the last 30 days, with a lower player count", () => {
@@ -128,43 +134,97 @@ test("a world is on Games by its label alone; the other topic tabs still go by t
   assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: ["动漫"], isGame: true }), true, "no anime exclusion for a real game");
   assert.equal(featuredTabTakes("anime", { tags: ["动漫"], isGame: false }), true);
   assert.equal(featuredTabTakes("roleplays", { tags: ["游戏"], isGame: true }), false);
-  assert.deepEqual([...FEATURED_POOL_TABS], ["all", "rising", "anime", "games", "roleplays", "literature"]);
+  assert.deepEqual([...FEATURED_POOL_TABS], ["all", "rising", "anime", "games", "multiplayer", "roleplays", "literature"]);
 });
 
-test("the Games lineup is the hand-picked worlds, then only labelled games from the pool", () => {
-  const games = Array.from({ length: 3 }, (_, i) => world(`game-${i}`, { stayed: 95 - i, isGame: true }));
+test("Multiplayer takes every world with multiplayer turned on, dealt the way Games is", () => {
+  assert.equal(featuredTabTakes(FEATURED_POOL_MULTIPLAYER, { tags: ["联机", "多人", "Multiplayer"] }), false, "a tag does not put a world on the tab");
+  assert.equal(featuredTabTakes(FEATURED_POOL_MULTIPLAYER, { tags: [], isMultiplayer: true }), true);
+  assert.equal(featuredTabTakes(FEATURED_POOL_GAMES, { tags: [], isMultiplayer: true }), false, "multiplayer alone is not a game");
+  assert.ok(featuredTabIsOpen(FEATURED_POOL_MULTIPLAYER) && featuredTabIsOpen(FEATURED_POOL_GAMES) && !featuredTabIsOpen("anime"));
+  const rooms = [
+    ...Array.from({ length: 6 }, (_, i) => world(`room-${i}`, { creatorId: "prolific", stayed: 95 - i, isMultiplayer: true })),
+    world("new-room", { players: 0, stayed: 0, isMultiplayer: true }),
+    world("quick-rounds", { players: 30, stayed: 1, isMultiplayer: true, isGame: true }),
+  ];
+  const solo = world("solo-game", { isGame: true, stayed: 99 });
+  const state = compute(catalogue([...rooms, solo]), ["room-5"]);
+  const ranked = state.tabs.multiplayer!.ranked;
+  assert.deepEqual(new Set(ranked.map(w => w.worldId)), new Set(["room-0", "room-1", "room-2", "room-3", "room-4", "new-room", "quick-rounds"]),
+    "no player bar, no stay-rate line, no creator limit; a removed world stays out; a solo game is not on it");
+  assert.ok(state.tabs.games!.ranked.some(w => w.worldId === "quick-rounds") && state.tabs.games!.ranked.some(w => w.worldId === "solo-game"), "a multiplayer game is on Games too");
+  const { lineup, review, next } = featuredTab({ tab: FEATURED_POOL_MULTIPLAYER, ranked, studioPicks: [], decisions: featuredPoolDecisions([], "en"), lookup: () => undefined });
+  assert.equal(lineup.length, 7, "nothing waits for approval");
+  assert.deepEqual([review, next], [[], []]);
+  // An admin's Never takes one world off this tab only.
+  const hidden = featuredTab({ tab: FEATURED_POOL_MULTIPLAYER, ranked, studioPicks: [], lookup: () => undefined,
+    decisions: featuredPoolDecisions([{ id: "1", worldId: "room-0", kind: "hide", language: "en", tab: FEATURED_POOL_MULTIPLAYER, createdAt: NOW.toISOString() }], "en") });
+  assert.ok(!hidden.lineup.some(entry => entry.worldId === "room-0"));
+});
+
+test("Games takes every labelled game, with no player bar, no approval and no creator limit", () => {
+  const games = [
+    ...Array.from({ length: 6 }, (_, i) => world(`game-${i}`, { creatorId: "prolific", stayed: 95 - i, isGame: true })),
+    world("unplayed-game", { players: 0, stayed: 0, isGame: true }),
+    world("short-rounds", { players: 30, stayed: 1, isGame: true }),
+  ];
   const roleplay = world("simulator-roleplay", { tags: ["模拟器", "游戏"], stayed: 99 });
-  const ranked = compute(catalogue([...games, roleplay])).tabs.games!.ranked;
-  const { lineup, review } = featuredTab({ tab: FEATURED_POOL_GAMES, ranked, studioPicks: ["editors-choice"], decisions: featuredPoolDecisions([], "en"), lookup: () => undefined });
-  assert.deepEqual(lineup.map(e => e.worldId), ["editors-choice"], "nothing from the pool before an admin approves it");
-  assert.deepEqual(review.map(e => e.worldId), ["game-0", "game-1", "game-2"]);
-  assert.ok(!review.some(e => e.worldId === "simulator-roleplay"));
+  const state = compute(catalogue([...games, roleplay]), ["game-5"]);
+  const ranked = state.tabs.games!.ranked;
+  assert.deepEqual(new Set(ranked.map(w => w.worldId)), new Set(["game-0", "game-1", "game-2", "game-3", "game-4", "unplayed-game", "short-rounds"]), "a removed world stays out");
+  const lookup = (id: string) => id === "studio-roleplay" ? { isGame: false } : id === "studio-unchecked" ? {} : undefined;
+  const { lineup, review, next } = featuredTab({ tab: FEATURED_POOL_GAMES, ranked, studioPicks: ["studio-roleplay", "studio-unchecked"], decisions: featuredPoolDecisions([], "en"), lookup });
+  assert.deepEqual(lineup.map(e => e.worldId).sort(), ["game-0", "game-1", "game-2", "game-3", "game-4", "short-rounds", "studio-unchecked", "unplayed-game"],
+    "nothing waits for approval; a hand-pick labelled not a game stays out, an unchecked one stays in");
+  assert.deepEqual([review, next], [[], []]);
+  // An admin's Always outranks the label.
+  const pinned = featuredTab({ tab: FEATURED_POOL_GAMES, ranked, studioPicks: [], lookup,
+    decisions: featuredPoolDecisions([{ id: "1", worldId: "studio-roleplay", kind: "pin", language: "all", tab: FEATURED_POOL_GAMES, createdAt: "" }], "en") });
+  assert.ok(pinned.lineup.some(e => e.worldId === "studio-roleplay"));
+  // The other tabs keep their rules.
+  assert.ok(!compute(catalogue(games)).tabs.all!.ranked.some(w => w.worldId === "unplayed-game"));
 });
 
-test("the daily compute labels the worlds that could be on Games, unlabelled or changed since, most played first", () => {
+test("two picks of one world take one place", () => {
+  const lineup = featuredLineup([], [{ worldId: "pvz-en", groupId: "pvz" }, { worldId: "pvz-zh", groupId: "pvz" }, { worldId: "tank", groupId: "tank" }]);
+  assert.deepEqual(lineup.map(e => e.worldId), ["pvz-en", "tank"]);
+});
+
+test("Games' first row leads with new games, rows keep their size and nothing repeats", () => {
+  const rows = [["a", "b", "c", "d", "e"], ["f", "new-1", "g", "h", "i"], ["j", "k", "new-2", "new-3", "l"]];
+  const out = newGamesFirst(rows, new Set(["new-1", "new-2", "new-3"]));
+  assert.equal(out[0]!.filter(id => id.startsWith("new")).length, 2);
+  assert.deepEqual(out.map(row => row.length), [5, 5, 5]);
+  assert.equal(new Set(out.flat()).size, 15);
+  assert.deepEqual(rows[0], ["a", "b", "c", "d", "e"], "the input is not changed");
+  assert.deepEqual(newGamesFirst(rows, new Set()), rows);
+  assert.deepEqual(newGamesFirst([["new-1", "x"]], new Set(["new-1"])), [["new-1", "x"]]);
+});
+
+test("the daily compute labels every world without a fresh label, new worlds first, then the most played", () => {
   const at = (iso: string) => new Date(iso);
-  const row = (id: string, over: Partial<GameLabelCandidateRow> = {}): GameLabelCandidateRow => ({ id, groupId: id, lang: "en", safe: true, players: 100, stayed: 60, changedAt: at("2026-11-01T00:00:00Z"), ...over });
+  const now = at("2026-12-06T08:00:00Z");
+  const row = (id: string, over: Partial<GameLabelCandidateRow> = {}): GameLabelCandidateRow => ({ id, groupId: id, lang: "en", players: 100, stayed: 60, publishedAt: at("2026-09-01T00:00:00Z"), changedAt: at("2026-11-01T00:00:00Z"), ...over });
   const rows = [
-    ...Array.from({ length: 10 }, (_, i) => row(`weak-${i}`, { stayed: 10 })),
-    row("good-unlabelled", { players: 200, stayed: 150 }),
-    row("good-fresh-label"),
-    row("good-changed-since", { changedAt: at("2026-12-01T00:00:00Z") }),
-    row("too-few", { players: RULES.minPlayers - 1, stayed: RULES.minPlayers - 1 }),
-    row("below-line", { stayed: 20 }),
+    row("old-popular", { players: 300 }),
+    row("old-quiet", { players: 0, stayed: 0 }),
+    row("new-older", { players: 0, publishedAt: at("2026-11-20T00:00:00Z") }),
+    row("new-newest", { players: 2, publishedAt: at("2026-12-05T00:00:00Z") }),
+    row("fresh-label"),
+    row("changed-since", { players: 50, changedAt: at("2026-12-06T01:00:00Z") }),
+    row("asked-before-the-question-changed", { players: 40 }),
     row("no-language", { lang: null }),
-    // Two translations of one card: asked about once, the more played first.
-    row("pair-en", { groupId: "pair", players: 50, stayed: 40 }),
-    row("pair-ja", { groupId: "pair", lang: "ja", players: 80, stayed: 60 }),
+    row("pair-en", { groupId: "pair", players: 50 }),
+    row("pair-ja", { groupId: "pair", lang: "ja", players: 80 }),
   ];
   const labels = new Map([
-    ["good-fresh-label", { checkedAt: at("2026-11-15T00:00:00Z") }],
-    ["good-changed-since", { checkedAt: at("2026-11-15T00:00:00Z") }],
+    ["fresh-label", { checkedAt: at("2026-12-06T02:00:00Z") }],
+    ["changed-since", { checkedAt: at("2026-12-06T00:30:00Z") }],
+    ["asked-before-the-question-changed", { checkedAt: at("2026-12-04T00:00:00Z") }],
   ]);
-  assert.deepEqual(gameLabelCandidates(rows, labels), [["good-unlabelled"], ["good-changed-since"], ["pair-ja", "pair-en"]]);
-  // A Limitless world is held to the line of the one pool it is in.
-  const spicy = [...rows, row("spicy", { safe: false, stayed: 45 })];
-  assert.ok(gameLabelCandidates(spicy, labels).flat().includes("spicy"));
-  assert.deepEqual(gameLabelCandidates([], labels), []);
+  assert.deepEqual(gameLabelCandidates(rows, labels, { now, since: at("2026-12-06T00:00:00Z") }),
+    [["new-newest"], ["new-older"], ["old-popular"], ["pair-ja", "pair-en"], ["changed-since"], ["asked-before-the-question-changed"], ["old-quiet"]]);
+  assert.deepEqual(gameLabelCandidates([], labels, { now }), []);
 });
 
 test("the lineup is every hand-picked world, then the best of the pool, twenty in all", () => {
@@ -195,6 +255,19 @@ test("the pool only proposes: a world it found is featured once an admin approve
   const some = featuredLineup(ranked, picks, new Set(["good-00", "good-07", "weak-3", "not-in-the-pool"]));
   assert.deepEqual(some.map(e => e.worldId), ["unperson", "good-00", "good-07"], "approval lets a qualifying world in; it cannot add one that does not qualify");
   assert.equal(featuredLineup(ranked, picks).length, RULES.featured, "without the gate: what it would be with everything approved");
+});
+
+test("Rising needs no approval: what qualifies is on it, and an admin only takes a world off", () => {
+  const ranked = compute(catalogue()).tabs.all!.ranked;
+  const override = (kind: FeaturedPoolOverride["kind"], worldId: string, tab = FEATURED_POOL_RISING, language = "en"): FeaturedPoolOverride => ({ id: `${kind}-${worldId}`, worldId, kind, language, tab, createdAt: "" });
+  const rising = (overrides: FeaturedPoolOverride[]) => featuredTab({ tab: FEATURED_POOL_RISING, ranked, studioPicks: [], decisions: featuredPoolDecisions(overrides, "en"), lookup: () => undefined });
+  const plain = rising([]);
+  assert.deepEqual(plain.lineup.map(e => e.worldId), featuredLineup(ranked, []).map(e => e.worldId), "nothing approved, the full lineup anyway");
+  assert.equal(plain.review.length, 0, "nothing waits for review");
+  const first = plain.lineup[0]!.worldId, second = plain.lineup[1]!.worldId;
+  const off = rising([override("hide", first), override("block", second, "all", "all")]);
+  assert.ok(!off.lineup.some(e => e.worldId === first || e.worldId === second), "Never on the tab and Block still take a world off");
+  assert.equal(featuredTab({ tab: "all", ranked, studioPicks: [], decisions: featuredPoolDecisions([], "en"), lookup: () => undefined }).lineup.length, 0, "other tabs still wait for approval");
 });
 
 test("on each tab a world can be Always, Never or left to the pool, and the choice beats the studio", () => {

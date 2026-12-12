@@ -65,7 +65,7 @@ Parsed into user/assistant message pairs with an `[Example Chat]` marker. Shows 
 Only included when keywords match recent messages. Injected at a specific depth within the conversation history.
 
 - `alwaysSend`: false (automatic)
-- `depth`: number of messages from the end where this entry is inserted (0 = right before the latest message)
+- `depth`: how many messages from the end the entry is inserted, counting the player's new line. 0 = after the player's newest line (the last thing before the reply), 1 = right before it, 4 = before the last four messages
 - `keywords`: array of trigger words (any match activates)
 
 ### `post-history` — Final Emphasis
@@ -74,6 +74,22 @@ Placed after all chat messages — the very last content before the AI generates
 
 - `alwaysSend`: true (automatic)
 - Common use: output format instructions, style enforcement, CoT bypass
+
+## More Entry Fields
+
+All optional:
+
+| Field | What it does |
+|-------|--------------|
+| `audience` | `"both"` (default): the AI reads it and a `<LoreSlot>` may show it. `"ai"`: for the AI only. `"player"`: never sent to the AI, for the interface only |
+| `portrait` | A character's picture (`@asset:` reference or URL) |
+| `portraitVideo` | `{ idle, speaking }`: short looping videos played instead of the picture |
+| `portraitLive` | A live character for this character: `"@rig:<id>"` or `"@asset:<id>"` |
+| `voice` | The voice this character is read aloud in |
+| `imageLora` | `{ modelId, weight?, trigger? }`: a style model used when this character is drawn. `weight` 0 to 2 |
+| `worldbookId` | The scenario this entry belongs to. It is sent only while that scenario is open. See [Scenarios](./schema.md#scenarios-worldbooks) |
+| `initialVariables` | On a `greeting` entry: starting values (`{ "variable-id": value }`) for a game started from this opening |
+| `links` | Up to 32 links to other entries, `{ "to": "entry-id", "kind": "depends" \| "loads-with" \| "before" }`. `depends`: this entry is sent only when the other one is. `loads-with`: when the other one is sent, this one is sent too. `before`: when both are sent, this one comes first. A link to an entry that no longer exists is ignored |
 
 ## Entry Roles
 

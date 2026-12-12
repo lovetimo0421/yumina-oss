@@ -6,7 +6,6 @@ import {
   ROOM_CODE_ALPHABET,
   OPEN_ROLES_GUIDE,
   ROSTER_GUIDE,
-  STORY_ROOM_UNTIMED_FALLBACK_MS,
   decideRound,
   openRoleNames,
   hostGone,
@@ -135,6 +134,12 @@ test("a round goes when its countdown runs out or everyone online has acted; hol
   assert.equal(decideRound({ ...base, writing: true, actions: [act("1", "h", 1_000)] }).round.status, "writing");
   assert.deepEqual(decideRound({ ...base, members: members.slice(0, 1), actions: [act("1", "h", 1_000)] }).round,
     { status: "waiting", dueAt: null, windowMs: 60_000, need: { have: 1, need: 2 } });
+  // Below the minimum with a friend in: the room starts short once everyone here acted, not before.
+  const short = { ...room, minSeats: 4 };
+  assert.equal(decideRound({ ...base, room: short, actions: [act("1", "h", 1_000)] }).round.status, "waiting", "the friend has not acted yet");
+  assert.deepEqual(decideRound({ ...base, room: short, actions: [act("1", "h", 1_000), act("2", "a", 2_000)], now: 3_000 }),
+    { round: { status: "counting", dueAt: 3_000, windowMs: 60_000 }, fire: true, start: true });
+  assert.equal(decideRound({ ...base, room: short, members: members.slice(0, 1), actions: [act("1", "h", 1_000)], now: 99_000 }).round.status, "waiting", "alone: keep waiting");
   // The same failed set waits; a new action tries again.
   const failed = { ids: roundActionKey(["1"]), code: "NO_CREDITS" };
   assert.deepEqual(decideRound({ ...base, actions: [act("1", "h", 1_000)], failed, now: 99_000 }),
@@ -142,7 +147,7 @@ test("a round goes when its countdown runs out or everyone online has acted; hol
   assert.equal(decideRound({ ...base, actions: [act("1", "h", 1_000), act("2", "a", 2_000)], failed, now: 99_000 }).fire, true);
 });
 
-test("an untimed room waits for everyone, with the fallback as a safety net", () => {
+test("an untimed room waits for everyone, with no clock of its own", () => {
   const room = { status: "open", turnMode: "free", mergeWindowMs: 0, minSeats: 2 };
   const members = [
     { userId: "h", online: true, ready: false },
@@ -150,18 +155,15 @@ test("an untimed room waits for everyone, with the fallback as a safety net", ()
   ];
   const act = (id: string, userId: string, at: number) => ({ id, userId, createdAt: at, hold: false, turnId: null });
   const base = { room, members, actions: [act("1", "h", 1_000)], writing: false, lastDoneAt: null, failed: null, now: 2_000 };
-  const due = 1_000 + STORY_ROOM_UNTIMED_FALLBACK_MS;
-  assert.equal(STORY_ROOM_UNTIMED_FALLBACK_MS, 5 * 60_000, "the longest countdown a host can pick");
-  assert.deepEqual(decideRound(base), { round: { status: "counting", dueAt: due, windowMs: 0, fallback: true }, fire: false }, "one silent player: still waiting");
-  assert.equal(decideRound({ ...base, now: due }).fire, true, "the fallback sends it");
-  assert.equal(decideRound({ ...base, now: due - 1 }).fire, false);
+  assert.deepEqual(decideRound(base), { round: { status: "counting", dueAt: null, windowMs: 0 }, fire: false }, "one silent player: still waiting");
+  assert.equal(decideRound({ ...base, now: 24 * 60 * 60_000 }).fire, false, "a day later it still waits");
   assert.equal(decideRound({ ...base, actions: [act("1", "h", 1_000), act("2", "a", 2_000)] }).fire, true, "everyone acted");
   assert.equal(decideRound({ ...base, members: [members[0]!, { ...members[1]!, ready: true }] }).fire, true, "ready counts");
-  assert.equal(decideRound({ ...base, fallbackMs: 5_000, now: 6_000 }).fire, true, "a test may shorten it");
-  // Host mode untimed: the host sends, or the fallback does.
+  assert.equal(decideRound({ ...base, members: [members[0]!, { ...members[1]!, online: false }] }).fire, true, "offline players are not waited for");
+  // Host mode untimed: only the host sends.
   const host = { ...base, room: { ...room, turnMode: "host" } };
   assert.equal(decideRound({ ...host, actions: [act("1", "h", 1_000), act("2", "a", 2_000)] }).fire, false);
-  assert.equal(decideRound({ ...host, now: due }).fire, true);
+  assert.equal(decideRound({ ...host, now: 24 * 60 * 60_000 }).fire, false);
 });
 
 test("a room the host started short lists the card's untaken roles for the AI to play", () => {

@@ -57,6 +57,8 @@ export function MessageActions({
   messageRules,
 }: MessageActionsProps) {
   const api = useYumina();
+  // A read-only save (its card was taken down, or testing ended) is a record: read aloud or copied, never changed.
+  const recordOnly = !!api.__readOnly;
   const appearance = useReadingAppearance();
   const t = useMemo(() => makeChatT(api.language), [api.language]);
   const [copied, setCopied] = useState(false);
@@ -516,6 +518,7 @@ export function MessageActions({
         )}
       </ActionBtn>
 
+      {!recordOnly && (<>
       {/* On a touch screen the row always shows, so floating above it the tip covered the
           reply it points at (a short opening vanished): there it takes its own line below. */}
       {showRememberHint && (
@@ -700,6 +703,7 @@ export function MessageActions({
           <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
         </svg>
       </ActionBtn>
+      </>)}
     </div>
   );
 }

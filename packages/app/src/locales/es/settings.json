@@ -312,7 +312,7 @@
       "community": "Comunidad",
       "communityDesc": "Respuestas, me gusta y recompensas en tus publicaciones del foro.",
       "games": "Partidas",
-      "gamesDesc": "Tu turno en una mesa multijugador cuando no estás, y cuando una partida te menciona."
+      "gamesDesc": "Tu turno en una sala cuando no estás, y cuando una partida te menciona."
     }
   },
   "display": {
@@ -363,6 +363,7 @@
       "title": "Lectura por voz",
       "description": "Lee las respuestas de la IA en voz alta con una voz expresiva. Toca el altavoz junto a cualquier mensaje o activa la lectura automática.",
       "offDescription": "Desactivada por defecto. Actívala para escuchar las respuestas en voz alta; cada lectura cuesta mushies.",
+      "onForGame": "La lectura por voz está activada. Ya puedes volver al juego.",
       "autoPlay": {
         "title": "Lectura automática",
         "description": "La voz empieza a hablar mientras la respuesta aún se está escribiendo. Sintetizar cada respuesta nueva consume mushies."
@@ -482,6 +483,11 @@
       "ariaLabel": "Intensidad del cristal nublado"
     },
     "autoSaves": "Los cambios se guardan automáticamente",
+    "communityTheme": {
+      "title": "Comunidad",
+      "light": "Claro",
+      "dark": "Oscuro"
+    },
     "library": {
       "title": "Biblioteca de fondos",
       "description": "Haz clic en un fondo para elegir qué página lo usa."
@@ -509,7 +515,7 @@
       },
       "library": {
         "label": "Biblioteca",
-        "description": "Páginas de Biblioteca y selector de creación"
+        "description": "Páginas de Biblioteca, Comunidad y selector de creación"
       }
     },
     "unused": "Sin uso",

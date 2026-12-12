@@ -39,8 +39,31 @@ export interface VariableField {
   writer?: "ui" | "ai" | "behavior" | "ai-call";
 }
 
+/**
+ * A named group of variables on a card ("Tavern stats", "Cellar gear"). A variable joins one with
+ * `setId`. It is grouping and nothing else: when a variable is in play, whether it is kept between
+ * sessions and who may write it stay on the variable. An AI can be shown a whole set by naming it
+ * where it would name a variable (`station.sees.variables`); see state/variable-sets.ts.
+ */
+/** A card's name for one of its memories: the conversation, a scenario's own memory, an AI's own thread, a worker's notes. */
+export interface MemoryName {
+  /** The memory's id as `memoriesOf` gives it. */
+  id: string;
+  name: string;
+  note?: string;
+}
+
+export interface VariableSet {
+  id: string;
+  name: string;
+  /** What the set is for, for whoever edits the card. Never sent to a model. */
+  note?: string;
+}
+
 export interface Variable {
   id: string;
+  /** The set this variable is grouped in (`WorldDefinition.variableSets`). Missing, or naming a set that is not there, is no set. */
+  setId?: string;
   name: string;
   type: "number" | "string" | "boolean" | "json";
   defaultValue: number | string | boolean | Record<string, unknown> | unknown[];
@@ -128,6 +151,14 @@ export interface Variable {
    * session starts from the saved value instead of the default.
    */
   persist?: "player";
+  /**
+   * 每个玩家各一份: in a multiplayer story room every player has their own value
+   * (a character sheet: name, class, hp). The host's value is the ordinary one;
+   * each friend's lives in the `__players` seat book (state/player-sheets.ts),
+   * the card's screen reads and writes the viewer's own, and the AI sees every
+   * player's and writes one with `[id@Name: …]`. Playing alone it is an ordinary variable.
+   */
+  perPlayer?: boolean;
   /** When this variable is active. Undefined = { mode: "always" }. */
   activation?: VariableActivation;
   /** Enable gate default (default true). Runtime overrides live in
@@ -150,6 +181,9 @@ export interface Variable {
   worldbookId?: string;
   /** Named parts of a json value — see VariableField. */
   fields?: VariableField[];
+  /** Kept by the author of the card this one was copied from: only `by` gets
+   *  its AI text (description, rules, hints). See WorldEntry.sealed. */
+  sealed?: SealedMark;
 }
 
 /** A condition that checks game state */
@@ -422,6 +456,9 @@ export interface Rule {
    *  on). Rules of an inactive module are skipped by the reaction runner.
    *  Unknown ids fail open (mirrors WorldEntry.worldbookId). */
   worldbookId?: string;
+  /** Kept by the author of the card this one was copied from: a copy's editor
+   *  sees only that it is there. See WorldEntry.sealed. */
+  sealed?: SealedMark;
 }
 
 /** A persistent directive injected into the AI's system prompt */
@@ -734,6 +771,10 @@ export type WorldbookActivation =
  * prompt and nothing else changes. That default is the back-compat guarantee.
  */
 export interface ModuleStation {
+  /** What this AI makes when it is not words or fields: "picture", "speech", "video" (AI_PRODUCTS).
+   *  Its model call still writes text (the description of the picture, the line to speak); the engine
+   *  then tells the host to make it (a `make` event, game/media-ai.ts). Absent for words and fields. */
+  makes?: string;
   /** narrator — this module's AI answers the player while the module is active.
    *  worker  — never speaks to the player; runs on a trigger and produces
    *            context for other modules to drink. */
@@ -811,6 +852,11 @@ export interface ModuleStation {
   takes?: string;
   /** What it sees besides the card's always-sent lore and its own entries. */
   sees?: AiSees;
+  /** What it may change. `variables` names variables or whole variable sets
+   *  (card.variableSets). Absent: the rules its kind of AI always had. Present:
+   *  only these, and still only where those rules allow, so it can narrow and
+   *  never widen. An empty list: it may change none. See state/ai-writes.ts. */
+  writes?: { variables?: string[] };
   /** Prompt pieces added only while their conditions hold
    *  (「好感度 ≥ 60：语气更亲近」). */
   pieces?: AiPromptPiece[];
@@ -847,6 +893,13 @@ export interface AiSees {
   /** Its own past calls and answers, a thread of its own (each phone
    *  contact, each Godot character), kept per session. */
   ownThread?: boolean;
+  /** The lorebooks it is given, by id and in this order, in place of the lore
+   *  its kind of AI gets by default: "card" is the card's own always-sent lore,
+   *  any other id a situation's entries. Its own entries are always there.
+   *  Absent: the default (the card's lore for a called or quiet AI and a voice,
+   *  none for a worker). Empty: its own entries only. Read by `loreFor`. Never
+   *  read for the story AI, which is sent the lore in play. */
+  lore?: string[];
 }
 
 export interface AiPromptPiece {
@@ -933,6 +986,9 @@ export interface WorldAiKnows {
   /** Which lore it reads besides its own instructions: "play" is everything in
    *  play right now, "card" the lore the card always sends, "own" nothing else. */
   lore: "play" | "card" | "own";
+  /** The lorebooks it is given by name, in this order, in place of what `lore`
+   *  says: "card" for the card's own, any other id a scenario's. Absent: `lore` decides. */
+  books?: string[];
   /** Variables whose current values it is shown. */
   values?: string[];
   /** How many recent messages it reads when it is called. */
@@ -984,6 +1040,8 @@ export interface WorldAi {
   /** What a caller hands it, in the author's words. */
   takes?: string;
   knows: WorldAiKnows;
+  /** What it may change: variables or whole variable sets, by id. Absent: the rules its kind always had. */
+  changes?: { values?: string[] };
   /** One of AI_PRODUCTS, or something a later host knows how to make. */
   makes: string;
   /** The fields it answers with, and where each goes. */
@@ -1184,6 +1242,8 @@ export interface RootComponent {
     code: string;
     filesHash: string;
     compilerVersion: number;
+    /** The server sent this without its source (files is empty). */
+    sourceOmitted?: boolean;
   };
   /**
    * Set when these files are the OUTPUT of `WorldDefinition.uiDoc` rather than
@@ -1198,6 +1258,9 @@ export interface RootComponent {
    * for afterwards.
    */
   generatedFrom?: "uiDoc";
+  /** Kept by the author of the card this one was copied from: the source is
+   *  not sent, only `compiled`. See WorldEntry.sealed. */
+  sealed?: SealedMark;
 }
 
 /** A folder for organizing entries within one worldbook section (purely UI, not sent to AI). */
@@ -1337,6 +1400,10 @@ export interface WorldDefinition {
   landscapeCoverPhoneCrop?: CoverCropSettings;
   entries: WorldEntry[];
   variables: Variable[];
+  /** Named groups of variables; a variable joins one with `setId`. Absent: one ungrouped list, as before. */
+  variableSets?: VariableSet[];
+  /** Names for what the card remembers (`memoriesOf` in room/memories.ts). Naming only: a memory exists because a station field makes it. */
+  memories?: MemoryName[];
   rules: Rule[];
   /** Generic reactions (extensible event-driven rules). Evaluated alongside legacy rules. */
   reactions?: import("../events/types.js").Reaction[];
@@ -1451,6 +1518,9 @@ export interface WorldSettings {
   composeAssist?: boolean;
   /** An art-style LoRA every story illustration of this card is drawn with. */
   illustrationLora?: ImageLoraBinding;
+  /** The base model its story illustrations are drawn on ("turbo", "detailed", "vivid", "plat:<slug>");
+   *  absent: Anima Turbo. Its LoRAs must be of the same family (Anima or SDXL). */
+  illustrationBase?: string;
   /** @deprecated Use an entry with role="system" + position="top" */
   systemPrompt?: string;
   /** @deprecated Use an entry with role="greeting" + position="greeting" */

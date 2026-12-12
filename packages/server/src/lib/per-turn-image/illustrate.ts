@@ -31,9 +31,11 @@ import { db } from "../../db/index.js";
 import { turnImages } from "../../db/schema.js";
 import { cleanTrigger, isExplicitMoment, loraTextMentionsYouth, negativeFor, normalizeTags } from "./age.js";
 import { canonTags, withCanon } from "./canon.js";
-import { perTurnImagesEnabled, turnImagePrefs, type TurnImageStyle } from "./availability.js";
+import { perTurnImagesEnabled, playerStyleLoraFor, turnImagePrefs, type TurnImageStyle } from "./availability.js";
 import { markLorasUsed } from "../generation/comfy-library.js";
-import { captionForLora, loadLorasForDraw, lookForLora, resolveTurnImageLoras, triggersExplicit, turnImageLorasEnabled, withTrigger, type DrawLora, type LoraOwners, type TurnImageLoras } from "./loras.js";
+import { baseKeyOfStyle, chooseBase, loadDrawBases, readBaseKey, sdxlRecipe, type BaseFamily, type SdxlBaseRecipe } from "./bases.js";
+import { backgroundSentence, backgroundTags, referenceSlot, shotSentence, type CardImageShot } from "./card-image-options.js";
+import { captionForLora, loadLorasForDraw, lookForLora, readBinding, resolveTurnImageLoras, triggersExplicit, turnImageLorasEnabled, withTrigger, type DrawLora, type LoraOwners, type TurnImageLoras } from "./loras.js";
 import type { ImageLoraBinding } from "@yumina/engine";
 import { stripTurnVideos } from "../realtime-video/turn-clip.js";
 import { stripTurnImages } from "./embeds.js";
@@ -226,7 +228,8 @@ async function askOnce(
   }
   if (usage) {
     void recordUsageLog({
-      userId: ctx.userId, sessionId: ctx.sessionId, model, endpoint: "turn-image-tagging",
+      // A Studio preview's picture ("studio:<worldId>") has no play session to point at.
+      userId: ctx.userId, sessionId: ctx.sessionId.startsWith("studio:") ? null : ctx.sessionId, model, endpoint: "turn-image-tagging",
       promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, totalTokens: usage.totalTokens,
       apiKeyTier: sideCallTier(key.source), generationTimeMs: Date.now() - started, tokenMeasurement: "provider",
       // What OpenRouter billed, so the pictures' tagging spend is visible next to their GPU spend.
@@ -517,6 +520,25 @@ Return ONLY JSON: {"tags":"<tags>","outfit":"<tags>"}. tags: 8-14 comma-separate
 const NOT_A_LOOK_RE = /^(full body|upper body|cowboy shot|portrait|close-?up|standing|sitting|looking at viewer|solo|.*background)$/i;
 const ASSET_ID_RE = /^(?:@asset:)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const portraitCache = new Map<string, Promise<{ tags: string; outfit: string } | null>>();
+// Tags read off portraits: every entry portrait, and every reference picture a
+// card's code passes (api.images.generate), so it is capped too.
+const MAX_CACHED_PORTRAIT_TAGS = 2000;
+
+/** A promise kept under `key`: a hit is moved to the newest end, the least
+ *  recently used goes past `cap`, and a failure is forgotten so the next call tries again. */
+export function cachedPromise<T>(cache: Map<string, Promise<T>>, key: string, cap: number, make: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const value = make();
+  while (cache.size >= cap) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+  value.catch(() => { if (cache.get(key) === value) cache.delete(key); });
+  return value;
+}
 
 /** The bytes of an entry's portrait: an @asset ref, a /cdn/key path, a raw storage key or an https URL. */
 async function loadPortrait(ref: string): Promise<Buffer> {
@@ -564,7 +586,7 @@ async function loadPortrait(ref: string): Promise<Buffer> {
 }
 
 // Prepared portrait JPEGs (~100-350 kB each) were kept for every portrait a
-// replica ever drew; cap them like cardLookCache, oldest out first.
+// replica ever drew; capped, the least recently used out first.
 const MAX_CACHED_PORTRAIT_IMAGES = 300;
 const styleCache = new Map<string, Promise<{ name: string; jpeg: Buffer }>>();
 
@@ -572,23 +594,16 @@ const styleCache = new Map<string, Promise<{ name: string; jpeg: Buffer }>>();
  *  from its top (head and shoulders). The adapter's image encoder sees a small
  *  centre square, so a whole tall portrait would be mostly legs and floor. */
 function styleImage(ref: string): Promise<{ name: string; jpeg: Buffer }> {
-  let image = styleCache.get(ref);
-  if (!image) {
-    image = (async () => {
-      const source = sharp(await loadPortrait(ref)).rotate();
-      const { width = 0, height = 0 } = await source.metadata();
-      const side = Math.min(width, height);
-      return {
-        name: `yumina_portrait_${createHash("sha256").update(ref).digest("hex").slice(0, 16)}.jpg`,
-        jpeg: await source.extract({ left: Math.floor((width - side) / 2), top: 0, width: side, height: side })
-          .resize(768, 768, { withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer(),
-      };
-    })();
-    if (styleCache.size >= MAX_CACHED_PORTRAIT_IMAGES) styleCache.delete(styleCache.keys().next().value!);
-    styleCache.set(ref, image);
-    image.catch(() => styleCache.delete(ref));
-  }
-  return image;
+  return cachedPromise(styleCache, ref, MAX_CACHED_PORTRAIT_IMAGES, async () => {
+    const source = sharp(await loadPortrait(ref)).rotate();
+    const { width = 0, height = 0 } = await source.metadata();
+    const side = Math.min(width, height);
+    return {
+      name: `yumina_portrait_${createHash("sha256").update(ref).digest("hex").slice(0, 16)}.jpg`,
+      jpeg: await source.extract({ left: Math.floor((width - side) / 2), top: 0, width: side, height: side })
+        .resize(768, 768, { withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer(),
+    };
+  });
 }
 
 const referenceCache = new Map<string, Promise<{ name: string; jpeg: Buffer }>>();
@@ -596,37 +611,24 @@ const referenceCache = new Map<string, Promise<{ name: string; jpeg: Buffer }>>(
 /** A whole portrait for the edit model, which reads face, outfit and art
  *  style off the full picture: at most ~1 MP, the size it works at. */
 function referenceImage(ref: string): Promise<{ name: string; jpeg: Buffer }> {
-  let image = referenceCache.get(ref);
-  if (!image) {
-    image = (async () => ({
-      name: `yumina_reference_${createHash("sha256").update(ref).digest("hex").slice(0, 16)}.jpg`,
-      jpeg: await sharp(await loadPortrait(ref)).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer(),
-    }))();
-    if (referenceCache.size >= MAX_CACHED_PORTRAIT_IMAGES) referenceCache.delete(referenceCache.keys().next().value!);
-    referenceCache.set(ref, image);
-    image.catch(() => referenceCache.delete(ref));
-  }
-  return image;
+  return cachedPromise(referenceCache, ref, MAX_CACHED_PORTRAIT_IMAGES, async () => ({
+    name: `yumina_reference_${createHash("sha256").update(ref).digest("hex").slice(0, 16)}.jpg`,
+    jpeg: await sharp(await loadPortrait(ref)).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      .flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer(),
+  }));
 }
 
 /** Body and outfit tags read off a portrait, once per portrait. */
 function portraitTags(name: string, ref: string, ctx: UsageCtx): Promise<{ tags: string; outfit: string } | null> {
-  let tags = portraitCache.get(ref);
-  if (!tags) {
-    tags = (async () => {
-      const jpeg = await sharp(await loadPortrait(ref)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
-      const r = await askJson(PORTRAIT_SYSTEM, [
-        { type: "text", text: `Character: ${name}` },
-        { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpeg.toString("base64")}` } },
-      ], ctx);
-      const list = str(r.tags).split(",").map((t) => t.trim()).filter((t) => t && !NOT_A_LOOK_RE.test(t));
-      return list.length ? { tags: list.join(", "), outfit: str(r.outfit) } : null;
-    })();
-    portraitCache.set(ref, tags);
-    tags.catch(() => portraitCache.delete(ref));
-  }
-  return tags;
+  return cachedPromise(portraitCache, ref, MAX_CACHED_PORTRAIT_TAGS, async () => {
+    const jpeg = await sharp(await loadPortrait(ref)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+    const r = await askJson(PORTRAIT_SYSTEM, [
+      { type: "text", text: `Character: ${name}` },
+      { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpeg.toString("base64")}` } },
+    ], ctx);
+    const list = str(r.tags).split(",").map((t) => t.trim()).filter((t) => t && !NOT_A_LOOK_RE.test(t));
+    return list.length ? { tags: list.join(", "), outfit: str(r.outfit) } : null;
+  });
 }
 
 // What a session's pictures have established so far, kept for the session's
@@ -801,6 +803,8 @@ function str(v: unknown): string {
 
 // Two or more people: SDXL glues their bodies together (prod, 2026-10-08).
 const GROUP_NEGATIVE = ", fused bodies, conjoined, merged bodies";
+/** A card's fixed plain background: no scenery behind the people. */
+const BACKGROUND_NEGATIVE = ", scenery, detailed background";
 // Camera words that fight a first-person view: with "pov" also "from above"
 // the model drew top-down and upside-down bodies (prod, 2026-10-08).
 const POV_CAMERA_RE = /^(from above|from below|from side|upside[- ]down|dutch angle|fisheye)$/i;
@@ -852,6 +856,8 @@ interface Recipe {
   tags?: string;
   /** Tags only: the plain-English caption is left out. */
   tagsOnly?: boolean;
+  /** Reads sentences: the moment's caption goes after the tags (a realistic base). */
+  caption?: boolean;
 }
 
 function parseLoras(spec: string): Recipe["loras"] {
@@ -938,11 +944,13 @@ export interface TurnPrompt {
   explicit?: boolean;
   /** The player's chosen art style (Settings › Story illustrations). */
   style?: TurnImageStyle;
-  /** Anima LoRAs this picture is drawn with: the card's style, and those of
+  /** LoRAs this picture is drawn with (of its base's family): the card's style, and those of
    *  the characters (and the player) in it. Any of them keeps it on Anima. */
   loras?: DrawLora[];
   /** The card's style LoRA's trigger, placed after the safety tag. */
   styleTrigger?: string;
+  /** The SDXL base this picture is drawn on (bases.ts), with the SDXL LoRAs in `loras`. */
+  sdxl?: SdxlBaseRecipe;
 }
 
 /** Which model draws a picture:
@@ -966,7 +974,8 @@ const SEX_ACT_RE = /\b(sex|vaginal|anal|fellatio|irrumatio|deepthroat|handjob|fo
 
 export function turnRoute(prompt: TurnPrompt | string, recipe?: Recipe): TurnRoute {
   if (typeof prompt === "string" || recipe) return "sdxl";
-  // The LoRAs load only on Anima: never the portrait edit model or the vivid checkpoint.
+  // The LoRAs load only on a base of their family: never on the portrait edit model.
+  if (prompt.loras?.length && prompt.sdxl) return "sdxl";
   if (prompt.loras?.length && env.PER_TURN_IMAGE_ANIMA_MODEL) return "anima";
   const portraits = prompt.portraits ?? [];
   const sexAct = prompt.explicit === true && SEX_ACT_RE.test(prompt.scene);
@@ -974,7 +983,9 @@ export function turnRoute(prompt: TurnPrompt | string, recipe?: Recipe): TurnRou
   // over in flat white patches (bench 2026-10-10).
   const bare = env.PER_TURN_IMAGE_ANIMA_MODEL !== "" && animaSafety(prompt) === "explicit";
   if (portraits.length && env.PER_TURN_IMAGE_EDIT_MODEL && (!(sexAct || bare) || env.PER_TURN_IMAGE_EDIT_EXPLICIT === "1")) return "edit";
-  if (prompt.style === "vivid" && vividAvailable() && onePerson(prompt)) return "sdxl";
+  // An SDXL base; one that draws one person only leaves a group to Anima.
+  if (prompt.sdxl && (!prompt.sdxl.solo || onePerson(prompt))) return "sdxl";
+  if (!prompt.sdxl && prompt.style === "vivid" && vividAvailable() && onePerson(prompt)) return "sdxl";
   if (env.PER_TURN_IMAGE_ANIMA_MODEL) return "anima";
   if (!portraits.length && env.PER_TURN_IMAGE_STORY_MODEL && !prompt.explicit && prompt.caption) return "story";
   return "sdxl";
@@ -1128,6 +1139,65 @@ export function explicitNamesMinor(prompt: TurnPrompt): boolean {
   return loraTextMentionsYouth(text);
 }
 
+// ── Polish: what the pictures people keep have and a bare draw lacks ──
+// A second pass at 1.5x over a model upscale (sharper lines, eyes, hair, cloth), then the faces redrawn
+// close up (a face in a full-body shot is ~80 px tall). The setup the top anime and realistic workflows
+// share (RunComfy/Civitai NoobAI-Illustrious graphs, Comfy's Z-Image template, 12/2026), on nodes
+// Comfy Cloud preinstalls (Impact Pack, core). PER_TURN_IMAGE_POLISH: "", "hires", "face" or "hires,face".
+type Ref = [string, number];
+export interface PolishParts {
+  image: Ref; model: Ref; clip: Ref; vae: Ref; positive: Ref; negative: Ref;
+  seed: number; cfg: number; sampler: string; scheduler: string; steps: number;
+  /** A photo-real base sharpens with a general upscaler, an anime one with an anime one. */
+  realistic?: boolean;
+  /** Anima burns above 1.5x without tiling. */
+  maxScale?: number;
+}
+export function polishOptions(): { hires: boolean; face: boolean; scale: number; denoise: number; steps: number } {
+  const on = new Set(env.PER_TURN_IMAGE_POLISH.split(",").map((s) => s.trim()).filter(Boolean));
+  const [scale, denoise, steps] = (env.PER_TURN_IMAGE_HIRES || "1.5:0.4:14").split(":").map(Number);
+  return { hires: on.has("hires"), face: on.has("face"), scale: scale || 1.5, denoise: denoise || 0.4, steps: steps || 14 };
+}
+/** Adds the polish nodes to a finished graph and moves its save onto the result. */
+export function polishGraph(g: Record<string, unknown>, parts: PolishParts): void {
+  const o = polishOptions();
+  if (!o.hires && !o.face) return;
+  let image = parts.image;
+  if (o.hires) {
+    const scale = Math.min(o.scale, parts.maxScale ?? 2);
+    const w = Math.round((832 * scale) / 8) * 8, h = Math.round((1216 * scale) / 8) * 8;
+    const upscaler = parts.realistic ? env.PER_TURN_IMAGE_REAL_UPSCALER : env.PER_TURN_IMAGE_UPSCALER;
+    if (upscaler) {
+      Object.assign(g, {
+        p_up: { class_type: "UpscaleModelLoader", inputs: { model_name: upscaler } },
+        p_big: { class_type: "ImageUpscaleWithModel", inputs: { upscale_model: ["p_up", 0], image } },
+      });
+    }
+    Object.assign(g, {
+      p_fit: { class_type: "ImageScale", inputs: { image: upscaler ? ["p_big", 0] : image, upscale_method: "lanczos", width: w, height: h, crop: "disabled" } },
+      p_enc: { class_type: "VAEEncode", inputs: { pixels: ["p_fit", 0], vae: parts.vae } },
+      p_ks: { class_type: "KSampler", inputs: { model: parts.model, positive: parts.positive, negative: parts.negative, latent_image: ["p_enc", 0],
+        seed: parts.seed, steps: Math.max(o.steps, Math.round(parts.steps * 0.5)), cfg: parts.cfg, sampler_name: parts.sampler, scheduler: parts.scheduler, denoise: o.denoise } },
+      p_dec: { class_type: "VAEDecode", inputs: { samples: ["p_ks", 0], vae: parts.vae } },
+    });
+    image = ["p_dec", 0];
+  }
+  if (o.face) {
+    Object.assign(g, {
+      p_det: { class_type: "UltralyticsDetectorProvider", inputs: { model_name: "bbox/face_yolov8m.pt" } },
+      p_face: { class_type: "FaceDetailer", inputs: {
+        image, model: parts.model, clip: parts.clip, vae: parts.vae, positive: parts.positive, negative: parts.negative,
+        guide_size: 512, guide_size_for: true, max_size: 1024, seed: parts.seed, steps: Math.max(8, Math.round(parts.steps * 0.4)), cfg: parts.cfg,
+        sampler_name: parts.sampler, scheduler: parts.scheduler, denoise: parts.realistic ? 0.3 : 0.35, feather: 5, noise_mask: true, force_inpaint: true,
+        bbox_threshold: 0.5, bbox_dilation: 10, bbox_crop_factor: 3, sam_detection_hint: "center-1", sam_dilation: 0, sam_threshold: 0.93,
+        sam_bbox_expansion: 0, sam_mask_hint_threshold: 0.7, sam_mask_hint_use_negative: "False", drop_size: 10, bbox_detector: ["p_det", 0],
+        wildcard: "", cycle: 1, inpaint_model: false, noise_mask_feather: 20 } },
+    });
+    image = ["p_face", 0];
+  }
+  (g.save as { inputs: Record<string, unknown> }).inputs.images = image;
+}
+
 function buildAnimaWorkflow(prompt: TurnPrompt, seed: number, negative: string): Record<string, unknown> {
   const text = animaText(prompt);
   // Trigger words are authors' text entering the prompt: with a LoRA, a prompt
@@ -1142,7 +1212,7 @@ function buildAnimaWorkflow(prompt: TurnPrompt, seed: number, negative: string):
     loras[`lora${i}`] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: l.file, strength_model: l.weight } };
     model = [`lora${i}`, 0];
   });
-  return {
+  const g: Record<string, unknown> = {
     unet: { class_type: "UNETLoader", inputs: { unet_name: detailed ? env.PER_TURN_IMAGE_ANIMA_DETAILED_MODEL : env.PER_TURN_IMAGE_ANIMA_MODEL, weight_dtype: "default" } },
     ...loras,
     clip: { class_type: "CLIPLoader", inputs: { clip_name: ANIMA_TEXT_ENCODER, type: "stable_diffusion" } },
@@ -1155,6 +1225,9 @@ function buildAnimaWorkflow(prompt: TurnPrompt, seed: number, negative: string):
     dec: { class_type: "VAEDecode", inputs: { samples: ["ks", 0], vae: ["vae", 0] } },
     save: { class_type: "SaveImage", inputs: { images: ["dec", 0], filename_prefix: "yumina_turn" } },
   };
+  polishGraph(g, { image: ["dec", 0], model, clip: ["clip", 0], vae: ["vae", 0], positive: ["pos", 0], negative: ["neg", 0],
+    seed, cfg: recipe.cfg, sampler: recipe.sampler, scheduler: recipe.scheduler, steps: recipe.steps, maxScale: 1.5 });
+  return g;
 }
 
 // Portrait reference: NoobAI's IP-Adapter (generic SDXL adapters barely move
@@ -1174,6 +1247,18 @@ export function buildTurnWorkflow(prompt: TurnPrompt | string, seed: number, neg
   if (route === "edit") return buildEditWorkflow(prompt as TurnPrompt, seed);
   if (route === "story") return buildStoryWorkflow(prompt as TurnPrompt, seed);
   if (route === "anima") return buildAnimaWorkflow(prompt as TurnPrompt, seed, negative);
+  if (!recipe && typeof prompt !== "string" && prompt.sdxl) {
+    const base = prompt.sdxl;
+    // Trigger words are authors' text entering the prompt, as on Anima.
+    if (prompt.loras?.length && loraTextMentionsYouth([prompt.scene, ...prompt.bodies, prompt.styleTrigger ?? ""].join(", "))) throw new PromptRefusedError("prompt names a minor");
+    return buildSdxlWorkflow(prompt, seed, dedupeTags(`${negative}, ${base.negative}`), {
+      checkpoint: base.checkpoint, styleReference: false, steps: base.steps, cfg: base.cfg, sampler: base.sampler, scheduler: base.scheduler,
+      // Characters' and the player's triggers are already in their bodies; the style's goes with the tags.
+      loras: (prompt.loras ?? []).map((l) => ({ file: l.file, weight: l.weight, trigger: "" })),
+      tags: [cleanTrigger(prompt.styleTrigger ?? ""), base.tags].filter(Boolean).join(", "), tagsOnly: !base.caption,
+      ...(base.caption ? { caption: true } : {}),
+    });
+  }
   if (!recipe && typeof prompt !== "string" && prompt.style === "vivid" && vividAvailable()) {
     return buildSdxlWorkflow(prompt, seed, dedupeTags(`${negative}, ${VIVID_NEGATIVE}`), vividRecipe());
   }
@@ -1185,7 +1270,8 @@ function buildSdxlWorkflow(prompt: TurnPrompt | string, seed: number, negative: 
   // With the edit model configured, portraits are its job: a moment it doesn't
   // take (explicit, when not allowed) is drawn from the characters' tags.
   const portraits = typeof prompt === "string" || env.PER_TURN_IMAGE_EDIT_MODEL ? [] : prompt.portraits ?? [];
-  const caption = typeof prompt === "string" || env.PER_TURN_IMAGE_CAPTION !== "1" || hostRecipe?.tagsOnly ? "" : prompt.caption ?? "";
+  // The caption goes in where the checkpoint reads sentences (a realistic base), or everywhere when the server says so.
+  const caption = typeof prompt === "string" || hostRecipe?.tagsOnly || (env.PER_TURN_IMAGE_CAPTION !== "1" && !hostRecipe?.caption) ? "" : prompt.caption ?? "";
   let recipe = hostRecipe ?? primaryRecipe(portraits.length === 0, typeof prompt !== "string" && prompt.fine === true);
   if (!hostRecipe && typeof prompt !== "string" && prompt.explicit && env.PER_TURN_IMAGE_EXPLICIT_CHECKPOINT) {
     recipe = { ...recipe, checkpoint: env.PER_TURN_IMAGE_EXPLICIT_CHECKPOINT };
@@ -1248,6 +1334,8 @@ function buildSdxlWorkflow(prompt: TurnPrompt | string, seed: number, negative: 
     dec: { class_type: "VAEDecode", inputs: { samples: ["ks", 0], vae: ["ckpt", 2] } },
     save: { class_type: "SaveImage", inputs: { images: ["dec", 0], filename_prefix: "yumina_turn" } },
   });
+  polishGraph(g, { image: ["dec", 0], model, clip: ["skip", 0], vae: ["ckpt", 2], positive, negative: ["neg", 0],
+    seed, cfg: recipe.cfg, sampler: recipe.sampler, scheduler: recipe.scheduler, steps: recipe.steps, realistic: !!hostRecipe?.caption });
   return g;
 }
 
@@ -1299,7 +1387,8 @@ async function render(prompt: TurnPrompt, negative: string, signal?: AbortSignal
   const seed = Math.floor(Math.random() * 2 ** 31);
   const routes: { provider: GenerationProvider; route: string; recipe?: Recipe; timeoutMs: number; style: boolean }[] = [];
   const deploy = getComfyDeployProvider();
-  const deployTimeout = turnRoute(prompt) === "edit" ? DEPLOY_EDIT_TIMEOUT_MS : DEPLOY_RENDER_TIMEOUT_MS;
+  // A creator's base model: a machine that hasn't loaded it spends most of a minute on that first.
+  const deployTimeout = turnRoute(prompt) === "edit" || prompt.sdxl?.own ? DEPLOY_EDIT_TIMEOUT_MS : DEPLOY_RENDER_TIMEOUT_MS;
   if (deploy) routes.push({ provider: deploy, route: "deployment", timeoutMs: deployTimeout, style: true });
   // The shared Comfy Cloud pool, not the 自定义生图 deployment: that build
   // carries the platform checkpoints, not this workflow's models.
@@ -1364,6 +1453,23 @@ export interface IllustrateArgs {
   loraOwners?: Omit<LoraOwners, "player">;
   /** The LoRA the player bound to the persona they play with. */
   personaLora?: ImageLoraBinding | null;
+  /** The card (its id): the player's base and art-style LoRA for it. */
+  worldId?: string;
+  /** A built-in base for this picture only (a card's api.images.generate style): beats the
+   *  player's saved choices, which it never changes, and leaves out the player's art-style LoRA. */
+  base?: string;
+  /** What a card's own picture fixes (api.images.generate): see CardDraw. */
+  card?: CardDraw;
+}
+
+/** A card's own picture: its framing, a plain background, and a picture its
+ *  subject is drawn from (a storage key or "@asset:<id>", checked by the route). */
+export interface CardDraw {
+  shot?: CardImageShot;
+  background?: string;
+  reference?: string;
+  /** Who the reference is of (the request's subject). */
+  subject?: string;
 }
 
 const DEFAULT_QUALITY = "masterpiece, best quality, amazing quality, very aesthetic, absurdres";
@@ -1386,11 +1492,13 @@ export interface PlanArgs {
   ctx: UsageCtx;
   /** Creators' LoRAs bound to the card, its characters and the player's persona. */
   loras?: TurnImageLoras;
+  card?: CardDraw;
 }
 
 /** Tags the final moment of a reply and builds the prompt that draws it. */
 export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   const { ctx } = args;
+  const fixed = args.card ?? {};
   const card = await cardLooks(args.world, ctx).catch((error): CardCast => {
     console.warn("[PerTurnImage] cast unreadable:", error instanceof Error ? error.message : error);
     return { looks: {}, player: "unknown" };
@@ -1422,6 +1530,9 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
     // The player's own words are the key moment: who is in it, what they do,
     // the framing and the camera are theirs.
     own ? `The player wrote what this picture shows. Draw exactly this; it overrides the story wherever they differ (who is in it, what they wear and do, the framing, the camera). pov only when it says the picture is seen through the player's eyes; when it shows the player's own character beside one character as a third-person view, set player_in_shot true, sex included:\n${own}` : "",
+    // A card's own picture can fix its framing and background: the tagger keeps to them.
+    fixed.shot ? `The framing is fixed: set shot to "${fixed.shot}" and pick a pose that fits it.` : "",
+    fixed.background ? `The background is fixed: a plain ${fixed.background} background. Leave every place and piece of scenery out of scene and the caption; describe only the people.` : "",
     ...story,
     // Room for the caption too: at 900 a long scene's JSON could be cut off.
   ].filter(Boolean).join("\n\n"), ctx, 1400, { name: "moment", schema: MOMENT_SCHEMA });
@@ -1491,6 +1602,20 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   // Up to three people share the prompt (a campfire with the whole party);
   // past that SDXL drops or merges them.
   const drawn = cast.slice(0, 3);
+  // A card's reference picture: its subject is drawn from it, like an entry's
+  // portrait (the edit model takes the picture; other routes the tags read off it).
+  const refAt = fixed.reference ? referenceSlot(shown, drawn.length, fixed.subject, sameName) : -1;
+  if (refAt >= 0) {
+    const member = drawn[refAt]!;
+    const read = await portraitTags(shown[refAt] ?? "the character", fixed.reference!, ctx).catch((error) => {
+      console.warn("[PerTurnImage] reference unreadable:", error instanceof Error ? error.message : error);
+      return null;
+    });
+    drawn[refAt] = {
+      ...member, look: { ...member.look, portrait: fixed.reference!, ...(read ? { tags: normalizeTags(read.tags) } : {}) },
+      outfit: member.outfit || read?.outfit || "",
+    };
+  }
   // A character from a published work is named the way danbooru names them,
   // which draws their real design, explicit pictures included. A character
   // with an author's portrait keeps the name too: the edit route draws from
@@ -1514,7 +1639,7 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   const action = people ? str(moment.action) : "";
   // A close-up of a whole-body pose (straddling, lying, kneeling) is two
   // views of it, which the model draws as a collage: frame the upper body.
-  const shot = /close-?up/i.test(str(moment.shot)) && BODY_POSE_RE.test(action) ? "upper body" : str(moment.shot);
+  const shot = fixed.shot ?? (/close-?up/i.test(str(moment.shot)) && BODY_POSE_RE.test(action) ? "upper body" : str(moment.shot));
   const parts = castParts(bodies);
   const femalePov = pov && player === "female";
   // Illustrious draws a lone "1boy" as a girl often enough to notice.
@@ -1522,7 +1647,9 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   const scene = tidyExplicitPrompt(dedupeTags([quality(), nsfw && people ? "nsfw, explicit" : "",
     nsfw && action ? `(${action}:1.25)` : "",
     drawn.length ? parts.count || parts.inline : pov ? "" : "no humans, scenery", soloMale, pov ? (femalePov ? "pov, female pov" : "pov") : "",
-    people ? shot : "", nsfw ? "" : action, str(moment.scene)].filter(Boolean).join(", ")));
+    people ? shot : "", nsfw ? "" : action,
+    // A fixed background replaces the tagger's place and scenery.
+    fixed.background ? backgroundTags(fixed.background) : str(moment.scene)].filter(Boolean).join(", ")));
   // Each drawn character with a portrait is drawn from it: the edit model
   // takes up to three whole portraits; the IP-Adapter path the first two,
   // each over its own half of a group frame.
@@ -1537,7 +1664,10 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   }))).filter((p) => p !== null);
   const rawCaption = str(moment.caption).slice(0, 500);
   // One person, drawn by a LoRA: the caption's hair and eye colours would fight it too.
-  const caption = drawn.length === 1 && drawn[0]!.lora ? captionForLora(rawCaption) : rawCaption;
+  const loraCaption = drawn.length === 1 && drawn[0]!.lora ? captionForLora(rawCaption) : rawCaption;
+  // Models that read the caption (Anima, the edit model, realistic bases) are told the fixed framing and background too.
+  const caption = loraCaption ? [loraCaption, fixed.shot && people ? shotSentence(fixed.shot) : "", fixed.background ? backgroundSentence(fixed.background) : ""]
+    .filter(Boolean).join(" ") : "";
   // The style LoRA always; a character's or the player's only when they are in the picture.
   const loras = [args.loras?.style, ...drawn.map((c) => c.lora), personaLora]
     .filter((l): l is DrawLora => !!l)
@@ -1552,7 +1682,7 @@ export async function planTurn(args: PlanArgs): Promise<TurnPlan> {
   const solo = drawn.length === 1 && !playerShown;
   const sex = soloMale || /(^|,\s*)1boy(\s*,|$)/.test(parts.inline) ? "boy" : "girl";
   const negative = negativeFor(!explicit, env.PER_TURN_IMAGE_NEGATIVE || undefined) + (solo ? (pov ? POV_SOLO_NEGATIVE : SOLO_NEGATIVE)[sex] : "")
-    + (drawn.length > 1 ? GROUP_NEGATIVE : "");
+    + (drawn.length > 1 ? GROUP_NEGATIVE : "") + (fixed.background ? BACKGROUND_NEGATIVE : "");
   return { draw: true, prompt, negative, shown, nsfw: explicit, pov, player };
 }
 
@@ -1569,17 +1699,31 @@ export async function illustrateTurn(args: IllustrateArgs): Promise<IllustrateRe
       userId: args.userId, sessionId: args.sessionId,
       playerKey: args.playerKey ? { userId: args.userId, apiKey: args.playerKey } : null,
     };
-    // A binding that can't be used (deleted, taken down, not the author's) just drops out.
+    // The base: the player's pick for this card, their own default, or the card's (bases.ts).
+    const pick = args.base ?? (args.worldId ? readBaseKey(prefs.cards[args.worldId]) : undefined);
+    const mine = baseKeyOfStyle(prefs.style);
+    const cardBase = readBaseKey(args.world.settings?.illustrationBase);
+    // Creators' own base models among them (one that can't be drawn with any more reads as no choice).
+    // The card's base: its author's or shared; the card it was copied from vouches only for the base it draws on itself.
+    const source = args.loraOwners?.source;
+    const sourceVouches = !!source && !!cardBase && readBaseKey(source.world.settings?.illustrationBase) === cardBase;
+    const ownBases = await loadDrawBases({ pick, mine, userId: args.userId }, cardBase,
+      [args.loraOwners?.card, sourceVouches ? source.creatorId : null]).catch(() => []);
+    const choose = (cardLoraFamilies: BaseFamily[]) => chooseBase({ pick, mine, card: cardBase, cardLoraFamilies, loaded: ownBases });
+    // A binding that can't be used (deleted, taken down, not the author's, another family) just drops out.
     const loras = turnImageLorasEnabled()
-      ? await resolveTurnImageLoras(args.world, { card: args.loraOwners?.card, source: args.loraOwners?.source ?? null, player: args.userId }, args.personaLora ?? null).catch((error) => {
+      ? await resolveTurnImageLoras(args.world, { card: args.loraOwners?.card, source: args.loraOwners?.source ?? null, player: args.userId }, args.personaLora ?? null, {
+        playerStyle: args.base ? null : readBinding(playerStyleLoraFor(prefs, args.worldId)), choose,
+      }).catch((error) => {
         console.warn("[PerTurnImage] LoRAs unreadable:", error instanceof Error ? error.message : error);
         return undefined;
       })
       : undefined;
+    const choice = loras?.choice ?? choose([]);
     const plan = await abortable(planTurn({
       world: args.world, sessionId: args.sessionId, playerText: args.playerText, replyText: args.replyText, note: args.note,
       focus: args.focus, prompt: args.prompt, playerPersona: args.playerPersona, ctx,
-      ...(loras ? { loras } : {}),
+      ...(loras ? { loras } : {}), ...(args.card ? { card: args.card } : {}),
     }), args.signal);
     args.signal?.throwIfAborted();
     if (!plan.draw) {
@@ -1590,7 +1734,10 @@ export async function illustrateTurn(args: IllustrateArgs): Promise<IllustrateRe
 
     const tagged = Date.now();
     if (args.fine) prompt.fine = true;
-    if (prefs.style !== "default") prompt.style = prefs.style;
+    const sdxl = sdxlRecipe(choice.base.key, ownBases);
+    if (sdxl) prompt.sdxl = sdxl;
+    else if (choice.base.key === "detailed") prompt.style = "detailed";
+    const baseKey = choice.base.key;
     // A LoRA whose library file was evicted is uploaded again first; one that can't be is dropped.
     if (prompt.loras?.length) {
       const loaded = await loadLorasForDraw(prompt.loras);
@@ -1605,20 +1752,22 @@ export async function illustrateTurn(args: IllustrateArgs): Promise<IllustrateRe
     const key = `users/${args.userId}/turn-images/${randomUUID()}.jpg`;
     await putObject(key, jpeg, "image/jpeg");
     // The picture's recipe, so the player can post it to the gallery (生图广场)
-    // and others can draw its sibling. Losing it only loses that option.
-    void db.insert(turnImages).values({
+    // and others can draw its sibling. Losing it only loses that option. Written
+    // before the picture is handed back: a card may pass it straight on as a reference.
+    await db.insert(turnImages).values({
       imageKey: key, userId: args.userId, sessionId: args.sessionId,
       prompt: [prompt.scene, ...prompt.bodies].map((part) => part.trim()).filter(Boolean).join(", ").slice(0, 4000),
-      negative: negative.slice(0, 2000), nsfw, style: prompt.style ?? null,
+      negative: negative.slice(0, 2000), nsfw, style: baseKey,
       messageId: args.messageId ?? null, route: drawnBy, auto: args.automatic ?? null,
       ...(prompt.loras?.length ? { loraIds: prompt.loras.map((l) => l.modelId) } : {}),
     }).onConflictDoNothing().catch((error) => console.warn("[PerTurnImage] recipe not saved:", error instanceof Error ? error.message : error));
     console.log(`[PerTurnImage] tags ${tagged - started}ms, render+store ${Date.now() - tagged}ms via ${route} ` +
-      `(${route === getFallbackGenerationProvider()?.name ? "sdxl" : turnRoute(prompt)}${prompt.style ? ` ${prompt.style}` : ""}); ` +
+      `(${route === getFallbackGenerationProvider()?.name ? "sdxl" : turnRoute(prompt)} ${baseKey}${choice.why ? ` why=${choice.why}` : ""}); ` +
       `shown=${shown.join("/") || "-"} nsfw=${nsfw} pov=${pov} player=${plan.player || "-"} portraits=${prompt.portraits?.length ?? 0} ` +
       `${prompt.loras?.length ? `loras=${prompt.loras.map((l) => `${l.file}:${l.weight}`).join(",")} ` : ""}` +
       `prompt=${[prompt.scene, ...prompt.bodies].join(" | ").slice(0, 500)}`);
-    if (prompt.loras?.length) void markLorasUsed(prompt.loras.map((l) => l.modelId));
+    const ownBase = ownBases.find((b) => b.key === baseKey && prompt.sdxl?.own && turnRoute(prompt) === "sdxl");
+    if (prompt.loras?.length || ownBase) void markLorasUsed([...(prompt.loras ?? []).map((l) => l.modelId), ...(ownBase ? [ownBase.modelId] : [])]);
     // Same-origin path: the embed parser refuses anything but https / @asset / /cdn.
     return { ok: true, embed: `[image:/cdn/key/${Buffer.from(key).toString("base64url")}|alt=${(shown[0] ?? "scene").replace(/[|\]]/g, "")}]` };
   } catch (error) {

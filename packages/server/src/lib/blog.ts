@@ -9,6 +9,11 @@
  * (comma-separated), cover (site path or URL), coverAlt, ogImage (share card
  * when it differs from the cover), original (URL of the first publication).
  *
+ * Languages: an English post is `<slug>.md` at /blog/<slug>. Its translation
+ * is `<lang>/<slug>.md` (same slug, front matter `lang: <lang>`) at
+ * /blog/<lang>/<slug>. A translation with no English post of that slug is not
+ * served and is reported by blogLoadErrors().
+ *
  * Every post is also served as Markdown (same URL + `.md`, or
  * `Accept: text/markdown`), and the whole blog is indexed for AI readers in
  * /blog/llms.txt and /blog/llms-full.txt. Those documents are built here so
@@ -18,6 +23,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Marked, type Tokens } from "marked";
+
+/** The blog's languages, English first. English posts have no language in their address. */
+export const BLOG_LANGUAGES = { en: "English", es: "Español", ja: "日本語", zh: "中文", ko: "한국어" } as const;
+export type BlogLang = keyof typeof BLOG_LANGUAGES;
+export const BLOG_DEFAULT_LANG: BlogLang = "en";
+export const BLOG_LANG_KEYS = Object.keys(BLOG_LANGUAGES) as BlogLang[];
+/** The languages a post can be translated into: every one but English. */
+export const BLOG_TRANSLATION_LANGS = BLOG_LANG_KEYS.filter((l) => l !== BLOG_DEFAULT_LANG);
+
+export function isTranslationLang(value: string): value is BlogLang {
+  return (BLOG_TRANSLATION_LANGS as string[]).includes(value);
+}
 
 export type BlogCategory = "engineering" | "guides" | "notes" | "essays";
 
@@ -146,7 +163,8 @@ export function blogContentDir(): string | null {
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Paths under /blog that are pages or files of their own, never a post.
-export const RESERVED_BLOG_SLUGS = new Set<string>([...BLOG_CATEGORY_KEYS, "feed", "llms", "llms-full", "og", "topic"]);
+// A language code is one of them: /blog/es is the Spanish index.
+export const RESERVED_BLOG_SLUGS = new Set<string>([...BLOG_CATEGORY_KEYS, ...BLOG_LANG_KEYS, "feed", "llms", "llms-full", "og", "topic"]);
 
 /** `---` block of `key: value` lines, quotes optional. Returns the rest as body. */
 export function parseFrontMatter(raw: string): { meta: Record<string, string>; body: string } {
@@ -216,12 +234,20 @@ export function renderMarkdown(body: string): string {
   return createRenderer().parse(body, { async: false }) as string;
 }
 
-function countWords(markdown: string): number {
-  const text = markdown
+const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+
+/** Words between spaces. Chinese and Japanese have none, so there each character counts as one. */
+function countWords(markdown: string, lang = "en"): number {
+  let text = markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[#*_>`-]/g, " ");
-  return text.split(/\s+/).filter(Boolean).length;
+  let characters = 0;
+  if (lang === "ja" || lang === "zh") {
+    characters = text.match(CJK_RE)?.length ?? 0;
+    text = text.replace(CJK_RE, " ");
+  }
+  return characters + text.split(/\s+/).filter(Boolean).length;
 }
 
 /** Headings (h2/h3) with the same ids the renderer assigns, plus the FAQ pairs. */
@@ -245,7 +271,7 @@ export function outlineMarkdown(body: string): { headings: BlogHeading[]; faq: B
       if (token.depth <= 2) {
         if (current) faq.push(current);
         current = null;
-        inFaq = token.depth === 2 && /^(faq|frequently asked questions)\s*$/i.test(plain(token.text));
+        inFaq = token.depth === 2 && /^(faq|frequently asked questions|preguntas frecuentes|よくある質問|常见问题|常見問題|자주 묻는 질문)\s*$/i.test(plain(token.text));
       } else if (inFaq && token.depth === 3) {
         if (current) faq.push(current);
         current = { question: plain(token.text), answer: "" };
@@ -264,10 +290,15 @@ function parseCategory(value: string | undefined): BlogCategory {
   return (BLOG_CATEGORY_KEYS as string[]).includes(key) ? (key as BlogCategory) : "essays";
 }
 
-export function parsePost(slug: string, raw: string): BlogPost | null {
+/**
+ * `lang` is the folder a translation was read from; it must match the file's
+ * own `lang:` line. Without it the post is an English one, read as before.
+ */
+export function parsePost(slug: string, raw: string, lang?: BlogLang): BlogPost | null {
   if (!SLUG_RE.test(slug) || RESERVED_BLOG_SLUGS.has(slug)) return null;
   const { meta, body } = parseFrontMatter(raw);
   if (!meta.title || !meta.description || !meta.date || !DATE_RE.test(meta.date)) return null;
+  if (lang && meta.lang !== lang) return null;
   const { headings, faq } = outlineMarkdown(body);
   const cover = meta.cover || null;
   return {
@@ -293,41 +324,108 @@ export function parsePost(slug: string, raw: string): BlogPost | null {
     markdown: body.trim(),
     headings,
     faq,
-    words: countWords(body),
+    words: countWords(body, lang),
   };
 }
 
-let cache: { at: number; posts: BlogPost[] } | null = null;
+interface BlogLibrary {
+  at: number;
+  byLang: Map<string, BlogPost[]>;
+  errors: string[];
+}
+
+let cache: BlogLibrary | null = null;
 const CACHE_MS = process.env.NODE_ENV === "production" ? 5 * 60 * 1000 : 0;
 
-/** Every post, newest first. Empty when the content folder is absent (open-source edition). */
-export function listBlogPosts(): BlogPost[] {
-  const now = Date.now();
-  if (cache && now - cache.at < CACHE_MS) return cache.posts;
-  const dir = blogContentDir();
+const byNewest = (a: BlogPost, b: BlogPost) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+
+function readPosts(dir: string, errors: string[], lang?: BlogLang): BlogPost[] {
   const posts: BlogPost[] = [];
-  if (dir) {
-    for (const file of fs.readdirSync(dir)) {
-      if (!file.endsWith(".md")) continue;
-      try {
-        const post = parsePost(file.slice(0, -3), fs.readFileSync(path.join(dir, file), "utf8"));
-        if (post) posts.push(post);
-      } catch {
-        // a broken file hides itself, never the whole blog
-      }
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.endsWith(".md")) continue;
+    try {
+      const post = parsePost(file.slice(0, -3), fs.readFileSync(path.join(dir, file), "utf8"), lang);
+      if (post) posts.push(post);
+      else if (lang) errors.push(`${lang}/${file}: not a post (needs title, description, date and "lang: ${lang}")`);
+    } catch {
+      // a broken file hides itself, never the whole blog
     }
   }
-  posts.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  cache = { at: now, posts };
-  return posts;
+  return posts.sort(byNewest);
 }
 
-export function getBlogPost(slug: string): BlogPost | null {
-  return listBlogPosts().find((p) => p.slug === slug) ?? null;
+function loadLibrary(): BlogLibrary {
+  const now = Date.now();
+  if (cache && now - cache.at < CACHE_MS) return cache;
+  const dir = blogContentDir();
+  const byLang = new Map<string, BlogPost[]>();
+  const errors: string[] = [];
+  // A file in the top folder is an English post; one that names another language belongs in that language's folder.
+  const english = (dir ? readPosts(dir, errors) : []).filter((p) => {
+    if (!isTranslationLang(p.lang)) return true;
+    errors.push(`${p.slug}.md: "lang: ${p.lang}" belongs in ${p.lang}/${p.slug}.md`);
+    return false;
+  });
+  byLang.set(BLOG_DEFAULT_LANG, english);
+  if (dir) {
+    const slugs = new Set(english.map((p) => p.slug));
+    for (const lang of BLOG_TRANSLATION_LANGS) {
+      const folder = path.join(dir, lang);
+      if (!fs.existsSync(folder)) continue;
+      const posts = readPosts(folder, errors, lang).filter((p) => {
+        if (slugs.has(p.slug)) return true;
+        errors.push(`${lang}/${p.slug}.md: no English post "${p.slug}" to be a translation of`);
+        return false;
+      });
+      if (posts.length) byLang.set(lang, posts);
+    }
+  }
+  cache = { at: now, byLang, errors };
+  return cache;
 }
 
+/**
+ * The posts of one language, newest first; English when none is named. Empty
+ * when the content folder is absent (open-source edition).
+ */
+export function listBlogPosts(lang: string = BLOG_DEFAULT_LANG): BlogPost[] {
+  return loadLibrary().byLang.get(lang) ?? [];
+}
+
+export function getBlogPost(slug: string, lang: string = BLOG_DEFAULT_LANG): BlogPost | null {
+  return listBlogPosts(lang).find((p) => p.slug === slug) ?? null;
+}
+
+/** Translation files that could not be served, for the tests to fail on. */
+export function blogLoadErrors(): string[] {
+  return loadLibrary().errors;
+}
+
+/** The translation languages that have at least one post. */
+export function blogTranslatedLangs(): BlogLang[] {
+  const { byLang } = loadLibrary();
+  return BLOG_TRANSLATION_LANGS.filter((lang) => byLang.has(lang));
+}
+
+/** Every language version of a post, English first, the post itself included. */
+export function postVersions(slug: string): BlogPost[] {
+  const { byLang } = loadLibrary();
+  return BLOG_LANG_KEYS.map((lang) => byLang.get(lang)?.find((p) => p.slug === slug)).filter((p): p is BlogPost => Boolean(p));
+}
+
+/** Where a language's index lives: /blog, or /blog/<lang>. */
+export function blogIndexPath(lang: string): string {
+  return isTranslationLang(lang) ? `/blog/${lang}` : "/blog";
+}
+
+/** Where a post lives: /blog/<slug>, or /blog/<lang>/<slug> for a translation. */
+export function blogPostPath(post: Pick<BlogPost, "slug" | "lang">): string {
+  return `${blogIndexPath(post.lang)}/${post.slug}`;
+}
+
+/** Japanese and Chinese are counted in characters, read at about 500 a minute; the rest in words, at 220. */
 export function readingMinutes(post: BlogPost): number {
-  return Math.max(1, Math.round(post.words / 220));
+  return Math.max(1, Math.round(post.words / (post.lang === "ja" || post.lang === "zh" ? 500 : 220)));
 }
 
 /**
@@ -356,7 +454,7 @@ function yaml(value: string): string {
 
 /** The post as a Markdown document: front matter a machine can read, then the words. */
 export function postMarkdown(post: BlogPost, site: string): string {
-  const url = `${site}/blog/${post.slug}`;
+  const url = `${site}${blogPostPath(post)}`;
   const lines = [
     "---",
     `title: ${yaml(post.title)}`,
@@ -385,8 +483,11 @@ export function postMarkdown(post: BlogPost, site: string): string {
 const BLOG_BLURB =
   "Writing from the people building Yumina, the open-source world engine for AI roleplay and AI games. Every post is also available as Markdown: add `.md` to its URL, or request it with `Accept: text/markdown`.";
 
-/** /blog/llms.txt — the index AI readers are pointed at. Strict llms.txt shape. */
-export function blogLlmsIndex(posts: BlogPost[], site: string): string {
+/**
+ * /blog/llms.txt — the index AI readers are pointed at. Strict llms.txt shape.
+ * English posts only; `otherLangs` adds one line naming the other languages' indexes.
+ */
+export function blogLlmsIndex(posts: BlogPost[], site: string, otherLangs: BlogLang[] = []): string {
   const out = ["# Yumina Blog", "", `> ${BLOG_BLURB}`, ""];
   for (const key of BLOG_CATEGORY_KEYS) {
     const inCategory = posts.filter((p) => p.category === key);
@@ -400,6 +501,7 @@ export function blogLlmsIndex(posts: BlogPost[], site: string): string {
     "",
     `- [Full text of every post](${site}/blog/llms-full.txt): all posts in one Markdown file, newest first`,
     `- [RSS feed](${site}/blog/feed.xml): full-content feed`,
+    ...(otherLangs.length ? [`- Other languages: ${otherLangs.map((l) => `[${BLOG_LANGUAGES[l]}](${site}/blog/${l})`).join(", ")}`] : []),
     `- [Yumina docs](https://docs.yumina.io/): creator docs and the world spec`,
     `- [Source code](https://github.com/lovetimo0421/yumina-oss): the engine, editor and player, AGPL-3.0`,
     "",

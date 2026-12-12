@@ -19,6 +19,7 @@ import {
 import { replyRuleMatcher, type ReplyRule } from "./reply-rules.js";
 import { resolveEffectVariable } from "../state/variable-activation.js";
 import { stripTrailingDirectiveLabel } from "./directive-label.js";
+import { stripStandaloneWrapperTags } from "./fence-strip.js";
 import { extractTailHeaderBlocks, type HeaderKind } from "./header-blocks.js";
 
 /** `[image:…]` / `[video:…]` bodies the directive scanners must leave intact:
@@ -323,7 +324,7 @@ export class ResponseParser {
     // before `]` — LLMs sometimes emit `[ varId: set "x" ]` with padding.
     // Match [id: operation] patterns
     this.pattern =
-      pattern ?? /\[\s*([\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*):\s*(set|add|subtract|multiply|toggle|append|\+|-|\*)?\s*("(?:[^"\\]|\\.)*"|[^\]"]+)?\s*\]/gu;
+      pattern ?? /\[\s*([\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*(?:@[^\]:：\n"]{1,60})?):\s*(set|add|subtract|multiply|toggle|append|\+|-|\*)?\s*("(?:[^"\\]|\\.)*"|[^\]"]+)?\s*\]/gu;
     // Match [audio: trackId action] patterns — optional chain:targetId suffix
     this.audioPattern = /\[\s*audio:\s*([\w\p{L}\p{N}-]+)\s+(play|stop|crossfade|volume)(?:\s+([\d.]+))?(?:\s+chain:([\w\p{L}\p{N}-]+))?\s*\]/gu;
   }
@@ -404,7 +405,7 @@ export class ResponseParser {
 
     // Then extract standard state change directives
     const unapplied: UnappliedDirective[] = [];
-    const scanned = text.replace(this.pattern, (match: string, variableId: string, op?: string, rawValue?: string) => {
+    const scanned = stripStandaloneWrapperTags(text.replace(this.pattern, (match: string, variableId: string, op?: string, rawValue?: string) => {
       // `[heart: -3, pride: -4]` is two changes, not `-` with "3, pride: -4".
       const chained = rawValue !== undefined && !rawValue.trimStart().startsWith('"') && CHAINED_TAIL_RE.test(rawValue);
       const effect = chained ? null : this.parseDirective(variableId, op, rawValue);
@@ -419,10 +420,9 @@ export class ResponseParser {
       if (recovered) effects.push(...appliedPart(world!, recovered));
       if (!recovered?.complete) unapplied.push({ text: match, targets: recovered?.targets ?? spanTargets(match, ids) });
       return "";
-    })
-      // Strip structural XML tags only when they appear as standalone block-level tags on their own line
-      // (safe: won't match words like "summarize" or "optional" in prose)
-      .replace(/^\s*<\/?(maintext|option|sum|Analysis|UpdateVariable|JSONPatch|status_current_variable)\s*>\s*$/gim, "");
+    }));
+    // Then structural XML tags go, only where one stands alone on its own line
+    // (safe: won't match words like "summarize" or "optional" in prose).
 
     // What the scanners could not parse but is still state bookkeeping: a
     // bracket-only line whose key is a variable or a placeholder, or whose

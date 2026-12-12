@@ -1,4 +1,5 @@
 import type { Effect, Variable, WorldDefinition } from "../types/index.js";
+import { authorPatternProbe } from "./pattern-runner.js";
 
 /**
  * 回复处理: rules that take tagged blocks out of the AI's reply.
@@ -137,6 +138,9 @@ export function applyReplyRules(world: Pick<WorldDefinition, "replyRules" | "var
   for (const rule of rules) {
     const re = replyRuleMatcher(rule);
     if (!re) continue;
+    // The author's pattern on this reply: the host may first check that it
+    // finishes in time (parser/pattern-runner.ts); a rule that cannot is skipped.
+    if ("pattern" in rule.match && !authorPatternProbe(re, result.text)) continue;
     const found: string[] = [];
     result.text.replace(re, (whole: string, ...groups: unknown[]) => {
       // A pattern that can match nothing (`x*`) matches between every two

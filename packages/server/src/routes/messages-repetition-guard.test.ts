@@ -51,7 +51,7 @@ test("all generation paths reject repetitive output before persistence and befor
   assert.equal(src.match(/code:\s*"REPETITIVE_REPLY"/g)?.length, 3);
   const [sendGuard, regenerateGuard, continueGuard] = gatePositions() as [number, number, number];
 
-  const firstAssistantInsert = src.indexOf("const assistantMsgResult = await tx");
+  const firstAssistantInsert = src.indexOf("const assistantMsgResult = await (tx");
   assert.ok(sendGuard >= 0 && sendGuard < firstAssistantInsert);
 
   const swipePersistence = src.indexOf("const updatedSwipes = [...existingSwipes, newSwipe]");

@@ -56,6 +56,9 @@ export interface SessionMemoryPayload {
   pendingTurns?: number | null;
   autoPaused?: boolean;
   retryCount?: number;
+  /** Set when a story room guest saved the host's pinned notes: only `pinned` is theirs to see,
+   *  the rest is empty. */
+  room?: { canEditPinned: boolean };
 }
 
 export interface SessionSummaryPayload {
@@ -319,6 +322,10 @@ export interface MemoryOverview {
   /** The player's pinned notes (free, never auto-edited). */
   pinned: string | null;
   pinnedMaxChars: number;
+  /** Set when the viewer is a guest in a story room on this session: only the pinned notes are
+   *  shared with them (the counts and the recap are empty), and they may edit the notes in a
+   *  room that is not public. */
+  room?: { canEditPinned: boolean };
   /** The memory extension is active for this session (installed, or switched
    *  on by the card), and which of its parts are on. */
   extensionActive: boolean;

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { readPublic, QUALIFIED_PLAY_SECONDS } from "../db/index.js";
 import { resolveImageCdn } from "./cdn-url.js";
+import { creditedRows, creditsFor, loadCopyCreditsOrNone } from "./copy-credit.js";
 
 /**
  * Creator dashboard overview: this week vs last week, a 14-day daily series,
@@ -142,6 +143,11 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
     });
   }
 
+  // Play in other people's copies of these cards counts for them too (lib/copy-credit.ts).
+  const sessions = creditedRows("play_sessions",
+    ["id", "world_id", "user_id", "created_at", "updated_at", "playtime_seconds", "ephemeral", "parent_session_id"],
+    creditsFor(await loadCopyCreditsOrNone(rdb), ids));
+
   const sessionsPerWorld = rdb.execute(sql`
     SELECT world_id,
       (COUNT(*) FILTER (WHERE created_at >= now() - interval '7 days'))::int AS plays_cur,
@@ -150,7 +156,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
       (COUNT(*) FILTER (WHERE created_at <  now() - interval '7 days' AND playtime_seconds >= ${QUALIFIED_PLAY_SECONDS}))::int AS q_prev,
       (COUNT(DISTINCT user_id) FILTER (WHERE created_at >= now() - interval '7 days'))::int AS players_cur,
       (COUNT(DISTINCT user_id) FILTER (WHERE created_at <  now() - interval '7 days'))::int AS players_prev
-    FROM play_sessions
+    FROM ${sessions} play_sessions
     WHERE world_id = ANY(${idList}) AND created_at >= now() - interval '14 days'
       AND COALESCE(ephemeral, false) = false AND ${notMine}
     GROUP BY world_id
@@ -158,7 +164,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
 
   const sessionsDaily = rdb.execute(sql`
     SELECT ${dayBucket("created_at")} AS d, COUNT(*)::int AS plays, COUNT(DISTINCT user_id)::int AS players
-    FROM play_sessions
+    FROM ${sessions} play_sessions
     WHERE world_id = ANY(${idList}) AND created_at >= now() - interval '14 days'
       AND COALESCE(ephemeral, false) = false AND ${notMine}
     GROUP BY d
@@ -168,7 +174,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
     SELECT
       (COUNT(DISTINCT user_id) FILTER (WHERE created_at >= now() - interval '7 days'))::int AS cur,
       (COUNT(DISTINCT user_id) FILTER (WHERE created_at <  now() - interval '7 days'))::int AS prev
-    FROM play_sessions
+    FROM ${sessions} play_sessions
     WHERE world_id = ANY(${idList}) AND created_at >= now() - interval '14 days'
       AND COALESCE(ephemeral, false) = false AND ${notMine}
   `);
@@ -184,7 +190,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
   const messagesDaily = rdb.execute(sql`
     SELECT ${dayBucket("m.created_at")} AS d, COUNT(*)::int AS value
     FROM messages m
-    INNER JOIN play_sessions ps ON ps.id = m.session_id
+    INNER JOIN ${sessions} ps ON ps.id = m.session_id
     WHERE ps.world_id = ANY(${idList})
       AND m.created_at >= now() - interval '14 days'
       AND m.role = 'assistant' AND m.status = 'complete'
@@ -219,7 +225,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
   const returning = rdb.execute(sql`
     WITH s AS (
       SELECT ps.id, ps.world_id, ps.user_id
-      FROM play_sessions ps
+      FROM ${sessions} ps
       WHERE ps.world_id = ANY(${idList}) AND ps.ephemeral = false
         AND ps.updated_at >= now() - interval '21 days' AND ps.user_id <> ${userId}
     ), a AS (
@@ -246,7 +252,7 @@ export async function loadCreatorOverview(userId: string): Promise<CreatorOvervi
         (SELECT COUNT(*) FROM (
           SELECT 1 FROM messages m WHERE m.session_id = ps.id AND m.role = 'user' LIMIT ${sql.raw(String(DEPTH_TURNS.at(-1)))}
         ) counted) AS turns
-      FROM play_sessions ps
+      FROM ${sessions} ps
       WHERE ps.world_id = ANY(${idList}) AND ps.ephemeral = false AND ps.parent_session_id IS NULL
         AND ps.created_at >= now() - interval '30 days' AND ps.user_id <> ${userId}
     )

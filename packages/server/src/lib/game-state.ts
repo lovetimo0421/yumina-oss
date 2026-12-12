@@ -1,4 +1,4 @@
-import { GameStateManager, deepEqual } from "@yumina/engine";
+import { GameStateManager, PLAYERS_KEY, deepEqual, reconcilePlayerSheets } from "@yumina/engine";
 import type { GameState, WorldDefinition } from "@yumina/engine";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,6 +117,12 @@ export function reconcileTurnState(
   for (const [id, value] of Object.entries(turnState.variables)) {
     if (!deepEqual(value, baseState.variables[id])) variables[id] = value;
   }
+  // 每个玩家各一份: every friend's values share one key, so a friend's own
+  // write during the reply would go with it. Merge it seat by seat instead.
+  if (!deepEqual(turnState.variables[PLAYERS_KEY], baseState.variables[PLAYERS_KEY])) {
+    const seats = reconcilePlayerSheets(live.variables[PLAYERS_KEY], baseState.variables[PLAYERS_KEY], turnState.variables[PLAYERS_KEY]);
+    if (seats) variables[PLAYERS_KEY] = seats as unknown as GameState["variables"][string];
+  }
 
   const baseMetadata = baseState.metadata ?? {};
   const turnMetadata = turnState.metadata ?? {};
@@ -146,4 +152,23 @@ export function reconcileTurnState(
   }
 
   return reconciled;
+}
+
+/**
+ * 跨存档保留 on a rewind: put the player's kept values (variables marked
+ * `persist: "player"`, lib/player-state.ts) over a state that came from a
+ * snapshot — a checkpoint restore or a branch. Without this, loading an old
+ * save rolled clears, unlocked endings and collected CGs back to what they were
+ * when that save was made. Values go through the same checks a new chat uses.
+ */
+export function withPlayerValues(
+  worldDef: WorldDefinition,
+  state: GameState,
+  kept: Record<string, unknown>
+): GameState {
+  const ids = Object.keys(kept);
+  if (ids.length === 0) return state;
+  const manager = new GameStateManager(worldDef, state);
+  for (const id of ids) manager.set(id, kept[id] as never);
+  return manager.getSnapshot();
 }

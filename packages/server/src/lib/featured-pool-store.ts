@@ -9,14 +9,15 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  FEATURED_POOL_ALL, FEATURED_POOL_RISING, FEATURED_POOL_RULES as RULES, FEATURED_POOL_TOPIC_TABS, featuredPoolDecisions, featuredTab, featuredTabTakes,
+  FEATURED_POOL_ALL, FEATURED_POOL_GAMES_RULES, FEATURED_POOL_ONLY_TABS, FEATURED_POOL_RISING, FEATURED_POOL_RULES as RULES, featuredTabIsOpen, FEATURED_POOL_TOPIC_TABS, featuredPoolDecisions, featuredTab, featuredTabTakes,
   type FeaturedPoolAudience, type FeaturedPoolOverride, type FeaturedPoolState, type FeaturedPoolWorldFacts,
 } from "@yumina/shared";
 import { db, readPublic } from "../db/index.js";
 import { featuredPoolOverrides, featuredPoolSettings, featuredPools, playSessions, worldGameLabels, worlds } from "../db/schema.js";
-import { computePoolState, dealRows, gameLabelCandidates, playedOthers, type PoolWorldInput } from "./featured-pool.js";
-import { labelWorldGames, type LabelOptions } from "./world-game-label.js";
+import { computePoolState, dealRows, gameLabelCandidates, newGamesFirst, playedOthers, type PoolWorldInput } from "./featured-pool.js";
+import { GAME_LABEL_QUESTION_SINCE, labelWorldGames, type LabelOptions } from "./world-game-label.js";
 import { resolveImageCdn } from "./cdn-url.js";
+import { creditedRows, creditsFor, loadCopyCreditsOrNone } from "./copy-credit.js";
 
 // The switch is read on every Featured request, so it is held for a minute. The instance
 // that flips it knows at once; the others follow within the minute.
@@ -41,14 +42,18 @@ const AUDIENCES: FeaturedPoolAudience[] = ["safe", "sensitive"];
 const STALE_AFTER_MS = 23 * 3_600_000;
 // 5: Games takes worlds by the AI game label, not by tags.
 const STATE_VERSION = 5;
-/** Most model calls the daily compute makes to label worlds for Games (one per language group). The
- * first days work through the backlog, most played first; after that only new and changed worlds are asked. */
-export const GAME_LABELS_PER_RUN = 60;
+/** Most model calls the daily compute makes to label worlds for Games (one per language group, a
+ * fraction of a cent each). The first days work through the backlog, new worlds first; after that
+ * only new and changed worlds are asked. */
+export const GAME_LABELS_PER_RUN = 150;
 
 type StatsRow = { id: string; creator_id: string; group_id: string; published_at: Date | string | null; updated_at: Date | string | null; lang: string | null; tags: string[] | null; age_rating: string; is_nsfw: boolean | null; wide: boolean; players: number; stayed: number };
 
-/** Every public, published world with its last 30 days. The creator's own play never counts. */
+const SESSION_COLUMNS = ["world_id", "user_id", "created_at", "playtime_seconds", "ephemeral"] as const;
+
+/** Every public, published world with its last 30 days, play in other people's copies of it included. The creator's own play never counts. */
 async function loadWorldStats(): Promise<StatsRow[]> {
+  const sessions = creditedRows("play_sessions", SESSION_COLUMNS, await loadCopyCreditsOrNone(readPublic()));
   const result = await readPublic().execute(sql`
     SELECT w.id, w.creator_id, COALESCE(w.language_group_id, w.id) AS group_id, split_part(w.language, '-', 1) AS lang, w.published_at, w.updated_at, w.tags, w.age_rating, w.is_nsfw,
            (w.landscape_cover_url IS NOT NULL) AS wide,
@@ -59,7 +64,7 @@ async function loadWorldStats(): Promise<StatsRow[]> {
       FROM (
         -- Capped per session, like the engagement rollup: a tab left open is not an hour of play.
         SELECT s.world_id, s.user_id, SUM(LEAST(s.playtime_seconds, 3600)) AS seconds
-        FROM play_sessions s JOIN worlds sw ON sw.id = s.world_id
+        FROM ${sessions} s JOIN worlds sw ON sw.id = s.world_id
         WHERE s.created_at >= now() - make_interval(days => ${RULES.windowDays}::int)
           AND s.user_id IS NOT NULL AND COALESCE(s.ephemeral, false) = false AND s.user_id <> sw.creator_id
         GROUP BY s.world_id, s.user_id
@@ -69,8 +74,28 @@ async function loadWorldStats(): Promise<StatsRow[]> {
   return (result as unknown as { rows: StatsRow[] }).rows;
 }
 
-const toInput = (row: StatsRow, labels: ReadonlyMap<string, { isGame: boolean }>): PoolWorldInput => ({ id: row.id, creatorId: row.creator_id, groupId: row.group_id, tags: row.tags ?? [], publishedAt: row.published_at ? new Date(row.published_at) : null,
-  players: Number(row.players), stayed: Number(row.stayed), wide: !!row.wide, isGame: labels.get(row.id)?.isGame === true });
+/**
+ * The published worlds with multiplayer turned on, for the Multiplayer tab. Asked on its own: the flag lives
+ * inside the card's schema, a large column, and the stats query should not have to open every card to read it.
+ * On the primary (once a day): the replica cancels a scan this long when it is catching up. Tried twice,
+ * and a failure stops the compute, which leaves yesterday's pool in place.
+ */
+async function loadMultiplayerIds(): Promise<Set<string>> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await db.execute(sql`
+        SELECT w.id FROM worlds w
+        WHERE w.is_published = true AND w.status = 'published' AND w.visibility = 'public'
+          AND w.schema @> '{"settings":{"multiplayer":{"enabled":true}}}'::jsonb`);
+      return new Set((result as unknown as { rows: { id: string }[] }).rows.map(row => row.id));
+    } catch (error) {
+      if (attempt >= 1) throw error;
+    }
+  }
+}
+
+const toInput = (row: StatsRow, labels: ReadonlyMap<string, { isGame: boolean }>, multiplayer: ReadonlySet<string> = new Set()): PoolWorldInput => ({ id: row.id, creatorId: row.creator_id, groupId: row.group_id, tags: row.tags ?? [], publishedAt: row.published_at ? new Date(row.published_at) : null,
+  players: Number(row.players), stayed: Number(row.stayed), wide: !!row.wide, isGame: labels.get(row.id)?.isGame === true, isMultiplayer: multiplayer.has(row.id) });
 const isSafe = (row: StatsRow) => row.age_rating === "all" && !row.is_nsfw;
 
 type GameLabels = Map<string, { isGame: boolean; checkedAt: Date }>;
@@ -92,8 +117,10 @@ async function loadGameLabels(): Promise<GameLabels> {
  */
 async function labelGameCandidates(stats: readonly StatsRow[], labels: GameLabels, options: LabelOptions): Promise<void> {
   try {
-    const groups = gameLabelCandidates(stats.map(row => ({ id: row.id, groupId: row.group_id, lang: row.lang, safe: isSafe(row), players: Number(row.players), stayed: Number(row.stayed),
-      changedAt: [row.updated_at, row.published_at].reduce<Date | null>((latest, at) => { const date = at ? new Date(at) : null; return date && (!latest || date > latest) ? date : latest; }, null) })), labels);
+    const groups = gameLabelCandidates(stats.map(row => ({ id: row.id, groupId: row.group_id, lang: row.lang, players: Number(row.players), stayed: Number(row.stayed),
+      publishedAt: row.published_at ? new Date(row.published_at) : null,
+      changedAt: [row.updated_at, row.published_at].reduce<Date | null>((latest, at) => { const date = at ? new Date(at) : null; return date && (!latest || date > latest) ? date : latest; }, null) })), labels,
+      { now: options.now ?? new Date(), since: GAME_LABEL_QUESTION_SINCE });
     if (!groups.length) return;
     const cap = options.maxModelCalls ?? GAME_LABELS_PER_RUN;
     // Rules that decide alone cost nothing, but each still reads its world: a backlog is worked through over a few days.
@@ -132,7 +159,7 @@ export async function refreshFeaturedPools(options: { force?: boolean; now?: Dat
   const now = options.now ?? new Date();
   const existing = await db.select().from(featuredPools);
   if (!options.force && existing.length && existing.every(row => row.state.version === STATE_VERSION && now.getTime() - row.computedAt.getTime() < STALE_AFTER_MS)) return 0;
-  const [stats, overrides, labels] = await Promise.all([loadWorldStats(), listFeaturedPoolOverrides(), loadGameLabels()]);
+  const [stats, overrides, labels, multiplayer] = await Promise.all([loadWorldStats(), listFeaturedPoolOverrides(), loadGameLabels(), loadMultiplayerIds()]);
   if (options.labelGames) await labelGameCandidates(stats, labels, options.labelGames === true ? {} : options.labelGames);
   const languages = [...new Set(stats.flatMap(row => row.lang ? [row.lang] : []))];
   let written = 0;
@@ -141,7 +168,7 @@ export async function refreshFeaturedPools(options: { force?: boolean; now?: Dat
     for (const language of languages) {
       const before = existing.find(row => row.language === language && row.audience === audience)?.state;
       // A removed world must not use up one of its creator's five places, so it is left out here too.
-      const state = computePoolState({ inputs: visible.filter(row => row.lang === language).map(row => toInput(row, labels)), now,
+      const state = computePoolState({ inputs: visible.filter(row => row.lang === language).map(row => toInput(row, labels, multiplayer)), now,
         blocked: featuredPoolDecisions(overrides, language).blocked, previous: before?.version === STATE_VERSION ? before : null });
       await db.insert(featuredPools).values({ language, audience, state, computedAt: now })
         .onConflictDoUpdate({ target: [featuredPools.language, featuredPools.audience], set: { state, computedAt: now } });
@@ -169,18 +196,33 @@ async function lineupFor(language: string, audience: FeaturedPoolAudience, tab: 
   const decisions = featuredPoolDecisions(overrides, language);
   // A picked or pinned world's creator, and its translations, count toward what the pool may add.
   const outside = [...new Set([...studioPicks, ...decisions.pins(tab)])];
-  const known = outside.length ? new Map((await db.select({ id: worlds.id, creatorId: worlds.creatorId, groupId: worlds.languageGroupId }).from(worlds).where(inArray(worlds.id, outside))).map(row => [row.id, row])) : new Map<string, { creatorId: string; groupId: string | null }>();
-  const { lineup } = featuredTab({ tab, ranked: pool?.tabs[tab]?.ranked ?? [], studioPicks, decisions,
-    lookup: worldId => known.has(worldId) ? { creatorId: known.get(worldId)!.creatorId, groupId: known.get(worldId)!.groupId ?? worldId } : undefined });
+  // On Games a hand-picked world also needs its game label (featuredTab drops one labelled not a game).
+  const known = outside.length ? new Map((await db.select({ id: worlds.id, creatorId: worlds.creatorId, groupId: worlds.languageGroupId, isGame: worldGameLabels.isGame })
+    .from(worlds).leftJoin(worldGameLabels, eq(worldGameLabels.worldId, worlds.id)).where(inArray(worlds.id, outside))).map(row => [row.id, row]))
+    : new Map<string, { creatorId: string; groupId: string | null; isGame: boolean | null }>();
+  const deal = (ranked: FeaturedPoolState["tabs"][string]["ranked"]) => featuredTab({ tab, ranked, studioPicks, decisions,
+    lookup: worldId => known.has(worldId) ? { creatorId: known.get(worldId)!.creatorId, groupId: known.get(worldId)!.groupId ?? worldId, isGame: known.get(worldId)!.isGame } : undefined }).lineup;
+  let lineup = deal(pool?.tabs[tab]?.ranked ?? []);
+  // Rising for a viewer who sees everything (owner, 2026-12-06: it must open at least, so look further down). Their
+  // pool ranks all-ages and adult worlds together, and a creator's five places there can go to adult worlds, which
+  // pushed approved all-ages worlds off it: English had six approved, four left, and the tab did not open. When
+  // fewer than a row is left, the all-ages pool's worlds follow the viewer's own, so those come back.
+  if (tab === FEATURED_POOL_RISING && audience === "sensitive" && lineup.length < RULES.risingMinWorlds) {
+    const own = pool?.tabs[tab]?.ranked ?? [];
+    const seen = new Set(own.map(world => world.worldId));
+    const safe = (await readFeaturedPool(language, "safe"))?.tabs[tab]?.ranked ?? [];
+    lineup = deal([...own, ...safe.filter(world => !seen.has(world.worldId))]);
+  }
   const ids = lineup.map(entry => entry.worldId);
   return { lineup, changed: ids.length !== studioPicks.length || ids.some((id, index) => id !== studioPicks[index]) };
 }
 
-/** Whether players in this language get a Rising tab: it has no hand-picked lineup, so it needs a full row of its own. */
-export async function risingTabShows(language: string, audience: FeaturedPoolAudience): Promise<boolean> {
-  if (!(await featuredRollingEnabled())) return false;
-  return (await lineupFor(language, audience, FEATURED_POOL_RISING, [])).lineup.length >= RULES.risingMinWorlds;
+/** Whether players in this language get a tab that has no hand-picked lineup (Rising, Multiplayer): it needs a full row of its own. */
+export async function poolOnlyTabShows(language: string, audience: FeaturedPoolAudience, tab: string): Promise<boolean> {
+  if (!FEATURED_POOL_ONLY_TABS.includes(tab) || !(await featuredRollingEnabled())) return false;
+  return (await lineupFor(language, audience, tab, [])).lineup.length >= RULES.risingMinWorlds;
 }
+export const risingTabShows = (language: string, audience: FeaturedPoolAudience) => poolOnlyTabShows(language, audience, FEATURED_POOL_RISING);
 
 /**
  * One viewer's row of five for a tab, in an order that holds for the day.
@@ -192,8 +234,16 @@ export async function risingTabShows(language: string, audience: FeaturedPoolAud
 export async function rollingFeaturedRow(options: { language: string; audience: FeaturedPoolAudience; tab: string; picks: readonly string[]; userId?: string | null; turn: number; now?: Date }):
 Promise<{ worldIds: string[]; rows: number; turn: number } | null> {
   if (!(await featuredRollingEnabled())) return null;
-  const { lineup, changed } = await lineupFor(options.language, options.audience, options.tab, options.picks);
-  if (!changed || !lineup.length || (options.tab === FEATURED_POOL_RISING && lineup.length < RULES.risingMinWorlds)) return null;
+  const found = await lineupFor(options.language, options.audience, options.tab, options.picks);
+  // Games and Multiplayer are dealt the same way (FEATURED_POOL_GAMES_RULES).
+  const games = featuredTabIsOpen(options.tab);
+  // Picks and pins are not chosen per audience: one this viewer may not see would leave a row short, so it is left out before dealing.
+  const lineupIds = found.lineup.map(entry => entry.worldId);
+  const facts = lineupIds.length ? new Map((await db.select({ id: worlds.id, ageRating: worlds.ageRating, isNsfw: worlds.isNsfw, publishedAt: worlds.publishedAt })
+    .from(worlds).where(inArray(worlds.id, lineupIds))).map(row => [row.id, row])) : new Map();
+  const lineup = options.audience === "safe" ? found.lineup.filter(entry => { const f = facts.get(entry.worldId); return !f || (f.ageRating === "all" && !f.isNsfw); }) : found.lineup;
+  const changed = found.changed || lineup.length !== found.lineup.length;
+  if (!changed || !lineup.length || (FEATURED_POOL_ONLY_TABS.includes(options.tab) && lineup.length < RULES.risingMinWorlds)) return null;
   const ids = lineup.map(entry => entry.worldId);
   // Their own play history, so it reads the primary (CLAUDE.md read routing).
   const played = options.userId
@@ -201,25 +251,32 @@ Promise<{ worldIds: string[]; rows: number; turn: number } | null> {
         .where(and(eq(playSessions.userId, options.userId), inArray(playSessions.worldId, ids)))).map(row => row.worldId))
     : undefined;
   const day = (options.now ?? new Date()).toISOString().slice(0, 10);
-  // A guest, or an account that has never played anything, opens on the day's best five.
-  const newcomer = !options.userId || (!played?.size && !(await db.select({ id: playSessions.id }).from(playSessions)
-    .where(eq(playSessions.userId, options.userId)).limit(1)).length);
-  const rows = dealRows(lineup, { seed: `${options.userId ?? "guest"}:${options.tab}:${day}`, played, ...(newcomer ? { bestFirst: `${options.tab}:${day}` } : {}) });
+  // A guest, or an account that has never played anything, opens on the day's best five (not on Games, dealt evenly).
+  const newcomer = !games && (!options.userId || (!played?.size && !(await db.select({ id: playSessions.id }).from(playSessions)
+    .where(eq(playSessions.userId, options.userId)).limit(1)).length));
+  const seed = `${options.userId ?? "guest"}:${options.tab}:${day}`;
+  const rows = games
+    // Games are dealt evenly (one score for all, no best-first), with new games in the first row.
+    ? newGamesFirst(dealRows(lineup.map(entry => entry.stats ? { ...entry, stats: { ...entry.stats, score: 1 } } : entry), { seed, played }),
+        new Set(ids.filter(id => { const at = facts.get(id)?.publishedAt; return !!at && (options.now ?? new Date()).getTime() - new Date(at).getTime() < FEATURED_POOL_GAMES_RULES.newDays * 86_400_000; })))
+    : dealRows(lineup, { seed, played, ...(newcomer ? { bestFirst: `${options.tab}:${day}` } : {}) });
   const turn = ((Math.trunc(options.turn) % rows.length) + rows.length) % rows.length;
   return { worldIds: rows[turn]!, rows: rows.length, turn };
 }
 
 /** One world's numbers and which tabs it belongs to, so the admin page can say why it is or is not featured. */
 export async function featuredPoolWorldFacts(worldId: string, now = new Date()): Promise<FeaturedPoolWorldFacts | null> {
+  const sessions = creditedRows("play_sessions", SESSION_COLUMNS, creditsFor(await loadCopyCreditsOrNone(readPublic()), [worldId]));
   const result = await db.execute(sql`
     SELECT w.id, w.name, w.creator_id, COALESCE(w.language_group_id, w.id) AS group_id, u.name AS creator_name, w.thumbnail_url, w.landscape_cover_url, w.tags, w.published_at,
            COALESCE(p.players, 0)::int AS players, COALESCE(p.stayed, 0)::int AS stayed,
-           gl.is_game, gl.reason AS game_reason, gl.checked_at AS game_checked_at
+           gl.is_game, gl.reason AS game_reason, gl.checked_at AS game_checked_at,
+           COALESCE((w.schema #>> '{settings,multiplayer,enabled}') = 'true', false) AS multiplayer
     FROM worlds w LEFT JOIN "user" u ON u.id = w.creator_id
     LEFT JOIN world_game_labels gl ON gl.world_id = w.id
     LEFT JOIN (
       SELECT COUNT(*) AS players, COUNT(*) FILTER (WHERE seconds >= ${RULES.staySeconds}::int) AS stayed
-      FROM (SELECT s.user_id, SUM(LEAST(s.playtime_seconds, 3600)) AS seconds FROM play_sessions s JOIN worlds sw ON sw.id = s.world_id
+      FROM (SELECT s.user_id, SUM(LEAST(s.playtime_seconds, 3600)) AS seconds FROM ${sessions} s JOIN worlds sw ON sw.id = s.world_id
             WHERE s.world_id = ${worldId} AND s.created_at >= now() - make_interval(days => ${RULES.windowDays}::int)
               AND s.user_id IS NOT NULL AND COALESCE(s.ephemeral, false) = false AND s.user_id <> sw.creator_id GROUP BY s.user_id) per_player
     ) p ON true
@@ -235,6 +292,6 @@ export async function featuredPoolWorldFacts(worldId: string, now = new Date()):
       thumbnailUrl: resolveImageCdn(row.thumbnail_url), landscapeCoverUrl: resolveImageCdn(row.landscape_cover_url) },
     players: Number(row.players), stayed: Number(row.stayed), isNew, game,
     belongs: { [FEATURED_POOL_ALL]: true, [FEATURED_POOL_RISING]: isNew,
-      ...Object.fromEntries(FEATURED_POOL_TOPIC_TABS.map(tab => [tab, featuredTabTakes(tab, { tags, isGame: game?.isGame })])) },
+      ...Object.fromEntries(FEATURED_POOL_TOPIC_TABS.map(tab => [tab, featuredTabTakes(tab, { tags, isGame: game?.isGame, isMultiplayer: !!row.multiplayer })])) },
   };
 }

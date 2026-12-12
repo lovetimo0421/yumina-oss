@@ -25,10 +25,9 @@ export function perTurnImagesEnabled(): boolean {
   return env.PER_TURN_IMAGES === "1" && getGenerationProvider() !== null && !!env.YUMINA_OPENROUTER_KEY;
 }
 
-/** How pictures are drawn: "default" is Anima Turbo, "detailed" Anima's full
- *  model (slower, flatter anime), "vivid" WAI (glossier, brighter; one-person
- *  pictures only, the rest stay on Anima). preferences.turnImageStyle; anything
- *  else reads as default. */
+/** The old three-way setting (Settings › Story illustrations). Its values are
+ *  still base keys (bases.ts): "detailed" Anima's full model, "vivid" WAI;
+ *  "default" now means "follow the card" (Anima Turbo when it sets nothing). */
 export const TURN_IMAGE_STYLES = ["default", "detailed", "vivid"] as const;
 export type TurnImageStyle = (typeof TURN_IMAGE_STYLES)[number];
 
@@ -39,14 +38,46 @@ export interface TurnImagePrefs {
    *  alongside an explicit experimentalTurnImages:true (the composer writes both), so a
    *  stray autoTurnImages from before the default flip doesn't start paid drawing. */
   auto: boolean;
-  style: TurnImageStyle;
+  /** The player's own default base (preferences.turnImageStyle): a base key, or "default" (follow the card). */
+  style: string;
+  /** The player's base for one card (preferences.cardTurnImageStyles, world id → base key). */
+  cards: Record<string, string>;
+  /** The player's art-style LoRA for one card (preferences.cardStyleLoras, world id → binding,
+   *  or { off: true }: none on this card, whatever the default). */
+  cardStyleLoras: Record<string, unknown>;
+  /** The player's own default art-style LoRA, for every card (preferences.turnImageStyleLora). */
+  styleLora: unknown;
+}
+
+/** The player's art-style LoRA binding for this card: its own, else their default (raw; readBinding checks it). */
+export function playerStyleLoraFor(prefs: Pick<TurnImagePrefs, "cardStyleLoras" | "styleLora">, worldId: string | null | undefined): unknown {
+  const own = worldId ? prefs.cardStyleLoras[worldId] : undefined;
+  if (own && typeof own === "object" && (own as { off?: unknown }).off === true) return null;
+  return own ?? prefs.styleLora ?? null;
+}
+
+const MAP_LIMIT = 300;
+const WORLD_ID_RE = /^[\w-]{1,80}$/;
+
+function readMap<T>(value: unknown, keep: (v: unknown) => v is T): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-MAP_LIMIT)) {
+    if (WORLD_ID_RE.test(k) && k !== "__proto__" && keep(v)) out[k] = v;
+  }
+  return out;
 }
 
 export function readTurnImagePrefs(preferences: unknown): TurnImagePrefs {
   const prefs = (preferences ?? {}) as Record<string, unknown>;
   const optedIn = prefs.experimentalTurnImages !== false;
-  const style = TURN_IMAGE_STYLES.find((s) => s === prefs.turnImageStyle) ?? "default";
-  return { optedIn, auto: prefs.experimentalTurnImages === true && prefs.autoTurnImages === true, style };
+  const style = typeof prefs.turnImageStyle === "string" && /^[\w:-]{1,60}$/.test(prefs.turnImageStyle) ? prefs.turnImageStyle : "default";
+  return {
+    optedIn, auto: prefs.experimentalTurnImages === true && prefs.autoTurnImages === true, style,
+    cards: readMap(prefs.cardTurnImageStyles, (v): v is string => typeof v === "string" && /^[\w:-]{1,60}$/.test(v)),
+    cardStyleLoras: readMap(prefs.cardStyleLoras, (v): v is unknown => !!v && typeof v === "object"),
+    styleLora: prefs.turnImageStyleLora && typeof prefs.turnImageStyleLora === "object" ? prefs.turnImageStyleLora : null,
+  };
 }
 
 /** Cards whose interface the player let draw paid pictures without asking again

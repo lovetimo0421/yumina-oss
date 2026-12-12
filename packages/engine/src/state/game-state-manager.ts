@@ -3,6 +3,7 @@ import { createEmptyRuleState } from "../rules/rule-state.js";
 import { getByPath } from "./path-utils.js";
 import { POISON_SYSTEM, poisonPeriodAdvance, settlePoisonState } from "../systems/poison-survival.js";
 import { evaluateFormula } from "./formula.js";
+import { PLAYERS_KEY, SEAT_RULES_KEY, findSeat, readPlayerSheets, splitPlayerTarget } from "./player-sheets.js";
 
 type VariableValue = number | string | boolean | Record<string, unknown> | unknown[];
 
@@ -95,6 +96,13 @@ export class GameStateManager {
         const operand = this.resolveOperand(rawEffect.valueRef);
         if (operand === undefined) continue; // unresolved reference → skip
         effect = { ...rawEffect, value: operand };
+      }
+
+      // 每个玩家各一份: `[hp@Bob: -10]` changes Bob's own value (player-sheets.ts).
+      const target = splitPlayerTarget(effect.variableId);
+      if (target) {
+        changes.push(...this.applyPlayerEffect({ ...effect, variableId: target.base }, target.who));
+        continue;
       }
 
       // Handle dot-path effects (e.g., factions.ember_court.affinity)
@@ -262,6 +270,90 @@ export class GameStateManager {
       metadata: { ...this.state.metadata },
       ruleState: this.cloneRuleState(this.state.ruleState),
     };
+  }
+
+  /** 每个玩家各一份: the card's per-player variables, and the formulas that
+   *  read one (a formula of a player's own value is that player's too). */
+  playerScopedIds(): Set<string> {
+    const own = new Set([...this.variables.values()].filter((v) => v.perPlayer === true && !v.formula).map((v) => v.id));
+    if (!own.size) return own;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const v of this.variables.values()) {
+        if (!v.formula || own.has(v.id)) continue;
+        const reads = [...own].some((id) => {
+          const name = this.variables.get(id)?.name;
+          return [id, name].some((w) => w && new RegExp(`(^|[^\\p{L}\\p{N}_])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}_.])`, "u").test(v.formula!));
+        });
+        if (reads) own.add(v.id);
+      }
+    }
+    return own;
+  }
+
+  /** One friend's value of a per-player variable in a seat book: theirs, or the default. */
+  seatValue(book: unknown, userId: string, variableId: string): VariableValue | undefined {
+    const seat = readPlayerSheets({ [PLAYERS_KEY]: book }).seats[userId];
+    const own = seat?.v[variableId];
+    return own !== undefined ? own : this.defaultVariables[variableId];
+  }
+
+  /**
+   * Runs `fn` as one friend in the room. Their own value of every per-player
+   * variable (the default until they have one), and their own behaviour
+   * cooldowns and fire counts, stand in for the host's; what `fn` changes in
+   * them goes back to their seat (made, under `name`, if they have none yet).
+   * Shared variables change as usual. Returns `fn`'s result and the seat
+   * book's change when a value of theirs changed.
+   */
+  asPlayer<T>(userId: string, name: string, fn: () => T): {
+    result: T;
+    change: { variableId: string; oldValue: VariableValue; newValue: VariableValue } | null;
+  } {
+    const ids = [...this.variables.values()].filter((v) => v.perPlayer === true && !v.formula).map((v) => v.id);
+    const vars0 = this.state.variables;
+    const book0 = vars0[PLAYERS_KEY];
+    const seat0 = readPlayerSheets(vars0).seats[userId];
+    const copy = <V>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+    const host = Object.fromEntries(ids.map((id) => [id, vars0[id]]));
+    const own = Object.fromEntries(ids.map((id) => [id, copy(seat0?.v[id] !== undefined ? seat0.v[id] : this.defaultVariables[id])]));
+    const kept = (seat0?.v[SEAT_RULES_KEY] ?? {}) as { cooldowns?: Record<string, number>; fireCounts?: Record<string, number> };
+    const rs0 = this.getRuleState();
+    this.state = {
+      ...this.state,
+      variables: { ...vars0, ...(own as Record<string, VariableValue>) },
+      ruleState: { ...rs0, cooldowns: { ...(kept.cooldowns ?? {}) }, fireCounts: { ...(kept.fireCounts ?? {}) } },
+    };
+    this.recomputeFormulas();
+    let result!: T;
+    try {
+      result = fn();
+    } finally {
+      const now = this.state.variables;
+      const rs = this.getRuleState();
+      const fired = { cooldowns: rs.cooldowns, fireCounts: rs.fireCounts };
+      const book = readPlayerSheets(now);
+      const seat = book.seats[userId] ?? seat0 ?? { name: name.replace(/[\r\n\t[\]@:]+/g, " ").trim().slice(0, 60) || "Player", v: {} };
+      const v: Record<string, unknown> = { ...seat.v };
+      let valuesChanged = false;
+      for (const id of ids) {
+        if (JSON.stringify(now[id]) === JSON.stringify(own[id])) continue;
+        v[id] = now[id];
+        valuesChanged = true;
+      }
+      const firedChanged = JSON.stringify(fired) !== JSON.stringify({ cooldowns: kept.cooldowns ?? {}, fireCounts: kept.fireCounts ?? {} });
+      if (firedChanged) v[SEAT_RULES_KEY] = fired;
+      const variables: Record<string, VariableValue> = { ...now, ...(host as Record<string, VariableValue>) };
+      if (valuesChanged || firedChanged) {
+        variables[PLAYERS_KEY] = { ...book, seats: { ...book.seats, [userId]: { ...seat, v } } } as unknown as VariableValue;
+      }
+      this.state = { ...this.state, variables, ruleState: { ...rs, cooldowns: rs0.cooldowns, fireCounts: rs0.fireCounts } };
+      this.recomputeFormulas();
+    }
+    const newValue = this.state.variables[PLAYERS_KEY];
+    const changed = JSON.stringify(newValue) !== JSON.stringify(book0);
+    // Bookkeeping alone (a fire count) is saved but is no change anyone sees.
+    const seen = changed && ids.some((id) => JSON.stringify(this.seatValue(book0, userId, id)) !== JSON.stringify(this.seatValue(newValue, userId, id)));
+    return { result, change: seen ? { variableId: PLAYERS_KEY, oldValue: book0 as VariableValue, newValue: newValue! } : null };
   }
 
   /** Settle opted-in deterministic rules after the complete reaction chain. */
@@ -529,6 +621,45 @@ export class GameStateManager {
     return { notifications, contextMessages };
   }
 
+  /**
+   * One player's value of a per-player variable. The host's is the ordinary
+   * value; a friend's lives in their seat and is changed on a one-variable
+   * copy, so every operation, path and limit works the same. A name nobody
+   * answers to changes nothing; on a variable that is not per player the
+   * `@Name` is ignored.
+   */
+  private applyPlayerEffect(effect: Effect, who: string): Array<{ variableId: string; oldValue: VariableValue; newValue: VariableValue }> {
+    const rootKey = effect.variableId.replace(/\[(\d+)\]/g, ".$1").split(".")[0] ?? "";
+    // A path's root is an id, never a display name: the same rule as
+    // resolvePathEffect and the AI write check (resolveEffectVariable).
+    const dotted = rootKey !== effect.variableId;
+    const byId = this.variables.get(rootKey);
+    const resolved = dotted ? (byId ? { variable: byId, resolvedId: rootKey } : null) : this.resolveVariable(rootKey);
+    if (!resolved) return [];
+    const { variable, resolvedId } = resolved;
+    const sheets = readPlayerSheets(this.state.variables);
+    const seat = variable.perPlayer === true ? findSeat(sheets, who) : { kind: "host" as const };
+    if (!seat) return [];
+    if (seat.kind === "host") return this.applyEffects([effect]);
+    const current = sheets.seats[seat.userId]!;
+    const own = current.v[resolvedId] !== undefined ? current.v[resolvedId] : this.defaultVariables[resolvedId];
+    if (own === undefined) return [];
+    const scratch = new GameStateManager(
+      { id: this.worldId, variables: [variable] } as unknown as WorldDefinition,
+      { worldId: this.worldId, variables: { [resolvedId]: JSON.parse(JSON.stringify(own)) }, turnCount: this.state.turnCount, metadata: {} } as unknown as GameState,
+    );
+    const applied = scratch.applyEffects([{ ...effect, variableId: resolvedId + effect.variableId.slice(rootKey.length) }]);
+    if (!applied.length) return [];
+    const oldValue = this.state.variables[PLAYERS_KEY] as VariableValue;
+    const newValue = {
+      ...sheets,
+      seats: { ...sheets.seats, [seat.userId]: { ...current, v: { ...current.v, [resolvedId]: scratch.get(resolvedId)! } } },
+    } as unknown as VariableValue;
+    this.state = { ...this.state, variables: { ...this.state.variables, [PLAYERS_KEY]: newValue } };
+    for (const listener of this.listeners) listener(PLAYERS_KEY, oldValue, newValue);
+    return [{ variableId: PLAYERS_KEY, oldValue, newValue }];
+  }
+
   private resolveVariable(idOrName: string): { variable: Variable; resolvedId: string } | null {
     const variable = this.variables.get(idOrName);
     if (variable) return { variable, resolvedId: idOrName };
@@ -747,7 +878,7 @@ export class GameStateManager {
         // iterates declared vars), but they ARE the source of truth for which
         // frontend lore slot is on — stripping them made the toggle reset itself
         // and the bound entry vanish from the prompt after a reply.
-        this.variables.has(variableId) || variableId.startsWith("__lore_") ||
+        this.variables.has(variableId) || variableId.startsWith("__lore_") || variableId === PLAYERS_KEY ||
           variableId === "yuminaPersonaPromptEnabled"
       )
     );

@@ -30,7 +30,7 @@ export interface DisplayTextOptions {
 const parser = new ResponseParser();
 
 /** `[id: …` with no `]` yet, at the very end. */
-const TRAILING_INCOMPLETE = /\[[\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*\s*:[^\]]*$/u;
+const TRAILING_INCOMPLETE = /\[[\w\p{L}\p{N}$·・-]+(?:\.[\w\p{L}\p{N}$·・-]+(?: [\w\p{L}\p{N}$·・-]+)*)*(?:@[^\]:：\n"]{0,60})?\s*:[^\]]*$/u;
 /** A last line that opened a bracket and has not closed it (`[sta`). */
 const TRAILING_OPEN_BRACKET_LINE = /(^|\n)[ \t]*\[[^\]\n]*$/;
 /** `[image: handle]` — the server turns it into an embed after the reply. */

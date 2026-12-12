@@ -2,7 +2,8 @@
 //   - the card's art style   (world.settings.illustrationLora), every picture;
 //   - a character's LoRA      (the character entry's imageLora), when they are in it;
 //   - the player's own        (preferences.personaImageLoras[personaId]), when they are in it.
-// Anima LoRAs only: they load on the Anima route, chained after its UNET.
+// A LoRA loads only on a base of its own family (bases.ts): Anima LoRAs chained after
+// Anima's UNET, SDXL LoRAs on the SDXL checkpoints.
 //
 // Who may use what: a LoRA bound to a card is used for every player of that
 // card when the card's author owns it (or it is public), without making it
@@ -17,6 +18,7 @@ import { generationModels, worlds } from "../../db/schema.js";
 import { comfyAssetId, comfyLibraryEnabled, ensureInLibrary } from "../generation/comfy-library.js";
 import { env } from "../env.js";
 import { cleanTrigger, isExplicitMoment } from "./age.js";
+import type { BaseChoice, BaseFamily } from "./bases.js";
 
 export const STYLE_LORA_WEIGHT = 0.8;
 export const CHARACTER_LORA_WEIGHT = 0.9;
@@ -115,11 +117,11 @@ function boundInSource(source: LoraOwners["source"], modelId: string, slot: Slot
 
 /** Whether a card slot may draw with this model: the card author's (or public),
  *  or the fork source author's where the source card binds it in that slot. */
-export function usableForCard(row: ModelRow | undefined, owners: Pick<LoraOwners, "card" | "source">, slot: Slot): row is ModelRow {
+export function usableForCard(row: ModelRow | undefined, owners: Pick<LoraOwners, "card" | "source">, slot: Slot, family: BaseFamily | "any" = "anima"): row is ModelRow {
   if (!row) return false;
-  if (usableLora(row as ModelRow | undefined, [owners.card])) return true;
+  if (usableLora(row as ModelRow | undefined, [owners.card], family)) return true;
   return !!owners.source && row.userId === owners.source.creatorId
-    && usableLora(row, [owners.source.creatorId]) && boundInSource(owners.source, row.id, slot);
+    && usableLora(row, [owners.source.creatorId], family) && boundInSource(owners.source, row.id, slot);
 }
 
 /** The fork source a card's LoRA bindings may lean on, read only when there is one. */
@@ -132,8 +134,9 @@ export async function loraSource(sourceWorldId: string | null | undefined, sourc
 type ModelRow = Pick<typeof generationModels.$inferSelect, "id" | "userId" | "filename" | "kind" | "status" | "baseFamily" | "takedownReason" | "isPublic" | "syncedRegions" | "triggerWords">;
 
 /** Whether `owners` may draw with this model in story illustrations. */
-export function usableLora(row: ModelRow | undefined, owners: (string | null | undefined)[]): row is ModelRow {
-  if (!row || row.kind !== "lora" || row.status !== "ready" || row.baseFamily !== "anima" || row.takedownReason) return false;
+export function usableLora(row: ModelRow | undefined, owners: (string | null | undefined)[], family: BaseFamily | "any" = "anima"): row is ModelRow {
+  if (!row || row.kind !== "lora" || row.status !== "ready" || row.takedownReason) return false;
+  if (family === "any" ? row.baseFamily !== "anima" && row.baseFamily !== "sdxl" : row.baseFamily !== family) return false;
   // An evicted library file (ready, no comfy:<id>) is uploaded again before the draw.
   return row.isPublic || (row.userId !== null && owners.includes(row.userId));
 }
@@ -163,27 +166,41 @@ export function cleanWorldLoraBindings<T>(schema: T): T {
   return schema;
 }
 
-/** Every binding of this card and persona that may be drawn with, in one query. */
-export async function resolveTurnImageLoras(world: WorldDefinition, owners: LoraOwners, persona: ImageLoraBinding | null): Promise<TurnImageLoras> {
+/** Every binding of this card and persona that may be drawn with, in one query.
+ *  `choose` picks the base from the families of the card's own usable LoRAs;
+ *  only LoRAs of the chosen base's family are kept. `playerStyle` is the
+ *  player's art-style LoRA for this card: it takes the card's style slot. */
+export async function resolveTurnImageLoras(world: WorldDefinition, owners: LoraOwners, persona: ImageLoraBinding | null,
+  opts: { playerStyle?: ImageLoraBinding | null; choose?: (cardFamilies: BaseFamily[]) => BaseChoice } = {}): Promise<TurnImageLoras & { choice?: BaseChoice }> {
   const style = readBinding(world.settings?.illustrationLora);
+  const playerStyle = opts.playerStyle ?? null;
   const characters = characterBindings(world);
-  const ids = [...new Set([style?.modelId, persona?.modelId, ...characters.map((c) => c.binding.modelId)].filter((id): id is string => !!id))];
-  if (ids.length === 0) return { characters: [] };
-  const rows = await db.select({
+  const ids = [...new Set([style?.modelId, playerStyle?.modelId, persona?.modelId, ...characters.map((c) => c.binding.modelId)].filter((id): id is string => !!id))];
+  const rows = ids.length === 0 ? [] : await db.select({
     id: generationModels.id, userId: generationModels.userId, filename: generationModels.filename, kind: generationModels.kind,
     status: generationModels.status, baseFamily: generationModels.baseFamily, takedownReason: generationModels.takedownReason,
     isPublic: generationModels.isPublic, syncedRegions: generationModels.syncedRegions, triggerWords: generationModels.triggerWords,
   }).from(generationModels).where(inArray(generationModels.id, ids));
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const out: TurnImageLoras = { characters: [] };
   const styleRow = style ? byId.get(style.modelId) : undefined;
-  if (style && usableForCard(styleRow, owners, { kind: "style" })) out.style = toDraw(styleRow, style, STYLE_LORA_WEIGHT);
+  // The card's own LoRAs this player may draw with, in any family: they decide what the card "needs".
+  const cardFamilies = [...new Set([
+    style && usableForCard(styleRow, owners, { kind: "style" }, "any") ? styleRow!.baseFamily : null,
+    ...characters.map((c) => { const row = byId.get(c.binding.modelId);
+      return usableForCard(row, owners, { kind: "character", id: c.id, name: c.name }, "any") ? row!.baseFamily : null; }),
+  ].filter((f): f is BaseFamily => f === "anima" || f === "sdxl"))];
+  const choice = opts.choose?.(cardFamilies);
+  const family: BaseFamily = choice?.base.family ?? "anima";
+  const out: TurnImageLoras & { choice?: BaseChoice } = { characters: [], ...(choice ? { choice } : {}) };
+  const playerStyleRow = playerStyle ? byId.get(playerStyle.modelId) : undefined;
+  if (playerStyle && usableLora(playerStyleRow, [owners.player], family)) out.style = toDraw(playerStyleRow, playerStyle, STYLE_LORA_WEIGHT);
+  else if (style && usableForCard(styleRow, owners, { kind: "style" }, family)) out.style = toDraw(styleRow, style, STYLE_LORA_WEIGHT);
   for (const c of characters) {
     const row = byId.get(c.binding.modelId);
-    if (usableForCard(row, owners, { kind: "character", id: c.id, name: c.name })) out.characters.push({ name: c.name, lora: toDraw(row, c.binding, CHARACTER_LORA_WEIGHT) });
+    if (usableForCard(row, owners, { kind: "character", id: c.id, name: c.name }, family)) out.characters.push({ name: c.name, lora: toDraw(row, c.binding, CHARACTER_LORA_WEIGHT) });
   }
   const personaRow = persona ? byId.get(persona.modelId) : undefined;
-  if (persona && usableLora(personaRow, [owners.player])) out.persona = toDraw(personaRow, persona, CHARACTER_LORA_WEIGHT);
+  if (persona && usableLora(personaRow, [owners.player], family)) out.persona = toDraw(personaRow, persona, CHARACTER_LORA_WEIGHT);
   return out;
 }
 

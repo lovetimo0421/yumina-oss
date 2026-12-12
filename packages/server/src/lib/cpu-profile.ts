@@ -55,11 +55,19 @@ type StallTrigger = { event_loop_utilization: number; saturated_samples: number 
 /** The boot-time capture only sees the first minutes of a process, but a
  * saturated replica can tip over at any point while its sibling idles on the
  * same traffic. Fed every runtime sample, this captures the stall itself: one
- * bounded profile after `consecutive` saturated samples, then a cooldown. */
+ * bounded profile after `consecutive` saturated samples, then a cooldown.
+ *
+ * A stall profile alone cannot say what was unusual: on 2026-12-06 one replica
+ * burned twice the CPU of its twin on the same traffic and there was no healthy
+ * profile to hold it against. So every process also captures one baseline once
+ * it has been up for `baselineAfterMs` (warm caches, ordinary load), saturated
+ * or not. A stall capture in flight goes first; the baseline takes the next sample. */
 export function createStallProfiler(options: {
   captureMs: number;
   onProfile: (profile: CpuProfileSummary, trigger: StallTrigger) => void;
   onError: (error: unknown) => void;
+  onBaseline?: (profile: CpuProfileSummary, state: { event_loop_utilization: number; uptime_ms: number }) => void;
+  baselineAfterMs?: number;
   threshold?: number;
   consecutive?: number;
   cooldownMs?: number;
@@ -67,11 +75,26 @@ export function createStallProfiler(options: {
   now?: () => number;
 }): (eventLoopUtilization: number) => void {
   const { captureMs, onProfile, onError, threshold = 0.8, consecutive = 2,
-    cooldownMs = 6 * 3600_000, capture = captureBoundedCpuProfile, now = Date.now } = options;
-  let saturated = 0, running = false, lastCaptureAt = -Infinity;
+    cooldownMs = 6 * 3600_000, capture = captureBoundedCpuProfile, now = Date.now,
+    onBaseline, baselineAfterMs = 20 * 60_000 } = options;
+  const startedAt = now();
+  let saturated = 0, running = false, lastCaptureAt = -Infinity, baselineDone = !onBaseline;
   return (utilization) => {
     saturated = utilization >= threshold ? saturated + 1 : 0;
-    if (captureMs <= 0 || running || saturated < consecutive || now() - lastCaptureAt < cooldownMs) return;
+    if (captureMs <= 0 || running) return;
+    const stalled = saturated >= consecutive && now() - lastCaptureAt >= cooldownMs;
+    // A saturated sample may be the start of a stall; that capture says more, so wait for it.
+    if (!stalled && saturated === 0 && !baselineDone && now() - startedAt >= baselineAfterMs) {
+      running = true;
+      baselineDone = true;
+      const state = { event_loop_utilization: utilization, uptime_ms: now() - startedAt };
+      capture(captureMs)
+        .then(profile => onBaseline!(profile, state))
+        .catch(onError)
+        .finally(() => { running = false; });
+      return;
+    }
+    if (!stalled) return;
     running = true;
     lastCaptureAt = now();
     const trigger = { event_loop_utilization: utilization, saturated_samples: saturated };

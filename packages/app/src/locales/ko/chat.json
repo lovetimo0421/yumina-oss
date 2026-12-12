@@ -336,8 +336,8 @@
       "title": "DeepSeek 요금",
       "body": "Yumina는 이제 DeepSeek의 최신 요금을 적용해요. 해당 모델은 새 요금으로 자동 정산돼요."
     },
-    "costRange": "보통 ~{{typical}} · 최대 ~{{heavy}} 버섯코인/답변",
-    "costForThisChat": "이 채팅: ~{{typical}} · 최대 ~{{heavy}} 버섯코인/답변",
+    "costRange": "보통 ~{{typical}} · 많을 때 ~{{heavy}} 버섯코인/답변",
+    "costForThisChat": "이 채팅: ~{{typical}} · 많을 때 ~{{heavy}} 버섯코인/답변",
     "costHelpAria": "버섯코인 예상 비용 산정 방식",
     "costHelpTitle": "버섯코인 예상 비용 산정 방식",
     "costHelpBody": "최근 7일간의 답변을 기준으로 추정해요. 보통 비용은 중앙값이며, 답변의 90%는 더 높은 추정값보다 적게 들어요. 대화나 월드 설명이 길수록 보통 비용이 더 많이 들어요. 채팅에 표시되는 추정값은 현재 대화 길이를 반영해요. 캐시된 텍스트와 짧은 답변은 비용이 더 적게 들 수 있어요.",
@@ -478,6 +478,7 @@
     "checkpointSaveFailed": "체크포인트를 저장하지 못했어요",
     "checkpointRestoreFailed": "체크포인트를 복원하지 못했어요",
     "checkpointDeleteFailed": "체크포인트를 삭제하지 못했어요",
+    "checkpointRenameFailed": "체크포인트 이름을 바꾸지 못했어요",
     "renameFailed": "플레이 이름을 변경하지 못했어요",
     "sessionDeleteFailed": "플레이를 삭제하지 못했어요",
     "sessionCreateFailed": "플레이를 만들지 못했어요"
@@ -523,6 +524,9 @@
       "title": "음성 읽기를 켤까요?",
       "body": "이 이야기가 소리 내어 말을 걸고 싶어 해요. 음성 읽기는 AI 음성으로 대사를 읽어 주며, 글자 수만큼 버섯코인이 들어요. 설정 › 화면 / 언어에서 언제든 끌 수 있어요.",
       "confirm": "켜기"
+    },
+    "gameAsks": {
+      "body": "이 게임이 소리 내어 말을 걸고 싶어 해요. 음성 읽기는 AI 음성으로 대사를 읽어 주며, 글자 수만큼 버섯코인이 들어요. 설정 › 화면 / 언어에서 언제든 끌 수 있어요."
     },
     "liveAsk": {
       "title": "{{name}}의 목소리를 들을까요?",
@@ -723,5 +727,12 @@
     "notHere": "다른 곳에 있나요?",
     "elsewhere": "다른 나라",
     "emergency": "지금 위험한 상황이라면 지역 응급 번호로 바로 전화하세요."
+  },
+  "cardSaveFile": {
+    "ask": {
+      "title": "파일을 저장할까요?",
+      "body": "이 스토리가 {{name}} 파일을 기기에 저장하려고 해요.",
+      "confirm": "저장"
+    }
   }
 }

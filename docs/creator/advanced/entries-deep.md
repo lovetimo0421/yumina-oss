@@ -225,17 +225,17 @@ Keywords also support regular expressions. Write your keyword in `/pattern/flags
 
 ### Scan depth and token budget
 
-The engine doesn't scan all of chat history for keywords. **Keyword scan depth** (default 2, up to 50) controls how many recent messages to check. On the canvas it's under **Context** → **Advanced**; **Panels → Lorebook** has the same setting under **Entry Settings**. Higher values catch more references but cost more processing.
+The engine doesn't scan all of chat history for keywords. **Keyword scan depth** (default 2, up to 50) controls how many recent messages to check. On the canvas it's under **Context** → **Advanced**; the full-page lorebook (⋮ → **Full-page lists** → **Lorebook**) has the same setting under **Entry Settings**. Higher values catch more references but cost more processing.
 
 There's also a token budget for triggered entries: the world settings `lorebookBudgetPercent` (default 100%) and `lorebookBudgetCap` (default 0, meaning no cap). The editor has no control for these; they're set in the card's data. When triggered entries exceed the budget, they're kept in **position** order (match score only breaks ties) and the rest are dropped.
 
 ### Folder organization
 
-When your world has dozens or hundreds of entries, use folders: **Panels → Lorebook** has **Add Folder**, and you can drag entries into logical groupings (all NPCs in one folder, all location lore in another). Folders are purely organizational; they have no effect on runtime behavior, matching, or injection order.
+When your world has dozens or hundreds of entries, use folders: the full-page lorebook (⋮ → **Full-page lists** → **Lorebook**) has **Add Folder**, and you can drag entries into logical groupings (all NPCs in one folder, all location lore in another). Folders are purely organizational; they have no effect on runtime behavior, matching, or injection order.
 
 ### Position ordering
 
-Within each section, entries are ordered by their **Position** number (lower = earlier), set in **Panels → Lorebook**. Supports decimals, so you can slot an entry between positions 2 and 3 by giving it position 2.5.
+Within each section, entries are ordered by their **Position** number (lower = earlier), set in the full-page lorebook (⋮ → **Full-page lists** → **Lorebook**). Supports decimals, so you can slot an entry between positions 2 and 3 by giving it position 2.5.
 
 Earlier always-sent entries get cached more efficiently, so put your most stable content (character descriptions, world rules) at lower positions, and content that might change (dynamic instructions) at higher positions.
 

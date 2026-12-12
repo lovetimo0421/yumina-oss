@@ -47,6 +47,7 @@
  * exactly like control.
  */
 
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import { EngagementSnapshotCache } from "./engagement-snapshot-cache.js";
@@ -111,12 +112,18 @@ export function modelArmEligible(model: Pick<RankerModelHandle, "featureNames"> 
  * adult floor, lane coverage) still applies. Offline (11-02..11-07 cold
  * visits, model 39): +8.6% NDCG@24 [+3.7%, +13.6%] over today's builder.
  * Guests are never assigned (they are not in the training data). Fixed hash
- * `coldmodel1:<userId>`, DISCOVERY_COLD_MODEL_PERCENT (default 50, 0 = off).
+ * `coldmodel1:<userId>`, DISCOVERY_COLD_MODEL_PERCENT.
+ *
+ * Ended 2026-12-06, default 0 (was 50). Readout Nov 16 – Dec 5, 3,339 vs
+ * 3,355 cold accounts: play minutes −2% (95% range −15% to +15%), accounts
+ * reaching 10 minutes +1% (−4% to +7%), back on a second day −1% (−9% to +7%).
+ * No gain, so newcomers keep the people-based slate. The code path stays for
+ * a retest once the model trains on comparable world vectors.
  */
 export function coldModelArm(userId: string | null | undefined, percent = process.env.DISCOVERY_COLD_MODEL_PERCENT): boolean {
   if (!userId) return false;
-  const parsed = percent === undefined || percent === "" ? 50 : Number(percent);
-  const share = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 50;
+  const parsed = percent === undefined || percent === "" ? 0 : Number(percent);
+  const share = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
   return fnvHash01(`coldmodel1:${userId}`) * 100 < share;
 }
 
@@ -139,17 +146,22 @@ export function predictedValueMinutes(
   }
 }
 
+/** Share of signed-in accounts kept on engage_v1 as the standing comparison. */
+export const MODEL_HOLDOUT_PERCENT = 20;
+
 export function feedVariantFor(userId?: string | null, modelArmOpen = false,
   holdoutPercent = process.env.DISCOVERY_MODEL_HOLDOUT_PERCENT): FeedVariant {
   if (!userId || !modelArmOpen) return "engage_v1";
   // 2026-11-15: the model arm won (Oct 18 – 24: Discover story starters
-  // 37.2% vs 32.7%, +4.5 pts), so it serves 95% of accounts. The lowest 5% of
-  // the same bucket stay on engage_v1 as a standing holdout: the model is
-  // retrained and can change nightly, and this is the comparison that would
-  // show a quietly worse one. Accounts already on engage_v2 (buckets ≥ 50)
-  // keep it. DISCOVERY_MODEL_HOLDOUT_PERCENT overrides (0 = no holdout).
-  const parsed = holdoutPercent === undefined || holdoutPercent === "" ? 5 : Number(holdoutPercent);
-  const holdout = Number.isFinite(parsed) ? Math.max(0, Math.min(50, parsed)) : 5;
+  // 37.2% vs 32.7%, +4.5 pts), so it serves most accounts. The lowest buckets
+  // stay on engage_v1 as a standing holdout: the model is retrained and can
+  // change nightly, and this is the comparison that shows a quietly worse one.
+  // 2026-12-06: holdout 5% → 20%. At 5% (734 accounts in three weeks) the
+  // readout could not see a difference under about ±18% in play minutes
+  // (measured −1%, 95% range −17% to +19%); 20% brings that to roughly ±9%.
+  // DISCOVERY_MODEL_HOLDOUT_PERCENT overrides (0 = no holdout).
+  const parsed = holdoutPercent === undefined || holdoutPercent === "" ? MODEL_HOLDOUT_PERCENT : Number(holdoutPercent);
+  const holdout = Number.isFinite(parsed) ? Math.max(0, Math.min(50, parsed)) : MODEL_HOLDOUT_PERCENT;
   return fnvHash01(`feedexp1:${userId}`) * 100 < holdout ? "engage_v1" : "engage_v2";
 }
 
@@ -568,21 +580,44 @@ export function sessionNegativesArm(actor: string | null | undefined, percent = 
 }
 
 /**
+ * Matched seats for new worlds (2026-12-07, experiment). For SIGNED-IN accounts
+ * the ranking gives a newcomer every fourth seat from the fourth and picks the
+ * newcomers by content match with the account's play (recommendations.ts
+ * injectDeepExploration). It has an effect only for accounts past the cold
+ * tier. Fixed hash `newseats1:<userId>`, DISCOVERY_NEW_SEATS_PERCENT (default
+ * 50, 0 = off). The arm is not written to the event log; readouts rebuild it
+ * from the account id (scripts/discovery-scoreboard.mjs --arm-key newseats1).
+ *
+ * Judged by docs/recsys/scoreboard.md after two full weeks. Expected: more
+ * stories started from Discover per account, play minutes per account not
+ * lower. Ended if play minutes are lower with the whole 95% range below zero.
+ */
+export function newWorldSeatsArm(userId: string | null | undefined, percent = process.env.DISCOVERY_NEW_SEATS_PERCENT): boolean {
+  if (!userId) return false;
+  const parsed = percent === undefined || percent === "" ? 50 : Number(percent);
+  const share = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 50;
+  return fnvHash01(`newseats1:${userId}`) * 100 < share;
+}
+
+/**
  * In-visit adaptation of the newcomer slate (2026-11-16, experiment). Guests
  * are ranked by composeColdStartSlate, which ignored
  * the 45-minute session signals loaded for them, so a guest who tapped three
  * K-pop stories still got the generic slate. In the arm the slate multiplies
  * each card's popularity by (1 + 2 x sessionMatch). Fixed hash
- * `coldsession1:<actor>` for GUEST actors only (`guest:<uuid>`), 50/50 by default,
+ * `coldsession1:<actor>` for GUEST actors only (`guest:<uuid>`),
  * DISCOVERY_COLD_SESSION_PERCENT overrides (0 = off).
+ *
+ * On for every guest since 2026-12-06 (was 50/50). Readout Nov 16 – Dec 5,
+ * 38,070 vs 37,871 guests: Discover taps +11% (95% range +5% to +20%), cards
+ * seen +7% (0% to +13%), play starts +2% (−3% to +8%). More browsing, no loss.
  */
 export function coldSessionArm(actor: string | null | undefined, percent = process.env.DISCOVERY_COLD_SESSION_PERCENT): boolean {
   // Guests only: offline it helps guests (+13.2% [+6.6, +20.4]) but showed
-  // nothing for signed-in cold accounts, who are also in coldmodel1 (#524);
-  // overlapping experiments on that small population would confound both.
+  // nothing for signed-in cold accounts.
   if (!actor || !actor.startsWith("guest:")) return false;
-  const parsed = percent === undefined || percent === "" ? 50 : Number(percent);
-  const share = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 50;
+  const parsed = percent === undefined || percent === "" ? 100 : Number(percent);
+  const share = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 100;
   return fnvHash01(`coldsession1:${actor}`) * 100 < share;
 }
 
@@ -1133,10 +1168,18 @@ const isLatentGeneration = (value: unknown): value is string => typeof value ===
 // sources and 16 MiB of accounted payload; oversized loads are not cached.
 const snapshotCacheOptions = { freshMs: 5_000, negativeMs: 1_000, maxStaleMs: 300_000,
   maxEntries: 4, maxBytes: 16 * 1024 * 1024 };
+// A snapshot is never changed once loaded (rows are frozen), and an unchanged Redis
+// blob now hands back the same object (readStatsSnapshot), so its JSON size is
+// worked out once per object instead of re-serializing the whole table every 5 s.
+const statsSnapshotBytes = new WeakMap<StatsSnapshot, number>();
 const statsSnapshots = new EngagementSnapshotCache<StatsSnapshot>({ ...snapshotCacheOptions,
   empty: () => ({ rows: [], globals: { ctr: 0, qualifiedRate: 0 } }),
   isEmpty: value => value.rows.length === 0,
-  sizeOf: value => Buffer.byteLength(JSON.stringify(value)) + value.rows.length * 256,
+  sizeOf: value => {
+    let bytes = statsSnapshotBytes.get(value);
+    if (bytes === undefined) statsSnapshotBytes.set(value, bytes = Buffer.byteLength(JSON.stringify(value)));
+    return bytes + value.rows.length * 256;
+  },
 });
 const latentSnapshots = new EngagementSnapshotCache<WorldLatentSnapshot>({ ...snapshotCacheOptions,
   empty: emptyWorldLatentSnapshot, isEmpty: value => value.factors.size === 0,
@@ -1154,11 +1197,23 @@ function loadStatsSnapshot(db: Database): Promise<StatsSnapshot> {
   });
 }
 
+/** The last stats blob parsed from Redis. JSON.parse is deterministic, so the same
+ * bytes give back the same (read-only) snapshot without parsing them again. */
+let lastRedisStats: { raw: string; snapshot: StatsSnapshot } | null = null;
+
+export function parseRedisStats(raw: string): StatsSnapshot {
+  const last = lastRedisStats;
+  if (last && last.raw === raw) return last.snapshot;
+  const snapshot = JSON.parse(raw) as StatsSnapshot;
+  lastRedisStats = { raw, snapshot };
+  return snapshot;
+}
+
 async function readStatsSnapshot(db: Database): Promise<StatsSnapshot> {
   if (redis) {
     try {
       const cached = await redis.get(STATS_CACHE_KEY);
-      if (cached) return JSON.parse(cached) as StatsSnapshot;
+      if (cached) return parseRedisStats(cached);
     } catch { /* fall through to DB */ }
   }
 
@@ -1261,21 +1316,67 @@ function loadWorldLatentSnapshot(db: Database): Promise<WorldLatentSnapshot> {
   return latentSnapshots.get(db, () => readWorldLatentSnapshot(db));
 }
 
-async function readWorldLatentSnapshot(db: Database, refresh = false): Promise<WorldLatentSnapshot> {
-  if (redis && !refresh) {
-    try {
-      const cached = await redis.get(LATENT_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached) as { updatedAt?: unknown; factors?: unknown };
-        if (isLatentGeneration(parsed?.updatedAt) && parsed.factors && typeof parsed.factors === "object" && !Array.isArray(parsed.factors)) {
-          const entries = Object.entries(parsed.factors);
-          if (entries.every(([, factors]) => Array.isArray(factors) && factors.every(Number.isFinite))) {
-            for (const [, factors] of entries) Object.freeze(factors);
-            return { updatedAt: parsed.updatedAt, factors: new Map(entries as Array<[string, number[]]>) };
-          }
+/** Every write of the latent blob starts with its own random id, so equal ids mean
+ * byte-identical blobs. Old blobs without one are simply read in full. */
+const LATENT_WRITE_ID = /^\{"writeId":"([0-9a-f-]{36})"/;
+const LATENT_WRITE_ID_BYTES = 64;
+
+/** The Redis side of readWorldLatentSnapshot: the subset of ioredis it uses. */
+export interface LatentBlobStore {
+  get(key: string): Promise<string | null>;
+  getrange(key: string, start: number, end: number): Promise<string>;
+}
+
+/** The last valid blob parsed from Redis, with the id it was written under. */
+let lastRedisLatent: { writeId: string; updatedAt: string; factors: Map<string, number[]> } | null = null;
+
+/**
+ * The world factors as the Redis blob holds them right now, or null to read the table.
+ * The blob is several MB and the snapshot cache re-reads it every 5 s per replica,
+ * though it changes at most once per write (nightly training, a generation
+ * refresh, or the 10-minute expiry). Its first bytes name the write: when they
+ * match the blob parsed last time, that parse is the answer, as the full GET
+ * would have parsed the same bytes to the same factors. Any doubt (no id, an
+ * error on the cheap read, a new id) takes the full read exactly as before.
+ * Each call returns a new snapshot object; the factor map is shared and never
+ * changed (callers copy it, the arrays are frozen).
+ */
+export async function readRedisWorldLatent(store: LatentBlobStore): Promise<WorldLatentSnapshot | null> {
+  let head: string | null = null;
+  try { head = await store.getrange(LATENT_CACHE_KEY, 0, LATENT_WRITE_ID_BYTES - 1); } catch { /* full read decides */ }
+  const last = lastRedisLatent;
+  const writeId = head ? LATENT_WRITE_ID.exec(head)?.[1] : undefined;
+  if (writeId && last && last.writeId === writeId) return { updatedAt: last.updatedAt, factors: last.factors };
+  try {
+    const cached = await store.get(LATENT_CACHE_KEY);
+    if (cached) {
+      const parsed = JSON.parse(cached) as { updatedAt?: unknown; factors?: unknown };
+      if (isLatentGeneration(parsed?.updatedAt) && parsed.factors && typeof parsed.factors === "object" && !Array.isArray(parsed.factors)) {
+        const entries = Object.entries(parsed.factors);
+        if (entries.every(([, factors]) => Array.isArray(factors) && factors.every(Number.isFinite))) {
+          for (const [, factors] of entries) Object.freeze(factors);
+          const snapshot = { updatedAt: parsed.updatedAt, factors: new Map(entries as Array<[string, number[]]>) };
+          // The id of the bytes actually parsed, not of the earlier peek.
+          const parsedId = LATENT_WRITE_ID.exec(cached)?.[1];
+          lastRedisLatent = parsedId ? { writeId: parsedId, ...snapshot } : null;
+          return snapshot;
         }
       }
-    } catch { /* fall through */ }
+    }
+  } catch { /* fall through */ }
+  return null;
+}
+
+/** Test seam: forget the last parsed latent and stats blobs. */
+export function clearParsedEngagementBlobs(): void {
+  lastRedisLatent = null;
+  lastRedisStats = null;
+}
+
+async function readWorldLatentSnapshot(db: Database, refresh = false): Promise<WorldLatentSnapshot> {
+  if (redis && !refresh) {
+    const cached = await readRedisWorldLatent(redis);
+    if (cached) return cached;
   }
   const map = new Map<string, number[]>();
   let updatedAt: string | null = null;
@@ -1304,7 +1405,9 @@ async function readWorldLatentSnapshot(db: Database, refresh = false): Promise<W
     throw err;
   }
   if (redis && map.size > 0) {
-    const payload = JSON.stringify({ updatedAt, factors: Object.fromEntries(map) });
+    // writeId first: readRedisWorldLatent recognizes an unchanged blob from its first bytes.
+    // Readers ignore the extra field (older replicas included).
+    const payload = JSON.stringify({ writeId: randomUUID(), updatedAt, factors: Object.fromEntries(map) });
     // Mismatch refresh bypasses and replaces the old Redis basis. Other
     // replicas may race this write, so generation checks remain mandatory.
     const write = refresh ? redis.set(LATENT_CACHE_KEY, payload, "EX", LATENT_CACHE_TTL_SEC)

@@ -134,3 +134,54 @@ test("published update corrections enforce ownership and change only authored te
     await client.close();
   }
 });
+
+test("the author can delete a published update, and its notices go with it", async () => {
+  const client = new PGlite();
+  try {
+    await client.exec(`
+      CREATE TABLE worlds (id TEXT PRIMARY KEY, creator_id TEXT NOT NULL, status TEXT, updated_at TIMESTAMP);
+      CREATE TABLE world_updates (
+        id TEXT PRIMARY KEY, world_id TEXT NOT NULL REFERENCES worlds(id),
+        title TEXT NOT NULL, content TEXT, is_major BOOLEAN, created_at TIMESTAMP NOT NULL
+      );
+      CREATE TABLE notifications (id TEXT PRIMARY KEY, type TEXT NOT NULL, payload JSONB NOT NULL);
+      INSERT INTO worlds VALUES ('world', 'author', 'published', now()), ('other-world', 'other', 'published', now());
+      INSERT INTO world_updates VALUES
+        ('note', 'world', 'Chapter 2', null, false, now()),
+        ('keep', 'world', 'Chapter 1', null, false, now()),
+        ('other-note', 'other-world', 'Not yours', null, false, now());
+      INSERT INTO notifications VALUES
+        ('n1', 'world_update', '{"updateId":"note"}'),
+        ('n2', 'world_update', '{"updateId":"keep"}'),
+        ('n3', 'follow', '{"updateId":"note"}');
+    `);
+    const database = drizzle(client, { schema });
+    const auth = createMiddleware<AppEnv>(async (c, next) => {
+      const id = c.req.header("X-Test-User");
+      if (!id) return c.json({ error: "Unauthorized" }, 401);
+      c.set("user", { id, name: "Author", role: "user" } as SessionUser);
+      await next();
+    });
+    const pass = createMiddleware<AppEnv>(async (_c, next) => { await next(); });
+    const app = new Hono<AppEnv>();
+    app.route("/api/worlds", createWorldUpdateEditRoutes(database, auth, pass));
+    const del = (worldId: string, updateId: string, actor?: string) => app.request(`/api/worlds/${worldId}/updates/${updateId}`, {
+      method: "DELETE",
+      headers: actor ? { "X-Test-User": actor } : {},
+    });
+
+    assert.equal((await del("world", "note")).status, 401);
+    assert.equal((await del("other-world", "other-note", "author")).status, 404);
+    assert.equal((await del("other-world", "note", "author")).status, 404);
+    assert.equal((await del("world", "note", "other")).status, 404);
+    assert.equal((await del("world", "note", "author")).status, 200);
+    assert.equal((await del("world", "note", "author")).status, 404);
+
+    const left = (await client.query<{ id: string }>("SELECT id FROM world_updates ORDER BY id")).rows.map((r) => r.id);
+    assert.deepEqual(left, ["keep", "other-note"]);
+    const notices = (await client.query<{ id: string }>("SELECT id FROM notifications ORDER BY id")).rows.map((r) => r.id);
+    assert.deepEqual(notices, ["n2", "n3"]);
+  } finally {
+    await client.close();
+  }
+});

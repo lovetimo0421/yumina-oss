@@ -335,3 +335,37 @@ test("an always-thinking endpoint that refuses reasoning_effort none in Chinese 
     mock.restore();
   }
 });
+
+// pinggyh 12/06: a Gemini key on Google's OpenAI-compatible endpoint passed the
+// settings test (which sends no sampling controls) and then failed every turn.
+const GOOGLE_UNKNOWN_FIELDS = JSON.stringify([{ error: {
+  code: 400,
+  message: 'Invalid JSON payload received. Unknown name "frequency_penalty": Cannot find field.\nInvalid JSON payload received. Unknown name "presence_penalty": Cannot find field.',
+  status: "INVALID_ARGUMENT",
+} }]);
+
+test("CustomProvider drops every field Google names as unknown and resends once", async () => {
+  const mock = withMockedFetch([
+    () => new Response(GOOGLE_UNKNOWN_FIELDS, { status: 400 }),
+    () => sseResponse([{ choices: [{ delta: { content: "Hello" } }] }, { choices: [{ delta: {}, finish_reason: "stop" }] }, "[DONE]"]),
+  ]);
+  try {
+    const chunks = await collect(new CustomProvider("key", "https://generativelanguage.googleapis.com/v1beta/openai").generateStream({
+      model: "custom/gemini-3-flash",
+      messages: [{ role: "user", content: "hi" }],
+      temperature: 0.9,
+      frequencyPenalty: 0.2,
+      presencePenalty: 0.1,
+    }));
+    assert.equal(mock.calls(), 2);
+    const [first, second] = mock.bodies();
+    assert.equal(first!.frequency_penalty, 0.2);
+    assert.equal("frequency_penalty" in second!, false);
+    assert.equal("presence_penalty" in second!, false);
+    assert.equal(second!.temperature, 0.9);
+    assert.equal(chunks.some((c) => c.type === "error"), false);
+    assert.equal(chunks.filter((c) => c.type === "text").map((c) => c.content).join(""), "Hello");
+  } finally {
+    mock.restore();
+  }
+});

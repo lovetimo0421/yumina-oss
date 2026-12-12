@@ -13,7 +13,8 @@ import type { AiOutputField, Effect, GameState, ModuleStation, WorldDefinition, 
 import type { ChatMessage } from "../prompts/prompt-builder.js";
 import { checkConditions } from "../state/condition-evaluator.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
-import { sendsEveryTurn } from "../lorebook/entry-triggers.js";
+import { loreFor } from "../lorebook/lore-for.js";
+import { expandVariableRefs } from "../state/variable-sets.js";
 import { liveSceneMessage, type LiveScene } from "./live-scene.js";
 
 export interface AiCallAnswer {
@@ -22,6 +23,8 @@ export interface AiCallAnswer {
   fields: Record<string, unknown>;
   /** True when every try failed and a fallback line stands in. */
   fallback: boolean;
+  /** Set when the AI makes a picture, speech or video: what the host is to make from `text` (game/media-ai.ts). */
+  make?: { product: "picture" | "speech" | "video"; text: string };
 }
 
 /** The AI a call names — by id, station name or situation name — if it is in play. */
@@ -57,13 +60,9 @@ export function buildAiCallPrompt(args: {
 }): ChatMessage[] {
   const { world, state, book, station } = args;
   const name = station.name?.trim() || book.name;
-  const own = (world.entries ?? [])
-    .filter((e) => e.worldbookId === book.id && e.enabled !== false && e.role !== "greeting")
-    .map((e) => e.content).filter(Boolean).join("\n\n").slice(0, 6000);
-  const lore = (world.entries ?? [])
-    .filter((e) => !e.worldbookId && e.role !== "greeting" && sendsEveryTurn(e, state.ruleState?.toggledEntries, world.loreUiBindings, state))
-    .map((e) => e.content).filter(Boolean).join("\n\n").slice(0, 4000);
-  const vars = (station.sees?.variables ?? [])
+  const { own, card: lore } = loreFor(world, state, { kind: "called", bookId: book.id });
+  // a name may be a variable or a whole set of them (state/variable-sets.ts)
+  const vars = expandVariableRefs(world, station.sees?.variables)
     .map((id) => {
       const v = (world.variables ?? []).find((x) => x.id === id);
       return v ? `${v.name}: ${JSON.stringify(state.variables?.[id] ?? v.defaultValue)}` : null;
@@ -143,10 +142,22 @@ export function validateFields(fields: AiOutputField[], value: unknown): { ok: t
   return { ok: true, fields: out };
 }
 
-/** What the answer changes: variables to write and events to set off. */
-export function routeFields(fields: AiOutputField[], values: Record<string, unknown>): { effects: Effect[]; events: string[]; say: string | null } {
+/**
+ * What the answer changes: variables to write and events to set off.
+ *
+ * `may` says whether this AI may change a variable (`station.writes.variables`,
+ * see `writesOf`). A field aimed at one it may not is not written: its value
+ * is still in the answer the caller gets, and the variable is listed in
+ * `skipped`. Left out, every routed field is written, as before.
+ */
+export function routeFields(
+  fields: AiOutputField[],
+  values: Record<string, unknown>,
+  may?: (variableId: string) => boolean,
+): { effects: Effect[]; events: string[]; say: string | null; skipped: string[] } {
   const effects: Effect[] = [];
   const events: string[] = [];
+  const skipped: string[] = [];
   let say: string | null = null;
   for (const f of fields) {
     const v = values[f.name];
@@ -156,12 +167,13 @@ export function routeFields(fields: AiOutputField[], values: Record<string, unkn
       const name = (f.to.name?.trim() || String(v)).trim();
       if (name) events.push(name);
     } else if (f.to.kind === "variable") {
+      if (may && !may(f.to.variableId)) { skipped.push(f.to.variableId); continue; }
       const op = f.to.op ?? "set";
       if (op === "push" && Array.isArray(v)) for (const item of v) effects.push({ variableId: f.to.variableId, operation: "push", value: item as string });
       else effects.push({ variableId: f.to.variableId, operation: op, value: v as number | string });
     }
   }
-  return { effects, events, say };
+  return { effects, events, say, skipped };
 }
 
 /** Every try failed and the AI must still move: a random allowed option for

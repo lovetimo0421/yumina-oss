@@ -4,7 +4,8 @@
 // The `on*` helpers are the fire-and-forget hooks called from write paths.
 
 import { sql, type SQL } from "drizzle-orm";
-import { db } from "../../db/index.js";
+import { db, readPublic } from "../../db/index.js";
+import { creditOfCopy, loadCopyCreditsOrNone } from "../copy-credit.js";
 import {
   ACHIEVEMENTS,
   ACHIEVEMENTS_BY_KEY,
@@ -350,6 +351,11 @@ export async function onPlaySession(playerId: string, worldId: string): Promise<
   await evaluate(playerId, ["play_session_count", "distinct_worlds_played", "worlds_played_within_24h_of_publish"]);
   const creatorId = await creatorOf(worldId);
   if (creatorId && creatorId !== playerId) await evaluate(creatorId, ["max_world_distinct_players"]);
+  // Play in a copy counts for the card it was copied from too (lib/copy-credit.ts).
+  const credit = creditOfCopy(await loadCopyCreditsOrNone(readPublic()), worldId);
+  if (credit && credit.originalCreatorId !== playerId && credit.originalCreatorId !== creatorId) {
+    await evaluate(credit.originalCreatorId, ["max_world_distinct_players"]);
+  }
 }
 
 export async function onPlaytimeTick(playerId: string): Promise<void> {

@@ -29,6 +29,9 @@ export interface ReactionEvalResult {
   notices?: Array<{ message: string; style: string; title?: string; image?: string }>;
 }
 
+/** The event as one behaviour hears it (a rule arrives compiled, under its own id). */
+export type EventFor = (reaction: Reaction, event: GameEvent) => GameEvent;
+
 const EMPTY_RESULT: ReactionEvalResult = {
   effects: [],
   firedIds: [],
@@ -64,6 +67,7 @@ export class ReactionEvaluator {
     rules: Rule[],
     state: GameState,
     chainDepth: number = 0,
+    eventFor?: EventFor,
   ): ReactionEvalResult {
     const maxChain = 5;
     if (chainDepth >= maxChain) return EMPTY_RESULT;
@@ -83,13 +87,16 @@ export class ReactionEvaluator {
       if (!raw.enabled) continue;
       // What a button passed in (`{参数.商品}`) is read into the behaviour
       // before anything is checked.
-      const reaction = bindEventParams(raw, event);
+      // In a room, a behaviour about a player's own values hears only that
+      // player's lines of the round (reaction-runner.ts).
+      const heard = eventFor ? eventFor(raw, event) : event;
+      const reaction = bindEventParams(raw, heard);
 
       // Check runtime disabled
       if (ruleState.disabledRules.includes(reaction.id)) continue;
 
       // Check event pattern match
-      if (!this.matchesEvent(event, reaction.when, state)) continue;
+      if (!this.matchesEvent(heard, reaction.when, state)) continue;
 
       // Check IF conditions
       if (!this.checkConditions(state, reaction.conditions, reaction.conditionLogic)) {
@@ -150,7 +157,7 @@ export class ReactionEvaluator {
     reactions: Reaction[],
     rules: Rule[],
     state: GameState,
-    options?: { oncePerReaction?: boolean },
+    options?: { oncePerReaction?: boolean; eventFor?: EventFor },
   ): ReactionEvalResult {
     const merged: ReactionEvalResult = {
       effects: [],
@@ -168,7 +175,7 @@ export class ReactionEvaluator {
       // next event, rather than deduping only bookkeeping after effects merge.
       const activeReactions = options?.oncePerReaction ? reactions.filter(r => !fired.has(r.id)) : reactions;
       const activeRules = options?.oncePerReaction ? rules.filter(r => !fired.has(r.id)) : rules;
-      const result = this.evaluate(event, activeReactions, activeRules, state);
+      const result = this.evaluate(event, activeReactions, activeRules, state, 0, options?.eventFor);
       for (const id of result.firedIds) fired.add(id);
       merged.effects.push(...result.effects);
       merged.firedIds.push(...result.firedIds);

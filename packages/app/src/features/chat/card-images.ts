@@ -15,6 +15,14 @@ export interface CardImageRequest {
   look?: string;
   scene?: string;
   drawId?: string;
+  /** A built-in base for this picture only ("turbo", "detailed", "vivid", "plat:<slug>"). */
+  style?: string;
+  /** The framing: "close-up", "upper body", "cowboy shot", "full body", "from above", "from side", "from below", "from behind". */
+  shot?: string;
+  /** A plain background ("green"), up to 40 characters. */
+  background?: string;
+  /** Draw the subject from this picture: a url a previous generate returned, or the card's own "@asset:<id>". */
+  reference?: string;
 }
 
 export interface CardImageResult {
@@ -27,6 +35,8 @@ export interface CardImageResult {
   price?: number;
   /** With reason "limit": pictures this save has drawn today. */
   drawnToday?: number;
+  /** With reason "invalid": what the server refused (a style, shot, background or reference it doesn't take). */
+  error?: string;
 }
 
 export const CONFIRM_ARM_MS = 800;
@@ -36,31 +46,47 @@ const asking = new Set<string>();
 const DRAW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-async function post(sessionId: string, request: CardImageRequest, extra: Record<string, unknown> = {}): Promise<CardImageResult> {
+/** A save's id, or the card a Studio preview draws for (only its creator and
+ *  editors may; the person previewing pays). */
+export type CardImageTarget = string | { worldId: string };
+const targetBody = (target: CardImageTarget) => (typeof target === "string" ? { sessionId: target } : { worldId: target.worldId });
+const targetKey = (target: CardImageTarget) => (typeof target === "string" ? target : `studio:${target.worldId}`);
+
+async function post(target: CardImageTarget, request: CardImageRequest, extra: Record<string, unknown> = {}): Promise<CardImageResult> {
   try {
     const r = await fetch(`${apiBase}/api/card-images`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, ...request, ...extra }),
+      body: JSON.stringify({ ...targetBody(target), ...request, ...extra }),
     });
-    if (!r.ok) return { ok: false, reason: r.status === 400 ? "invalid" : "unavailable" };
+    if (r.status === 400) {
+      const refused = (await r.json().catch(() => null)) as { error?: unknown } | null;
+      return { ok: false, reason: "invalid", ...(typeof refused?.error === "string" ? { error: refused.error.slice(0, 300) } : {}) };
+    }
+    if (!r.ok) return { ok: false, reason: "unavailable" };
     return ((await r.json()) as { data: CardImageResult }).data;
   } catch {
     return { ok: false, reason: "unavailable" };
   }
 }
 
-export async function generateCardImage(sessionId: string, raw: unknown, fromClick: boolean): Promise<CardImageResult> {
+export async function generateCardImage(target: CardImageTarget, raw: unknown, fromClick: boolean): Promise<CardImageResult> {
+  const sessionId = targetKey(target);
   const input = (raw ?? {}) as Record<string, unknown>;
   const request: CardImageRequest = {
     subject: text(input.subject, 60) || undefined,
     look: text(input.look, 300) || undefined,
     scene: text(input.scene, 600) || undefined,
     drawId: typeof input.drawId === "string" && DRAW_ID.test(input.drawId) ? input.drawId : crypto.randomUUID(),
+    // Passed on as given; the server checks them and says what it refused.
+    style: text(input.style, 60) || undefined,
+    shot: text(input.shot, 30) || undefined,
+    background: text(input.background, 80) || undefined,
+    reference: text(input.reference, 700) || undefined,
   };
   if (!request.subject && !request.scene) return { ok: false, reason: "invalid" };
-  let result = await post(sessionId, request);
+  let result = await post(target, request);
   let consent: Record<string, unknown> = {};
   if (result.reason === "consent") {
     if (!fromClick) return result;
@@ -93,7 +119,7 @@ export async function generateCardImage(sessionId: string, raw: unknown, fromCli
     }
     if (!choice.confirmed) return { ok: false, reason: "declined" };
     consent = { confirmed: true, remember: choice.option };
-    result = await post(sessionId, request, consent);
+    result = await post(target, request, consent);
   }
   // The save's daily allowance is used up. Only the player's own click, and
   // their "keep drawing" here, opens the next block; a card drawing on its own
@@ -120,7 +146,7 @@ export async function generateCardImage(sessionId: string, raw: unknown, fromCli
       asking.delete(sessionId);
     }
     if (!keepDrawing) return { ok: false, reason: "declined" };
-    result = await post(sessionId, request, { ...consent, continueAfterLimit: true });
+    result = await post(target, request, { ...consent, continueAfterLimit: true });
   }
   if (typeof result.balance === "number" && typeof result.charged === "number") {
     const { syncCreditsFromMessageResponse } = await import("@/edition/slots.state");
@@ -133,14 +159,14 @@ export async function generateCardImage(sessionId: string, raw: unknown, fromCli
   return result;
 }
 
-export async function cancelCardImage(sessionId: string, drawId: unknown): Promise<boolean> {
+export async function cancelCardImage(target: CardImageTarget, drawId: unknown): Promise<boolean> {
   if (typeof drawId !== "string" || !DRAW_ID.test(drawId)) return false;
   try {
     const r = await fetch(`${apiBase}/api/card-images/cancel`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, drawId }),
+      body: JSON.stringify({ ...targetBody(target), drawId }),
     });
     return r.ok;
   } catch {

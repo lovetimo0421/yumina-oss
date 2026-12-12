@@ -1,6 +1,7 @@
-import { openStoryPublish } from "@/edition/slots";
+import { openStoryPublish, StyleLoraPickerHost } from "@/edition/slots";
 import { canNeverShow, composeAssistModel, FOLLOW_STORY_MODEL, makeNeverShowRule, REGEX_RULES_MAX } from "@yumina/shared";
 import { fetchAssetBytes } from "@/lib/fetch-asset-bytes";
+import { browserAskToSave, browserSaveFileEnv, cardSaveFileGate, saveCardFile } from "./card-save-file";
 import { PersonaImportDialog } from "./persona-import-dialog";
 import type { PersonaProfile } from "@/lib/persona-profile";
 import { withSessionHistoryMutation } from "@/lib/session-history-operations";
@@ -35,7 +36,8 @@ import { useSandbox } from "../sandbox/use-sandbox";
 import { createCodeDiagnostic } from "@/lib/tsx/diagnostics";
 import { GameRoomConnection } from "./game-room-connection";
 import { announceSelfTestRoom, selfTestSeat } from "@/features/story-room/self-test";
-import { invitedWorldOf } from "@/features/story-room/pending-table";
+import { handedRoomId, invitedWorldOf } from "@/features/story-room/pending-table";
+import { askRoomPassword } from "@/features/story-room/room-panel-store";
 import { cardRoomCommand, createRulesTablePrompt, PLATFORM_FLAG } from "./rules-table-prompt";
 import { billingOf, useRulesBilling } from "./rules-table-billing";
 import { VoiceChat } from "@/lib/voice-chat";
@@ -46,7 +48,7 @@ import { VoiceHostStatus } from './voice-host-status';
 import { isVoiceAttempt, type VoiceEvent } from "../../../sandbox/voice-types";
 import { slimMessages } from "./slim-messages";
 import { scopeStorageKey, writeWorldStorage } from "./world-storage";
-import { createSideCallStreamReader } from "./side-call-stream";
+import { runSideCall } from "./side-call-retry";
 import { isCompiledUsable, type CompiledRoot } from "@/features/studio/lib/compiled-format";
 import { absoluteImageUrl } from "@/lib/asset-url";
 import type { YuminaAPI } from "@/features/studio/lib/custom-component-renderer";
@@ -54,7 +56,8 @@ import { dispatchAwaitedAction } from "./awaited-action";
 import { dispatchActorContextCall } from "./actor-context-bridge";
 import { hydrateVoiceSceneNotice, bindVoiceReplyAuthority } from "./voice-scene-notice";
 import type { Condition, LoreUiBinding, Worldbook, StateChannel, ReplyRule } from "@yumina/engine";
-import { hasLivePortrait } from "@yumina/engine";
+import { hasLivePortrait, routeGuestWrite } from "@yumina/engine";
+import { safeParseWorldDef } from "@/lib/utils";
 import type {
   VariablesChannelData,
   MessagesChannelData,
@@ -74,7 +77,9 @@ import { useModelsStore } from "@/stores/models";
 import { useAudioStore, onAudioTrackEnded, onVoicePlaybackFrame, setVoiceLipSync, primeVoiceMeter } from "@/stores/audio";
 import { useUiStore, FONT_SIZE_SCALE, isFontSize } from "@/stores/ui";
 import { useCreditStore } from "@/edition/slots.state";
-import { canWriteGameState, useChatStore } from "@/stores/chat";
+import { canWriteGameState, playerValuesNow, useChatStore } from "@/stores/chat";
+import { platformGame } from "@/features/story-room/room-logic";
+import { GameLobby } from "@/features/story-room/game-lobby";
 import { useConfigStore } from "@/stores/config";
 import { effectiveStoryMemory } from "@/lib/effective-story-memory";
 import { RECAP_FOLD_FREE_CREDITS, recapBackfillConfirmCopy, recapFoldConfirmCopy } from "./recap-backfill-copy";
@@ -116,6 +121,22 @@ import { readSessionStorage, writeSessionStorage, removeSessionStorage, type Ses
 import { adaptOncinGalleryFiles, createOncinCloudGallery, isOncinGalleryKey, oncinGallerySessionKey } from "./oncin-cloud-gallery";
 import { MESSAGE_JUMP_REQUEST_EVENT, takeMessageJump } from "@/lib/pending-message-jump";
 import { announceGameReady } from "@/lib/play-opening";
+import { endPlayOpen, markPlayOpen } from "@/lib/play-open-trace";
+
+/**
+ * A story room guest pressed something only the host can do (switch the opening, the card's own AI, storage,
+ * pictures): say so, at most every few seconds, instead of letting the card's button look dead. True when it is a guest.
+ */
+let hostOnlyShownAt = 0;
+function hostOnlyNotice(): boolean {
+  if (useChatStore.getState().session?.roomMember !== true) return false;
+  const now = Date.now();
+  if (now - hostOnlyShownAt > 8_000) {
+    hostOnlyShownAt = now;
+    feedback.notice(appI18n.t("common:storyRoom.hostOnly", { defaultValue: "Only the host can do this in a room." }));
+  }
+  return true;
+}
 
 const SANDBOX_URL = SANDBOX_DOC_URL;
 const apiBase = import.meta.env.VITE_API_URL || "";
@@ -226,6 +247,10 @@ interface WorldRendererProps {
   /** The card turned 帮我写 off (settings.composeAssist === false). */
   fullscreenAvailable?: boolean;
   composeAssistOff?: boolean;
+  /** Set only by the Studio preview of a card its viewer may edit: the card's
+   *  api.images.generate draws for this world with no session (the server
+   *  checks the editor and bills the person previewing). */
+  studioImageWorldId?: string;
 }
 
 export function WorldRenderer({
@@ -251,6 +276,7 @@ export function WorldRenderer({
   speakerBubbles,
   fullscreenAvailable = false,
   composeAssistOff,
+  studioImageWorldId,
 }: WorldRendererProps) {
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [modelPickerChatTrial, setModelPickerChatTrial] = useState(true);
@@ -384,6 +410,8 @@ export function WorldRenderer({
   apiRef.current = api;
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
+  const studioImageWorldIdRef = useRef(studioImageWorldId);
+  studioImageWorldIdRef.current = studioImageWorldId;
   const decisionControllersRef = useRef(new Set<AbortController>());
   useEffect(() => {
     const controllers = decisionControllersRef.current;
@@ -413,6 +441,8 @@ export function WorldRenderer({
   const galleryAdapterRef = useRef<{key:string;adapter:ReturnType<typeof createOncinCloudGallery>} | null>(null);
   const worldIdRef = useRef(worldId);
   worldIdRef.current = worldId;
+  const filesRef = useRef(files);
+  filesRef.current = files;
   const activeLoreSlotsRef = useRef(new Set<string>());
   const loreSlotsFlushScheduledRef = useRef(false);
   // Multiplayer: one game-rt connection per renderer, created lazily on
@@ -464,6 +494,16 @@ export function WorldRenderer({
   // created lazily on the first room.voice call. Events ride the room-frame channel.
   const voiceChatRef = useRef<VoiceChat | null>(null);
   const sendRoomFrameRef = useRef<((frame: Record<string, unknown>) => void) | null>(null);
+  // The platform's room (GameLobby) hears the same frames the card does.
+  const roomFrameListeners = useRef(new Set<(frame: Record<string, unknown>) => void>());
+  const subscribeRoomFrames = useCallback((cb: (frame: Record<string, unknown>) => void) => {
+    roomFrameListeners.current.add(cb);
+    return () => { roomFrameListeners.current.delete(cb); };
+  }, []);
+  const sendToCard = useCallback((frame: Record<string, unknown>) => sendRoomFrameRef.current?.(frame), []);
+  // A game whose room the platform runs (its 联机 setting names the game file).
+  const sessionWorld = useChatStore((s) => (s.session?.id === sessionId ? s.session.world ?? null : null));
+  const lobbyGame = useMemo(() => (mode === "session" ? platformGame(sessionWorld) : null), [mode, sessionWorld]);
   const sendVoiceEventRef = useRef<((event: VoiceEvent) => void) | null>(null);
   const sendVideoEventRef = useRef<((event: Record<string, unknown>) => void) | null>(null);
   // Where a card wants the realtime video drawn, in the iframe's own viewport.
@@ -634,6 +674,7 @@ export function WorldRenderer({
         case "sessionStorage.set": case "sessionStorage.remove": {
           const sid = sessionIdRef.current;
           if (!sid || mediaShareIdRef.current || mode !== "session" || !capabilities.canPersistSession || (currentApi as YuminaAPI & { readOnly?: boolean }).readOnly) {
+            hostOnlyNotice();
             throw new Error("This view is read-only");
           }
           return method === "sessionStorage.set"
@@ -647,7 +688,7 @@ export function WorldRenderer({
         }
         case "media.pick": case "media.upload": case "media.remove": {
           const sid=sessionIdRef.current;
-          if(!sid||mode!=="session"||!capabilities.canPersistSession||(currentApi as YuminaAPI & {readOnly?:boolean}).readOnly)throw new Error("This view is read-only");
+          if(!sid||mode!=="session"||!capabilities.canPersistSession||(currentApi as YuminaAPI & {readOnly?:boolean}).readOnly){hostOnlyNotice();throw new Error("This view is read-only");}
           if(method==="media.remove")return mediaRequest(`session-media/session/${encodeURIComponent(sid)}/entries/${encodeURIComponent(String(args[0]))}`,{method:"DELETE",body:JSON.stringify({version:args[1]})});
           return (async()=>{
             const file=method==="media.pick"?await chooseSessionImage():args[0] as Blob;
@@ -686,10 +727,17 @@ export function WorldRenderer({
             const confirmed = result.data?.state;
             if (!confirmed?.variables) throw new Error("State confirmation missing");
             if (sessionIdRef.current !== sid || useChatStore.getState().session?.id !== sid) throw new Error("Session changed");
+            // A friend in a story room: their per-player values went to their
+            // own seat (每个玩家各一份), so that is what the server confirms.
+            const member = before.session?.roomMember === true ? before.session : null;
+            const requested = member
+              ? routeGuestWrite(safeParseWorldDef(member.world?.schema) ?? { variables: [] }, before.gameState, values as Record<string, unknown>,
+                member.currentUser?.id ?? "", member.currentUser?.name ?? "")
+              : values as Record<string, unknown>;
             let applied = false;
             useChatStore.setState((s) => {
               const next = reconcileSessionStateConfirmation<typeof s.gameState[string]>(
-                sid, before, s, values as Record<string, unknown>, confirmed,
+                sid, before, s, requested, confirmed,
               );
               applied = next !== null;
               return next ? {
@@ -772,6 +820,7 @@ export function WorldRenderer({
           if (mode === "session" && !!sessionIdRef.current && sessionIdRef.current === useChatStore.getState().session?.id && capabilities.canUseSessionApis && !useChatStore.getState().readOnly && typeof args[0] === "string") {
             return useChatStore.getState().callAi(args[0], args[1]);
           }
+          hostOnlyNotice();
           return null;
         case "emitEvent":
           // TODO: Route through ReactionEvaluator in Phase 2
@@ -933,6 +982,7 @@ export function WorldRenderer({
             .catch(() => ({ ok: false, reason: "error" }));
         }
         case "switchGreeting":
+          if (hostOnlyNotice()) return Promise.resolve(false);
           // Always answered, and only once the switch has landed: the
           // sandbox awaits it before a card writes variables over the
           // restored opening.
@@ -947,7 +997,7 @@ export function WorldRenderer({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
-            body: JSON.stringify({ direction }),
+            body: JSON.stringify({ direction, playerValues: playerValuesNow(useChatStore.getState().session, useChatStore.getState().gameState) }),
           }).then(async (r) => {
             if (!r.ok) return {};
             const json = await r.json();
@@ -1048,8 +1098,7 @@ export function WorldRenderer({
         case "openStoryRoom": {
           const sid = sessionIdRef.current;
           if (sid && mode === "session" && !useChatStore.getState().readOnly) {
-            void import("@/features/story-room/room-store").then(({ useRoomStore }) =>
-              useRoomStore.getState().openForSession(sid, { invite: true }));
+            void import("@/features/story-room/room-store").then(({ openRoomEntry }) => openRoomEntry(sid));
           }
           return;
         }
@@ -1273,6 +1322,16 @@ export function WorldRenderer({
           // narrower one. The parent does the fetch (no CSP problem here) and
           // hands the bytes over (lib/fetch-asset-bytes: an asset id, never a URL).
           return fetchAssetBytes(args[0], import.meta.env.VITE_API_URL || "");
+        case "saveFile":
+          // A file the card made, to the player's device (card-save-file.ts has the rules). The tap is
+          // read inside saveCardFile before any await. Play, or the Studio preview of a card you can edit.
+          return saveCardFile(args[0], args[1], {
+            gate: cardSaveFileGate(),
+            env: browserSaveFileEnv,
+            ask: browserAskToSave,
+            available: (mode === "session" && !!sessionIdRef.current && !(currentApi as YuminaAPI & { readOnly?: boolean }).readOnly
+              && !useChatStore.getState().readOnly) || !!studioImageWorldIdRef.current,
+          });
         case "copyToClipboard":
           navigator.clipboard?.writeText(args[0] as string).catch(() => {});
           return;
@@ -1310,8 +1369,10 @@ export function WorldRenderer({
           const sid = sessionIdRef.current;
           if (!sid) return Promise.resolve(null);
           if (isPendingMessageId(args[0])) return Promise.resolve(null);
+          const branchOptions = args[1] as { name?: unknown } | undefined;
+          const branchName = typeof branchOptions?.name === "string" ? branchOptions.name : undefined;
           return import("@/stores/chat").then((m) =>
-            m.useChatStore.getState().branchFromMessage(args[0] as string)
+            m.useChatStore.getState().branchFromMessage(args[0] as string, branchName ? { name: branchName } : undefined)
           );
         }
         case "getBranchContext": {
@@ -1379,6 +1440,38 @@ export function WorldRenderer({
                 credentials: "include",
               }).then((r) => r.json());
             });
+        }
+        case "renameSession": {
+          const sid = sessionIdRef.current;
+          if (!sid) return Promise.resolve(false);
+          // Only a save of this card, checked against this world's own session
+          // list (as deleteSession does). A blank name is refused.
+          const [target, rawName] = args as [unknown, unknown];
+          const name = typeof rawName === "string" ? rawName.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+          if (typeof target !== "string" || !CARD_SUPPLIED_ID.test(target) || !name) return Promise.resolve(false);
+          const renameFailed = () => {
+            feedback.error(String(i18n.t("chat:feedback.renameFailed", { defaultValue: "Couldn't rename the session" })));
+            return false;
+          };
+          return fetch(`${apiBase}/api/sessions?worldId=${encodeURIComponent(worldIdRef.current)}`, { credentials: "include" })
+            .then((r) => r.json())
+            .then(async (d) => {
+              const own = Array.isArray(d?.data) && d.data.some((row: { id?: unknown }) => row?.id === target);
+              if (!own) return false;
+              const res = await fetch(`${apiBase}/api/sessions/${encodeURIComponent(target)}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ name }),
+              });
+              if (!res.ok) return renameFailed();
+              const { data } = await res.json().catch(() => ({ data: null }));
+              const saved = typeof data?.name === "string" ? data.name : name;
+              // The open chat's header shows its name: keep it in step.
+              useChatStore.setState((st) => (st.session?.id === target ? { session: { ...st.session, name: saved } } : {}));
+              return true;
+            })
+            .catch(renameFailed);
         }
         case "listSessions": {
           const sid = sessionIdRef.current;
@@ -1471,14 +1564,18 @@ export function WorldRenderer({
           const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
           const fromClick = activation?.isActive === true;
           const sid = sessionIdRef.current;
-          if (!sid || mode !== "session") return Promise.resolve({ ok: false, reason: "unavailable" });
-          return import("./card-images").then(({ generateCardImage }) => generateCardImage(sid, args[0], fromClick))
+          const studioWorldId = studioImageWorldIdRef.current;
+          const target = sid && mode === "session" ? sid : studioWorldId ? { worldId: studioWorldId } : null;
+          if (!target) return Promise.resolve({ ok: false, reason: "unavailable" });
+          return import("./card-images").then(({ generateCardImage }) => generateCardImage(target, args[0], fromClick))
             .catch(() => ({ ok: false, reason: "unavailable" }));
         }
         case "images.cancel": {
           const sid = sessionIdRef.current;
-          if (!sid) return Promise.resolve(false);
-          return import("./card-images").then(({ cancelCardImage }) => cancelCardImage(sid, args[0])).catch(() => false);
+          const studioWorldId = studioImageWorldIdRef.current;
+          const target = sid || (studioWorldId ? { worldId: studioWorldId } : null);
+          if (!target) return Promise.resolve(false);
+          return import("./card-images").then(({ cancelCardImage }) => cancelCardImage(target, args[0])).catch(() => false);
         }
         case "cancelTurnImage": {
           const [msgId] = args as [string];
@@ -1504,7 +1601,8 @@ export function WorldRenderer({
           return import("@/edition/slots.state").then(({ handleStreamCreditError }) => handleStreamCreditError("NO_CREDITS"));
         }
         case "getTurnImageSettings": {
-          return fetch(`${apiBase}/api/messages/turn-images/settings`, { credentials: "include" })
+          // With the card: its base, the player's pick for it, and what is actually drawn.
+          return fetch(`${apiBase}/api/messages/turn-images/settings?worldId=${encodeURIComponent(worldIdRef.current)}`, { credentials: "include" })
             .then(async (r) => (r.ok ? ((await r.json()) as { data: { available: boolean; auto: boolean } }).data : null))
             .catch(() => null);
         }
@@ -1521,14 +1619,23 @@ export function WorldRenderer({
           }).catch(() => false);
         }
         case "setTurnImageStyle": {
+          // The base for this card only ("follow" / the old "default": the player's default, else the card's).
           const [style] = args as [string];
-          if (style !== "default" && style !== "detailed" && style !== "vivid") return Promise.resolve(false);
-          return fetch(`${apiBase}/api/users/me`, {
-            method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ preferences: { turnImageStyle: style } }),
+          if (typeof style !== "string" || !/^[\w:-]{1,60}$/.test(style)) return Promise.resolve(false);
+          return fetch(`${apiBase}/api/messages/turn-images/card`, {
+            method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ worldId: worldIdRef.current, base: style === "follow" || style === "default" ? null : style }),
           }).then(async (r) => {
             if (r.ok) (await import("./turn-image-drawing")).forgetTurnImageSettings();
             return r.ok;
+          }).catch(() => false);
+        }
+        case "pickTurnImageStyleLora": {
+          // 插图画风 for this card: the 画风 window (base + art-style LoRA), saved per card as the player picks.
+          const worldId = worldIdRef.current;
+          return import("@/edition/slots").then(({ openStyleLoraPicker }) => openStyleLoraPicker({ worldId })).then(async (changed) => {
+            if (changed) (await import("./turn-image-drawing")).forgetTurnImageSettings();
+            return changed;
           }).catch(() => false);
         }
         case "regenerateMessage": {
@@ -1612,8 +1719,10 @@ export function WorldRenderer({
         // ── Checkpoints ──
         case "saveCheckpoint": {
           const sid = sessionIdRef.current;
-          if (!sid) return Promise.resolve(undefined);
-          return import("@/stores/chat").then(m => m.useChatStore.getState().saveCheckpoint());
+          if (!sid) return Promise.resolve(null);
+          const saveOptions = args[0] as { name?: unknown } | undefined;
+          const saveName = typeof saveOptions?.name === "string" ? saveOptions.name : undefined;
+          return import("@/stores/chat").then(m => m.useChatStore.getState().saveCheckpoint(saveName ? { name: saveName } : undefined));
         }
         case "loadCheckpoints": {
           const sid = sessionIdRef.current;
@@ -1624,6 +1733,11 @@ export function WorldRenderer({
           const sid = sessionIdRef.current;
           if (!sid) return Promise.resolve(undefined);
           return import("@/stores/chat").then(m => m.useChatStore.getState().restoreCheckpoint(args[0] as string));
+        }
+        case "renameCheckpoint": {
+          const sid = sessionIdRef.current;
+          if (!sid || typeof args[0] !== "string" || !CARD_SUPPLIED_ID.test(args[0]) || typeof args[1] !== "string") return Promise.resolve(false);
+          return import("@/stores/chat").then(m => m.useChatStore.getState().renameCheckpoint(args[0] as string, args[1] as string));
         }
         case "deleteCheckpoint": {
           const sid = sessionIdRef.current;
@@ -2218,8 +2332,15 @@ export function WorldRenderer({
         // ── Multiplayer room (game-rt relay) ──
         // Spec: docs/superpowers/specs/2026-08-24-game-room-primitives-design.md §6.
         case "room.join": {
-          const roomId = String(args[0] ?? "");
-          if (!roomId) return { ok: false, reason: "no-room" };
+          const asked = String(args[0] ?? "");
+          if (!asked) return { ok: false, reason: "no-room" };
+          // A room the platform sent the player to (an invite, 好友在玩 · 加入):
+          // the platform knows which kind of room it is (the card's code only
+          // got the code), and asks for a password room's password itself.
+          const { roomId, handed } = handedRoomId(asked);
+          const cardOpts = (args[1] && typeof args[1] === "object" ? args[1] : {}) as { password?: unknown };
+          const cardGavePassword = typeof cardOpts.password === "string" && cardOpts.password !== "";
+          const joinOnce = (platformPassword?: string): Promise<unknown> => {
           gameRoomRef.current?.destroy();
           // Voice belongs to the room being left; the card joins the new
           // room's voice itself.
@@ -2249,6 +2370,9 @@ export function WorldRenderer({
               }
             }
             sendRoomFrameRef.current?.(frame);
+            for (const cb of [...roomFrameListeners.current]) {
+              try { cb(frame); } catch (error) { console.error("[room] lobby frame", error); }
+            }
           });
           gameRoomRef.current = connection;
           // A rules table runs this card's rules file, a live room is this card's
@@ -2259,7 +2383,7 @@ export function WorldRenderer({
           // card's public list opened in another language version (its `worldId`).
           const joinOpts = (args[1] && typeof args[1] === "object" ? args[1] : {}) as { password?: unknown; worldId?: unknown };
           const listedWorld = typeof joinOpts.worldId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(joinOpts.worldId) ? joinOpts.worldId : undefined;
-          const password = typeof joinOpts.password === "string" && joinOpts.password ? joinOpts.password : undefined;
+          const password = typeof joinOpts.password === "string" && joinOpts.password ? joinOpts.password : platformPassword;
           return connection.join(roomId, cardRoom ? { worldId: worldIdRef.current ?? undefined, roomWorldId: listedWorld ?? invitedWorldOf(roomId) ?? undefined, password } : {}).then((joined) => {
             // The welcome's snapshot comes back here, not through the frame
             // callback: the platform's prompts and billing read it too (a
@@ -2274,6 +2398,15 @@ export function WorldRenderer({
             }
             return joined;
           });
+          };
+          if (!handed || cardGavePassword) return joinOnce();
+          const withPassword = async (joined: unknown): Promise<unknown> => {
+            const { ok, reason } = joined as { ok?: boolean; reason?: string };
+            if (ok || (reason !== "password-required" && reason !== "wrong-password")) return joined;
+            const typed = await askRoomPassword(reason === "wrong-password");
+            return typed ? joinOnce(typed).then(withPassword) : joined;
+          };
+          return joinOnce().then(withPassword);
         }
         case "room.leave": {
           gameRoomRef.current?.destroy();
@@ -2304,6 +2437,10 @@ export function WorldRenderer({
         // api.room.send(data, to?): a live room's message (game-rt live/room.ts).
         case "room.send": {
           return gameRoomRef.current?.sendMessage(args[1], args[0]) ?? false;
+        }
+        // api.room.realtime(...): a realtime game's inputs and pings (game-rt live/realtime.ts).
+        case "room.rt": {
+          return gameRoomRef.current?.sendRealtime(args[0]) ?? false;
         }
         case "room.cmd": {
           const connection = gameRoomRef.current;
@@ -2502,48 +2639,18 @@ export function WorldRenderer({
         return;
       }
 
-      // Make the fetch to the completions endpoint and stream deltas back
-      (async () => {
-        try {
-          const res = await fetch(`/api/sessions/${sid}/completions`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify(buildSideCompletionRequest(params, useConfigStore.getState())),
-          });
-
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({ error: res.statusText }));
-            callbacks.onError(err.error ?? `HTTP ${res.status}`);
-            return;
-          }
-
-          const reader = res.body?.getReader();
-          if (!reader) {
-            callbacks.onError("No response stream");
-            return;
-          }
-
-          // The endpoint's `done` frame repeats the entire reply and its
-          // `error` frame carries no text, so the frames have to be told apart
-          // by event name — see side-call-stream.ts.
-          const decoder = new TextDecoder();
-          // A reasoning frame carries no text for the card, but it proves the
-          // model is working: an empty delta re-arms the sandbox's idle timer
-          // so a long think is not mistaken for a dead call.
-          const sse = createSideCallStreamReader({ ...callbacks, onActivity: () => callbacks.onDelta("") });
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            sse.push(decoder.decode(value, { stream: true }));
-          }
-
-          sse.end();
-        } catch (err: any) {
-          callbacks.onError(err?.message ?? "Fetch failed");
-        }
-      })();
+      // Stream the completions endpoint back to the card. A deploy can cut a
+      // long call; runSideCall sends it again (see side-call-retry.ts).
+      const body = JSON.stringify(buildSideCompletionRequest(params, useConfigStore.getState()));
+      void runSideCall({
+        send: () => fetch(`/api/sessions/${sid}/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body,
+        }),
+        callbacks,
+      });
     },
     [],
   );
@@ -2969,10 +3076,13 @@ export function WorldRenderer({
   // A handshake landing after we cried wolf is the measurement that the old
   // single-deadline watchdog could not make: it separates "slow" from "broken",
   // which is what decides whether the deadlines or the payload need the work.
+  // For slow opens: when the renderer first reached the page (lib/play-open-trace.ts).
+  useEffect(() => { markPlayOpen("renderer-mounted"); }, []);
   useEffect(() => {
     if (!sandboxReady) return;
     // The opening screen has been holding over this frame; it can let go now.
     announceGameReady();
+    endPlayOpen();
     if (bootShownRef.current) {
       posthog.capture("sandbox_boot_recovered", {
         ...getBootTiming(),
@@ -3326,6 +3436,7 @@ export function WorldRenderer({
       hostWindow: { canFloat, floating: floatWin !== null },
       storyRoom: ((api as any).storyRoom ?? null) as UIChannelData["storyRoom"],
       storyRoomOffer: (api as any).storyRoomOffer === true,
+      ...(studioImageWorldId ? { studioImages: true } : {}),
     };
     pushIfChanged("ui", data);
   });
@@ -3369,6 +3480,19 @@ export function WorldRenderer({
       {isActive && importSession && importSession === sessionId && <PersonaImportDialog onFinish={finishPersonaImport} />}
       {imagePickerOpen && <ChatAssetPicker onSelect={asset => { void finishImagePicker(asset); }} onClose={closeImagePicker} />}
       {floatWin ? createPortal(sandboxFrame, floatWin.document.body) : sandboxFrame}
+      {isActive && lobbyGame && sessionId && worldId && !floatWin && (
+        <GameLobby
+          key={`lobby:${sessionId}`}
+          game={lobbyGame}
+          worldId={worldId}
+          worldName={sessionWorld?.name ?? ""}
+          cover={sessionWorld?.thumbnailUrl ?? null}
+          ready={revealed}
+          call={handleApiCall}
+          subscribe={subscribeRoomFrames}
+          toCard={sendToCard}
+        />
+      )}
       <CardCameraPill on={cardCamera.on} onStop={cardCamera.stop} />
       {floatWin && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" style={{ background: "var(--color-background, #121316)" }}>
@@ -3410,6 +3534,7 @@ export function WorldRenderer({
       <VoiceConsent request={realtimeVoice.consent} />
       {isActive && mode === "session" && sessionId && <CareCard key={sessionId} sessionId={sessionId} />}
       <CareHotlinesDialog />
+      <StyleLoraPickerHost />
       <VoiceHostStatus key={`${sessionId}:${api.currentUser?.id ?? ''}`} event={realtimeVoice.detail} stop={realtimeVoice.stop} finish={realtimeVoice.finish} />
       {videoSlot && sessionId && videoSlot.width > 0 && videoSlot.height > 0 && (
         <VideoSlotOverlay controller={getVideoController(sessionId)} rect={videoSlot} allowed={videoAllowedRef.current} />

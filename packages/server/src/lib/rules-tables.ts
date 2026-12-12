@@ -11,6 +11,7 @@ import { resolveImageCdn } from "./cdn-url.js";
 import { canJoinAdultWorld, isAdultWorld } from "./adult-world-gate.js";
 import { rulesPlayAccessSql } from "./rules-room.js";
 import { normaliseMultiplayer } from "@yumina/shared";
+import { friendsAmong, listFriends } from "./friends.js";
 
 /** Tables one person may have listed at once. The game server already caps
  *  live tables per host (3); two listed is plenty for a host, and keeps one
@@ -56,6 +57,10 @@ export interface LiveTable {
   password?: boolean;
   /** Live rooms: the host's small blob for listings (a room name, a mode). */
   meta?: Record<string, unknown> | null;
+  /** The host lets friends walk in (好友可直接加入). */
+  friends?: boolean;
+  /** Accounts in the room now, seated or watching (rooms-of only). */
+  here?: string[];
 }
 
 function tablesEndpoint(): string | null {
@@ -129,6 +134,8 @@ export interface PublicTable {
   password: boolean;
   /** Live rooms: what the host's card put on the listing (a room name, a mode), or null. */
   meta: Record<string, unknown> | null;
+  /** The host is a friend of the viewer (好友在玩): set by listPublicTables. */
+  friend?: boolean;
 }
 
 /** Pure: one listed table as the page shows it, or null when it is gone/over. */
@@ -267,12 +274,14 @@ export async function listPublicTables(viewerId: string, worldId: string, opts: 
       ))
     : [];
   const blocked = new Set(blockRows.map((b) => (b.blockerId === viewerId ? b.blockedId : b.blockerId)));
+  // 好友在玩: a listed room whose host is the viewer's friend.
+  const friendIds = await friendsAmong(viewerId, kept.map((r) => r.hostId));
   const out: PublicTable[] = [];
   for (const row of kept) {
     const table = presentTable(row, live.get(row.roomId), hostById.get(row.hostId), viewerId, { min: mp.minSeats, max: mp.maxSeats });
     if (!table) continue;
     if (peopleOf(row).some((id) => blocked.has(id))) continue;
-    out.push(table);
+    out.push({ ...table, friend: friendIds.has(row.hostId) });
   }
   const limit = Math.max(1, Math.min(SHOW_LIMIT_MAX, Math.floor(opts.limit ?? SHOW_MAX)));
   return sortTables(out).slice(0, limit);
@@ -328,4 +337,110 @@ export async function setTablePublic(userId: string, worldId: string, code: stri
   await db.insert(rulesPublicTables).values({ roomId, worldId, hostId: userId })
     .onConflictDoUpdate({ target: rulesPublicTables.roomId, set: { worldId, hostId: userId, createdAt: new Date() } });
   return { ok: true, listed: true };
+}
+
+function roomsOfEndpoint(): string | null {
+  const tables = tablesEndpoint();
+  return tables ? tables.replace(/\/internal\/rules-tables$/, "/internal/rooms-of") : null;
+}
+
+export function signRoomsOfQuery(secret: string, ts: number, users: readonly string[], worldIds: readonly string[]): string {
+  return createHmac("sha256", secret).update(`rooms-of:${ts}:${users.join(",")}:${worldIds.join(",")}`).digest("base64url");
+}
+
+/** The rules tables and live rooms of these cards where any of these accounts
+ *  is now (game-server rules/tables-endpoint.ts handleRoomsOf), or null when
+ *  the game server can't be asked. */
+export async function fetchRoomsOf(users: readonly string[], worldIds: readonly string[]): Promise<LiveTable[] | null> {
+  const endpoint = roomsOfEndpoint();
+  const secret = ticketSecret();
+  if (!endpoint || !secret || !users.length || !worldIds.length) return null;
+  const ts = Date.now();
+  const u = users.slice(0, 300);
+  const w = worldIds.slice(0, 20);
+  try {
+    const url = `${endpoint}?${new URLSearchParams({ users: u.join(","), worlds: w.join(","), ts: String(ts), sig: signRoomsOfQuery(secret, ts, u, w) })}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    return ((await res.json()) as { tables?: LiveTable[] }).tables ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/** This card and its language versions: rooms of any of them belong on its page. */
+async function cardVersions(worldId: string): Promise<string[]> {
+  const [world] = await db.select({ group: worlds.languageGroupId }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  if (!world) return [];
+  if (!world.group) return [worldId];
+  const rows = await db.select({ id: worlds.id }).from(worlds).where(eq(worlds.languageGroupId, world.group)).limit(19);
+  return [worldId, ...rows.map((r) => r.id).filter((id) => id !== worldId)];
+}
+
+export interface NearbyTables {
+  /** Rooms the viewer is in now (back to your room). */
+  mine: PublicTable[];
+  /** Friends' rooms the viewer may walk into: the host is a friend and lets friends in (好友在玩). */
+  friends: PublicTable[];
+}
+
+/** The card page's 你的房间 and 好友在玩 for a 自定义 card: asks the game
+ *  server where the viewer and their friends are, private rooms included. */
+export async function nearbyTables(viewerId: string, worldId: string): Promise<NearbyTables> {
+  const none: NearbyTables = { mine: [], friends: [] };
+  const [world] = await db.select({
+    status: worlds.status, ageRating: worlds.ageRating, isNsfw: worlds.isNsfw,
+    multiplayer: sql<unknown>`${worlds.schema} #> '{settings,multiplayer}'`,
+    mayPlay: rulesPlayAccessSql(viewerId),
+  }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  const mp = normaliseMultiplayer(world?.multiplayer);
+  if (!world || !mp || mp.mode !== "rules") return none;
+  const versions = await cardVersions(worldId);
+  // Friends' rooms only where the viewer could play anyway (published, access, adult gate).
+  let mayJoinFriends = world.status === "published" && !!world.mayPlay;
+  if (mayJoinFriends && isAdultWorld(world)) {
+    const [account] = await db.select({ birthYear: user.birthYear, preferences: user.preferences, limitedContentOnly: user.limitedContentOnly })
+      .from(user).where(eq(user.id, viewerId)).limit(1);
+    mayJoinFriends = !!account && canJoinAdultWorld(account).ok;
+  }
+  const friendIds = mayJoinFriends ? (await listFriends(viewerId, 299)).map((f) => f.id) : [];
+  const rooms = await fetchRoomsOf([viewerId, ...friendIds], versions);
+  if (!rooms?.length) return none;
+  const friendSet = new Set(friendIds);
+  const mineRooms = rooms.filter((t) => t.here?.includes(viewerId) || t.seats.some((s) => s.user === viewerId));
+  const friendRooms = rooms.filter((t) => !mineRooms.includes(t) && t.friends === true && friendSet.has(t.hostId) && t.phase !== "over");
+  const everyone = [...new Set(friendRooms.flatMap((t) => [t.hostId, ...(t.here ?? [])]))].filter((id) => id !== viewerId);
+  const blockRows = everyone.length
+    ? await db.select({ blockerId: userBlocks.blockerId, blockedId: userBlocks.blockedId }).from(userBlocks).where(or(
+        and(eq(userBlocks.blockerId, viewerId), inArray(userBlocks.blockedId, everyone)),
+        and(eq(userBlocks.blockedId, viewerId), inArray(userBlocks.blockerId, everyone)),
+      ))
+    : [];
+  const blocked = new Set(blockRows.map((b) => (b.blockerId === viewerId ? b.blockedId : b.blockerId)));
+  const hostIds = [...new Set([...mineRooms, ...friendRooms].map((t) => t.hostId))];
+  const hosts = hostIds.length ? await db.select({ id: user.id, name: user.name, image: user.image }).from(user).where(inArray(user.id, hostIds)) : [];
+  const hostById = new Map(hosts.map((h) => [h.id, h]));
+  const present = (t: LiveTable) =>
+    presentTable({ roomId: t.roomId, worldId: t.worldId, hostId: t.hostId, createdAt: new Date() }, t, hostById.get(t.hostId), viewerId, { min: mp.minSeats, max: mp.maxSeats });
+  const mine = mineRooms.map(present).filter((t): t is PublicTable => !!t).map((t) => ({ ...t, you: true }));
+  const friends = friendRooms
+    .filter((t) => ![t.hostId, ...(t.here ?? [])].some((id) => blocked.has(id)))
+    .map(present)
+    .filter((t): t is PublicTable => !!t && t.joinable)
+    .map((t) => ({ ...t, friend: true }));
+  return { mine: mine.slice(0, 3), friends: sortTables(friends).slice(0, 6) };
+}
+
+/** A room code typed on the card page: is there such a room of this card now? */
+export async function findTableByCode(worldId: string, code: string): Promise<{ code: string; live: boolean; worldId: string } | null> {
+  const bare = code.replace(/^(rules|live):/i, "").toUpperCase();
+  if (!CODE_RE.test(bare)) return null;
+  const versions = await cardVersions(worldId);
+  const live = await fetchLiveTables([`rules:${bare}`, `live:${bare}`]);
+  if (!live) return null;
+  for (const t of live.values()) {
+    if (!versions.includes(t.worldId) || t.phase === "over") continue;
+    return { code: bare, live: t.roomId.startsWith("live:"), worldId: t.worldId };
+  }
+  return null;
 }

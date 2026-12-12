@@ -119,7 +119,7 @@ const toInput = (source: WorldAiSource): ModuleContextInput =>
 
 function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
   const when = whenOf(station);
-  const makes = station.output?.length || station.answer === "json" ? "fields" : "words";
+  const makes = station.makes?.trim() || (station.output?.length || station.answer === "json" ? "fields" : "words");
   const lore = when.kind === "player-speaks" ? "play"
     : station.kind !== "custom" && (when.kind === "called" || when.kind === "quiet") ? "card" : "own";
   const pool = typeof station.memoryPool === "string" && station.memoryPool ? station.memoryPool : undefined;
@@ -136,6 +136,7 @@ function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
     takes: station.takes,
     knows: tidy({
       lore: lore as WorldAi["knows"]["lore"],
+      books: Array.isArray(station.sees?.lore) ? station.sees.lore : undefined,
       values: station.sees?.variables,
       recent: station.sees?.history,
       thread: station.sees?.ownThread,
@@ -143,6 +144,8 @@ function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
       sources: Array.isArray(station.inputs) ? station.inputs.map(toSource) : undefined,
       pieces: station.pieces,
     }),
+    // an empty list is a real answer (it may change none), so it is kept as it is
+    changes: Array.isArray(station.writes?.variables) ? { values: station.writes.variables } : undefined,
     makes,
     returns: station.output,
     wordsTo: station.say,
@@ -160,12 +163,14 @@ function aiOf(book: Worldbook, station: ModuleStation): WorldAi {
 
 function stationOfAi(ai: WorldAi, book: Worldbook): ModuleStation {
   const kind = ai.run === "code" ? "custom" : ai.when.kind === "player-speaks" ? "narrator" : "worker";
-  const sees: AiSees | undefined = orNothing({ variables: ai.knows.values, history: ai.knows.recent, ownThread: ai.knows.thread });
+  const sees: AiSees | undefined = orNothing({ variables: ai.knows.values, history: ai.knows.recent, ownThread: ai.knows.thread, lore: ai.knows.books });
   const onError: AiOnError | undefined = ai.onFail && orNothing({
     timeoutSec: ai.onFail.timeoutSec, retries: ai.onFail.retries, fallback: ai.onFail.lines, randomChoice: ai.onFail.anyAllowed,
   });
   return tidy({
     kind,
+    // words and fields are said by the rest of the station; anything else an AI makes has to be named
+    makes: ai.makes !== "words" && ai.makes !== "fields" ? ai.makes : undefined,
     model: ai.model.pin,
     inputs: ai.knows.sources?.map(toInput),
     history: ai.knows.memory?.own && !ai.knows.memory.pool ? ("own" as const) : undefined,
@@ -178,6 +183,7 @@ function stationOfAi(ai: WorldAi, book: Worldbook): ModuleStation {
     name: ai.name !== book.name ? ai.name : undefined,
     takes: ai.takes,
     sees,
+    writes: Array.isArray(ai.changes?.values) ? { variables: ai.changes.values } : undefined,
     pieces: ai.knows.pieces,
     output: ai.returns,
     say: ai.wordsTo,
@@ -233,8 +239,9 @@ export function stationsToAis<T extends WithBooks>(card: T, opts: { story?: bool
  * returned as it is.
  *
  * The story AI has no stored form, so anything a card says about it is not
- * carried over; neither is a role the card chose itself, or anything an AI
- * makes other than words and fields. Readers that need those read `ais`.
+ * carried over; neither is a role the card chose itself. What an AI makes
+ * beyond words and fields (a picture, speech) is kept on its station as
+ * `makes`, so a turn can act on it. Readers that need the rest read `ais`.
  */
 export function aisToStations<T extends WithBooks>(card: T): Lowered<T> {
   const list = (card as { ais?: unknown }).ais;

@@ -383,3 +383,14 @@ test("only questions count as questions: a write-up titled How I... or How to...
   for (const t of ["Why does my bot repeat itself", "Can I import a SillyTavern card", "Memory limit?", "为什么 AI 会忘记", "请问怎么导入角色卡", "记忆上限是多少？"]) assert.equal(isQuestionTitle(t), true, t);
   for (const t of ["How I built a stat-driven RPG", "How to make a shop", "What I learned from 100 players", "Update 1.2 is out", "如何制作一个商店"]) assert.equal(isQuestionTitle(t), false, t);
 });
+
+test("a thread page links to the threads posted around it on the same board", () => {
+  const nearby = [
+    { id: "0b0b0b0b-0000-4000-8000-000000000001", title: "Lore <keys> that fire", createdAt: new Date("2026-10-02T00:00:00Z"), lastReplyAt: null, replyCount: 2, authorName: "ren", forumSlug: "guides", forumName: "Guides" },
+  ];
+  const html = renderThread({ ...page, nearby });
+  assert.match(html, /<h2 class="pre-h2">More in Guides<\/h2>/);
+  assert.match(html, /href="\/app\/community\/thread\/0b0b0b0b-0000-4000-8000-000000000001">Lore &lt;keys&gt; that fire<\/a>/);
+  assert.doesNotMatch(renderThread(page), /More in Guides/, "no block when there is nothing nearby");
+  assert.doesNotMatch(renderThread({ ...page, nearby, page: 2, pageCount: 2, replyTotal: 30 }), /More in Guides/, "page 1 only");
+});

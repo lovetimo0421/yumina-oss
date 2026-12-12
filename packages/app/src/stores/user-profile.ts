@@ -49,6 +49,8 @@ interface UserProfile {
   filmOffered?: boolean;
   /** Authors and players may bind Anima LoRAs to story illustrations. */
   turnImageLorasOffered?: boolean;
+  /** Base models story illustrations can be drawn on, and their LoRA family. */
+  illustrationBases?: { key: string; family: "anima" | "sdxl" }[];
   /** The fal live stream engine is available too. */
   filmFalOffered?: boolean;
 }
@@ -94,6 +96,7 @@ function mapProfileResponse(data: Record<string, unknown>): UserProfile {
     turnImagesOffered: data.turnImagesOffered === true,
     filmOffered: data.filmOffered === true,
     turnImageLorasOffered: data.turnImageLorasOffered === true,
+    illustrationBases: Array.isArray(data.illustrationBases) ? data.illustrationBases : [],
     filmFalOffered: data.filmFalOffered === true,
   };
 }

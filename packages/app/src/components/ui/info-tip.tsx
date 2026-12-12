@@ -15,7 +15,9 @@ import { cn } from "@/lib/utils";
  */
 type Placement = { side: "right" | "left" | "below" | "above"; left: number; top: number; caret: number };
 
-export function InfoTip({ text, className, children }: { text?: string; className?: string; children?: ReactNode }) {
+export function InfoTip({ text, className, children, help }: { text?: string; className?: string; children?: ReactNode;
+  /** A question mark rather than ⓘ: what a term is, where people ask "what is this?". */
+  help?: boolean }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
@@ -102,7 +104,7 @@ export function InfoTip({ text, className, children }: { text?: string; classNam
           className,
         )}
       >
-        <Info className="h-2.5 w-2.5" />
+        {help ? <span aria-hidden="true" className="text-[9px] font-bold leading-none">?</span> : <Info className="h-2.5 w-2.5" />}
       </button>
       {open && createPortal(
         <div
@@ -113,7 +115,7 @@ export function InfoTip({ text, className, children }: { text?: string; classNam
           onPointerLeave={leave}
           data-side={place?.side}
           className={cn(
-            "info-tip-bubble fixed z-[400] whitespace-pre-line rounded-xl px-3.5 py-2.5 text-[12.5px] font-normal leading-[1.65]",
+            "info-tip-bubble fixed z-[1300] whitespace-pre-line rounded-xl px-3.5 py-2.5 text-[12.5px] font-normal leading-[1.65]",
             children ? "w-[300px] max-w-[calc(100vw-16px)]" : "w-max max-w-[260px]",
           )}
           style={place ? { left: place.left, top: place.top } : { left: -9999, top: -9999, visibility: "hidden" }}

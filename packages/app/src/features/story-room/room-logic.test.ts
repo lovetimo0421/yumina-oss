@@ -12,6 +12,7 @@ import {
   storyRoomSetting,
   storyRoomUI,
   tableInvitePath,
+  parseTableInvitePath,
   type MirrorState,
   applyStreamEvent,
   clockText,
@@ -308,7 +309,13 @@ test("only a card on in story mode offers a story room", () => {
 });
 
 test("a rules table invite is the card page with the table code", () => {
-  assert.equal(tableInvitePath("w 1", "rules:ab23cd"), "/app/hub/w%201?table=AB23CD");
+  assert.equal(tableInvitePath("w 1", "rules:ab23cd"), "/app/hub/w%201?table=AB23CD&kind=rules");
+  assert.equal(tableInvitePath("w1", "live:ab23"), "/app/hub/w1?table=AB23&kind=live");
+  assert.deepEqual(parseTableInvitePath("/app/hub/w%201?table=AB23CD"), { worldId: "w 1", code: "AB23CD", kind: null });
+  assert.deepEqual(parseTableInvitePath("/app/hub/w1?table=AB23CD&kind=rules"), { worldId: "w1", code: "AB23CD", kind: "rules" });
+  assert.deepEqual(parseTableInvitePath("/app/hub/w1?table=ab23&kind=live"), { worldId: "w1", code: "AB23", kind: "live" });
+  assert.equal(parseTableInvitePath("/app/room/AB23CD"), null);
+  assert.equal(parseTableInvitePath("/pvz/?join=AB12"), null);
   assert.equal(tableInvitePath("w1", "story:AB23CD"), null);
   assert.equal(tableInvitePath("w1", "rules:x"), null);
   assert.equal(parseTableCode("ab23"), "AB23");
@@ -357,6 +364,26 @@ test("at the spending limit: no retry; the host gets a one-step raise", () => {
   assert.equal(otherFail.canSendNow, true, "other failures keep 再试");
 });
 
+test("the others' words show only when the room shows them; the host hears when everyone is in", () => {
+  const pending = [action("1", "a", 0), action("2", "b", 1_000), action("3", "host", 2_000)];
+  const members = [member("host"), member("a"), member("b")];
+  const seen = storyRoomUI(snapshot({ members, pending }), "a", false);
+  assert.deepEqual(seen.drafts.map((d) => [d.userId, d.text]), [["b", "b acts"], ["host", "host acts"]], "not my own, oldest first");
+  const hiddenAction = { ...action("2", "b", 1_000), text: "" };
+  assert.deepEqual(storyRoomUI(snapshot({ members, pending: [action("1", "a", 0), hiddenAction] }), "a", false).drafts, [], "a hidden action has no words");
+  assert.deepEqual(storyRoomUI(snapshot({ room: { ...room, actionsVisible: false }, members, pending }), "a", false).drafts, []);
+
+  const hostRoom = { ...room, turnMode: "host" as const };
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members, pending }), "host", true).allIn, true);
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members, pending }), "a", false).allIn, false, "only the host");
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members, pending: pending.slice(0, 1) }), "host", true).allIn, false, "b has not written");
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members: [member("host"), member("a"), member("b", { online: false })], pending: pending.slice(0, 1) }), "host", true).allIn, true, "the host need not write; offline b is not waited for");
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members, pending: pending.slice(0, 2) }), "host", true).allIn, true, "a and b wrote, the host only runs the game");
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members: [member("host"), member("a", { online: false })], pending: [action("3", "host", 0)] }), "host", true).allIn, false, "nobody else is here");
+  assert.equal(storyRoomUI(snapshot({ room: hostRoom, members: [member("host"), member("a", { ready: true }), member("b")], pending: pending.slice(0, 1) }), "host", true).allIn, false, "b has not written or said ready");
+  assert.equal(storyRoomUI(snapshot({ members, pending }), "host", true).allIn, false, "free mode sends by itself");
+});
+
 test("an untimed round keeps window 0 instead of falling back to the room's", async () => {
   const { normaliseRound } = await import("./room-logic");
   assert.deepEqual(
@@ -366,7 +393,7 @@ test("an untimed round keeps window 0 instead of falling back to the room's", as
   assert.equal(normaliseRound({ status: "counting", dueAt: 5 }, 60_000).windowMs, 60_000, "missing window falls back");
 });
 
-test("below the minimum only the host is offered 人不够也开始; an untimed round's safety net reads as a clock", () => {
+test("below the minimum only the host is offered 人不够也开始; an untimed round has no clock", () => {
   const short = snapshot({ room: { ...room, minSeats: 4 }, members: [member("host"), member("a")], pending: [action("1", "a", 0)], round: { status: "waiting", dueAt: null, windowMs: 8000, need: { have: 2, need: 4 } } });
   const host = storyRoomUI(short, "host", true);
   assert.deepEqual([host.waiting, host.canStartAnyway, host.canSendNow], [{ have: 2, need: 4 }, true, false]);
@@ -374,10 +401,9 @@ test("below the minimum only the host is offered 人不够也开始; an untimed 
   const started = storyRoomUI(snapshot({ room: { ...room, minSeats: 1 }, members: [member("host"), member("a")], pending: [action("1", "a", 0)] }), "host", true);
   assert.deepEqual([started.waiting, started.canStartAnyway], [null, false]);
 
-  assert.deepEqual(normaliseRound({ status: "counting", dueAt: T0 + 300_000, windowMs: 0, fallback: true }),
-    { status: "counting", dueAt: T0 + 300_000, windowMs: 0, failedCode: null, need: null, fallback: true });
-  assert.equal(normaliseRound({ status: "held", fallback: true }).fallback, undefined, "only a counting round has one");
-  const untimed = storyRoomUI(snapshot({ room: { ...room, mergeWindowMs: 0 }, pending: [action("1", "a", 0)], round: normaliseRound({ status: "counting", dueAt: T0 + 300_000, windowMs: 0, fallback: true }) }), "a", false);
-  assert.deepEqual([untimed.round.fallback, untimed.round.dueAt, untimed.round.windowMs], [true, T0 + 300_000, 0]);
+  assert.deepEqual(normaliseRound({ status: "counting", dueAt: null, windowMs: 0, fallback: true }),
+    { status: "counting", dueAt: null, windowMs: 0, failedCode: null, need: null }, "an old server's fallback flag is dropped");
+  const untimed = storyRoomUI(snapshot({ room: { ...room, mergeWindowMs: 0 }, pending: [action("1", "a", 0)], round: normaliseRound({ status: "counting", dueAt: null, windowMs: 0 }) }), "a", false);
+  assert.deepEqual([untimed.round.dueAt, untimed.round.windowMs], [null, 0]);
   assert.deepEqual([clockText(300_000), clockText(61_200), clockText(9_000), clockText(-5)], ["5:00", "1:02", "0:09", "0:00"]);
 });

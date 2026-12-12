@@ -275,11 +275,46 @@ export function htmlToText(html: string, pageUrl: string): PageText {
   text = decodeEntities(text)
     .replace(/\[(edit|edit source|编辑|編輯|编辑源代码|編集|ソースを編集)(\s*\|\s*[^\]]{1,12})?\]/gi, "")
     .replace(/[ \t\f\v ]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/(\s*\|\s*)+\n/g, "\n")
+    .replace(/ *\n */g, "\n");
+  text = dropPipeRuns(text)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   return { title, text, links };
+}
+
+/**
+ * Same result as `text.replace(/(\s*\|\s*)+\n/g, "\n")`, in one pass. That
+ * regex is exponential on a run of pipes with no newline after it, which is
+ * what a sparse wiki table row becomes (each cell ends in " | "): 22 empty
+ * cells took 0.7 s and 30 take minutes, on the server's main thread.
+ *
+ * In each run of whitespace-or-pipe characters, the regex replaced everything
+ * up to the run's last newline with one newline, if a pipe came before it.
+ */
+export function dropPipeRuns(text: string): string {
+  let out = "";
+  let from = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (!isPipeOrSpace(text[i]!)) { i++; continue; }
+    const start = i;
+    let lastNewline = -1;
+    let firstPipe = -1;
+    for (; i < text.length && isPipeOrSpace(text[i]!); i++) {
+      if (text[i] === "\n") lastNewline = i;
+      else if (text[i] === "|" && firstPipe < 0) firstPipe = i;
+    }
+    if (firstPipe >= 0 && firstPipe < lastNewline) {
+      out += text.slice(from, start) + "\n";
+      from = lastNewline + 1;
+    }
+  }
+  return from === 0 ? text : out + text.slice(from);
+}
+
+const ONE_SPACE = /^\s$/u;
+function isPipeOrSpace(ch: string): boolean {
+  return ch === "|" || ONE_SPACE.test(ch);
 }
 
 // ── What the tool returns ──────────────────────────────────────────────────

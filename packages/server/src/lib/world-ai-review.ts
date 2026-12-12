@@ -10,7 +10,7 @@ import { isPublicCdnKey } from "./cdn-key-policy.js";
 import { recordUsageLog } from "./usage-log.js";
 import { coverToReviewJpeg } from "./world-ai-review-image.js";
 import {
-  authorSettings, decideWorldReview, parseWorldAnswer, modeTieBreakAllowed, reviewPromptText, reviewSystemPrompt, tieBreakAllowed,
+  audienceTieBreakWanted, authorSettings, decideWorldReview, parseWorldAnswer, modeTieBreakAllowed, reviewPromptText, reviewSystemPrompt, tieBreakAllowed,
   type ReviewPrecedent, type WorldAiReview, type WorldReviewInput,
 } from "./world-ai-review-core.js";
 
@@ -165,12 +165,14 @@ export async function reviewWorld(
   // two split on minors on a card none of them reads as sexual, or split on
   // Limited vs Limitless from the text alone (no sexual pictures, explicit
   // cover or minors). A refusal or failure here leaves the split, and the card
-  // goes to a person.
+  // goes to a person (on an audience split, the card keeps the author's).
   const answered = models.flatMap((m) => (m.answer ? [m.answer] : []));
   const split = (yes: number) => yes > 0 && yes < answered.length;
   const minorSplit = split(answered.filter((a) => a.minorSexual).length) && tieBreakAllowed(author, answered);
   const modeSplit = split(answered.filter((a) => a.contentMode === "limitless").length) && modeTieBreakAllowed(author, answered);
-  if (answered.length === models.length && (minorSplit || modeSplit)
+  // Or split between one audience and "all" on a whole card (12/07).
+  const audienceSplit = !input.update && audienceTieBreakWanted(answered);
+  if (answered.length === models.length && (minorSplit || modeSplit || audienceSplit)
     && !models.some((m) => m.model === WORLD_REVIEW_FALLBACK_MODEL)) { // never a second vote for the same model
     const tiebreaker = WORLD_REVIEW_FALLBACK_MODEL;
     try {

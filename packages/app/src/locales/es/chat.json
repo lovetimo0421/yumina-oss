@@ -94,6 +94,7 @@
     "checkpointSaveFailed": "No se pudo guardar el punto de control",
     "checkpointRestoreFailed": "No se pudo restaurar el punto de control",
     "checkpointDeleteFailed": "No se pudo eliminar el punto de control",
+    "checkpointRenameFailed": "No se pudo renombrar el punto de control",
     "renameFailed": "No se pudo renombrar la sesión",
     "sessionDeleteFailed": "No se pudo eliminar la sesión",
     "sessionCreateFailed": "No se pudo crear la sesión"
@@ -367,8 +368,8 @@
       "title": "Precios de DeepSeek",
       "body": "Yumina ya utiliza las tarifas más recientes de DeepSeek. Estos modelos se liquidan automáticamente con las nuevas tarifas."
     },
-    "costRange": "normalmente ~{{typical}} · hasta ~{{heavy}} mushies/respuesta",
-    "costForThisChat": "este chat: ~{{typical}} · hasta ~{{heavy}} mushies/respuesta",
+    "costRange": "normalmente ~{{typical}} · a veces ~{{heavy}} mushies/respuesta",
+    "costForThisChat": "este chat: ~{{typical}} · a veces ~{{heavy}} mushies/respuesta",
     "costHelpAria": "Cómo se estima el coste en mushies",
     "costHelpTitle": "Cómo se estima el coste en mushies",
     "costHelpBody": "Estas cifras se miden, no se prometen. Tomamos cada respuesta real de un modelo en los últimos 7 días: “normalmente” es la respuesta del medio y “hasta” es lo que 9 de cada 10 respuestas no superan. Tu coste depende sobre todo de cuánto lee el modelo en cada turno — el chat hasta ahora más el texto del mundo — así que los chats largos cuestan más y los cortos menos. Dentro de un chat, la estimación se ajusta al tamaño actual de ese chat. El contexto en caché y las respuestas más cortas la reducen.",
@@ -511,6 +512,9 @@
       "title": "¿Activar la lectura por voz?",
       "body": "Esta historia quiere hablarte en voz alta. La lectura por voz lee las frases con voces de IA y cuesta mushies por carácter. Puedes desactivarla cuando quieras en Ajustes › Pantalla / Idioma.",
       "confirm": "Activar"
+    },
+    "gameAsks": {
+      "body": "Este juego quiere hablarte en voz alta. La lectura por voz lee las frases con voces de IA y cuesta mushies por carácter. Puedes desactivarla cuando quieras en Ajustes › Pantalla / Idioma."
     },
     "liveAsk": {
       "title": "¿Escuchar a {{name}}?",
@@ -724,5 +728,12 @@
     "notHere": "¿Estás en otro lugar?",
     "elsewhere": "Otro país",
     "emergency": "Si estás en peligro ahora mismo, llama al número de emergencias de tu zona."
+  },
+  "cardSaveFile": {
+    "ask": {
+      "title": "¿Guardar un archivo?",
+      "body": "Esta historia quiere guardar {{name}} en tu dispositivo.",
+      "confirm": "Guardar"
+    }
   }
 }

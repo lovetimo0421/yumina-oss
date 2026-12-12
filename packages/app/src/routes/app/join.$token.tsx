@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Loader2, Users } from "lucide-react";
+import { Loader2, Play, Users } from "lucide-react";
 import { resolveImageUrl } from "@/lib/asset-url";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { CollabError } from "@/features/collab/collab-api";
 import { linkApi, type InviteLinkPreview } from "@/features/collab/link-api";
+import { usePlayWithLanguage } from "@/hooks/use-play-with-language";
 
 export const Route = createFileRoute("/app/join/$token")({
   component: JoinCardPage,
@@ -13,7 +14,8 @@ export const Route = createFileRoute("/app/join/$token")({
 
 /**
  * Where a card's invite link opens: who invites you to which card, as what,
- * and one button that joins and opens it in Studio. Signing in or signing up
+ * a button that joins and opens it in Studio, and for someone who may play it
+ * a second one that joins and starts a normal playthrough. Signing in or signing up
  * first comes back to this page (auth-return allows /app/join/<token>), so the
  * button is there afterwards.
  */
@@ -24,7 +26,14 @@ function JoinCardPage() {
   const { isAuthenticated, isPending, requireAuth } = useAuthGuard();
   const [preview, setPreview] = useState<InviteLinkPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [joining, setJoining] = useState(false);
+  const [joining, setJoining] = useState<"open" | "play" | null>(null);
+  const { handlePlay } = usePlayWithLanguage({
+    onNavigate: (sessionId, returnContext) => navigate({
+      to: "/app/chat/$sessionId",
+      params: { sessionId },
+      search: { moderationGroupKey: undefined, ...returnContext },
+    }),
+  });
 
   const errorText = (e: unknown) => {
     const code = e instanceof CollabError ? e.code : undefined;
@@ -52,18 +61,44 @@ function JoinCardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, isAuthenticated, isPending]);
 
+  /** Join (unless already on the card) and say which card it is. */
+  const joinCard = async () =>
+    (preview?.alreadyMember && preview.worldId ? preview.worldId : (await linkApi.join(token)).worldId);
+
   const join = async () => {
     if (!preview || joining) return;
-    setJoining(true);
+    setJoining("open");
     setError(null);
     try {
-      const { worldId } = preview.alreadyMember && preview.worldId ? { worldId: preview.worldId } : await linkApi.join(token);
+      const worldId = await joinCard();
       await navigate({ to: "/app/studio/$worldId", params: { worldId } });
     } catch (e) {
       setError(errorText(e));
-      setJoining(false);
+      setJoining(null);
     }
   };
+
+  // A playthrough of their own, like any card they play: it stays in their
+  // library and they pick up where they left off. Studio's Play is a test run
+  // that is thrown away on leaving.
+  const play = async () => {
+    if (!preview || joining) return;
+    setJoining("play");
+    setError(null);
+    try {
+      const worldId = await joinCard();
+      // Now on the card: the page shows Open / Play from here on, also after coming back.
+      setPreview((p) => (p ? { ...p, worldId, alreadyMember: true, myRole: p.myRole ?? p.role } : p));
+      await handlePlay({ id: worldId, name: preview.worldName, thumbnailUrl: preview.thumbnailUrl, gamePath: preview.gamePath ?? null });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setJoining(null);
+    }
+  };
+  // Who may play: the card's team (its creator and editors), and anyone once it is published.
+  const myRole = preview?.alreadyMember ? preview.myRole : preview?.role;
+  const canPlay = !!preview && (myRole === "owner" || myRole === "editor" || preview.published === true);
 
   const roleText = (role: string) => role === "editor"
     ? t("collab.role.editor", "Can edit")
@@ -120,17 +155,35 @@ function JoinCardPage() {
                 back, only a new invitation can. */}
             {preview.removed && !error ? (
               <p className="text-xs text-muted-foreground">{t("collab.join.removed")}</p>
-            ) : !preview.removed && <button
-              type="button"
-              onClick={() => void join()}
-              disabled={joining}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-            >
-              {joining && <Loader2 className="h-4 w-4 animate-spin" />}
-              {preview.alreadyMember
-                ? t("collab.join.open", { defaultValue: "Open the card" })
-                : t("collab.join.button", { defaultValue: "Join and open" })}
-            </button>}
+            ) : !preview.removed && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => void join()}
+                  disabled={joining !== null}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+                >
+                  {joining === "open" && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {preview.alreadyMember
+                    ? t("collab.join.open", { defaultValue: "Open the card" })
+                    : t("collab.join.button", { defaultValue: "Join and open" })}
+                </button>
+                {canPlay && (
+                  <button
+                    type="button"
+                    onClick={() => void play()}
+                    disabled={joining !== null}
+                    data-join-play
+                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted/60 disabled:opacity-60"
+                  >
+                    {joining === "play" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-3.5 w-3.5 fill-current" aria-hidden />}
+                    {preview.alreadyMember
+                      ? t("collab.join.play", { defaultValue: "Play" })
+                      : t("collab.join.joinPlay", { defaultValue: "Join and play" })}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

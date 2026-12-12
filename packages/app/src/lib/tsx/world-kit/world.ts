@@ -4,7 +4,8 @@
  * The look is distilled from the 1984 card: physical lights with visible sources,
  * one sun with real shadows and light shafts through the windows, procedural PBR
  * surfaces, a light probe for bounce light, contact shadows, fog, ACES tone
- * mapping, bloom, grade, grain and vignette, and a first-person body.
+ * mapping, bloom, grade, grain and vignette, and a first-person body. `shot()`
+ * takes the camera for a directed view (a TV close-up with the background soft).
  */
 import * as THREE from "three";
 import { box, contactTexture, cylinder, picturePlane, sphere } from "./geometry";
@@ -20,40 +21,13 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { fitToSize, fixMaterials, measure, parseModel, type ModelStats, type SizeOptions } from "./models";
 import { liveStandee, modelPerson, type PersonHandle } from "./people";
 import { Soundscape, SOUND_KINDS, type SoundHandle, type SoundKind, type SoundOptions } from "./sound";
+import { LEVELS, levelAfterSlow, LOOKS, mergeLook, type FocusSpec, type LookOptions } from "./look";
+import { blendPose, closeUp, defaultAperture, findHead, pose, shotPose, type Pose, type Shot } from "./shot";
+
+export type { LookOptions } from "./look";
 
 type Vec = number[];
 type Facing = number | string | undefined;
-
-export interface LookOptions {
-  preset?: string;
-  exposure?: number;
-  fog?: string;
-  fogDensity?: number;
-  background?: string;
-  ambient?: number;
-  sky?: string;
-  ground?: string;
-  bounce?: number;
-  bloom?: number;
-  grain?: number;
-  vignette?: number;
-  contrast?: number;
-  saturation?: number;
-  fringe?: number;
-  shadows?: string;
-  highlights?: string;
-}
-
-const LOOKS: Record<string, Required<Omit<LookOptions, "preset">>> = {
-  gloomy: { exposure: 1.25, fog: "#2b363c", fogDensity: 0.03, background: "#1f282c", ambient: 0.3, sky: "#a9b8c6", ground: "#3a3630", bounce: 0.55, bloom: 0.7, grain: 1, vignette: 0.75, contrast: 0.45, saturation: 0.82, fringe: 0.7, shadows: "#c4d6e4", highlights: "#f8f4ea" },
-  night: { exposure: 1.3, fog: "#0e121a", fogDensity: 0.028, background: "#07090d", ambient: 0.12, sky: "#6a7a9a", ground: "#2a2420", bounce: 0.42, bloom: 1, grain: 0.7, vignette: 0.6, contrast: 0.38, saturation: 1.05, fringe: 0.5, shadows: "#d8e2ff", highlights: "#fff0d6" },
-  day: { exposure: 1.05, fog: "#c9d2da", fogDensity: 0.01, background: "#9fb3c8", ambient: 0.9, sky: "#d6e4ff", ground: "#8a7a66", bounce: 0.75, bloom: 0.35, grain: 0.35, vignette: 0.35, contrast: 0.25, saturation: 1.02, fringe: 0.3, shadows: "#eef2ff", highlights: "#fffaf0" },
-  golden: { exposure: 1.1, fog: "#cdb88e", fogDensity: 0.014, background: "#a9b8c0", ambient: 0.4, sky: "#ffe6bd", ground: "#6a5a40", bounce: 0.7, bloom: 0.75, grain: 0.45, vignette: 0.5, contrast: 0.32, saturation: 1.1, fringe: 0.4, shadows: "#e2e8ff", highlights: "#ffefcf" },
-  dusk: { exposure: 1.2, fog: "#3a2e3a", fogDensity: 0.02, background: "#1d2340", ambient: 0.25, sky: "#e09a7a", ground: "#2a2028", bounce: 0.6, bloom: 0.8, grain: 0.55, vignette: 0.55, contrast: 0.35, saturation: 1.08, fringe: 0.45, shadows: "#dcd8ff", highlights: "#ffe6cc" },
-  candlelit: { exposure: 1.4, fog: "#120d0a", fogDensity: 0.03, background: "#060403", ambient: 0.07, sky: "#7a6a5a", ground: "#2a1a10", bounce: 0.5, bloom: 1.1, grain: 0.7, vignette: 0.7, contrast: 0.35, saturation: 1.05, fringe: 0.5, shadows: "#e0e4ff", highlights: "#ffe8c8" },
-  overcast: { exposure: 1.1, fog: "#9aa2a8", fogDensity: 0.018, background: "#8f979c", ambient: 0.75, sky: "#c9d0d6", ground: "#5a5a55", bounce: 0.7, bloom: 0.3, grain: 0.5, vignette: 0.45, contrast: 0.28, saturation: 0.85, fringe: 0.35, shadows: "#e8eef6", highlights: "#f6f6f2" },
-  noir: { exposure: 1.25, fog: "#15171a", fogDensity: 0.03, background: "#0a0b0c", ambient: 0.12, sky: "#9aa4ae", ground: "#2a2a2a", bounce: 0.45, bloom: 0.8, grain: 1.2, vignette: 0.8, contrast: 0.55, saturation: 0.15, fringe: 0.6, shadows: "#e6ecff", highlights: "#fff6e8" },
-};
 
 export interface PlayerOptions { at?: Vec; facing?: Facing; height?: number; speed?: number; run?: boolean; jump?: boolean; crouch?: boolean }
 
@@ -204,15 +178,16 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
   let started = false, destroyed = false, firstFrame = false;
   let hemi: THREE.HemisphereLight;
   let currentRoom: string | null = null;
+  // A directed shot (shot()) holding the camera, or the way back from one to the player's eyes.
+  let shotCur: Shot | null = null;
+  let shotBack: { from: Pose; start: number; ease: number } | null = null;
   const contact = track(contactTexture());
   const contactMat = track(new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: contact, transparent: true, opacity: 0.55, depthWrite: false }));
 
   // ---------- look ----------
-  const look = { ...LOOKS.gloomy };
+  let look = mergeLook(undefined);
   function setLook(l: string | LookOptions | undefined) {
-    const preset = typeof l === "string" ? l : l?.preset;
-    Object.assign(look, LOOKS[preset || "gloomy"] || LOOKS.gloomy);
-    if (l && typeof l === "object") for (const [k, v] of Object.entries(l)) if (k !== "preset" && v !== undefined) (look as Record<string, unknown>)[k] = v;
+    look = mergeLook(l);
     scene.background = new THREE.Color(look.background);
     scene.fog = new THREE.FogExp2(new THREE.Color(look.fog), look.fogDensity);
     if (!hemi) { hemi = new THREE.HemisphereLight(look.sky, look.ground, look.ambient); scene.add(hemi); }
@@ -222,6 +197,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     L.exposure = look.exposure; L.bloom = look.bloom; L.grain = look.grain; L.vignette = look.vignette;
     L.contrast = look.contrast; L.saturation = look.saturation; L.fringe = look.fringe;
     L.shadowTint.copy(srgb(look.shadows)); L.highlightTint.copy(srgb(look.highlights));
+    L.nearBlur = look.nearBlur;
   }
   setLook(options.look);
 
@@ -895,9 +871,12 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     mood?: string; name?: string; color?: string; follow?: boolean;
     use?: string; onUse?: () => void; range?: number; id?: string;
   };
+  /** Where each person's head is (what a shot frames and focuses on), by the handle person() returned. */
+  const heads = new WeakMap<object, { at: () => THREE.Vector3 | null; size: () => number }>();
   /** Someone in the room: a live character (standee) or a 3D model, with idle life, talking and turning to the player. */
   function person(o: PersonOptions) {
     let h: PersonHandle | null = null;
+    let headY = (o.top ?? o.height ?? o.heightM ?? 1.62) - 0.11, headSize = 0.24;
     const queue: ((p: PersonHandle) => void)[] = [];
     const run = (f: (p: PersonHandle) => void) => { if (h) f(h); else queue.push(f); };
     const facing = facingRad(o.facing);
@@ -915,10 +894,18 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
       place(p.object, o.at, o.facing);
       colliders.push({ cx: p.object.position.x, cz: p.object.position.z, hx: 0.24, hz: 0.24, cos: 1, sin: 0, top: 1.8, bottom: 0, on: () => true });
       if (o.follow === false) p.follow(false);
+      if (!o.live) {
+        // A model's head, read from its shape (a big-headed stylised figure too); else the top less half a head.
+        const found = findHead(p.object);
+        const b = found ? null : new THREE.Box3().setFromObject(p.object);
+        if (found) { headY = found.y; headSize = found.size; } else if (b && !b.isEmpty()) headY = b.max.y - p.object.position.y - 0.11;
+      }
       makeUsable(p.object, { use: o.use ?? (o.onUse ? (lang === "zh" ? "说话" : "Talk") : undefined), onUse: o.onUse, range: o.range, id: o.id || o.name });
       animated.push((t, dt) => {
         const d = Math.hypot(camera.position.x - p.object.position.x, camera.position.z - p.object.position.z);
-        p.update(t, dt, camera, d < 8);
+        // In a shot a model keeps looking at the player, not into the lens; a standee always faces the camera.
+        p.update(t, dt, shotHeld() && !o.live ? playerEye : camera, d < 8);
+        p.solidDepth?.(post.dofLive);
       });
       people.push(p);
       h = p;
@@ -927,14 +914,18 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
       return p.object;
     })();
     pending.push(job.catch((e) => { console.warn("[world]", (e as Error)?.message || e); return null; }));
-    return {
+    const handle = {
       ready: job,
       get object() { return h?.object ?? null; },
-      /** A caption under this person's name, the mouth (or the talk clip) moving while it reads. */
-      say(text: string, so: { hold?: number } = {}) {
+      /**
+       * A caption under this person's name, the mouth (or the talk clip) moving while it reads. `shot: true` cuts
+       * to a close-up of them for as long as the line holds (then the camera goes back to where it was).
+       */
+      say(text: string, so: { hold?: number; shot?: boolean } = {}) {
         const hold = so.hold ?? (text ? 2.5 + String(text).length * 0.07 : 0);
         say(text, { who: o.name, color: o.color, hold });
         run((p) => p.talk(Math.min(hold, 1.2 + String(text || "").length * 0.06)));
+        if (so.shot && text) sayShot(handle, hold);
       },
       talk: (s?: number) => run((p) => p.talk(s)),
       quiet: () => run((p) => p.talk(0)),
@@ -944,6 +935,8 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
       walkTo: (to: Vec, wo?: { speed?: number; then?: () => void }) => run((p) => p.walkTo(to, wo)),
       follow: (on = true) => run((p) => p.follow(on)),
     };
+    heads.set(handle, { at: () => (h ? h.object.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, headY, 0)) : null), size: () => headSize });
+    return handle;
   }
 
   // ---------- sound ----------
@@ -980,6 +973,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
   controls.pos.set(startPos.x, 0, startPos.z);
   controls.yaw = facingRad(po.facing, 180) + Math.PI;
   controls.update(0);
+  const playerEye = new THREE.Object3D();
 
   const ui = options.ui !== false;
   const overlay: Overlay | null = ui ? createOverlay(container, lang) : null;
@@ -1020,7 +1014,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     try { it.onUse?.(); } catch (e) { console.error(e); }
     emit("use", it.id, it.label);
   }
-  controls.onUse = (x, y) => { if (paused) return; use(x !== undefined ? pick(x, y) : target); };
+  controls.onUse = (x, y) => { if (paused || shotHeld()) return; use(x !== undefined ? pick(x, y) : target); };
 
   // ---------- captions ----------
   let sayTimer = 0;
@@ -1041,22 +1035,27 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     vw = Math.max(1, container.clientWidth); vh = Math.max(1, container.clientHeight);
     renderer.setSize(vw, vh, false);
     camera.aspect = vw / vh;
-    camera.fov = vw < vh ? 78 : coarse ? 72 : 66;
+    if (!shotHeld()) camera.fov = baseFov();
     camera.updateProjectionMatrix();
+    fitParticles();
+  };
+  const baseFov = () => (vw < vh ? 78 : coarse ? 72 : 66);
+  let particleFov = 0;
+  function fitParticles() {
+    particleFov = camera.fov;
     const scale = (vh * renderer.getPixelRatio()) / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     for (const p of particles) p.setScale(scale);
-  };
+  }
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
 
   // ---------- quality ----------
-  const LEVELS = [{ scale: 1, bloom: true }, { scale: 0.85, bloom: true }, { scale: 0.7, bloom: true }, { scale: 0.7, bloom: false }, { scale: 0.55, bloom: false }];
   let level = options.quality === "low" ? 3 : coarse ? 1 : 0, ceiling = options.quality === "high" ? 0 : 0, clock = 0, changedAt = 0, raisedAt = -1e9;
   const frameTimes: number[] = [];
   function applyLevel(n: number) {
     level = Math.max(0, Math.min(LEVELS.length - 1, n));
-    post.scale = LEVELS[level].scale; post.bloomOn = LEVELS[level].bloom;
+    post.scale = LEVELS[level].scale; post.bloomOn = LEVELS[level].bloom; post.dofOn = LEVELS[level].dof;
     frameTimes.length = 0; changedAt = clock;
   }
   applyLevel(level);
@@ -1067,8 +1066,136 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     const p75 = [...frameTimes].sort((a, b) => a - b)[Math.floor(frameTimes.length * 0.75)];
     if (p75 > 24 && level < LEVELS.length - 1) {
       if (clock - raisedAt < 8) ceiling = Math.min(LEVELS.length - 1, level + 1);
-      applyLevel(level + (p75 > 50 ? 2 : 1));
+      applyLevel(levelAfterSlow(level, p75));
     } else if (p75 < 13 && level > ceiling && clock - changedAt > 8) { raisedAt = clock; applyLevel(level - 1); }
+  }
+
+  // ---------- shots: the camera taken from the player for a directed view ----------
+  type Target = Vec | FocusSpec | THREE.Object3D;
+  interface ShotOptions {
+    from: Vec;
+    at: Target;
+    fov?: number;
+    focus?: Target | number;
+    aperture?: number;
+    ease?: number;
+    push?: number;
+  }
+  const camPose = pose(), playerPose = pose(), lastAt = new THREE.Vector3();
+  function shotHeld() { return Boolean(shotCur || shotBack); }
+  /** A point asked every frame: [x, y, z], a person (their head) or a thing (its middle). */
+  function point(t: unknown): () => THREE.Vector3 | null {
+    if (Array.isArray(t)) { const v = pos3(t as Vec, 1.5); return () => v; }
+    // A person: aim a little under the eyes, so the face sits in the upper part of the frame.
+    if (t && typeof t === "object" && heads.has(t)) { const h = heads.get(t)!; return () => { const v = h.at(); return v ? v.setY(v.y - 0.08 * Math.max(0.8, Math.min(2, Math.sqrt(h.size() / 0.24)))) : null; }; }
+    let offset: THREE.Vector3 | null = null, of: THREE.Object3D | null = null;
+    return () => {
+      const obj = (t as THREE.Object3D)?.isObject3D ? (t as THREE.Object3D) : ((t as { object?: THREE.Object3D | null } | null)?.object ?? null);
+      if (!obj || !obj.isObject3D) return null;
+      if (of !== obj) {
+        obj.updateMatrixWorld(true);
+        const b = new THREE.Box3().setFromObject(obj);
+        of = obj; offset = b.isEmpty() ? new THREE.Vector3() : b.getCenter(new THREE.Vector3()).sub(obj.getWorldPosition(new THREE.Vector3()));
+      }
+      return obj.getWorldPosition(new THREE.Vector3()).add(offset!);
+    };
+  }
+  function cameraPose(): Pose {
+    return { pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov, focus: post.look.focus, aperture: post.look.aperture };
+  }
+  function startShot(s: Omit<Shot, "start" | "prev">) {
+    shotCur = { ...s, start: time, prev: s.ease > 0 ? cameraPose() : null };
+    shotBack = null;
+    controls.hold(true);
+    target = null; overlay?.target(null, false);
+    return shotCur;
+  }
+  /**
+   * shot({ from, at, fov, focus, aperture, ease, push }) takes the camera from the player: it stands at `from`,
+   * looks at `at` (a point, a person's head or a thing), keeps `focus` sharp (default: what it looks at) with a
+   * long lens's soft background (`aperture`). shot(null) eases back to the player's eyes.
+   */
+  function shot(o: ShotOptions | null, back: { ease?: number } = {}) {
+    clearTimeout(sayShotTimer); sayShotOf = null;
+    if (!o) { release(back.ease ?? 0.8); return; }
+    if (!Array.isArray(o.from) || o.at === undefined) { console.warn("[world] shot needs from: [x, y, z] and at: a point or a person"); return; }
+    const at = point(o.at);
+    const fov = Math.max(5, Math.min(100, Number(o.fov) || 35));
+    const f = o.focus === undefined ? null : typeof o.focus === "number" ? Math.max(0.05, o.focus) : point(o.focus);
+    startShot({
+      from: pos3(o.from, 1.6),
+      at: () => { const v = at(); if (v) lastAt.copy(v); return lastAt; },
+      fov,
+      focus: typeof f === "function" ? () => f() ?? lastAt : f,
+      aperture: Math.max(0, o.aperture ?? (look.aperture > 0 ? look.aperture : defaultAperture(fov))),
+      push: Math.max(0, Math.min(1, o.push ?? 0.1)),
+      ease: Math.max(0, Number(o.ease) || 0),
+    });
+  }
+  function release(ease: number) {
+    if (!shotCur && !shotBack) return;
+    shotCur = null;
+    if (!(ease > 0)) { shotBack = null; controls.hold(false); controls.update(0); camera.fov = baseFov(); camera.updateProjectionMatrix(); return; }
+    shotBack = { from: cameraPose(), start: time, ease };
+  }
+  // person.say(text, { shot: true }): a close-up while the line holds, then back to the view before it.
+  let sayShotTimer = 0, sayShotOf: object | null = null, sayShotMine: Shot | null = null, sayShotBefore: Shot | null = null;
+  function sayShot(who: object, hold: number) {
+    const rec = heads.get(who);
+    const hp = rec?.at();
+    if (!rec || !hp) return;
+    const head = rec.at;
+    clearTimeout(sayShotTimer);
+    // The same person still talking (a reply arriving piece by piece): keep the shot running, only extend it.
+    if (!(sayShotOf === who && shotCur && shotCur === sayShotMine)) {
+      const before = sayShotOf && shotCur === sayShotMine ? sayShotBefore : shotCur;
+      const { from, at, fov } = closeUp(hp, controls.eye, rec.size());
+      const drop = hp.y - at.y;
+      const aim = () => { const v = head(); if (v) lastAt.copy(v).y -= drop; return lastAt; };
+      sayShotMine = startShot({ from, at: aim, fov, focus: () => head() ?? lastAt, aperture: look.aperture > 0 ? look.aperture : 2, push: 0.12, ease: 0 });
+      sayShotBefore = before;
+      sayShotOf = who;
+    }
+    if (hold > 0) {
+      sayShotTimer = win.setTimeout(() => {
+        if (shotCur !== sayShotMine) return;
+        sayShotOf = null;
+        if (sayShotBefore) startShot({ ...sayShotBefore, ease: 0 });
+        else release(0.8);
+      }, (hold + 0.3) * 1000);
+    }
+  }
+  let focusSpec: unknown = undefined, focusAt: (() => THREE.Vector3 | null) | null = null;
+  /** Point the camera for this frame: a shot, the way back from one, or the player's eyes. */
+  function direct() {
+    playerEye.position.copy(controls.eye);
+    if (shotCur) {
+      shotPose(shotCur, time, camera.aspect, camPose);
+    } else if (shotBack) {
+      playerPose.pos.copy(controls.eye);
+      playerPose.quat.setFromEuler(new THREE.Euler(controls.pitch, controls.yaw, 0, "YXZ"));
+      playerPose.fov = baseFov(); playerPose.focus = lookFocus(); playerPose.aperture = look.aperture;
+      const k = Math.min(1, (time - shotBack.start) / shotBack.ease);
+      blendPose(shotBack.from, playerPose, k * k * (3 - 2 * k), camPose);
+      if (k >= 1) { shotBack = null; controls.hold(false); controls.update(0); }
+    } else {
+      post.look.aperture = look.aperture;
+      if (look.aperture > 0) post.look.focus = lookFocus();
+      return;
+    }
+    camera.position.copy(camPose.pos);
+    camera.quaternion.copy(camPose.quat);
+    if (camera.fov !== camPose.fov) { camera.fov = camPose.fov; camera.updateProjectionMatrix(); }
+    post.look.focus = camPose.focus; post.look.aperture = camPose.aperture;
+  }
+  /** The look's own focus (when there is no shot): metres, or the distance to a point or person; 4 m if unset. */
+  function lookFocus(): number {
+    const f = look.focus;
+    if (typeof f === "number") return Math.max(0.05, f);
+    if (f === undefined || f === null) return 4;
+    if (f !== focusSpec) { focusSpec = f; focusAt = point(f); }
+    const v = focusAt?.();
+    return v ? Math.max(0.05, camera.position.distanceTo(v)) : 4;
   }
 
   // ---------- start + loop ----------
@@ -1139,6 +1266,8 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     time += dt;
     controls.update(paused ? 0 : dt);
     for (const f of animated) f(time, dt);
+    direct();
+    if (camera.fov !== particleFov) fitParticles();
     for (const p of particles) p.update(time);
     for (const l of lamps) {
       if (!l.flicker || !l.on) continue;
@@ -1148,7 +1277,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     pickClock += dt;
     if (pickClock > 0.08 && !controls.touch) {
       pickClock = 0;
-      const t = paused ? null : pick();
+      const t = paused || shotHeld() ? null : pick();
       if (t !== target) { target = t; overlay?.target(t ? t.label : null, false); }
       else if (t && overlay) overlay.target(t.label, false);
     }
@@ -1189,6 +1318,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     destroyed = true;
     clearTimeout(autoStart);
     clearTimeout(sayTimer);
+    clearTimeout(sayShotTimer);
     renderer.setAnimationLoop(null);
     ro.disconnect();
     controls.dispose();
@@ -1213,7 +1343,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
 
   const api = {
     THREE, scene, camera, renderer,
-    room, add, lamp, sun, air, outside: outsideView, picture, screen, model, person, sound, interact, say,
+    room, add, lamp, sun, air, outside: outsideView, picture, screen, model, person, sound, interact, say, shot,
     /** Mute or unmute the world's sound (the pause menu has the same switch). */
     mute(m = true) { sounds.setMuted(m); },
     material: (spec: string | MaterialOptions) => lib.get(spec),
@@ -1230,7 +1360,7 @@ export function createWorld(container: HTMLElement, options: WorldOptions = {}) 
     relight() { try { captureBounce(); } catch { /* fine */ } renderer.shadowMap.needsUpdate = true; },
     refreshShadows() { renderer.shadowMap.needsUpdate = true; },
     start, dispose,
-    get quality() { return { timings, level, scale: post.scale, bloom: post.bloomOn, post: post.enabled && !post.failed, failed: post.failed, models: modelStats, sound: { started: sounds.started, muted: sounds.isMuted } }; },
+    get quality() { return { timings, level, scale: post.scale, bloom: post.bloomOn, dof: post.dofOn && !post.dofFailed && post.enabled && !post.failed, dofFailed: post.dofFailed, post: post.enabled && !post.failed, failed: post.failed, models: modelStats, sound: { started: sounds.started, muted: sounds.isMuted } }; },
     names: { things: PROP_NAMES, materials: MATERIAL_NAMES, outside: OUTSIDE_KINDS, looks: Object.keys(LOOKS), lamps: ["pendant", "bulb", "lantern", "candle", "chandelier", "desk", "floor", "sconce", "tube", "fire", "glow"], air: ["dust", "rain", "snow", "steam", "smoke", "embers", "fireflies", "sparkles"], sounds: SOUND_KINDS },
   };
   // For checking a world from the browser console (the sandbox page holds one card).

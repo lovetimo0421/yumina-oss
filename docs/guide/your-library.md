@@ -1,6 +1,6 @@
 ---
 title: "Your library and saves"
-description: "Your Yumina library holds every world you played or saved, with your saves, favorites, collections, your own projects and your uploaded files."
+description: "Your Yumina library holds every world you played or saved, with your saves, favorites, collections, your own projects, your uploaded files and the prompts you installed."
 ---
 
 # Your library and saves
@@ -15,7 +15,7 @@ Open a world to see its saves. Play continues one or starts another, and each sa
 
 ## Your projects, files and bundles
 
-My Projects holds worlds you made or copied, split into drafts and published. Assets holds the images, audio, video and fonts you uploaded, in folders, and you can drop in a ZIP to import many at once. Storage depends on your plan. Bundles are asset packs you collected from creators.
+My Projects holds worlds you made or copied, split into drafts and published. Assets holds the images, audio, video and fonts you uploaded, in folders, and you can drop in a ZIP to import many at once. Storage depends on your plan. Bundles are asset packs you collected from creators. Prompts has the prompts you added from the Prompt Plaza (**Installed**) and the ones you shared there (**Uploaded**), with **Update** when an author releases a new version.
 
 ## Related
 

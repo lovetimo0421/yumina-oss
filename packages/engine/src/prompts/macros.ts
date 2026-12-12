@@ -385,8 +385,10 @@ export function expandMacros(
       }
     }
 
-    // Fallback: variable lookup for simple word identifiers
-    if (/^\w+$/.test(inner)) {
+    // Fallback: a variable's id, as cards write them: kebab-case ("combat-hp"),
+    // snake_case, or letters and digits of any script ("艾琳·好感"). Exact
+    // lookup, so text that only looks like an id stays as written.
+    if (/^[\p{L}\p{M}\p{N}_·・-]+$/u.test(inner)) {
       const value = state.variables[inner];
       if (value !== undefined) return String(value);
     }

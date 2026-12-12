@@ -60,6 +60,9 @@ const list = (items: string[]) => (items.length <= 1 ? items.join("") : `${items
  * The names the app shows for the built-in styles (its English strings,
  * library.json generation.style.*). atelier-public.test.ts checks them
  * against that file, so a renamed style fails the test instead of drifting.
+ * One exception, on purpose: the app's picker calls the first anime version
+ * "Classic anime"; this page keeps the family's name, "Anime", and lists
+ * Classic and New under it (STYLE_VARIANT_NAMES).
  */
 export const STYLE_NAMES: Record<string, string> = {
   anime: "Anime",

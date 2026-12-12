@@ -31,6 +31,8 @@ export interface SharedWorld {
   creatorId: string;
   creatorName: string;
   creatorUsername: string | null;
+  /** Set = a game card: Play goes straight in. */
+  gamePath?: string | null;
 }
 
 export class CollabError extends Error {

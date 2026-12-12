@@ -91,7 +91,7 @@ Fill in the moment:
 |-------|-------|
 | Title | `Big Spender` |
 | Message | `You've saved more than 100 gold.` |
-| Picture (link) | optional: an `https://` link or an asset from **Panels → Assets** |
+| Picture (link) | optional: an `https://` link or an asset from the **Asset library** (click the cover on the card's block) |
 | Collected into (a list) | Achievements |
 
 "Variable crosses threshold" fires only at the moment the number goes from 100 or less to more than 100. When gold keeps climbing from 101 to 150, nothing fires. If gold drops back under 100 and rises again it would fire again, but the moment is already in Achievements, so nothing pops up.
@@ -176,7 +176,7 @@ Click **Play** in the top bar.
 
 If you'd rather draw the panel yourself, for example under the last message instead of on a separate page, write it in the interface code. The behaviors above stay exactly as they are; the code only reads the Achievements list.
 
-**Panels → Interface code** → open `index.tsx` and replace the default `return <Chat />`:
+Click **Code** on the Player interface block, open `index.tsx` and replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -289,7 +289,7 @@ export default function MyWorld() {
 - `api.variables["Achievements"]` reads the list by the variable's name. Names with spaces or capitals work with the bracket form
 - An achievement counts as unlocked when its title is in the list, the same rule the moment uses
 
-The status next to the file in **Panels → Interface code** should read a green **OK**. If it says **Error**, the message under it tells you which line.
+The status next to the file in **Interface code** should read a green **OK**. If it says **Error**, the message under it tells you which line.
 
 ::: tip Don't want to write code yourself?
 Click **Creation assistant** at the top right of the canvas and describe the panel you want. It writes the interface code for you.

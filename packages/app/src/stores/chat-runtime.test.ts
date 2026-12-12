@@ -385,3 +385,55 @@ test("offline sends stop at once with the text handed back; known server errors 
     await i18n.changeLanguage("en");
   }
 });
+
+test("save slots: names go to the server and persist:player values ride along with load and branch", async () => {
+  const schema = { name: "Slots", entries: [], variables: [
+    { id: "chapter", name: "Chapter", type: "number", defaultValue: 1 },
+    { id: "clears", name: "Clears", type: "number", defaultValue: 0, persist: "player" },
+  ] };
+  useChatStore.setState({
+    session: { ...session(snapshot(4)), world: { id: "world", name: "Slots", description: "", schema } },
+    gameState: { chapter: 3, clears: 2 }, checkpoints: [],
+  });
+  const sent: Array<{ url: string; method: string; body: any }> = [];
+  globalThis.fetch = async (url, options) => {
+    const body = options?.body ? JSON.parse(String(options.body)) : undefined;
+    sent.push({ url: String(url), method: options?.method ?? "GET", body });
+    if (String(url).endsWith("/checkpoints") && options?.method === "POST") {
+      return Response.json({ data: { id: "cp1", name: body?.name ?? "Checkpoint #1", messageCount: 4, createdAt: "2026-12-06" } }, { status: 201 });
+    }
+    if (String(url).endsWith("/branch")) return Response.json({ data: { sessionId: "branch1", variablesRestored: true } }, { status: 201 });
+    if (options?.method === "PATCH") return Response.json({ data: { id: "cp1", name: body.name } });
+    return Response.json({ data: { state: snapshot(1), messages: [] } });
+  };
+
+  const saved = await useChatStore.getState().saveCheckpoint({ name: "  Slot 1  " });
+  assert.equal(sent.at(-1)!.body.name, "Slot 1");
+  assert.deepEqual(saved, { id: "cp1", name: "Slot 1", messageCount: 4, createdAt: "2026-12-06" });
+  await useChatStore.getState().saveCheckpoint();
+  assert.equal(sent.at(-1)!.body.name, undefined, "no name keeps the server's default");
+
+  assert.equal(await useChatStore.getState().renameCheckpoint("cp1", "Before the duel"), true);
+  assert.equal(sent.at(-1)!.method, "PATCH");
+  assert.equal(useChatStore.getState().checkpoints.find((cp) => cp.id === "cp1")?.name, "Before the duel");
+  assert.equal(await useChatStore.getState().renameCheckpoint("cp1", "   "), false);
+
+  assert.equal(await useChatStore.getState().branchFromMessage("m3", { name: "Slot 2" }), "branch1");
+  assert.deepEqual(sent.at(-1)!.body, { messageId: "m3", name: "Slot 2", playerValues: { clears: 2 } });
+
+  await useChatStore.getState().restoreCheckpoint("cp1");
+  assert.deepEqual(sent.at(-1)!.body, { playerValues: { clears: 2 } });
+
+  // Every other rewind sends them too.
+  const keptState = { ...session(snapshot(4)), world: { id: "world", name: "Slots", description: "", schema } };
+  useChatStore.setState({ session: keptState, gameState: { chapter: 3, clears: 2 } });
+  await useChatStore.getState().revertToMessage("m1");
+  assert.deepEqual(sent.at(-1)!.body, { messageId: "m1", playerValues: { clears: 2 } });
+  useChatStore.setState({ session: keptState, gameState: { chapter: 3, clears: 2 } });
+  await useChatStore.getState().revertLastExchange();
+  assert.deepEqual(sent.at(-1)!.body, { playerValues: { clears: 2 } });
+  useChatStore.setState({ session: keptState, gameState: { chapter: 3, clears: 2 } });
+  await useChatStore.getState().restartChat();
+  assert.match(sent.at(-1)!.url, /\/restart$/);
+  assert.deepEqual(sent.at(-1)!.body, { playerValues: { clears: 2 } });
+});

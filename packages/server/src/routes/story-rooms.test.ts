@@ -521,15 +521,24 @@ test("an internal actor token works once, only from this process", async () => {
   assert.equal(takeInternalActor(probe), null, "used up");
 });
 
-test("another player's action reads as acted, not its words, until the round is sent", async () => {
+test("players see each other's actions unless the host keeps them secret", async () => {
   const room = (await json(await call("/api/story-rooms", ids.host, "POST", { sessionId: sessions.ui }))).data;
   const at = (path = "") => `/api/story-rooms/${room.code}${path}`;
+  assert.equal(room.actionsVisible, true, "shown by default");
   assert.equal((await call(at("/join"), ids.ann, "POST")).status, 200);
   assert.equal((await call(at("/actions"), ids.ann, "POST", { text: "I read the will in secret.", hold: true })).status, 201);
+  assert.deepEqual((await json(await call(at(), ids.host))).data.pending.map((a: any) => [a.name, a.text]), [["Ann", "I read the will in secret."]]);
+  assert.equal((await call(at(), ids.ann, "PATCH", { actionsVisible: false })).status, 403, "only the host decides");
+  assert.equal((await call(at(), ids.host, "PATCH", { actionsVisible: "no" })).status, 400);
+  const secret = await json(await call(at(), ids.host, "PATCH", { actionsVisible: false }));
+  assert.equal(secret.data.actionsVisible, false);
   const hostView = (await json(await call(at(), ids.host))).data;
   assert.deepEqual(hostView.pending.map((a: any) => [a.name, a.text]), [["Ann", ""]], "the host sees Ann acted, not what she wrote");
   const annView = (await json(await call(at(), ids.ann))).data;
   assert.equal(annView.pending[0].text, "I read the will in secret.", "Ann sees her own");
+  const reveal = await call(at(), ids.host, "PATCH", { actionsVisible: true });
+  assert.equal(reveal.status, 409, "turning it back on mid-round would show what was written in secret");
+  assert.equal((await json(reveal)).code, "actions-hidden-this-round");
 
   // A member's press on the card's screen changes the shared game, variables only.
   const pressed = await call(`/api/sessions/${sessions.ui}/state`, ids.ann, "PATCH", { state: { variables: { door: "open" }, metadata: { pendingContext: [{ message: "x" }] } } });

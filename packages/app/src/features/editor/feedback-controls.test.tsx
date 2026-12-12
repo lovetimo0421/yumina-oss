@@ -103,7 +103,10 @@ test("unsubmitted updates use the draft label and always go to review (no truste
       await act(async () => trigger.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
       const text = dom.window.document.body.textContent!;
       // A former trusted creator (skip_review) submits for review like everyone else (11/07).
-      assert.ok(text.includes("Submit for review"), text);
+      // Held changes offer 「Submit now」 (straight to review) beside 「Add a notice」 (12/07), never a publish button.
+      assert.ok(text.includes("Submit now"), text);
+      assert.ok(text.includes("Add a notice"), text);
+      assert.ok(!text.includes("Publish update"), text);
       assert.ok(text.includes("not submitted"), text);
       assert.ok(!text.includes("Update in review"));
     });

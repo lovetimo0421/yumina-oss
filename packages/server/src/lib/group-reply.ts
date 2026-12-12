@@ -186,7 +186,7 @@ export async function runGroupReply(args: {
 
     const current = normalizeGameState(world, row.state);
     const manager = new GameStateManager(world, current);
-    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { judgeRan: false });
+    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { judgeRan: false, by: voice.id });
     const changes = manager.applyEffects(filtered.kept);
     manager.drainRejectedWrites();
     const events: GameEvent[] = [

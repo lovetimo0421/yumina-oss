@@ -129,3 +129,10 @@ test("Opus 4.5 high-output requests fit 200K while newer Claude models retain th
   assert.equal(getModelContextWindow("anthropic/claude-opus-5"), 1_000_000);
   assert.equal(effectiveMaxTokens(4096, "high", "anthropic/claude-opus-5"), 36_864);
 });
+
+test("gemini-4-carbon stays within Google AI Studio's output ceiling so it can run on our own key", () => {
+  assert.equal(effectiveMaxTokens(4096, "high", "google/gemini-4-carbon"), 32768);
+  assert.equal(effectiveMaxTokens(32768, "low", "google/gemini-4-carbon"), 32768);
+  assert.equal(effectiveMaxTokens(4096, "low", "google/gemini-4-carbon"), 8192);
+  assert.equal(effectiveMaxTokens(4096, "high", "google/gemini-4-neon"), 36864);
+});

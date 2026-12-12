@@ -1,4 +1,4 @@
-import type { StateValidationAudit } from "@yumina/shared";
+import { stateGuardLooksStuck, type StateValidationAudit } from "@yumina/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, History } from "lucide-react";
 import { diagnosticSummary, OutputComparison, readableLabels, variableLabel } from "./readable-output";
@@ -21,7 +21,7 @@ export function guardLabels(language?: string) {
 }
 
 export function auditOutcome(audit: StateValidationAudit): StateValidationAudit["outcome"] {
-  return ["validating", "repairing"].includes(audit.outcome) && Date.now() - Date.parse(audit.startedAt) > 180_000 ? "stale" : audit.outcome;
+  return stateGuardLooksStuck(audit) ? "stale" : audit.outcome;
 }
 
 const modelCopy = {

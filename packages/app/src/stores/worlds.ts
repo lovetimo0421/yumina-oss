@@ -24,6 +24,10 @@ export interface WorldItem {
   isNsfw: boolean | null;
   blurCover?: boolean | null;
   allowEdit: boolean | null;
+  /** Set on a card someone else shared with this person (features/collab): what they may do on it. */
+  collabRole?: "editor" | "viewer";
+  /** Set = a game card: Play goes straight in. */
+  gamePath?: string | null;
   allowReviews?: boolean | null;
   downloadCount: number;
   messageCount?: number | null;
@@ -34,7 +38,6 @@ export interface WorldItem {
   approxTime: string | null;
   galleryImages: string[] | null;
   sourceWorldId: string | null;
-  sourceWorldTakenDown: boolean | null;
   // Filled in by the server when sourceWorldId is set, so the "based on
   // X by Y" attribution can render without needing the source world to
   // sit in any local store.
@@ -46,6 +49,7 @@ export interface WorldItem {
   creatorName: string | null;
   language?: string | null;
   languageGroupId?: string | null;
+  publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   reviewStatus?: "pending_review" | "approved" | "rejected" | null;
@@ -76,7 +80,9 @@ interface WorldsState {
   lastFetchedAt: number | null;
   _cachedLang: string;
   fetchWorlds: (options?: WorldListOptions) => Promise<void>;
-  deleteWorld: (id: string) => Promise<boolean>;
+  /** Resolves to false when it failed. `undo: false` skips the Undo toast (a bulk delete shows one for all of them);
+   * the id it then resolves to goes to `offerUndo`. */
+  deleteWorld: (id: string, options?: { undo?: boolean }) => Promise<string | boolean>;
   invalidate: () => void;
   clear: () => void;
 }
@@ -172,10 +178,10 @@ export const useWorldsStore = create<WorldsState>((set, get) => {
       return promise;
     },
 
-    // R5/T4: deleting a world already goes through a type-to-confirm modal and the
-    // card vanishes from the grid, so success says nothing. Only the failure —
-    // which leaves the card in place — needs a pill.
-    deleteWorld: async (id) => {
+    // A deleted card stays 48 hours in Recently deleted with its saves (server lib/world-trash.ts), so
+    // success offers Undo, the way removing a game from the library does. A failure leaves the card in
+    // place and says so.
+    deleteWorld: async (id, options) => {
       const failed = () =>
         feedback.error(tr("library:toast.deleteWorldFailed", "Couldn't delete this world"));
       try {
@@ -187,9 +193,17 @@ export const useWorldsStore = create<WorldsState>((set, get) => {
           failed();
           return false;
         }
+        const body = (await res.json().catch(() => null)) as { data?: { trashId?: string } } | null;
+        const trashId = body?.data?.trashId ?? null;
+        const name = get().worlds.find((w) => w.id === id)?.name ?? "";
         set((s) => ({ worlds: s.worlds.filter((w) => w.id !== id), linkedWorld: s.linkedWorld?.id === id ? null : s.linkedWorld }));
         useLibraryStore.getState().invalidate();
-        return true;
+        if (options?.undo !== false && trashId) {
+          // Loaded on use: that file is a screen of the library, and this store is on every page.
+          void import("@/features/library/recently-deleted").then(({ offerUndo }) =>
+            offerUndo((i18n.t as (k: string, o?: Record<string, unknown>) => string)("common:recentlyDeleted.deletedCard", { name }), [trashId]));
+        }
+        return trashId ?? true;
       } catch {
         failed();
         return false;

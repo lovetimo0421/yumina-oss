@@ -5,19 +5,39 @@ description: "Add an AI NPC to a Unity, Godot or web game with the Yumina SDK fo
 
 # Yumina for Games
 
-Put characters in your game that the player can talk to in their own words. They stay in character, react to what is happening in the game, remember what was said **in that save**, and can ask your game to do things (give an item, change friendship, start a quest), which your game checks and applies with its own rules.
+Yumina for Games puts AI characters in your game: NPCs the player talks to in their own words. This page is for a game or mod developer who has not used Yumina before. It says what you get, then takes you from registering a game to a first conversation in five steps.
 
-- **Free for you.** Players sign in with their Yumina account and their own mushies pay for the AI. You never get an AI bill, and there is no key to hide in your build.
-- **Memory follows the save.** Every turn returns a memory id your game stores in its save file. Load an older save and the characters remember exactly that timeline, with nothing from a branch the player didn't save.
-- **The AI only proposes.** You declare what characters may do, with parameters and limits. Yumina checks every request against that; your game still decides and applies it.
-- **Characters anyone can write.** Register your game once, and writers can make characters for it in Yumina Studio. Your game lists them with one call.
-- **Any engine.** C# (Unity, Godot .NET, MonoGame, BepInEx / MelonLoader / SMAPI mods), GDScript (Godot), JavaScript (web games, Electron, Node), plain HTTP from anything else, and [Yumina Link](./link) for mods that can only run scripts.
+Each one stays in character, reacts to what is happening in the game and remembers what was said in that save. It can also ask your game to do something (give an item, change friendship, start a quest). Your game checks the request and applies it with its own rules.
 
-## Five minutes to a talking character
+## What you get
 
-**1. Register your game.** Sign in at [yumina.io](https://yumina.io), open **Developers** from your avatar menu ([yumina.io/app/developer](https://yumina.io/app/developer)), and register your game or mod. You get a `client_id`. Pick a manifest template and talk to a character under **Try it** before you write any code. While the game is in development, only you and the testers you name can sign in to it.
+It costs you nothing. Players sign in with their Yumina account, and their own mushies (Yumina's credits) pay for the AI. You get no AI bill and your build holds no key.
 
-**2. Sign the player in.** On a PC the SDK opens the browser; anywhere else (Steam Deck, consoles, full-screen) show a QR code the player scans with their phone.
+Memory follows the save. Every turn returns a memory id that your game stores in its save file. Load an older save and the characters remember that timeline, with nothing from a branch the player didn't save.
+
+The AI only proposes. You declare what characters may do, with parameters and limits. Yumina checks each request against that, and your game still decides and applies it.
+
+Writers can make characters for your game. Register it once and they write cards for it in Yumina Studio, the card editor on yumina.io. Your game lists them with one call.
+
+It works from any engine:
+
+| Your game | Use |
+| --- | --- |
+| C#: Unity, Godot .NET, MonoGame, BepInEx / MelonLoader / SMAPI mods | [C# SDK](./dotnet) |
+| Godot with GDScript | [Godot](./godot) |
+| JavaScript: web games, Electron, Node | [JavaScript SDK](./javascript) |
+| Anything else that can send HTTPS | [Plain HTTP](./http) |
+| Mods that can only run scripts | [Yumina Link](./link) |
+
+## Get a character talking in five steps
+
+### 1. Register your game
+
+Sign in at [yumina.io](https://yumina.io), open **Developers** from your avatar menu ([yumina.io/app/developer](https://yumina.io/app/developer)), and register your game or mod. You get a `client_id`. Pick a manifest template and talk to a character under **Try it** before you write any code. While the game is in development, only you and the testers you name can sign in to it.
+
+### 2. Sign the player in
+
+On a PC the SDK can open the browser. Anywhere else (Steam Deck, consoles, full screen), show a QR code that the player scans with their phone:
 
 ::: code-group
 
@@ -47,7 +67,9 @@ if (!(await yumina.isSignedIn())) {
 
 :::
 
-**3. Talk.**
+### 3. Talk
+
+`inputs` is what your game knows right now. `period` is your game's current day, week or run, which per-period limits count against.
 
 ::: code-group
 
@@ -70,7 +92,7 @@ showChoices(turn.choices);                                             // three 
 
 :::
 
-**4. Apply what the character asked for, and say what happened.**
+### 4. Apply what the character asked for, and report what happened
 
 ::: code-group
 
@@ -90,7 +112,7 @@ if (turn.action?.accepted && turn.action.id === "give_item") {
 
 :::
 
-**5. Keep the memory with the save.**
+### 5. Keep the memory with the save
 
 ::: code-group
 
@@ -106,6 +128,6 @@ yumina.load(save.yumina);        // when a save is loaded (null for a new game)
 
 :::
 
-That is the whole loop. Next: [how it works](./concepts), the [C# SDK](./dotnet), the [JavaScript SDK](./javascript), or [plain HTTP](./http) for other engines. The [Stardew Valley example](./example-stardew) shows all of it inside a real game.
+Next, read [how it works](./concepts), then the page for your engine in the table above. The [Stardew Valley example](./example-stardew) shows all five steps inside a real game.
 
 To run a card inside your own app with your own model call and no Yumina server, use the [engine package](./engine).

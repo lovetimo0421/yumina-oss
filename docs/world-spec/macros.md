@@ -1,6 +1,6 @@
 ---
 title: "Macros"
-description: "Every macro a world file can use in entry text, from user and char to random picks, dice rolls, time and variable values."
+description: "Every macro a world file can use in entry text, from user and char to random picks, dice rolls, time and variable values, and what they turn into."
 ---
 
 <div v-pre>
@@ -14,8 +14,8 @@ Macros are `{{placeholder}}` tokens in entry content that get replaced at runtim
 ### Identity
 | Macro | Replaced With |
 |-------|--------------|
-| `{{char}}` | Character name (from world settings) |
-| `{{user}}` | Player name (persona-aware: active persona name → account username → "Player") |
+| `{{char}}` | The name of the card's first enabled `character` entry that isn't inside a scenario with its own AI (else the first enabled character; else the world's name; else "Assistant") |
+| `{{user}}` | Player name: the active persona's name, else the account's username, else `settings.playerName`, else "Player" |
 
 ### Persona
 | Macro | Replaced With |
@@ -56,18 +56,20 @@ Macros are `{{placeholder}}` tokens in entry content that get replaced at runtim
 | Macro | Replaced With |
 |-------|--------------|
 | `{{// comment}}` | Removed (invisible comments in entries) |
-| `{{trim}}` | Collapses surrounding whitespace |
+| `{{trim}}` | Removes the whitespace around it |
+| `{{original}}` | Removed (kept for cards ported from SillyTavern) |
 
 ### Variable Macros
 
-Any variable ID works as a macro:
+A variable ID works as a macro when it is made only of English letters, digits and `_`:
 
 ```
 {{health}} → current value of the "health" variable
 {{location}} → current value of the "location" variable
-{{inventory}} → JSON.stringify of the "inventory" variable
 ```
 
-If the macro doesn't match any built-in name or variable ID, it's left as-is (literal `{{unknown}}`).
+The value is printed as plain text. A list prints its items joined by commas; an object prints `[object Object]`, so for a JSON variable write the part you need into a `string` or `number` variable, or show it in the interface instead.
+
+An ID with a hyphen or other characters (`story-phase`, `好感度`) is not read as a macro. If the macro doesn't match any built-in name or variable ID, it's left as-is (literal `{{unknown}}`).
 
 </div>

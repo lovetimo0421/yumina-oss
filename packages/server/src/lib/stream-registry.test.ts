@@ -102,3 +102,41 @@ test("client abort semantics: plain abort() and credit-abort are client aborts",
   assert.equal(isClientAbort(fresh.signal), false, "un-aborted signal is not a client abort");
   assert.equal(isShutdownAbort(fresh.signal), false);
 });
+
+// ─── Local-model replies outlast the ordinary drain (2026-12-06) ────────────
+// A reply written by the player's own computer takes 10-20 minutes; the 50s
+// drain cut every one a deploy met. Slow-drain streams get their own deadline.
+
+test("a slow-drain stream outlives the ordinary deadline and finishes naturally", async () => {
+  const fast = new AbortController();
+  const slow = new AbortController();
+  const offFast = registerStream(fast);
+  const offSlow = registerStream(slow, undefined, { slowDrain: true });
+  setTimeout(offSlow, 1_200); // the local reply finishes after the ordinary deadline
+  const result = await drainStreams(300, 0, 5_000);
+  assert.equal(isShutdownAbort(fast.signal), true, "an ordinary stream is still cut at the ordinary deadline");
+  assert.equal(slow.signal.aborted, false, "the local reply was allowed to finish");
+  assert.equal(result.abortedCount, 1);
+  offFast();
+});
+
+test("a slow-drain stream is still cut at its own deadline", async () => {
+  const slow = new AbortController();
+  const off = registerStream(slow, undefined, { slowDrain: true });
+  const start = Date.now();
+  const result = await drainStreams(200, 0, 1_000);
+  assert.equal(isShutdownAbort(slow.signal), true);
+  assert.ok(Date.now() - start >= 900, "waited for the slow deadline");
+  assert.equal(result.abortedCount, 1);
+  off();
+});
+
+test("without a slow window a local reply is cut with everything else", async () => {
+  const slow = new AbortController();
+  const off = registerStream(slow, undefined, { slowDrain: true });
+  const start = Date.now();
+  await drainStreams(200, 0);
+  assert.equal(isShutdownAbort(slow.signal), true);
+  assert.ok(Date.now() - start < 1_500);
+  off();
+});

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SealedInterfaceNote, useSealedInterface } from "@/features/editor/components/sealed-interface";
 import { createPortal } from "react-dom";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronRight, ChevronUp, LayoutTemplate, Minus, Monitor, MousePointerSquareDashed, PanelRight, PenLine, Play, Plus, Smartphone, X } from "lucide-react";
@@ -72,7 +73,27 @@ function unitLead(doc: UiDoc, el: UiElement): UiElement {
   return leadOf(page ? page.elements.filter((e) => e.group === el.group) : [el]);
 }
 
-export function FrontendPage({
+/** On a copy whose original author kept the interface, nothing here can read it. */
+export function FrontendPage(props: Partial<IDockviewPanelProps> & {
+  active?: boolean;
+  /** Prototype (?screen=1): the opening is edited on the screen and the
+   *  setting sits under it as notes. */
+  screenFirst?: boolean;
+  /** The editor's assistant column. Its switch is the shell's top bar,
+   *  which stays above this page; here it is only put away when a part is
+   *  picked. */
+  assistant?: { open: boolean; toggle: () => void };
+  /** Hosted as the whole screen rather than as a page inside the editor's
+   *  frame: the toolbar leaves the flow and rides over the card instead, and
+   *  the element panel floats rather than taking a column away from it. */
+  immersive?: boolean;
+} = {}) {
+  const sealed = useSealedInterface();
+  if (sealed) return <SealedInterfaceNote />;
+  return <FrontendPageInner {...props} />;
+}
+
+function FrontendPageInner({
   active = true,
   immersive = false,
   assistant,
@@ -109,6 +130,12 @@ export function FrontendPage({
     [bareChat],
   );
   const panelDoc = uiDoc ?? chatDoc;
+  // Its 对话 design goes on the platform chat itself (surface "chat", no
+  // parts), so styling the conversation leaves the player's screen as it was.
+  const platformChat = useMemo<UiDoc | null>(
+    () => (chatDoc ? { version: 1, playSettings: { mode: "shared" }, entryPageId: chatDoc.entryPageId, pages: chatDoc.pages.map((p) => ({ ...p, elements: [] })), surface: "chat" } : null),
+    [chatDoc],
+  );
   const hasOpening = entries.some(entry => entry.role === "greeting" && entry.enabled && entry.content.trim());
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1988,7 +2015,10 @@ export function FrontendPage({
             setPlacedHint(viewport === "phone" ? "desktop" : "phone");
           }}
           worldId={serverWorldId}
-          onSelectPart={selectFromLayers}
+          // A blank card's chat page is a stand-in until its first edit: nothing in
+          // it can be selected yet, so it lists no layers.
+          onSelectPart={uiDoc ? selectFromLayers : undefined}
+          platformChat={platformChat}
           hiddenIds={hiddenIds}
           onToggleHidden={toggleHidden}
           onNewPage={() => setGalleryOpen(true)}

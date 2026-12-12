@@ -198,3 +198,22 @@ test("detach keeps the content as the author's own", () => {
   assert.equal(after.entries.filter((e) => e.bundleInstallId).length, 0);
   assert.equal((after.installedBundles ?? []).length, 0);
 });
+
+test("a pack's named variable sets come with it; a set the card already has by that id stays the card's", () => {
+  const grouped = pack({
+    rootComponent: undefined, settings: undefined,
+    variables: [
+      { id: "coins", name: "Coins", type: "number", defaultValue: 0, setId: "purse" } as never,
+      { id: "torches", name: "Torches", type: "number", defaultValue: 3, setId: "gear" } as never,
+    ],
+    variableSets: [{ id: "purse", name: "Purse (pack)" }, { id: "gear", name: "Gear" }, { id: "gear", name: "Gear again" }],
+  });
+  const world = { ...store.getState().worldDraft, variableSets: [{ id: "purse", name: "The card's purse" }] };
+  const merged = editor.mergeBundleIntoWorld(world, grouped);
+  assert.deepEqual(merged.variableSets, [{ id: "purse", name: "The card's purse" }, { id: "gear", name: "Gear" }]);
+  assert.equal(merged.variables.find((v) => v.name === "Coins")!.setId, "purse");
+  assert.deepEqual(engine.variablesOfSet(merged, "gear").map((v) => v.name), ["Torches"]);
+  // a pack with no sets leaves a card that has none without the field
+  const plain = editor.mergeBundleIntoWorld(store.getState().worldDraft, pack({ rootComponent: undefined, settings: undefined }));
+  assert.equal("variableSets" in plain && plain.variableSets !== undefined, false);
+});

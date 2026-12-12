@@ -1,21 +1,10 @@
 import { listSessionImages as defaultList, uploadSessionImage as defaultUpload, mediaRequest as defaultRequest, type SessionImage, type SessionImagePage } from "@/lib/session-media";
-/** Recognize a known gallery format without depending on a published world ID.
- * Only insert at the hook entry; adjacent author helpers stay byte-for-byte intact.
+import { adaptGalleryFiles } from "@yumina/shared";
+/** Recognize a known gallery format without depending on a published world ID
+ * (@yumina/shared gallery-adapt.ts; the server compiles the same adaptation).
  */
 export function adaptOncinGalleryFiles(_worldId: string, files: Record<string, string> | undefined) {
-    if (!files) return files;
-    let changed = false;
-    const next = { ...files };
-    for (const [name, source] of Object.entries(files)) {
-        if (!source.includes('oncin:gallery:') || !source.includes('oswGalleryEmptyData') || !source.includes('oswNormalizeGalleryPayload') || source.includes('api.__useLegacyGallery')) continue;
-        const declaration = /function\s+oswUseGalleryStore\s*\(\s*api\s*\)\s*\{/;
-        if (!declaration.test(source)) continue;
-        next[name] = source.replace(declaration, match => match + `
-  if (api && api.__useLegacyGallery) return api.__useLegacyGallery({ empty: oswGalleryEmptyData, normalize: oswNormalizeGalleryPayload });
-`);
-        changed = true;
-    }
-    return changed ? next : files;
+    return files ? adaptGalleryFiles(files) : files;
 }
 export const oncinGallerySessionKey = (sessionId: string, shareId?: string) => sessionId || (shareId ? `media-share:${shareId}` : '');
 export function isOncinGalleryKey(_worldId: string, key: unknown, sessionId: string, shareId?: string) {

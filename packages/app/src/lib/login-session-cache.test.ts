@@ -20,7 +20,17 @@ test("a completed sign-in forgets the guard's cached session answer", () => {
 test("the login page clears the guard cache before sending a signed-in player back", () => {
   assert.match(
     loginSource,
-    /useLayoutEffect\(\(\) => \{\s*if \(session\) \{[\s\S]*?clearSessionCache\(\);[\s\S]*?router\.navigate/,
+    /useLayoutEffect\(\(\) => \{\s*if \(!session\) return;\s*const bounce = \(\) => \{[\s\S]*?clearSessionCache\(\);[\s\S]*?router\.navigate/,
+  );
+});
+
+// 2026-12-11: a page that still read as signed in after the API stopped
+// accepting its cookie reloaded /login several times a second until
+// Cloudflare blocked the whole address.
+test("after a 401 the login page asks the server before bouncing, and signs out a dead sign-in", () => {
+  assert.match(
+    loginSource,
+    /if \(!recentAuthLoss\(\)\) \{ bounce\(\); return; \}[\s\S]*?getSession\(\{ query: \{ disableCookieCache: true \} \}\)[\s\S]*?if \(res\.error \|\| res\.data\?\.user\) bounce\(\); else void signOut\(\);/,
   );
 });
 

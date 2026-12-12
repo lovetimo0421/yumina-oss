@@ -28,7 +28,9 @@ test("direct readout runs only with the platform key, on models Fish serves, and
   delete process.env.FISH_API_KEY;
   assert.equal(fishDirectFor("fish-audio/s2.1-pro"), undefined);
   process.env.FISH_API_KEY = "k";
-  assert.deepEqual(fishDirectFor("fish-audio/s2.1-pro"), { key: "k", fishModel: "s2.1-pro" });
+  assert.deepEqual(fishDirectFor("fish-audio/s2.1-pro"), { key: "k", fishModel: "s3-pro" });
+  assert.deepEqual(fishDirectFor("fish-audio/s2.1-pro", { clonedVoice: true }), { key: "k", fishModel: "s2.1-pro" });
+  assert.deepEqual(fishDirectFor("fish-audio/drama-3", { clonedVoice: true }), { key: "k", fishModel: "drama-3" });
   assert.equal(fishDirectFor("someone/else"), undefined);
   process.env.TTS_FISH_DIRECT = "off";
   assert.equal(fishDirectFor("fish-audio/s2.1-pro"), undefined);

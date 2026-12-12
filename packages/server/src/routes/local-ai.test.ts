@@ -16,3 +16,12 @@ test("a caller that is neither this machine nor a signed-in account is refused, 
   const turn = await localAiRoutes.request("/turns", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.equal(turn.status, 401);
 });
+
+test("what this host can do is answered without sign-in, so a game can ask first", async () => {
+  const res = await localAiRoutes.request("/capabilities");
+  assert.equal(res.status, 200);
+  const caps = await res.json() as { protocol: number; host: string; pays: string; signIn: boolean; features: Record<string, boolean> };
+  assert.deepEqual([caps.protocol, caps.host, caps.pays, caps.signIn], [1, "self-hosted", "server", false]);
+  assert.equal(caps.features.worlds, true);
+  assert.equal(caps.features.speech, false);
+});

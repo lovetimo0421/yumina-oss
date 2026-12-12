@@ -57,7 +57,7 @@ export const MAX_MEMORY_OUTPUT_TOKENS = 8_192;
  * rewrites, injected with the memory every turn. Capped so a pasted novel
  * can't crowd the prompt.
  */
-export const MAX_PINNED_MEMORY_CHARS = 6_000;
+export const MAX_PINNED_MEMORY_CHARS = 12_000;
 
 export function emptySessionMemory(): SessionMemory {
   return { text: "" };

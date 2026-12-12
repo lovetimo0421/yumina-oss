@@ -16,7 +16,7 @@
  *  - loaders run with no viewer, so a cached row never carries what an owner
  *    or admin could see.
  */
-import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { findTagBySlug, findTagEntry, tagSlug, tagSpellings, type TagEntry } from "@yumina/shared";
 import { readPublic } from "../db/index.js";
 import { communityEvents, contentTranslations, forums, posts, threads, threadWorlds, user, userMutes, worlds } from "../db/schema.js";
@@ -489,6 +489,12 @@ export interface ThreadPage {
   pageCount: number;
   /** Replies shown across all pages. */
   replyTotal: number;
+  /**
+   * Other threads on the same board, the ones posted just before and just
+   * after this one. Page 1 only. A board page lists its latest 50 threads, so
+   * without these an older thread has no link pointing at it but the sitemap.
+   */
+  nearby?: ThreadListItem[];
 }
 
 export interface PublicEvent {
@@ -747,8 +753,38 @@ export function loadThreadPage(threadId: string, page = 1): Promise<ThreadPage |
       .where(and(eq(threadWorlds.threadId, threadId), publicWorldFilter, worldAudienceCondition(worlds.creatorId)))
       .orderBy(asc(threadWorlds.sortOrder))
       .limit(THREAD_SHARED_WORLDS);
-    return { thread, worlds: shared, replies, page, pageCount, replyTotal };
+    const nearby = page === 1 && thread.createdAt ? await nearbyThreads(threadId, thread.forumSlug, thread.createdAt) : [];
+    return { thread, worlds: shared, replies, page, pageCount, replyTotal, nearby };
   });
+}
+
+/** How many neighbours a thread page links to on each side. */
+const THREAD_NEARBY_EACH_SIDE = 4;
+
+/** The threads a visitor may open that were posted on the same board just after and just before this one, newest first. */
+async function nearbyThreads(threadId: string, forumSlug: string, createdAt: Date): Promise<ThreadListItem[]> {
+  const side = (newer: boolean) =>
+    readPublic()
+      .select(THREAD_LIST_COLUMNS)
+      .from(threads)
+      .innerJoin(user, eq(threads.authorId, user.id))
+      .innerJoin(forums, eq(threads.forumId, forums.id))
+      .where(and(
+        guestReadableThread,
+        authorInGoodStanding,
+        eq(forums.slug, forumSlug),
+        ne(threads.id, threadId),
+        newer ? gt(threads.createdAt, createdAt) : lt(threads.createdAt, createdAt),
+      ))
+      .orderBy(newer ? asc(threads.createdAt) : desc(threads.createdAt))
+      .limit(THREAD_NEARBY_EACH_SIDE);
+  try {
+    const [newer, older] = await Promise.all([side(true), side(false)]);
+    return [...newer.reverse(), ...older];
+  } catch {
+    // The links are an extra: a failed lookup must not cost the page.
+    return [];
+  }
 }
 
 /** A live or closed event, or null (missing, draft, or withdrawn). */

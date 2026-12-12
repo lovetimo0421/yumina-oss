@@ -118,6 +118,10 @@
     "add": "Agregar",
     "all": "Todas",
     "filter": "Filtrar",
+    "pick": "Seleccionar",
+    "pickAll": "Seleccionar todo",
+    "unpickAll": "Quitar selección",
+    "deletedCount": "{{count}} eliminados",
     "editEntry": "Editar entrada",
     "isCharacter": "Es un personaje",
     "isCharacterHint": "Los personajes pueden tener retrato y voz. El retrato aparece junto a sus líneas en el chat y se usa en las ilustraciones de la historia.",
@@ -225,6 +229,12 @@
     "newEntry": "Nueva entrada",
     "newFolder": "Nueva carpeta",
     "secondaryKeywords": "Palabras clave secundarias",
+    "secondaryLogic": {
+      "AND_ANY": "Palabra clave + cualquier palabra clave secundaria",
+      "AND_ALL": "Palabra clave + todas las palabras clave secundarias",
+      "NOT_ANY": "Palabra clave, pero ninguna palabra clave secundaria",
+      "NOT_ALL": "Palabra clave, pero no todas las palabras clave secundarias"
+    },
     "secondaryKeywordsPlaceholder": "curación, restauración",
     "secondaryLogic": "Palabras clave secundarias",
     "secondaryLogicLabel": "Lógica secundaria",
@@ -766,6 +776,27 @@
     "failed": "No se pudo guardar la nota. Tu texto sigue aquí.",
     "heldDescription": "Se publicará cuando se apruebe tu actualización.",
     "heldNotify": "Guardar nota"
+  },
+  "submitUpdate": {
+    "title": "Aviso de actualización",
+    "thisOne": "Este aviso",
+    "titleLabel": "Título",
+    "contentLabel": "Detalles (opcional)",
+    "whoGetsIt": "Cuando se apruebe, se avisará a todos los que jugaron o guardaron esta tarjeta.",
+    "published": "Avisos publicados",
+    "loadFailed": "No se pudieron cargar los avisos anteriores.",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "deleteAsk": "¿Eliminar este aviso?",
+    "save": "Guardar",
+    "saveFailed": "No se pudo guardar. Inténtalo de nuevo.",
+    "deleteFailed": "No se pudo eliminar. Inténtalo de nuevo.",
+    "cancel": "Cancelar",
+    "close": "Cerrar",
+    "skip": "Omitir y enviar",
+    "submitWithNotice": "Enviar con aviso",
+    "submitNow": "Enviar ya",
+    "withNotice": "Escribir un aviso"
   },
   "versionHistory": {
     "menuItem": "Versiones",
@@ -1786,7 +1817,21 @@
       "renameComponent": "Renombrar archivo",
       "fileBadExtension": "Usa .tsx, .ts, .jsx o .js",
       "fileBadPath": "El nombre no puede empezar por / ni contener ..",
-      "fileExists": "El archivo ya existe"
+      "fileExists": "El archivo ya existe",
+      "files": "Archivos",
+      "search": "Buscar (Ctrl+F)",
+      "check": "Comprobar",
+      "import": "Importar",
+      "importFolder": "Importar carpeta",
+      "importFiles": "Importar archivos",
+      "export": "Exportar",
+      "docs": "Docs de código",
+      "closeReport": "Cerrar",
+      "importNone": "Nada que importar: solo archivos .tsx, .ts, .jsx y .js",
+      "importSame": "Estos archivos son iguales a los de la tarjeta",
+      "importConfirm": "{{added}} archivos nuevos, {{changed}} archivos con el mismo nombre reemplazados.",
+      "importTooBig": "Demasiado grandes, no importados: {{names}}",
+      "imported": "{{count}} archivos importados"
     },
     "canvas": {
       "desktop": "Escritorio",
@@ -5271,6 +5316,8 @@
     },
     "insp": {
       "persistPlayer": "Se conserva entre partidas (para cada jugador)",
+      "perPlayer": "Cada jugador tiene el suyo (multijugador)",
+      "perPlayerHint": "Para una hoja de personaje: nombre, clase, vida, mochila, cuánto te aprecia un personaje. En una historia multijugador cada jugador tiene su propio valor, que empieza en el valor inicial. Tu interfaz muestra a cada uno el suyo, y la IA ve los de todos y cambia el del jugador correcto. Los comportamientos que la usan se ejecutan una vez por jugador, con su propio valor. Las variables escritas en el lore leen el del anfitrión. No es secreto: el código de la tarjeta puede leer los de todos. Si juegas solo, no cambia nada.",
       "code": "Código (corre en la tarjeta mientras se juega)",
       "elseMessagePlaceholder": "No hay oro suficiente, hace falta {param.precio}",
       "elseMessage": "Si no se cumplen las condiciones, decir",
@@ -6152,7 +6199,9 @@
       "readByInterface": "Lo lee la interfaz",
       "readByInterfaceHint": "La interfaz de la tarjeta funciona con este valor: cámbialo y el juego cambia.",
       "firedByInterface": "Lo avisa la interfaz",
-      "firedByInterfaceHint": "El código de la interfaz lo dispara cuando ocurre en el juego ({{action}}). Lo que hace es lo que dice."
+      "firedByInterfaceHint": "El código de la interfaz lo dispara cuando ocurre en el juego ({{action}}). Lo que hace es lo que dice.",
+      "perPlayer": "Uno por jugador",
+      "perPlayerHint": "En una historia multijugador cada jugador tiene su propio valor. Se cambia en los ajustes de la variable."
     },
     "sentence": {
       "every": "cada",
@@ -6749,7 +6798,13 @@
     "sealed": {
       "entry": "Conservado por el autor original",
       "folder": "Carpeta conservada por el autor original",
-      "remove": "Eliminar esta entrada conservada"
+      "remove": "Eliminar esta entrada conservada",
+      "variableText": "El autor original conservó lo que esta variable le dice a la IA",
+      "behavior": "Comportamiento conservado por el autor original",
+      "removeBehavior": "Eliminar este comportamiento conservado",
+      "ui": "El autor original conservó el código de la UI personalizada",
+      "uiHint": "La UI sigue funcionando. Su código no se puede ver ni cambiar.",
+      "removeUi": "Quitarla y escribir la tuya"
     },
     "multiplayer": {
       "title": "Multijugador",
@@ -6757,7 +6812,7 @@
       "story": "Estándar",
       "storySub": "Contar una historia juntos",
       "rules": "Personalizado",
-      "rulesSub": "El código de la tarjeta lleva el juego",
+      "rulesSub": "Un juego con sus propias reglas",
       "seats": "Jugadores",
       "seatsMin": "Mínimo",
       "seatsMax": "Máximo",
@@ -6775,7 +6830,14 @@
       "noGameCode": "La tarjeta aún no tiene juego multijugador",
       "fileMissing": "No se encuentra {{file}}",
       "askAssistant": "Pedir al asistente",
-      "askCustom": "Haz que esta tarjeta se pueda jugar con amigos (multijugador personalizado, {{min}}–{{max}} jugadores). Mira primero qué tipo de juego es: un archivo de reglas para turnos, una sala en vivo para tiempo real. Luego pon el multijugador en personalizado.",
+      "askAssistantWrite": "Pedírselo al asistente",
+      "writeMyself": "Escribirlo yo",
+      "replaceIndex": "El index.tsx de la tarjeta pasa a ser la pantalla del juego; el anterior se guarda como index-old.tsx.",
+      "askCustom": "Convierte esta tarjeta en un juego multijugador para {{min}}–{{max}} jugadores. Mira primero qué es la tarjeta ahora y pregúntame cómo quiero que se juegue antes de construir nada.",
+      "askTurns": "Convierte esta tarjeta en un juego multijugador por turnos para {{min}}–{{max}} jugadores (todos juegan por turnos, como cartas, juegos de tablero u hombres lobo). Mira primero qué es la tarjeta ahora y pregúntame cómo quiero que se juegue antes de construir nada.",
+      "askRealtime": "Convierte esta tarjeta en un juego multijugador en tiempo real para {{min}}–{{max}} jugadores (todos se mueven a la vez, como combates, carreras o disparos). Mira primero qué es la tarjeta ahora y pregúntame cómo quiero que se juegue antes de construir nada.",
+      "turnBasedEg": "cartas, tablero, hombres lobo",
+      "realtimeEg": "combates, carreras, disparos",
       "aiSeats": "La IA ocupa los asientos libres",
       "aiName": "Nombre de la IA",
       "aiModelDefault": "Modelo predeterminado",
@@ -7570,8 +7632,13 @@
       "family": "Este LoRA no sirve para este modelo base",
       "runsUsed": "Este LoRA ya usó sus muestras. Puedes usar tus propias imágenes",
       "cooldown": "Se acaban de dibujar. Inténtalo en unos minutos",
-      "textRefused": "El nombre, la descripción o el activador tienen algo que no se puede publicar"
-    }
+      "textRefused": "El nombre, la descripción o el activador tienen algo que no se puede publicar",
+      "baseNotSdxl": "Por ahora solo modelos base de la familia SDXL (Pony, Illustrious y NoobAI sirven)",
+      "upload": "No se pudo subir. Inténtalo de nuevo.",
+      "isBase": "Es un modelo base, no un LoRA. Tráelo en Estilo de ilustración › Modelo base",
+      "hfLora": "Para un LoRA de este enlace, descárgalo y sube el archivo"
+    },
+    "baseTag": "Modelo base"
   },
   "translate": {
     "menu": "Traducir con IA",
@@ -7716,6 +7783,8 @@
       "line": "{{name}} te invita a trabajar juntos en «{{world}}»",
       "button": "Unirme y abrir",
       "open": "Abrir la tarjeta",
+      "play": "Jugar",
+      "joinPlay": "Unirse y jugar",
       "youAre": "Ya estás en esta tarjeta · {{role}}",
       "gone": "Este enlace ya no funciona. Pide uno nuevo al creador de la tarjeta.",
       "blocked": "No puedes unirte a esta tarjeta.",

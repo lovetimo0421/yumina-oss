@@ -142,7 +142,7 @@ For a route with a lot of its own lore, variables and AIs, put it in a [scenario
 
 #### Step 4: Add route buttons in interface code
 
-To put the buttons inside the first chat bubble, write them in interface code. Open **Panels → Interface code** → `index.tsx` and replace its contents with:
+To put the buttons inside the first chat bubble, write them in interface code. Click **Code** on the Player interface block, open `index.tsx` and replace its contents with:
 
 ```tsx
 export default function MyWorld() {
@@ -248,7 +248,7 @@ Click **Creation assistant** in the top right of the canvas and describe the but
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| Don't see buttons | The interface code isn't saved or has a syntax error | **Panels → Interface code** should show **OK**, not **Error** |
+| Don't see buttons | The interface code isn't saved or has a syntax error | **Interface code** should show **OK**, not **Error** |
 | Button clicks but opening doesn't switch | Not enough openings | Confirm the card has 3 openings |
 | Opening switches but the buttons stay | The opening has no starting value for `current_route` | Drag that opening onto `current_route` and set its value |
 | Lore doesn't switch | The entry's condition doesn't match | Click the line between `current_route` and the entry and check the value (`dark` / `light`) |
@@ -465,7 +465,7 @@ Download this JSON file and import it:
 
 **How to import:**
 1. Click **Create** on the left and choose **Blank Project**
-2. Open **Panels → Card settings**, then **Import File** → **Choose File**
+2. Click the cover on the card's block to open its settings, then **Import File** → **Choose File**
 3. Select the downloaded `.json` file. Importing replaces everything in that card
 4. Click **Save**, then **Play** to try it
 

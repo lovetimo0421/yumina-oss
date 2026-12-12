@@ -4,7 +4,7 @@ import type { LLMProvider, GenerateParams, StreamChunk, Model, ChatMessage, Tool
 import { LLM_CONNECTION_TIMEOUT_MS, LLM_REQUEST_TIMEOUT_MS, LLM_STREAM_INACTIVITY_TIMEOUT_MS } from "./constants.js";
 import { clampTemperatureForModel, clampTopKForModel, repetitionPenaltyForModel } from "./sampling-limits.js";
 import { parseClaudeVersion } from "./anthropic-thinking.js";
-import { normalizeProviderCostUsd } from "../provider-cost.js";
+import { openRouterUsageCostUsd } from "../provider-cost.js";
 import { MODEL_THINKING } from "@yumina/shared";
 
 // Local development only: point the official provider at a stand-in (a scripted
@@ -143,7 +143,8 @@ function reasoningOffByDefault(model: string): boolean {
   // empty when the thinking used up max_tokens (2026-11-12 blind test). Off unless the player turns it on.
   // Hunyuan 4 Flash (2026-11-16) thinks 1-3k tokens before a word and spent a whole 2,048-token summary budget
   // thinking in 6 of 6 calls; with reasoning off it answered every time in ~1.2 s.
-  return model.startsWith("bytedance-seed/") || model === "tencent/hy4" || model === "tencent/hy4-flash";
+  // Qwen4 35B (2026-12-07, 16 replayed turns): thinking off tied or won 16/16 and started in 1.2 s instead of 10.5 s.
+  return model.startsWith("bytedance-seed/") || model === "tencent/hy4" || model === "tencent/hy4-flash" || model === "qwen/qwen4-35b-a3b";
 }
 
 /** The effort a model thinks at when the turn names none (or asks for "none" on a model that cannot stop
@@ -151,10 +152,13 @@ function reasoningOffByDefault(model: string): boolean {
  *  low (2026-11-14 blind test 6.33 vs 6.89, Chinese first words 6-11 s vs 0.5-3 s).
  *  Gemini 4 Neon must think too; at its medium default it was slower (first words 23 s vs 14 s), cost a
  *  quarter more, scored no better (2026-11-20 blind test 7.05 vs 7.75) and once spent a whole 4,096-token
- *  turn thinking with no reply, since no effort means no reasoning headroom. */
+ *  turn thinking with no reply, since no effort means no reasoning headroom.
+ *  GLM 5.4 must think; at low it tied its own default on 16/16 replayed turns (2026-12-07), started in 1.4 s
+ *  instead of 9.8 s and thought 97% less, and its default left 4 of 240 blind-test turns empty. */
 const DEFAULT_REASONING_EFFORT: Readonly<Record<string, string>> = {
   "thinkingmachines/inkling-2-small": "low",
   "google/gemini-4-neon": "low",
+  "z-ai/glm-5.4": "low",
 };
 function withDefaultEffort(params: GenerateParams): GenerateParams {
   const effort = DEFAULT_REASONING_EFFORT[params.model];
@@ -178,6 +182,16 @@ function reasoningDisabled(params: GenerateParams): boolean {
  *  limits without measurably hurting reasoning headroom. */
 const MAX_EFFECTIVE_OUTPUT_TOKENS = 65536;
 
+/** Output ceilings below MAX_EFFECTIVE_OUTPUT_TOKENS on the host we want.
+ *  OpenRouter skips any host whose max output is under the request's
+ *  `max_tokens`, so asking gemini-4-carbon for more than 32,768 left out
+ *  Google AI Studio, where our own key (BYOK) lives, and sent the turn to
+ *  Vertex at full price with no shared cache (2026-12-06: 36,864 went to
+ *  Vertex, 32,768 to AI Studio on our key). No reply runs that long. */
+const MODEL_OUTPUT_CEILING: Readonly<Record<string, number>> = {
+  "google/gemini-4-carbon": 32768,
+};
+
 /** Combine user-visible maxTokens with reasoning headroom, applying the hard cap. */
 export function effectiveMaxTokens(userMax: number | undefined, effort: string | undefined, modelId?: string): number {
   const base = userMax ?? 4096;
@@ -185,7 +199,8 @@ export function effectiveMaxTokens(userMax: number | undefined, effort: string |
   // Reserve room for the prompt even when a world requests a 16K reply.
   if (modelId === "sao10k/l3-lunaris-8b") return Math.min(base, 4096);
   const headroom = effort && effort !== "none" ? reasoningHeadroom(effort) : 0;
-  return Math.min(base + headroom, MAX_EFFECTIVE_OUTPUT_TOKENS);
+  const ceiling = (modelId && MODEL_OUTPUT_CEILING[modelId]) || MAX_EFFECTIVE_OUTPUT_TOKENS;
+  return Math.min(base + headroom, ceiling);
 }
 
 /** Amazon Bedrock returns HTTP 400 "did not allow prompt caching" when it
@@ -248,6 +263,8 @@ const VERTEX_BROKEN_MODELS = new Set<string>();
 const EMPTY_REPLY_HOSTS: Record<string, readonly string[]> = {
   "deepseek/deepseek-v4-flash": ["open-inference"],
   "deepseek/deepseek-v4.1-flash": ["open-inference"],
+  // 2026-12-07: Alibaba's output check answered 403 on 8 of 24 adult-card turns; the other hosts wrote them.
+  "qwen/qwen4-35b-a3b": ["alibaba"],
 };
 
 /** GLM 5.3 on English roleplay slips Chinese words into replies, and how often
@@ -1143,7 +1160,7 @@ export class OpenRouterProvider implements LLMProvider {
                   reasoningTokens: parsed.usage.completion_tokens_details?.reasoning_tokens,
                   cacheReadTokens: details?.cached_tokens,
                   cacheWriteTokens: details?.cache_write_tokens,
-                  providerCostUsd: normalizeProviderCostUsd(parsed.usage.cost),
+                  providerCostUsd: openRouterUsageCostUsd(parsed.usage),
                   providerRequestId: observedRequestId,
                 },
               };
@@ -1435,7 +1452,7 @@ export class OpenRouterProvider implements LLMProvider {
           reasoningTokens: usage.completion_tokens_details?.reasoning_tokens,
           cacheReadTokens: usage.prompt_tokens_details?.cached_tokens,
           cacheWriteTokens: usage.prompt_tokens_details?.cache_write_tokens,
-          providerCostUsd: normalizeProviderCostUsd(usage.cost),
+          providerCostUsd: openRouterUsageCostUsd(usage),
           providerRequestId: typeof parsed.id === "string" ? parsed.id : undefined,
         },
       }),

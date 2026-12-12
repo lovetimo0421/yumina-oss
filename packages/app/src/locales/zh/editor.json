@@ -193,6 +193,10 @@
     "add": "添加",
     "all": "全部",
     "filter": "筛选",
+    "pick": "选择",
+    "pickAll": "全选",
+    "unpickAll": "取消全选",
+    "deletedCount": "已删除 {{count}} 项",
     "editEntry": "编辑词条",
     "isCharacter": "这是一个角色",
     "isCharacterHint": "角色可以设置立绘和声音；立绘会显示在聊天里，也用于剧情插图。",
@@ -340,6 +344,12 @@
     "newEntry": "新建词条",
     "newFolder": "新建文件夹",
     "secondaryKeywords": "辅助关键词",
+    "secondaryLogic": {
+      "AND_ANY": "关键词命中，且任一辅助关键词命中",
+      "AND_ALL": "关键词命中，且所有辅助关键词都命中",
+      "NOT_ANY": "关键词命中，且辅助关键词都没命中",
+      "NOT_ALL": "关键词命中，且辅助关键词没有全部命中"
+    },
     "secondaryKeywordsPlaceholder": "治疗、恢复",
     "secondaryLogic": "辅助关键词",
     "secondaryLogicLabel": "辅助逻辑",
@@ -836,6 +846,27 @@
     "failed": "更新说明保存失败，你填写的内容还在。",
     "heldDescription": "审核通过、改动上线后发布给玩家。",
     "heldNotify": "保存更新说明"
+  },
+  "submitUpdate": {
+    "title": "更新公告",
+    "thisOne": "这次的公告",
+    "titleLabel": "标题",
+    "contentLabel": "内容（可选）",
+    "whoGetsIt": "审核通过后，会通知这张卡的所有玩家。",
+    "published": "已发布的公告",
+    "loadFailed": "以前的公告没加载出来。",
+    "edit": "编辑",
+    "delete": "删除",
+    "deleteAsk": "删除这条公告？",
+    "save": "保存",
+    "saveFailed": "没保存上，再试一次。",
+    "deleteFailed": "没删掉，再试一次。",
+    "cancel": "取消",
+    "close": "关闭",
+    "skip": "跳过，直接提交",
+    "submitWithNotice": "带公告提交审核",
+    "submitNow": "直接提交审核",
+    "withNotice": "写公告再提交"
   },
   "versionHistory": {
     "menuItem": "版本",
@@ -1845,7 +1876,21 @@
       "renameComponent": "重命名文件",
       "fileBadExtension": "后缀只能是 .tsx、.ts、.jsx 或 .js",
       "fileBadPath": "文件名不能以 / 开头，也不能包含 ..",
-      "fileExists": "文件已存在"
+      "fileExists": "文件已存在",
+      "files": "文件",
+      "search": "搜索（Ctrl+F）",
+      "check": "检查",
+      "import": "导入",
+      "importFolder": "导入文件夹",
+      "importFiles": "导入文件",
+      "export": "导出",
+      "docs": "代码文档",
+      "closeReport": "关闭",
+      "importNone": "没有能导入的文件：只认 .tsx、.ts、.jsx、.js",
+      "importSame": "这些文件和卡里的一样",
+      "importConfirm": "新建 {{added}} 个文件，覆盖 {{changed}} 个同名文件。",
+      "importTooBig": "这些文件太大，没有导入：{{names}}",
+      "imported": "已导入 {{count}} 个文件"
     },
     "canvas": {
       "desktop": "电脑",
@@ -5347,6 +5392,8 @@
     },
     "insp": {
       "persistPlayer": "跨存档保留（每个玩家自己的）",
+      "perPlayer": "联机时每个玩家各一份",
+      "perPlayerHint": "适合角色卡：名字、职业、血量、背包、角色对你的好感。联机讲故事时，每个玩家各有一份，都从初始值开始。界面上每个人看到、改的都是自己的；AI 能看到所有人的，改的时候会改对人。用到它的行为，每个玩家各算一次，用各自的值。词条里写的变量，读的是房主的。它不是秘密：卡的代码能读到所有人的。一个人玩时和普通变量一样。",
       "code": "代码（玩的时候在卡里运行）",
       "elseMessagePlaceholder": "金币不够，要 {参数.价格}",
       "elseMessage": "条件不满足时告诉玩家",
@@ -6216,7 +6263,9 @@
       "readByInterface": "界面读取",
       "readByInterfaceHint": "卡的界面按这个值运行：改它，游戏就跟着变。",
       "firedByInterface": "界面报告",
-      "firedByInterfaceHint": "游戏里发生这件事时，界面代码会触发它（{{action}}）。它做什么，就是它下面写的。"
+      "firedByInterfaceHint": "游戏里发生这件事时，界面代码会触发它（{{action}}）。它做什么，就是它下面写的。",
+      "perPlayer": "每人一份",
+      "perPlayerHint": "联机讲故事时，每个玩家各有一份自己的值。在变量设置里改。"
     },
     "sentence": {
       "every": "每",
@@ -6812,7 +6861,13 @@
     "sealed": {
       "entry": "原作者保留内容",
       "folder": "原作者保留的文件夹",
-      "remove": "删除这条保留内容"
+      "remove": "删除这条保留内容",
+      "variableText": "原作者保留了这个变量写给 AI 的说明",
+      "behavior": "原作者保留的行为",
+      "removeBehavior": "删除这个保留的行为",
+      "ui": "原作者保留了界面代码",
+      "uiHint": "界面照常运行，代码不能查看或修改。",
+      "removeUi": "移除界面，自己写一个"
     },
     "multiplayer": {
       "title": "联机",
@@ -6820,7 +6875,7 @@
       "story": "标准",
       "storySub": "大家一起讲故事",
       "rules": "自定义",
-      "rulesSub": "卡里的代码写玩法",
+      "rulesSub": "有自己规则的游戏",
       "seats": "人数",
       "seatsMin": "最少",
       "seatsMax": "最多",
@@ -6838,7 +6893,14 @@
       "noGameCode": "卡里还没有联机玩法",
       "fileMissing": "找不到 {{file}}",
       "askAssistant": "让助手做",
-      "askCustom": "给这张卡做联机玩法（自定义，{{min}}–{{max}} 人）。先看这张卡是什么游戏：回合制的用规则文件，要实时操作的用实时房间。做好后把联机设成自定义。",
+      "askAssistantWrite": "让助手写",
+      "writeMyself": "自己写",
+      "replaceIndex": "卡里的 index.tsx 会换成游戏画面，原来的存成 index-old.tsx。",
+      "askCustom": "给这张卡做 {{min}}–{{max}} 人的联机游戏。先看这张卡现在是什么，再问我想怎么玩，问清楚了再动手。",
+      "askTurns": "给这张卡做 {{min}}–{{max}} 人的回合制联机游戏（大家轮流行动，像牌、棋、狼人杀）。先看这张卡现在是什么，再问我想怎么玩，问清楚了再动手。",
+      "askRealtime": "给这张卡做 {{min}}–{{max}} 人的实时联机游戏（大家同时操作，像对战、赛车、射击）。先看这张卡现在是什么，再问我想怎么玩，问清楚了再动手。",
+      "turnBasedEg": "牌、棋、狼人杀",
+      "realtimeEg": "对战、赛车、射击",
       "aiSeats": "空座位由 AI 坐",
       "aiName": "AI 名字",
       "aiModelDefault": "默认模型",
@@ -7503,7 +7565,7 @@
     "storageFull": "存储空间满了。"
   },
   "loraField": {
-    "cardTitle": "故事插图",
+    "cardTitle": "剧情插图",
     "styleLabel": "画风 LoRA",
     "label": "插图 LoRA",
     "none": "不使用",
@@ -7588,8 +7650,13 @@
       "family": "这个 LoRA 不适合这里的底模",
       "runsUsed": "这个 LoRA 的样图次数用完了，可以换成你自己的图",
       "cooldown": "刚画过，过几分钟再试",
-      "textRefused": "名字、简介或触发词里有不能发布的内容"
-    }
+      "textRefused": "名字、简介或触发词里有不能发布的内容",
+      "baseNotSdxl": "目前只能用 SDXL 系的底模（Pony、Illustrious、NoobAI 都可以）",
+      "upload": "上传没成功，再试一次",
+      "isBase": "这是底模，不是 LoRA，到「插图画风」的底模里导入",
+      "hfLora": "这个链接的 LoRA 请下载后上传文件"
+    },
+    "baseTag": "底模"
   },
   "translate": {
     "menu": "AI 翻译成其他语言",
@@ -7734,6 +7801,8 @@
       "line": "{{name}} 邀请你一起做「{{world}}」",
       "button": "加入并打开",
       "open": "打开这张卡",
+      "play": "开始游戏",
+      "joinPlay": "加入并开始游戏",
       "youAre": "你已经在这张卡里了 · {{role}}",
       "gone": "这个链接已经失效了，找作者要一个新的。",
       "blocked": "你无法加入这张卡。",

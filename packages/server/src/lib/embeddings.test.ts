@@ -3,7 +3,7 @@ import { before, beforeEach, afterEach, describe, it } from "node:test";
 import { sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { env } from "./env.js";
-import { __setEmbeddingProviderForTests, embedAndStoreWorld } from "./embeddings.js";
+import { __setEmbeddingProviderForTests, embedAndStoreWorld, EMBEDDING_SPACE } from "./embeddings.js";
 import { buildWorldEmbeddingInput } from "./embedding-content.js";
 
 const published = { worldId: "story", name: "Published title", description: "Public summary",
@@ -18,7 +18,7 @@ describe("published embedding writes", { concurrency: false }, () => {
     await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
     await db.execute(sql`CREATE TABLE worlds (id text PRIMARY KEY, name text, description text,
       tags jsonb, announcement text, schema jsonb, is_published boolean, status text,
-      embedding vector(1536), embedding_updated_at timestamp)`);
+      embedding vector(1536), embedding_updated_at timestamp, embedding_model text)`);
   });
   beforeEach(async () => {
     inputs = [];
@@ -42,6 +42,8 @@ describe("published embedding writes", { concurrency: false }, () => {
     await embedAndStoreWorld(published);
     assert.deepEqual(inputs, [buildWorldEmbeddingInput(published).text]);
     assert.equal(await stored(), true);
+    const stamp = await db.execute(sql`SELECT embedding_model FROM worlds WHERE id = 'story'`);
+    assert.equal((stamp as unknown as { rows: { embedding_model: string }[] }).rows[0]!.embedding_model, EMBEDDING_SPACE);
   });
 
   it("does not overwrite newer content after a slow API response", async () => {

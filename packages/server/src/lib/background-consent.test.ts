@@ -24,6 +24,7 @@ import { DEFAULT_STORY_SUMMARY_MODEL, generateStorySummaryText } from './session
 import { registerExtensionHooks } from './extension-hooks.js';
 import { TurnOutputAttempt } from './turn-output-validation.js';
 import { edition } from '../edition/index.js';
+import { runAiCall } from './ai-call.js';
 import type { WorldDefinition } from '@yumina/engine';
 
 const paid = DEFAULT_STORY_SUMMARY_MODEL;
@@ -269,6 +270,33 @@ test('background charges wait for the player', async (t) => {
           }
           const asked = (await consentNeededForDone(f.uid)).consentNeeded ?? [];
           assert.deepEqual(asked.map((c) => [c.feature, c.hasFreeOption]), answer ? [] : [['cardAi', false]]);
+        } finally { await f.cleanup(); st.mock.restoreAll(); }
+      }
+    });
+
+    // 12/11: a card's screen calling its AI (api.callAi) got the fallback line
+    // back as if the AI had answered, so the card looked broken. Now nothing
+    // runs, the cooldown is handed back, and the screen asks the player.
+    await t.test('a card screen calling its AI hears that the player must answer first', async (st) => {
+      const world = {
+        id: 'phone-card', name: 'Phone', variables: [], entries: [], rules: [], components: [], settings: {},
+        worldbooks: [{ id: 'phone', name: 'Phone', order: 0, host: 'card', activation: { mode: 'always' },
+          station: { kind: 'worker', name: 'Phone Reply Worker', model: paid, trigger: { on: 'ui' }, task: 'Reply as Mira.', cooldownSec: 30, onError: { fallback: ['(no signal)'], retries: 1 } } }],
+      } as unknown as WorldDefinition;
+      for (const answer of [undefined, 'skip', 'allow'] as const) {
+        const f = await fixture(answer ? { features: { cardAi: answer } } : undefined);
+        try {
+          const calls = provider(st, 'On my way.');
+          const result = await runAiCall({ sessionId: f.sid, userId: f.uid, world, ai: 'Phone Reply Worker', input: 'where are you?' });
+          if (answer === 'allow') {
+            assert.equal(result.ok && result.answer.text, 'On my way.');
+            assert.equal(result.ok && result.answer.fallback, false);
+          } else {
+            assert.deepEqual(result, { ok: false, reason: 'consent', consent: { feature: 'cardAi', model: paid, estCredits: null, hasFreeOption: false } }, `${answer}`);
+            assert.equal(calls.length, 0, 'no model call, and no retry of one');
+            const [row] = await db.select({ state: playSessions.state }).from(playSessions).where(eq(playSessions.id, f.sid));
+            assert.equal(((row!.state as { metadata?: { aiCalls?: Record<string, string> } }).metadata?.aiCalls ?? {}).phone, undefined, 'the cooldown is handed back');
+          }
         } finally { await f.cleanup(); st.mock.restoreAll(); }
       }
     });

@@ -17,6 +17,8 @@ import {
   randomFields,
   routeFields,
   validateFields,
+  mayChange,
+  writesOf,
   type AiCallAnswer,
 } from "@yumina/engine";
 
@@ -35,6 +37,7 @@ import { SESSION_NOT_FOUND, withSessionRowLock } from "./session-lock.js";
 import type { LiveScene } from "./live-scene.js";
 import { stripStageNotes } from "./quiet-station.js";
 import { textPrefix } from "./text-prefix.js";
+import type { BackgroundConsentNeeded } from "@yumina/shared";
 
 /**
  * A card's own AI call, as data (the 自定义 AI).
@@ -53,6 +56,9 @@ const THREAD_KEEP = 20;
 
 export type AiCallResult =
   | { ok: false; reason: "none" | "busy" | "cooldown" | "not-found" }
+  /** The player has not allowed this card's AIs to spend mushies (or said
+   *  "not this time"): nothing ran, and the client asks them now. */
+  | { ok: false; reason: "consent"; consent: BackgroundConsentNeeded }
   | {
       ok: true;
       ai: { id: string; name: string };
@@ -131,13 +137,17 @@ export async function runAiCall(args: {
   const retries = full.onError?.retries ?? 1;
 
   let answer: AiCallAnswer | null = null;
+  let needsConsent = false as boolean;
   let messagesForTry = prompt;
-  for (let attempt = 0; attempt <= retries && !answer; attempt++) {
+  for (let attempt = 0; attempt <= retries && !answer && !needsConsent; attempt++) {
     const signal = AbortSignal.timeout(timeoutMs);
     const raw = await generateStorySummaryText({
       signal, userId, sessionId, model, prompt: messagesForTry, endpoint: "module-worker", ...stationSampling(full, 800),
       ...(!fields.length && full.answer === "json" ? { responseFormat: { type: "json_object" as const } } : {}),
     }).catch((err) => {
+      // Not a model failure: the player has to say yes first. Answering with
+      // the fallback line here hid that, and the card looked broken.
+      if (err instanceof Error && err.message === "CONSENT_NEEDED") { needsConsent = true; return ""; }
       console.error(`[AiCall] ${sessionId} ${book.id} try ${attempt + 1} failed:`, err instanceof Error ? err.message : err);
       return "";
     });
@@ -162,6 +172,20 @@ export async function runAiCall(args: {
       messagesForTry = [...prompt, { role: "assistant", content: raw.slice(0, 2000) }, { role: "user", content: `That answer was not usable (${checked.reason}). Reply again with ONLY the JSON object, exactly the fields asked.` }];
     }
   }
+  if (needsConsent) {
+    // Nothing ran, so the cooldown it claimed is handed back.
+    await withSessionRowLock(sessionId, async (tx, row) => {
+      const current = normalizeGameState(world, row.state);
+      const latest = { ...((current.metadata?.aiCalls as Record<string, string> | undefined) ?? {}) };
+      if (latest[book.id] !== calledAt) return;
+      if (calls[book.id] === undefined) delete latest[book.id];
+      else latest[book.id] = calls[book.id]!;
+      const manager = new GameStateManager(world, current);
+      manager.setMetadata("aiCalls", latest);
+      await tx.update(playSessions).set({ state: manager.getSnapshot() as unknown as Record<string, unknown> }).where(eq(playSessions.id, sessionId));
+    }).catch(() => undefined);
+    return { ok: false, reason: "consent", consent: { feature: "cardAi", model, estCredits: null, hasFreeOption: false } };
+  }
   if (!answer) {
     const lines = (full.onError?.fallback ?? []).map((l) => l.trim()).filter(Boolean);
     const line = lines.length ? lines[Math.floor(Math.random() * lines.length)]! : "";
@@ -172,7 +196,10 @@ export async function runAiCall(args: {
     }
   }
 
-  const routed = routeFields(fields, answer.fields);
+  // An AI that names what it may change writes only that (station.writes.variables).
+  const named = writesOf(world, book.id);
+  const routed = routeFields(fields, answer.fields, (id) => mayChange(world, named, id));
+  if (routed.skipped.length > 0) console.log(`[AiCall] ${sessionId} ${book.id}: ${routed.skipped.length} field(s) not written, outside what it may change: ${routed.skipped.join(", ")}`);
   const say = full.say?.trim() || "story";
   const toStory = say === "story" && !!answer.text.trim();
   const threadOut = fields.length && !answer.fallback ? JSON.stringify(answer.fields) : answer.text;

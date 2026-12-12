@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FriendPicker } from "@/edition/slots";
 import { useFeature } from "@/edition/edition";
+import { answerGameVoiceMessage } from "./game-voice-bridge";
 
 /**
  * The iframe a game-path world plays in, plus the social bridge it is allowed:
@@ -17,6 +18,11 @@ import { useFeature } from "@/edition/edition";
  *
  * room-closed revokes every pending invite pointing at that room, so a friend
  * never accepts into "room not found".
+ *
+ * Voice readout works the same way. It bills the player for every line, so a
+ * game cannot switch it on: it asks, from the player's own click, and Yumina
+ * puts the question in its own dialog over the frame. The game is told only
+ * the answer, once it is saved (game-voice-bridge.ts).
  */
 export function GameFrame({
   src,
@@ -41,7 +47,21 @@ export function GameFrame({
       if (event.origin !== window.location.origin) return;
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const data = event.data as { type?: unknown; joinUrl?: unknown } | null;
-      if (!data || typeof data.joinUrl !== "string") return;
+      if (!data) return;
+      const frame = iframeRef.current.contentWindow;
+      // The frame is same-origin, so whether the player just pressed something in the game is readable
+      // (a browser that cannot say is taken at its word).
+      const activation = (frame?.navigator as (Navigator & { userActivation?: { isActive: boolean } }) | undefined)?.userActivation;
+      const wasVoice = answerGameVoiceMessage(data.type, {
+        pressed: activation ? activation.isActive : true,
+        reply: (message) => {
+          try { frame?.postMessage(message, window.location.origin); } catch { /* the frame is gone */ }
+        },
+        ask: () => import("@/lib/tts-playback").then((m) => m.askTtsEnableForGame()),
+        done: () => iframeRef.current?.focus(), // the keys go back to the game
+      });
+      if (wasVoice) return;
+      if (typeof data.joinUrl !== "string") return;
       if (!data.joinUrl.startsWith("/") || data.joinUrl.startsWith("//")) return;
       if (data.type === "yumina:social:invite") {
         const joinUrl = data.joinUrl;

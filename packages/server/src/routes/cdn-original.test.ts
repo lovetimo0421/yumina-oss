@@ -161,3 +161,57 @@ test("original streaming preserves existing transfer encoding rather than repack
   assert.equal(response.headers.get("cache-control"), cachePolicy + ", no-transform");
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), compressed);
 });
+
+test("a cache re-checking an unchanged asset gets 304 and no bytes", async () => {
+  let destroyed = false;
+  const seen: unknown[] = [];
+  const app = new Hono();
+  app.get("/image", c => streamS3Object(c, "worlds/example/normal.jpg", "fixture", async (_key, opts) => {
+    seen.push(opts);
+    const body = Readable.from([jpeg]);
+    body.once("close", () => { destroyed = true; });
+    return { body, contentType: "image/jpeg", contentLength: jpeg.length, contentRange: null, etag: '"original"' };
+  }));
+  const same = await app.request("/image", { headers: { "If-None-Match": 'W/"original", "other"' } });
+  assert.equal(same.status, 304);
+  assert.equal((await same.arrayBuffer()).byteLength, 0);
+  assert.equal(same.headers.get("etag"), '"original"');
+  assert.equal(same.headers.get("cache-control"), cachePolicy);
+  assert.equal(same.headers.get("cloudflare-cdn-cache-control"), edgePolicy);
+  assert.deepEqual(seen[0], { ifNoneMatch: 'W/"original", "other"' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(destroyed, true);
+
+  const changed = await app.request("/image", { headers: { "If-None-Match": '"stale"' } });
+  assert.equal(changed.status, 200);
+  assert.deepEqual(Buffer.from(await changed.arrayBuffer()), jpeg);
+});
+
+test("storage answering 304 itself is passed on, and a ranged request never sends the condition", async () => {
+  const seen: unknown[] = [];
+  const app = new Hono();
+  app.get("/image", c => streamS3Object(c, "worlds/example/normal.jpg", "fixture", async (_key, opts) => {
+    seen.push(opts);
+    if (opts?.ifNoneMatch) throw Object.assign(new Error("NotModified"), { $metadata: { httpStatusCode: 304 } });
+    return { body: Readable.from([jpeg.subarray(0, 2)]), contentType: "image/jpeg", contentLength: 2,
+      contentRange: `bytes 0-1/${jpeg.length}`, etag: '"original"' };
+  }));
+  const unchanged = await app.request("/image", { headers: { "If-None-Match": '"original"' } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get("etag"), '"original"');
+  const ranged = await app.request("/image", { headers: { "If-None-Match": '"original"', Range: "bytes=0-1" } });
+  assert.equal(ranged.status, 206);
+  assert.deepEqual(seen[1], { range: "bytes=0-1" });
+});
+
+test("a served asset names itself and its folders to the edge, on 200 and on 304", async () => {
+  const { cacheTagsForKey } = await import("../lib/edge-purge.js");
+  const app = new Hono();
+  app.get("/image", c => streamS3Object(c, "users/u1/avatars/a.jpg", "fixture",
+    async () => ({ body: Readable.from([jpeg]), contentType: "image/jpeg", contentLength: jpeg.length, contentRange: null, etag: '"t"' })));
+  const full = await app.request("/image");
+  assert.equal(full.headers.get("cache-tag"), cacheTagsForKey("users/u1/avatars/a.jpg"));
+  const unchanged = await app.request("/image", { headers: { "If-None-Match": '"t"' } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get("cache-tag"), cacheTagsForKey("users/u1/avatars/a.jpg"));
+});

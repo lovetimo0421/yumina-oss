@@ -181,7 +181,7 @@ export async function runQuietTick(args: { sessionId: string; userId: string; wo
     if (storyEvents.length > 0) {
       manager.setMetadata("storyEventsAt", { ...firedAt, ...Object.fromEntries(storyEvents.map((name) => [name, new Date(nowMs).toISOString()])) });
     }
-    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { judgeRan: false });
+    const filtered = filterAiEffects(world, manager.getSnapshot(), parsed.effects, { judgeRan: false, by: speaker.book.id });
     const changes = manager.applyEffects(filtered.kept);
     manager.drainRejectedWrites();
     const events: GameEvent[] = [

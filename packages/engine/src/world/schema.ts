@@ -41,6 +41,9 @@ export const worldbookActivationSchema = z.union([
   }),
 ]);
 
+/** Whose text this is, on a copy of someone else's card (WorldEntry.sealed). */
+export const sealedMarkSchema = z.object({ by: z.string().min(1), from: z.string().optional() });
+
 export const variableFieldSchema = z.object({
   path: z.string().min(1).max(200),
   type: z.enum(["number", "string", "boolean", "json"]).optional(),
@@ -53,6 +56,8 @@ export const variableSchema = z.object({
   id: z.string(),
   // Module membership: which worldbook this object belongs to (undefined = Core). Orphans fail open.
   worldbookId: z.string().optional(),
+  // The named set this variable is grouped in (card.variableSets). Grouping only: a missing or unknown set is no set.
+  setId: z.string().max(128).optional(),
   name: z.string().min(1),
   type: z.enum(["number", "string", "boolean", "json"]),
   defaultValue: z.union([z.number(), z.string(), z.boolean(), z.record(z.string(), z.unknown()), z.array(z.unknown())]),
@@ -80,6 +85,7 @@ export const variableSchema = z.object({
   aiAccess: z.enum(["write", "read", "none"]).optional(),
   formula: z.string().max(1000).optional(),
   persist: z.enum(["player"]).optional(),
+  perPlayer: z.boolean().optional(),
   // When the variable is active (exposed + AI-accessible). Undefined = always.
   activation: worldbookActivationSchema.optional(),
   // Enable-gate default (default true); runtime override via @vars.enabled.<id>
@@ -89,6 +95,22 @@ export const variableSchema = z.object({
   // independent from every card-authored state mutation path and fails closed.
   liveCanonEditable: z.boolean().optional().default(false),
   fields: z.array(variableFieldSchema).max(64).optional(),
+  /** Kept by the author of the card this one was copied from. See WorldEntry.sealed. */
+  sealed: sealedMarkSchema.optional(),
+});
+
+/** A name for one of the card's memories ("The Cellar's memory"): see room/memories.ts. */
+export const memoryNameSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(200),
+  note: z.string().max(1000).optional(),
+});
+
+/** A named group of variables ("Tavern stats"): see state/variable-sets.ts. */
+export const variableSetSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(200),
+  note: z.string().max(1000).optional(),
 });
 
 export const effectSchema = z.object({
@@ -229,6 +251,8 @@ export const ruleSchema = z.object({
   maxFireCount: z.number().int().optional(),
   chance: z.number().min(0).max(100).optional(),
   enabled: z.boolean().default(true),
+  /** Kept by the author of the card this one was copied from. See WorldEntry.sealed. */
+  sealed: sealedMarkSchema.optional(),
 });
 
 export const directiveSchema = z.object({
@@ -319,6 +343,8 @@ export const reactionSchema = z.object({
   elseMessage: z.string().max(500).optional(),
   code: z.string().max(20000).optional(),
   custom: z.boolean().optional(),
+  /** Kept by the author of the card this one was copied from. See WorldEntry.sealed. */
+  sealed: sealedMarkSchema.optional(),
 });
 
 /** @deprecated Use worldEntrySchema instead */
@@ -349,8 +375,6 @@ export const lorebookEntrySchema = z.object({
   enabled: z.boolean().default(true),
   alwaysSend: z.boolean().default(false),
 });
-
-export const sealedMarkSchema = z.object({ by: z.string().min(1), from: z.string().optional() });
 
 // Kept small: link resolution runs on the server for every message.
 export const entryLinkSchema = z.object({
@@ -481,6 +505,8 @@ export const aiOutputFieldSchema = z.object({
 
 export const moduleStationSchema = z.object({
   kind: z.enum(["narrator", "worker", "custom"]),
+  // what the AI makes beyond words and fields ("picture", "speech", "video"): kept so a turn can act on it
+  makes: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
   model: z.string().max(200).optional(),
   inputs: z.array(moduleContextInputSchema).max(12).optional(),
   history: z.enum(["shared", "own"]).optional(),
@@ -499,7 +525,11 @@ export const moduleStationSchema = z.object({
     variables: z.array(z.string().max(200)).max(40).optional(),
     history: z.number().int().min(0).max(60).optional(),
     ownThread: z.boolean().optional(),
+    // lorebooks it is given by name ("card" is the card's own); absent keeps what its kind always had
+    lore: z.array(z.string().min(1).max(128)).max(12).optional(),
   }).optional(),
+  // the variables (or variable sets) it may change; absent keeps the rules its kind always had
+  writes: z.object({ variables: z.array(z.string().min(1).max(200)).max(40).optional() }).optional(),
   pieces: z.array(aiPromptPieceSchema).max(20).optional(),
   output: z.array(aiOutputFieldSchema).max(20).optional(),
   say: z.string().max(80).optional(),
@@ -552,6 +582,7 @@ export const worldAiSchema = z.object({
   takes: z.string().max(600).optional(),
   knows: z.object({
     lore: z.enum(["play", "card", "own"]),
+    books: z.array(z.string().min(1).max(128)).max(12).optional(),
     values: z.array(z.string().max(200)).max(40).optional(),
     recent: z.number().int().min(0).max(60).optional(),
     thread: z.boolean().optional(),
@@ -565,6 +596,8 @@ export const worldAiSchema = z.object({
     sources: z.array(worldAiSourceSchema).max(12).optional(),
     pieces: z.array(aiPromptPieceSchema).max(20).optional(),
   }),
+  // the variables (or variable sets) it may change; absent keeps the rules its kind always had
+  changes: z.object({ values: z.array(z.string().min(1).max(200)).max(40).optional() }).optional(),
   makes: aiWordSchema,
   returns: z.array(aiOutputFieldSchema).max(20).optional(),
   wordsTo: z.string().max(80).optional(),
@@ -692,6 +725,8 @@ export const worldSettingsSchema = z.object({
   /** Voice input on release: "confirm" (fill composer) or "auto" (send as spoken). */
   voiceInputMode: z.enum(["confirm", "auto"]).optional(),
   illustrationLora: imageLoraBindingSchema.optional(),
+  /** The base model story illustrations are drawn on ("turbo", "detailed", "vivid", "plat:<slug>"). */
+  illustrationBase: z.string().max(60).optional(),
   systemPrompt: z.string().optional(),
   greeting: z.string().optional(),
   lorebookTokenBudget: z.number().int().positive().optional(),
@@ -744,12 +779,17 @@ export const rootComponentSchema = z.object({
       code: z.string(),
       filesHash: z.string(),
       compilerVersion: z.number(),
+      /** The server sent this without its source (files is empty). */
+      sourceOmitted: z.boolean().optional(),
     })
     .optional(),
   /** Marks these files as the output of `uiDoc` rather than as hand-written
    *  code. Its absence is what protects every card written before the
    *  interface builder existed from being silently overwritten. */
   generatedFrom: z.literal("uiDoc").optional(),
+  /** On a copy of a card whose author kept the interface: the source is not
+   *  sent, only `compiled`. See WorldEntry.sealed. */
+  sealed: sealedMarkSchema.optional(),
 });
 
 const coverCropFrameSchema = z.object({
@@ -782,6 +822,14 @@ export const worldDefinitionSchema = z.object({
   landscapeCoverPhoneCrop: coverCropSettingsSchema.optional(),
   entries: z.array(worldEntrySchema).default([]),
   variables: z.array(variableSchema).default([]),
+  // named groups a variable joins with `setId`; an AI can be shown a whole set (sees.variables)
+  variableSets: z.array(variableSetSchema).max(40)
+    .refine((sets) => new Set(sets.map((set) => set.id)).size === sets.length, { message: "variableSets: each id must be unique" })
+    .optional(),
+  // names for what the card remembers (room/memories.ts memoriesOf); naming only, an id that matches no memory is kept and ignored
+  memories: z.array(memoryNameSchema).max(40)
+    .refine((memories) => new Set(memories.map((memory) => memory.id)).size === memories.length, { message: "memories: each id must be unique" })
+    .optional(),
   rules: z.array(ruleSchema).default([]),
   reactions: z.array(reactionSchema).optional(),
   systems: z.array(z.string()).optional(),

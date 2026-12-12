@@ -19,6 +19,10 @@ export interface InviteLinkPreview {
   role: CollabRole;
   alreadyMember: boolean;
   myRole: "owner" | CollabRole | null;
+  /** Set = a game card: Play goes straight in. Signed in only. */
+  gamePath?: string | null;
+  /** The card is out: anyone may play it, whatever the link grants. Signed in only. */
+  published?: boolean;
   /** The creator removed this person; joining by link is refused (REMOVED_BY_OWNER). */
   removed?: boolean;
 }

@@ -11,9 +11,17 @@
  *
  * Tokens go back in ~120ms batches rather than one request per token: a POST
  * per token would be hundreds of requests for one reply, and nobody can read
- * faster than a batch lands anyway.
+ * faster than a batch lands anyway. While the runtime is still loading or
+ * reading the prompt and has nothing to send, the tab says `working` now and
+ * then, so the server doesn't take a slow start for a closed tab.
+ *
+ * When the server stops waiting for a turn (the player pressed stop, or it
+ * heard nothing for too long) it says `cancel` on the poll stream, or answers
+ * the next report with `cancelled: true`; either way the tab aborts its
+ * request so the runtime stops generating instead of running on unseen.
  */
 
+import { localJobEnded, localJobStarted } from "./in-flight";
 import i18n from "@/lib/i18n";
 import { isTemplateError, toTemplateSafeMessages } from "./chat-template";
 import {
@@ -44,6 +52,11 @@ function unreachableMessage(runtime: RuntimeCandidate): string {
   return i18n.t("profile:localModel.unreachable", { runtime: runtime.label });
 }
 
+/** The runtime answered, then the connection to it broke before the reply had any story text. */
+function droppedMessage(runtime: RuntimeCandidate): string {
+  return i18n.t("profile:localModel.dropped", { runtime: runtime.label });
+}
+
 interface BridgeJob {
   requestId: string;
   payload: {
@@ -66,19 +79,122 @@ interface BridgeJob {
 }
 
 const FLUSH_INTERVAL_MS = 120;
+/**
+ * Send a batch on the next token once it's this old, timer or not. A tab in
+ * the background has its timers slowed to once a second or worse, and the
+ * server takes a long silence for a dead tab.
+ */
+const MAX_BATCH_AGE_MS = 1_000;
 
-async function report(body: Record<string, unknown>): Promise<void> {
+/**
+ * Before its first token a runtime can sit silent for minutes: loading the
+ * model off disk, then reading a long prompt on a slow GPU, longer still for a
+ * thinking model with a big context. The server takes three minutes of silence
+ * for a dead tab, so while a turn runs the tab says `working` whenever it has
+ * sent nothing for this long. Far enough inside those three minutes that a
+ * background tab whose timers are slowed to once a minute still makes it.
+ */
+const WORKING_AFTER_MS = 30_000;
+/** How often a running turn checks whether it is due to say `working`. */
+const WORKING_CHECK_MS = 10_000;
+
+/**
+ * How many jobs this tab runs against the runtime at once; more wait their
+ * turn here. A turn is not the only job: card code (`api.ai.complete`,
+ * `api.callAi`) and the background memory, recap and world AIs run on the
+ * player's model too, often while a turn is streaming. Ollama and LM Studio
+ * queue or batch parallel requests themselves, so the cap is not for them: it
+ * keeps a card that fires a burst of calls from holding every connection the
+ * browser allows to one host (six), which would leave this tab's own model
+ * checks and LM Studio loads stuck behind the streams. A waiting job still
+ * says `working`, so the server doesn't take the wait for a dead tab, and a
+ * cancel drops it before the runtime ever sees it.
+ */
+export const MAX_CONCURRENT_JOBS = 4;
+
+/** What the player reads when a job ends because this tab stopped serving. */
+const BRIDGE_STOPPED_MESSAGE = "The tab running your local model stopped serving it before this reply finished. Reconnect your local model and try again.";
+
+/**
+ * When this tab last went offline, came back, was hidden, frozen and so on.
+ * A connection to the runtime that breaks says nothing about why, so the
+ * report of a broken job carries which of these happened while it ran.
+ */
+const tabEvents: Record<string, number> = {};
+let watchingTab = false;
+
+function watchTab(): void {
+  if (watchingTab || typeof window === "undefined" || typeof document === "undefined") return;
+  watchingTab = true;
+  const note = (name: string) => () => { tabEvents[name] = Date.now(); };
+  for (const name of ["offline", "online", "pagehide", "pageshow"]) window.addEventListener(name, note(name));
+  for (const name of ["freeze", "resume"]) document.addEventListener(name, note(name));
+  document.addEventListener("visibilitychange", () => { tabEvents[document.visibilityState] = Date.now(); });
+}
+
+/**
+ * What the browser said when a job broke, and the state of the tab then: for
+ * the server log only, never shown to the player. Without it a dropped
+ * connection to the runtime reads the same whatever caused it.
+ */
+export function failureDetail(err: unknown, startedAt: number, sink: { lastRuntimeAt: number; thoughtChars: number; wroteText: boolean }, otherJobs: number, now = Date.now()): string {
+  const ago = (t: number) => (t ? `${Math.round((now - t) / 1000)}s` : "never");
+  const e = (err ?? {}) as { name?: unknown; message?: unknown; cause?: unknown };
+  const cause = e.cause instanceof Error ? `${e.cause.name}: ${e.cause.message}` : e.cause !== undefined ? String(e.cause) : "";
+  const parts = [
+    `${typeof e.name === "string" ? e.name : "Error"}: ${typeof e.message === "string" ? e.message : String(err)}${cause ? ` (cause ${cause})` : ""}`,
+    `ran=${ago(startedAt)}`,
+    `lastToken=${ago(sink.lastRuntimeAt)}`,
+    `thought=${sink.thoughtChars}`,
+    `text=${sink.wroteText}`,
+    `otherJobs=${otherJobs}`,
+    ...(typeof document !== "undefined" ? [`visible=${document.visibilityState}`] : []),
+    ...(typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? [`online=${navigator.onLine}`] : []),
+    ...Object.entries(tabEvents).filter(([, t]) => t >= startedAt).map(([name, t]) => `${name}=${ago(t)}`),
+  ];
+  return parts.join(" ").slice(0, 900);
+}
+
+/** Whether the server said nobody is waiting for this job any more. */
+async function report(body: Record<string, unknown>, opts: { keepalive?: boolean } = {}): Promise<boolean> {
   try {
-    await fetch(`${apiBase}/api/local-bridge/report`, {
+    const res = await fetch(`${apiBase}/api/local-bridge/report`, {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      // Outlives the page, so a report sent as the tab closes still lands.
+      ...(opts.keepalive && { keepalive: true }),
     });
+    if (!res.ok) return false;
+    const answer = (await res.json().catch(() => null)) as { cancelled?: unknown } | null;
+    return answer?.cancelled === true;
   } catch {
     // The turn is already lost if we can't report; the server's inactivity
     // timeout will tell the player. Nothing useful to do from here.
+    return false;
   }
+}
+
+/**
+ * Keep the tab awake while it serves as the bridge. Chrome doesn't freeze a
+ * page that holds a Web Lock. A frozen tab stops sending tokens mid-turn, and
+ * an idle frozen tab never picks up a turn sent from the player's phone; either
+ * way the server gives up after its timeout. Held for the whole connection,
+ * not per turn, because a turn can arrive at any time. Shared mode, so tabs
+ * never wait on each other. Returns the release; a no-op where locks don't exist.
+ */
+function holdAwake(): () => void {
+  const locks = (globalThis.navigator as (Navigator & { locks?: LockManager }) | undefined)?.locks;
+  if (typeof locks?.request !== "function") return () => {};
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    void locks.request("yumina-local-bridge-turn", { mode: "shared" }, () => held).catch(() => undefined);
+  } catch {
+    /* locks unavailable here (e.g. an opaque origin) — run without */
+  }
+  return release;
 }
 
 /** Batches deltas so one reply is a handful of POSTs instead of hundreds. */
@@ -93,6 +209,8 @@ class ChunkSink {
   wroteText = false;
   /** Characters of thinking handed over. */
   thoughtChars = 0;
+  /** When the runtime last gave this job anything, thinking or text; 0 if never. */
+  lastRuntimeAt = 0;
   /**
    * Serializes the POSTs. The server appends batches in arrival order, so two
    * requests in flight at once can land swapped and the reply comes out
@@ -102,23 +220,54 @@ class ChunkSink {
    * means batch N+1 is not sent until batch N has landed.
    */
   private tail: Promise<void> = Promise.resolve();
+  /** A chunk report is waiting behind the one on its way: what arrives meanwhile rides with it. */
+  private chunkQueued = false;
+  /** When the oldest unsent text arrived. */
+  private batchStartedAt = 0;
+  /** The job was cancelled: send nothing more. */
+  private closed = false;
+  /** When this job last sent the server anything; the turn counts as a send. */
+  private lastSentAt = Date.now();
 
-  constructor(private readonly requestId: string) {}
+  /** `onCancelled` runs when the server answers a batch saying the job was abandoned. */
+  constructor(private readonly requestId: string, private readonly onCancelled?: () => void) {}
 
   push(delta: string): void {
     if (!delta) return;
     this.started = true;
     this.wroteText = true;
+    this.lastRuntimeAt = Date.now();
     this.buffer += delta;
-    this.timer ??= setTimeout(() => void this.flush(), FLUSH_INTERVAL_MS);
+    this.schedule();
   }
 
   pushThought(delta: string): void {
     if (!delta) return;
     this.started = true;
+    this.lastRuntimeAt = Date.now();
     this.thoughtChars += delta.length;
     this.thought += delta;
-    this.timer ??= setTimeout(() => void this.flush(), FLUSH_INTERVAL_MS);
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.closed) return;
+    const now = Date.now();
+    if (!this.timer) {
+      this.batchStartedAt = now;
+      this.timer = setTimeout(() => void this.flush(), FLUSH_INTERVAL_MS);
+    } else if (now - this.batchStartedAt >= MAX_BATCH_AGE_MS) {
+      void this.flush();
+    }
+  }
+
+  /** Drop anything unsent and send nothing more. */
+  close(): void {
+    this.closed = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.buffer = "";
+    this.thought = "";
   }
 
   /** One split from ThinkSplitter, each half to its own field. */
@@ -132,12 +281,47 @@ class ChunkSink {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (!this.buffer && !this.thought) return this.tail;
-    const delta = this.buffer;
-    const reasoning = this.thought;
-    this.buffer = "";
-    this.thought = "";
-    this.tail = this.tail.then(() => report({ kind: "chunk", requestId: this.requestId, delta, ...(reasoning && { reasoning }) }));
+    if (this.closed || (!this.buffer && !this.thought)) return this.tail;
+    // At most one chunk report waits, and it takes its text when its turn comes, not now. A batch cut every
+    // 120ms and sent one after another falls behind whenever a request takes longer than that: at 300ms a
+    // request, a reply the model wrote in 80 seconds took 200 to arrive, and the page sat "thinking" long
+    // after the runtime had finished. Now a slow connection sends fewer, larger reports and stays one request
+    // behind the model at most.
+    if (this.chunkQueued) return this.tail;
+    this.chunkQueued = true;
+    this.lastSentAt = Date.now();
+    this.tail = this.tail.then(async () => {
+      this.chunkQueued = false;
+      if (this.closed) return;
+      const delta = this.buffer;
+      const reasoning = this.thought;
+      this.buffer = "";
+      this.thought = "";
+      if (!delta && !reasoning) return;
+      const cancelled = await report({ kind: "chunk", requestId: this.requestId, delta, ...(reasoning && { reasoning }) });
+      if (cancelled) this.onCancelled?.();
+    });
+    return this.tail;
+  }
+
+  /**
+   * Tell the server the turn is still alive when nothing has gone up for
+   * WORKING_AFTER_MS — the runtime is loading or reading the prompt. Carries
+   * no text; a `cancelled` answer stops the turn like any other report.
+   */
+  keepAlive(): void {
+    if (this.closed || Date.now() - this.lastSentAt < WORKING_AFTER_MS) return;
+    void this.send({ kind: "working", requestId: this.requestId });
+  }
+
+  /** Queue one report behind the ones before it. */
+  private send(body: Record<string, unknown>): Promise<void> {
+    this.lastSentAt = Date.now();
+    this.tail = this.tail.then(async () => {
+      if (this.closed) return;
+      const cancelled = await report(body);
+      if (cancelled) this.onCancelled?.();
+    });
     return this.tail;
   }
 }
@@ -385,6 +569,26 @@ async function runOpenAiCompatible(
   return outcome;
 }
 
+/** One job this tab holds. */
+interface ActiveJob {
+  /** The bare model id it runs on. */
+  model: string;
+  /** The server stopped waiting for it: stop quietly. */
+  cancel: () => void;
+  /** The tab stopped serving: stop, and tell the server it failed. */
+  abandon: () => void;
+}
+
+/** `promise`, or an AbortError as soon as `signal` aborts, whichever comes first. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 export interface LocalBridgeOptions {
   /** Every runtime to serve, best first (see detectLocalRuntime). */
   runtimes: RuntimeModels[];
@@ -409,7 +613,23 @@ const DISCOVER_EVERY = 4;
  */
 export class LocalBridge {
   private source: EventSource | null = null;
-  private abort: AbortController | null = null;
+  /**
+   * Every job this tab holds, running or waiting for a place, by requestId.
+   * Jobs run side by side: a new one never stops another (a story turn, a
+   * card's own AI call and a background recap can all be in flight at once).
+   * Each is stopped only by its own cancel, or when the tab stops serving.
+   */
+  private readonly jobs = new Map<string, ActiveJob>();
+  /** Jobs talking to the runtime now; at most MAX_CONCURRENT_JOBS. */
+  private running = 0;
+  /** Jobs waiting for a place, oldest first. */
+  private waiting: Array<() => void> = [];
+  /** LM Studio model checks/loads in progress, by origin and model, so two jobs never load one model twice. */
+  private readonly lmStudioLoads = new Map<string, Promise<void>>();
+  /** Aborts LM Studio loads still running when the tab stops serving. */
+  private loadsAbort = new AbortController();
+  /** Lets go of the Web Lock that keeps this tab from being frozen. */
+  private releaseAwake: (() => void) | null = null;
   private stopped = false;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   /** No runtime answers at all, and the player has been told. */
@@ -425,10 +645,44 @@ export class LocalBridge {
   /** `kind:model` pairs whose template has no system role; they get the strict shape. */
   private readonly noSystemRole = new Set<string>();
   /** LM Studio instances this tab loaded, and so may unload again. */
-  private loadedByBridge: string[] = [];
+  private loadedByBridge: Array<{ instanceId: string; origin: string; model: string }> = [];
 
   constructor(private readonly opts: LocalBridgeOptions) {
     this.runtimes = opts.runtimes;
+  }
+
+  /** Wait for one of the MAX_CONCURRENT_JOBS places; false if the job was stopped while waiting. */
+  private acquireSlot(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    if (this.running < MAX_CONCURRENT_JOBS) {
+      this.running++;
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      const waiter = () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(true);
+      };
+      const onAbort = () => {
+        this.waiting = this.waiting.filter((w) => w !== waiter);
+        resolve(false);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.waiting.push(waiter);
+    });
+  }
+
+  /** Hand a finished job's place to the oldest waiting one. */
+  private releaseSlot(): void {
+    const next = this.waiting.shift();
+    if (next) next(); // the place passes straight on; `running` is unchanged
+    else this.running--;
+  }
+
+  /** Back to "connected" once nothing is left running, unless something is wrong. */
+  private settleStatus(): void {
+    if (this.stopped || this.jobs.size > 0 || this.runtimeDown) return;
+    this.opts.onStatus?.("connected");
   }
 
   /** Everything the player can pick, across runtimes. */
@@ -460,7 +714,12 @@ export class LocalBridge {
     this.advertisedAt=Date.now();
     // `thinks` is what lets the server turn thinking on for a model at all
     // (see LocalBridgeProvider); it is the answer after the player's setting.
-    const models=this.models.map((m)=>({...m,thinks:this.thinkingOf(m.id).kind!=='never'}));
+    // `maxOutput` is the reply length cap the player picked for the model, when they picked one.
+    const settings=useLocalThinkingStore.getState().settings;
+    const models=this.models.map((m)=>{
+      const maxOutput=settings[localPickerId(m.id)]?.maxOutput;
+      return {...m,thinks:this.thinkingOf(m.id).kind!=='never',...(maxOutput!==undefined&&{maxOutput})};
+    });
     try{
       const response=await fetch(`${apiBase}/api/local-bridge/announce`,{
         method:'POST',credentials:'include',headers:{'content-type':'application/json'},
@@ -488,11 +747,14 @@ export class LocalBridge {
 
   async start(): Promise<void> {
     this.stopped = false;
+    if (this.loadsAbort.signal.aborted) this.loadsAbort = new AbortController();
     this.opts.onStatus?.("connecting");
 
     await this.announceModels(true);
     if (this.stopped) return;
 
+    this.releaseAwake ??= holdAwake();
+    watchTab();
     const source = new EventSource(`${apiBase}/api/local-bridge/poll`, { withCredentials: true });
     this.source = source;
 
@@ -507,6 +769,15 @@ export class LocalBridge {
         return;
       }
       void this.runJob(job);
+    });
+    source.addEventListener("cancel", (evt) => {
+      let requestId: unknown;
+      try {
+        requestId = (JSON.parse((evt as MessageEvent).data) as { requestId?: unknown }).requestId;
+      } catch {
+        return;
+      }
+      if (typeof requestId === "string") this.cancelJob(requestId);
     });
     source.onerror = () => {
       // EventSource reconnects on its own; only say something if we're done.
@@ -526,7 +797,7 @@ export class LocalBridge {
    */
   private async checkRuntimes(): Promise<void> {
     if (this.stopped || this.checking) return;
-    if (this.abort) { await this.announceModels(); return; } // a turn in flight speaks for itself
+    if (this.jobs.size > 0) { await this.announceModels(); return; } // a job in flight speaks for itself
     this.checking = true;
     try {
       const known = new Set(this.runtimes.map((r) => r.runtime.kind));
@@ -539,7 +810,7 @@ export class LocalBridge {
         runtime,
         models: await listRuntimeModels(runtime, AbortSignal.timeout(3_000)).catch(() => null),
       })));
-      if (this.stopped || this.abort) return;
+      if (this.stopped || this.jobs.size > 0) return;
       const fresh = answers.filter((a): a is RuntimeModels => a.models !== null && (known.has(a.runtime.kind) || a.models.length > 0));
       this.down = new Set([...known].filter((kind) => !fresh.some((a) => a.runtime.kind === kind)));
       // A runtime that stopped answering keeps its place and its models: a turn
@@ -549,10 +820,10 @@ export class LocalBridge {
         ...this.runtimes.map((r) => fresh.find((a) => a.runtime.kind === r.runtime.kind) ?? r),
         ...fresh.filter((a) => !known.has(a.runtime.kind)),
       ]);
-      if (this.stopped || this.abort) return;
+      if (this.stopped || this.jobs.size > 0) return;
       const allDown = this.runtimes.every((r) => this.down.has(r.runtime.kind));
       if (!allDown) await this.announceModels();
-      if (this.stopped || this.abort) return;
+      if (this.stopped || this.jobs.size > 0) return;
       if (allDown && !this.runtimeDown) {
         this.runtimeDown = true;
         this.opts.onStatus?.("error", unreachableMessage(this.runtimes[0]!.runtime));
@@ -566,12 +837,26 @@ export class LocalBridge {
     }
   }
 
+  /**
+   * The server stopped waiting for this job: abort its runtime request so the
+   * model stops writing. Only that job; a cancel for one this tab doesn't
+   * hold is old news.
+   */
+  private cancelJob(requestId: string): void {
+    this.jobs.get(requestId)?.cancel();
+  }
+
   stop(): void {
     this.stopped = true;
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
-    this.abort?.abort();
-    this.abort = null;
+    // Each job running or waiting fails now, out loud: left silent, the
+    // player would sit out the server's three-minute timeout for a reply this
+    // tab will never send. Also drops tokens still waiting to go up.
+    for (const job of [...this.jobs.values()]) job.abandon();
+    this.loadsAbort.abort();
+    this.releaseAwake?.();
+    this.releaseAwake = null;
     this.source?.close();
     this.source = null;
     this.opts.onStatus?.("idle");
@@ -587,6 +872,23 @@ export class LocalBridge {
    * touched: we advertise its real window instead.
    */
   private async ensureLmStudioLoaded(runtime: RuntimeCandidate, modelId: string, signal: AbortSignal): Promise<void> {
+    // Two jobs on the same model at once (a turn and a card's AI call) share
+    // one check and one load: loading it twice would put two copies in VRAM.
+    // The load runs on the bridge's signal, not the job's, so cancelling one
+    // job never fails the load another job is waiting on.
+    const key = `${runtime.origin}\n${modelId}`;
+    let shared = this.lmStudioLoads.get(key);
+    if (!shared) {
+      const load: Promise<void> = this.loadLmStudio(runtime, modelId, this.loadsAbort.signal).finally(() => {
+        if (this.lmStudioLoads.get(key) === load) this.lmStudioLoads.delete(key);
+      });
+      shared = load;
+      this.lmStudioLoads.set(key, load);
+    }
+    await untilAborted(shared, signal);
+  }
+
+  private async loadLmStudio(runtime: RuntimeCandidate, modelId: string, signal: AbortSignal): Promise<void> {
     const models = await readLmStudioModels(runtime.origin, signal).catch(() => null);
     if (!models) return; // can't tell; let LM Studio load it its own way
     await this.replaceModels(runtime.kind, models);
@@ -596,8 +898,12 @@ export class LocalBridge {
     if (!entry || entry.loaded !== false || !entry.contextLength) return;
 
     // The same courtesy as LM Studio's "unload previous JIT model": switching
-    // models in Yumina shouldn't stack them in VRAM — but only for ours.
-    for (const instanceId of this.loadedByBridge.splice(0)) {
+    // models in Yumina shouldn't stack them in VRAM — but only for ours, and
+    // never one another job is still running on (or waiting to).
+    const inUse = new Set([...this.jobs.values()].map((j) => j.model));
+    const unload = this.loadedByBridge.filter((i) => i.origin === runtime.origin && i.model !== modelId && !inUse.has(i.model));
+    this.loadedByBridge = this.loadedByBridge.filter((i) => !unload.includes(i));
+    for (const { instanceId } of unload) {
       await fetch(`${runtime.origin}/api/v1/models/unload`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -616,7 +922,7 @@ export class LocalBridge {
       throw new RuntimeError(runtime, `couldn't load ${modelId}: ${runtimeErrorDetail(await res.text().catch(() => ""), res.status)}`);
     }
     const loaded = (await res.json().catch(() => null)) as { instance_id?: unknown } | null;
-    if (typeof loaded?.instance_id === "string") this.loadedByBridge.push(loaded.instance_id);
+    if (typeof loaded?.instance_id === "string") this.loadedByBridge.push({ instanceId: loaded.instance_id, origin: runtime.origin, model: modelId });
     const fresh = await readLmStudioModels(runtime.origin, signal).catch(() => null);
     if (fresh) await this.replaceModels(runtime.kind, fresh);
   }
@@ -653,21 +959,57 @@ export class LocalBridge {
   }
 
   private async runJob(job: BridgeJob): Promise<void> {
-    // One turn at a time. A second job while one is in flight means the player
-    // hit send twice; the newer one wins, same as the chat UI's own behavior.
-    this.abort?.abort();
+    // Jobs run side by side and never stop each other: a story turn, a card's
+    // own AI call and a background recap can all be in flight at once, and
+    // stopping one for the next left the server waiting minutes for a reply
+    // that would never come. The chat never sends a second turn while one is
+    // streaming; a turn the player abandons (stop, regenerate) is cancelled by
+    // the server, by requestId, like any other job. The same job delivered
+    // twice runs once.
+    if (this.stopped || this.jobs.has(job.requestId)) return;
     const ctrl = new AbortController();
-    this.abort = ctrl;
-
-    const sink = new ChunkSink(job.requestId);
+    const startedAt = Date.now();
+    /** The runtime has answered and the outcome is on its way up: nothing left to abandon. */
+    let finishing = false;
+    let errored = false;
+    /** Stop the runtime request and drop unsent tokens; false if already stopped. */
+    const halt = (): boolean => {
+      if (ctrl.signal.aborted) return false;
+      sink.close();
+      ctrl.abort();
+      return true;
+    };
+    const sink = new ChunkSink(job.requestId, () => void halt());
+    this.jobs.set(job.requestId, {
+      model: job.payload.model,
+      cancel: () => void halt(),
+      // Not a cancel from the server, so nobody else will end this job: say it failed.
+      abandon: () => {
+        if (finishing || !halt()) return;
+        void report({ kind: "error", requestId: job.requestId, message: BRIDGE_STOPPED_MESSAGE }, { keepalive: true });
+      },
+    });
     const { runtime } = this.runtimeFor(job.payload.model);
     this.opts.onStatus?.("running");
+    // From the moment the job arrives: covers waiting for a place, and the
+    // load in ensureLmStudioLoaded, which can be the longest wait.
+    let alive: ReturnType<typeof setInterval> | null = setInterval(() => sink.keepAlive(), WORKING_CHECK_MS);
+    const stopAlive = () => {
+      if (alive) clearInterval(alive);
+      alive = null;
+    };
+    let slot = false;
 
     try {
+      localJobStarted();
+      slot = await this.acquireSlot(ctrl.signal);
+      if (!slot) return; // cancelled while waiting; the runtime never saw it
       if (runtime.kind === "lmstudio") await this.ensureLmStudioLoaded(runtime, job.payload.model, ctrl.signal);
       const outcome = runtime.native
         ? await runOllama(runtime, job, sink, ctrl.signal, this.thinkingOf(job.payload.model))
         : await this.runCompatible(runtime, job, sink, ctrl.signal);
+      finishing = true;
+      stopAlive();
       this.noteThinking(job, sink);
 
       await sink.flush();
@@ -683,23 +1025,43 @@ export class LocalBridge {
       this.down.delete(runtime.kind);
       this.runtimeDown = false;
       this.unreachable = null;
-      this.opts.onStatus?.("connected");
     } catch (err) {
+      stopAlive();
+      // Stopped by its own cancel (the server is no longer waiting) or by
+      // stop() (which already reported the failure): nothing more to say.
       if (ctrl.signal.aborted) return;
+      finishing = true;
+      errored = true;
       await sink.flush();
       this.noteThinking(job, sink);
-      // A TypeError from fetch means nothing answered at all: the runtime is closed.
-      const unreachable = err instanceof TypeError;
+      // A TypeError before the runtime wrote anything means nothing answered:
+      // the runtime is closed. After it has written, the connection to it broke
+      // partway (it is usually still open): keep the story so far, cut, so the
+      // player can continue it, instead of losing a long reply to one blip.
+      const network = err instanceof TypeError;
+      const detail = failureDetail(err, startedAt, sink, this.jobs.size - 1);
+      if (network && sink.wroteText) {
+        errored = false;
+        await report({ kind: "done", requestId: job.requestId, stopReason: "interrupted", detail });
+        return;
+      }
+      const unreachable = network && !sink.started;
       if (unreachable) {
         this.down.add(runtime.kind);
         this.unreachable = runtime.kind;
         this.runtimeDown = this.runtimes.every((r) => this.down.has(r.runtime.kind));
       }
-      const message = unreachable ? unreachableMessage(runtime) : err instanceof Error ? err.message : String(err);
-      await report({ kind: "error", requestId: job.requestId, message });
-      this.opts.onStatus?.("error", message);
+      const message = unreachable ? unreachableMessage(runtime)
+        : network ? droppedMessage(runtime)
+        : err instanceof Error ? err.message : String(err);
+      await report({ kind: "error", requestId: job.requestId, message, detail });
+      if (!this.stopped) this.opts.onStatus?.("error", message);
     } finally {
-      if (this.abort === ctrl) this.abort = null;
+      localJobEnded();
+      stopAlive();
+      if (slot) this.releaseSlot();
+      this.jobs.delete(job.requestId);
+      if (!errored) this.settleStatus();
     }
   }
 }

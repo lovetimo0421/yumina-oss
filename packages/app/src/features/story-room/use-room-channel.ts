@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { storyRoomApi } from "./api";
 import { applyRoomEvent, applyStreamEvent, EMPTY_ROOM_VIEW, IDLE_REPLY, type LiveReply, type RoomView } from "./room-logic";
 
+/** The server pings the channel every 25 s: this long with nothing at all and
+ *  the connection is taken for dead (a phone that switched networks keeps a
+ *  half-open socket that never errors) and opened again. */
+const SILENT_MS = 45_000;
+
 const ROOM_EVENTS = [
   "snapshot",
   "member",
@@ -51,16 +56,35 @@ export function useRoomChannel(
     let stopped = false;
     let retries = 0;
     let timer: number | undefined;
+    let heardAt = Date.now();
+
+    const reconnectLater = () => {
+      source?.close();
+      source = null;
+      setConnected(false);
+      if (stopped) return;
+      const delay = Math.min(30_000, 1_000 * 2 ** retries);
+      retries += 1;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(connect, delay);
+    };
+    const watchdog = window.setInterval(() => {
+      if (source && Date.now() - heardAt > SILENT_MS) reconnectLater();
+    }, 10_000);
 
     const connect = () => {
       if (stopped) return;
+      heardAt = Date.now();
       source = new EventSource(storyRoomApi.eventsUrl(code), { withCredentials: true });
       source.onopen = () => {
         retries = 0;
+        heardAt = Date.now();
         setConnected(true);
       };
+      source.addEventListener("ping", () => { heardAt = Date.now(); });
       for (const name of ROOM_EVENTS) {
         source.addEventListener(name, (event) => {
+          heardAt = Date.now();
           let data: unknown = null;
           try {
             data = JSON.parse((event as MessageEvent).data || "null");
@@ -82,6 +106,7 @@ export function useRoomChannel(
       }
       if (trackStream) {
         source.addEventListener("stream", (event) => {
+          heardAt = Date.now();
           try {
             const payload = JSON.parse((event as MessageEvent).data);
             setLive((prev) => applyStreamEvent(prev, payload));
@@ -91,21 +116,14 @@ export function useRoomChannel(
           }
         });
       }
-      source.onerror = () => {
-        source?.close();
-        source = null;
-        setConnected(false);
-        if (stopped) return;
-        const delay = Math.min(30_000, 1_000 * 2 ** retries);
-        retries += 1;
-        timer = window.setTimeout(connect, delay);
-      };
+      source.onerror = reconnectLater;
     };
 
     connect();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      window.clearInterval(watchdog);
       source?.close();
     };
   }, [code, trackStream]);

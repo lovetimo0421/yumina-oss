@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCollabInvites } from "@/features/collab/collab-invites";
+import { sharedAsItem } from "@/features/collab/shared-with-me";
 import { useSearch, useNavigate, useRouter } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useWorldsStore, type WorldItem } from "@/stores/worlds";
@@ -116,11 +118,20 @@ export function LibraryPage() {
     setActiveTab("projects");
   }, [activeTab, libraryFetchedAt, libraryItems.length, libraryLoading, loading, searchWorldId, setActiveTab, userId, view, worlds]);
 
+  const sharedWorlds = useCollabInvites((s) => s.shared);
+  // Arriving straight on a card's overview (a reload, a link): the shared list has not been asked for yet.
+  useEffect(() => {
+    if (searchWorldId && session?.user?.id && sharedWorlds === null) void useCollabInvites.getState().refresh();
+  }, [searchWorldId, session?.user?.id, sharedWorlds]);
   const searchSelectedItem = useMemo(() => {
     if (!searchWorldId || loading || !session?.user?.id) return null;
     if (linkedWorld?.id === searchWorldId) return linkedWorld;
-    return worlds.find((world) => world.id === searchWorldId) ?? null;
-  }, [searchWorldId, loading, worlds, linkedWorld, session?.user?.id]);
+    const own = worlds.find((world) => world.id === searchWorldId);
+    if (own) return own;
+    // A card someone shared with them: its overview survives a reload and Back.
+    const shared = sharedWorlds?.find((world) => world.id === searchWorldId);
+    return shared ? sharedAsItem(shared) : null;
+  }, [searchWorldId, loading, worlds, linkedWorld, session?.user?.id, sharedWorlds]);
 
   useEffect(() => {
     if (detailSearchWorldId.current === searchWorldId) return;
@@ -137,7 +148,8 @@ export function LibraryPage() {
   const effectiveSelectedItem =
     selectedItem && selectedItem.id === searchWorldId ? selectedItem : searchSelectedItem;
   const effectiveActiveTab: LibraryTab = effectiveSelectedItem
-    ? effectiveSelectedItem.creatorId === userId
+    // A card shared with them sits in My Projects; what they may do on it is the panel's call (collabRole).
+    ? effectiveSelectedItem.creatorId === userId || effectiveSelectedItem.collabRole
       ? "projects"
       : "games"
     : hiddenTabs.has(activeTab)

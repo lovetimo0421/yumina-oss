@@ -18,7 +18,7 @@ test("session JSON storage: real database isolation, conflict handling, snapshot
       CREATE TABLE worlds(id text PRIMARY KEY,name text);
       CREATE TABLE play_sessions(id text PRIMARY KEY,user_id text,world_id text,name text,parent_session_id text,branched_from_message_id text);
       CREATE TABLE messages(id text PRIMARY KEY,session_id text,created_at timestamp);
-      CREATE TABLE checkpoints(id text PRIMARY KEY,session_id text,name text);
+      CREATE TABLE checkpoints(id text PRIMARY KEY,session_id text,name text,messages jsonb NOT NULL DEFAULT '[]');
       CREATE TABLE shared_playthroughs(id text PRIMARY KEY,source_session_id text,sharer_user_id text,title text);
       INSERT INTO "user" VALUES ('alice'),('bob');
       INSERT INTO worlds VALUES ('new-world','Any new world');
@@ -149,15 +149,26 @@ test("session JSON storage: real database isolation, conflict handling, snapshot
       // changed its CAS version must not move its timeline past that cutoff.
       await pg.exec(`INSERT INTO play_sessions VALUES ('unchanged-branch','restorer','new-world','Branch','restore-limit','unchanged-cutoff');`);
       assert.equal((await storage.get("restorer", "unchanged-branch", "gallery")).value, "current");
-      await pg.exec(`INSERT INTO session_media_documents(id,session_id,value,version) VALUES ('atomic-document','restore-limit','{"title":"preserve"}',2);`);
+      await pg.exec(`INSERT INTO checkpoints VALUES ('too-many-keys','restore-limit','Too many keys');
+        INSERT INTO session_storage(id,checkpoint_id,key,value,version,size_bytes)
+        SELECT 'too-many-'||n,'too-many-keys','extra-'||n,'1',1,1 FROM generate_series(1,${SESSION_STORAGE_LIMITS.keys}) n;
+        INSERT INTO session_media_documents(id,session_id,value,version) VALUES ('atomic-document','restore-limit','{"title":"preserve"}',2);`);
       await assert.rejects(db.transaction(async tx => {
-        await media.restore(tx, "restorer", "restore-limit", "before-change");
-        await restoreSessionStorage(tx, "restore-limit", "before-change");
+        await media.restore(tx, "restorer", "restore-limit", "too-many-keys");
+        await restoreSessionStorage(tx, "restore-limit", "too-many-keys");
       }), /SESSION_STORAGE_QUOTA_EXCEEDED/);
       assert.deepEqual(await storage.get("restorer", "restore-limit", "gallery"), current);
       assert.deepEqual((await history()).rows[0], before);
       const activeDocument = await pg.query<{ id: string }>(`SELECT id FROM session_media_documents WHERE session_id='restore-limit' AND removed_at IS NULL`);
       assert.equal(activeDocument.rows[0]?.id, "atomic-document", "failure rolls back earlier media restoration too");
+      // A full history no longer blocks a changed restore: values no message can branch to make room.
+      await db.transaction(async tx => {
+        await media.restore(tx, "restorer", "restore-limit", "before-change");
+        await restoreSessionStorage(tx, "restore-limit", "before-change");
+      });
+      assert.deepEqual(await storage.get("restorer", "restore-limit", "gallery"), { value: "checkpoint", version: 518, exists: true });
+      assert.ok((await history()).rows[0]!.bytes < 1024, "the unreachable filler was reclaimed");
+      await assert.rejects(storage.write("restorer", "restore-limit", "gallery", "stale", 517), /CONFLICT/);
     });
 
     await t.test("changed restore cannot bypass the account write rate", async () => {
@@ -186,7 +197,7 @@ test("session JSON storage: real database isolation, conflict handling, snapshot
       assert.equal((await routes.request(endpoint, { method: "DELETE", headers: { ...headers, "x-test-user": "bob" }, body: JSON.stringify({ expectedVersion: 8 }) })).status, 404);
     });
 
-    await t.test("live size, key count, historical growth and hourly writes are bounded", async () => {
+    await t.test("live size, key count and hourly writes are bounded; history makes room instead of refusing", async () => {
       await pg.exec(`INSERT INTO play_sessions VALUES ('limits','alice','new-world','Limits',NULL,NULL);
         INSERT INTO session_storage(id,session_id,key,value,version,size_bytes)
         SELECT 'large-'||n,'limits','large-'||n,'null',1,32768 FROM generate_series(1,8) n;`);
@@ -198,7 +209,10 @@ test("session JSON storage: real database isolation, conflict handling, snapshot
       await pg.exec(`DELETE FROM session_storage WHERE session_id='limits';
         INSERT INTO session_storage(id,session_id,key,value,version,size_bytes,removed_at)
         SELECT 'history-'||n,'limits','past','null',n,32768,clock_timestamp() FROM generate_series(1,512) n;`);
-      await assert.rejects(storage.write("alice", "limits", "overflow", "x", 0), /QUOTA_EXCEEDED/);
+      assert.equal((await storage.write("alice", "limits", "overflow", "x", 0)).version, 1);
+      const reclaimed = await pg.query<{ bytes: number; rows: number }>(`SELECT sum(size_bytes)::int AS bytes,count(*)::int AS rows FROM session_storage WHERE session_id='limits'`);
+      assert.ok(reclaimed.rows[0]!.bytes <= SESSION_STORAGE_LIMITS.historyBytes * 3 / 4);
+      assert.equal(reclaimed.rows[0]!.rows, 513, "rows written this hour stay, emptied, so the hourly budget still counts them");
       await pg.exec(`DELETE FROM session_storage WHERE session_id='limits';
         INSERT INTO session_storage(id,session_id,key,value,version,size_bytes,removed_at)
         SELECT 'rate-'||n,'limits','past','null',n,0,clock_timestamp() FROM generate_series(1,1000) n;`);

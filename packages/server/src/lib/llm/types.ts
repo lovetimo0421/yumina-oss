@@ -176,5 +176,7 @@ export interface LLMProvider {
   listModels(): Promise<Model[]>;
   /** Account/endpoint context cap, which may be lower than the model's advertised window. */
   getContextWindow?(modelId?: string): Promise<number | undefined>;
+  /** A local model's reply length cap, when the player set one (LocalBridgeProvider). */
+  getOutputCap?(modelId?: string): Promise<number | undefined>;
   verify?(): Promise<boolean>;
 }

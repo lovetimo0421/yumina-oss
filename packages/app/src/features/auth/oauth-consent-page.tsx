@@ -10,6 +10,7 @@ const apiBase = import.meta.env?.VITE_API_URL || "";
 /** What each app scope lets the app do, in the order the page lists them. */
 const APP_SCOPE_LINES = [
   ["ai:chat", "aiChat"],
+  ["ai:media", "aiMedia"],
   ["wallet:read", "walletRead"],
   ["quests", "quests"],
   ["cards:read", "cardsRead"],

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Hono } from "hono";
-import { corsMiddleware } from "./cors.js";
+import { bearerCorsMiddleware, corsMiddleware, isBearerApiPath } from "./cors.js";
 
 test("balance voice requires an exact explicit browser origin independently of development CORS", async () => {
   const api = await import("./cors.js") as unknown as { strictVoiceOrigin?: (origin: string | null, allowed?: ReadonlySet<string>) => boolean };
@@ -27,4 +27,27 @@ test('acknowledged state save survives cross-origin PATCH preflight', async () =
     'Access-Control-Request-Headers': 'content-type,x-yumina-state-acknowledgement',
   } });
   assert.match(response.headers.get('Access-Control-Allow-Headers') ?? '', /x-yumina-state-acknowledgement/i);
+});
+
+test("a game on another origin can open the mic through the game API and read the model it was given", async () => {
+  const app = new Hono().use("/api/*", bearerCorsMiddleware).post("/api/ai/v1/listen", (c) => {
+    c.header("X-Voice-Model", "gpt-4o-mini-transcribe");
+    return c.body("v=0", 201, { "Content-Type": "application/sdp" });
+  });
+  for (const path of ["/api/ai/v1/listen", "/api/ai/v1/listen/usage", "/api/ai/v1/transcriptions"]) {
+    assert.equal(isBearerApiPath(path), true, path);
+    const preflight = await app.request(path, { method: "OPTIONS", headers: {
+      Origin: "https://game.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type",
+    } });
+    assert.equal(preflight.status, 204, path);
+    assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.match(preflight.headers.get("Access-Control-Allow-Headers") ?? "", /authorization/i);
+    assert.match(preflight.headers.get("Access-Control-Allow-Methods") ?? "", /POST/);
+    // Any origin, so never with the site's cookie.
+    assert.equal(preflight.headers.get("Access-Control-Allow-Credentials"), null);
+  }
+  const answer = await app.request("/api/ai/v1/listen", { method: "POST", headers: { Origin: "https://game.example" } });
+  assert.equal(answer.headers.get("Access-Control-Allow-Origin"), "*");
+  const exposed = (answer.headers.get("Access-Control-Expose-Headers") ?? "").toLowerCase().split(/\s*,\s*/);
+  assert.ok(exposed.includes("x-voice-model") && exposed.includes("retry-after"), exposed.join(","));
 });

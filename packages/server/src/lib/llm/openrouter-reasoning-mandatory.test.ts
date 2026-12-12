@@ -148,16 +148,31 @@ for (const stream of [true, false]) {
   });
 }
 
-test("Gemini 4 Neon plays at low effort when the turn names none or asks for 「关闭」", async () => {
+for (const model of ["google/gemini-4-neon", "z-ai/glm-5.4"]) test(`${model} plays at low effort when the turn names none or asks for 「关闭」`, async () => {
   for (const reasoningEffort of [undefined, "none", "high"] as const) {
     const mock = withMockedFetch([() => sseReply("ok")]);
     try {
       await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream({
-        model: "google/gemini-4-neon", messages: [{ role: "user" as const, content: "hi" }], maxTokens: 1000, stream: true, reasoningEffort,
+        model, messages: [{ role: "user" as const, content: "hi" }], maxTokens: 1000, stream: true, reasoningEffort,
       }));
       const [body] = mock.bodies();
       assert.deepEqual(body!.reasoning, { effort: reasoningEffort === "high" ? "high" : "low" });
       assert.ok(Number(body!.max_tokens) > 1000, "the default effort gets reasoning headroom");
+    } finally {
+      mock.restore();
+    }
+  }
+});
+
+test("Qwen4 35B does not think unless the player turns it on", async () => {
+  for (const [reasoningEffort, expected] of [[undefined, { effort: "none" }], ["low", { effort: "low" }]] as const) {
+    const mock = withMockedFetch([() => sseReply("ok")]);
+    try {
+      await collect(new OpenRouterProvider("fixture:" + crypto.randomUUID()).generateStream({
+        model: "qwen/qwen4-35b-a3b", messages: [{ role: "user" as const, content: "hi" }], maxTokens: 1000, stream: true, reasoningEffort,
+      }));
+      const [body] = mock.bodies();
+      assert.deepEqual(body!.reasoning, expected);
     } finally {
       mock.restore();
     }

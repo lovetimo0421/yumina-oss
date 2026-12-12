@@ -2195,6 +2195,7 @@ function CodeButton({ onClick, compact }: { onClick: () => void; compact?: boole
       type="button"
       data-testid="interface-code"
       title={t("studio.panels.frontEndCode")}
+      aria-label={t("studio.panels.frontEndCode")}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       className="nodrag ml-0.5 flex h-[26px] shrink-0 items-center gap-1 rounded-md border border-white/15 px-2 text-[11px] font-semibold text-foreground/85 transition-colors hover:border-white/30 hover:bg-white/[0.06]"
     >
@@ -2292,11 +2293,13 @@ function FrontendBody({ data }: { data: BlockNodeData }) {
               <ChevronRight className="h-3.5 w-3.5" />{t("blueprint.writing.screenUnfold")}
             </button>
             {frontend.onSwitch && <SwitchLookButton onClick={frontend.onSwitch} />}
+            {frontend.onCode && <CodeButton onClick={frontend.onCode} compact />}
           </div>
         ) : (
           <div className="flex items-center gap-2 px-3 text-[11px] text-muted-foreground" style={{ height: DEFAULT_CHAT_HINT_H }}>
             <span className="min-w-0 flex-1 truncate">{t(frontend.emptyOpening ? "blueprint.moments.screenWaiting" : "blueprint.starter.defaultChatReady")}</span>
             {frontend.onSwitch && <SwitchLookButton onClick={frontend.onSwitch} />}
+            {frontend.onCode && <CodeButton onClick={frontend.onCode} compact />}
           </div>
         )}
         {data.block.headSlots.map((slot) => (

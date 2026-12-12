@@ -29,6 +29,12 @@ export interface SideCallStreamHandlers {
    *  `ping` frame). Lets
    *  the caller keep an idle timer from firing during a long think. */
   onActivity?: () => void;
+  /** The server went away before the reply finished: a deploy restarted it
+   *  (an `error` frame with code SERVER_RESTART) or the body ended with no
+   *  `done` or `error` frame. Given, it fires instead of onDone/onError, with
+   *  the text that streamed so far, so the caller can send the call again.
+   *  Not given, a cut stream settles as onDone with what streamed. */
+  onInterrupted?: (streamedText: string) => void;
 }
 
 export interface SideCallStreamReader {
@@ -77,6 +83,12 @@ export function createSideCallStreamReader(
     handlers.onError(message);
   };
 
+  const settleInterrupted = () => {
+    if (settled) return;
+    settled = true;
+    handlers.onInterrupted!(accumulated);
+  };
+
   const emit = ({ event: name, data }: Frame) => {
     let payload: Record<string, unknown>;
     try {
@@ -86,6 +98,10 @@ export function createSideCallStreamReader(
     }
 
     if (name === "error") {
+      if (payload.code === "SERVER_RESTART" && handlers.onInterrupted) {
+        settleInterrupted();
+        return;
+      }
       settleError(
         typeof payload.error === "string" && payload.error
           ? payload.error
@@ -158,9 +174,11 @@ export function createSideCallStreamReader(
         emit({ event, data: dataLines.join("\n") });
         resetFrame();
       }
-      // No terminal frame arrived (connection cut mid-stream). Hand back
-      // whatever streamed rather than pretending the call never happened.
-      settleDone(accumulated);
+      // No terminal frame arrived (connection cut mid-stream, e.g. a deploy
+      // stopped the server). A caller that can retry hears about it; otherwise
+      // hand back whatever streamed rather than pretending the call never happened.
+      if (handlers.onInterrupted) settleInterrupted();
+      else settleDone(accumulated);
     },
   };
 }

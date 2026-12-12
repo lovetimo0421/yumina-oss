@@ -46,7 +46,7 @@ test("desktop Library keeps gallery composition, creator activity, and navigatio
     desktopSource,
     /<LibraryDetailActivityCard[\s\S]*layout="desktop"[\s\S]*showCreatorMetrics=\{canViewCreatorAnalytics\}[\s\S]*stats=\{activityStats\}/,
   );
-  assert.match(desktopSource, /enabled: !isDraft && !isOrphanedFork/);
+  assert.match(desktopSource, /enabled: !isDraft,/);
   assert.doesNotMatch(desktopSource, /library-detail-mobile-surface|max-h-\[32rem\]/);
   assert.match(desktopSource, /<WorldUpdateHistory\s+worldId=\{selectedItem\.id\}/);
 });

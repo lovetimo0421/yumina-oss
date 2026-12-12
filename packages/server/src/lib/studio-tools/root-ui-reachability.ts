@@ -112,7 +112,14 @@ export function analyzeRootUiReachability(root: RootFiles | undefined): RootUiRe
       pending.push(target);
     }
   }
-  return { complete: true, unreachableFiles: filenames.filter((name) => /\.[jt]sx?$/.test(name) && !visited.has(name)) };
+  return { complete: true, unreachableFiles: filenames.filter((name) => /\.[jt]sx?$/.test(name) && !visited.has(name) && !isGameRulesFile(root.files[name])) };
+}
+
+/** A multiplayer rules file (turn-based: setup/turn/apply; realtime: setup/step):
+ *  the game server runs it, so the interface need not import it. */
+export function isGameRulesFile(source: unknown): boolean {
+  if (typeof source !== "string" || !/\bsetup\s*\(/.test(source)) return false;
+  return (/\bturn\s*\(/.test(source) && /\bapply\s*\(/.test(source)) || /\bstep\s*\(/.test(source);
 }
 
 export function rootUiConnectionNote(root: RootFiles | undefined, filename: string): string {

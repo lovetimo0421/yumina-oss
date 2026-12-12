@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { GameStateManager, estimateTokens, preserveSetupScopedVariables, stripStateReceipts, type GameState, type WorldDefinition } from "@yumina/engine";
-import { FREE_STATE_GUARD_MODEL, parseStateGuardModel, type BackgroundConsentNeeded, type StateValidationAudit } from "@yumina/shared";
+import { FREE_STATE_GUARD_MODEL, parseStateGuardModel, stateGuardLooksStuck, type BackgroundConsentNeeded, type StateValidationAudit } from "@yumina/shared";
 import { db } from "../db/index.js";
 import { messages, playSessions, worlds, worldPendingEdits } from "../db/schema.js";
 import { viewerCanEditSql } from "./working-copy.js";
@@ -169,7 +169,7 @@ export class TurnOutputAttempt {
       const [target] = await tx.select().from(messages).where(and(eq(messages.id, this.args.targetId), eq(messages.sessionId, this.args.sessionId)));
       if (!target) throw new StateGuardError("stale_target");
       const active = target.stateValidation;
-      if (active && ["validating", "repairing"].includes(active.outcome) && Date.now() - Date.parse(active.startedAt) < 180_000) throw new StateGuardError("already_running");
+      if (active && ["validating", "repairing"].includes(active.outcome) && !stateGuardLooksStuck(active)) throw new StateGuardError("already_running");
       this.targetHash = targetFingerprint(target);
       const [last] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.sessionId, this.args.sessionId)).orderBy(desc(messages.createdAt), desc(messages.id)).limit(1);
       this.lastId = last?.id;

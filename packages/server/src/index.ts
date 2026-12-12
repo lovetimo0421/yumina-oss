@@ -23,6 +23,8 @@ import {
   ensureTranslationAttemptsTable,
   ensureCommunityEventTables,
   ensureWorldCollaboratorSchema,
+  ensureSessionTrash,
+  ensureWorldSoftDelete,
   ensureCommunityImageColumns,
   ensureCommunityOfficialColumn,
   ensureDmSchema,
@@ -64,6 +66,7 @@ import { worldRoutes } from "./routes/worlds.js";
 import { worldChangeRoutes } from "./routes/world-changes.js";
 import { apiKeyRoutes } from "./routes/api-keys.js";
 import { isCanonicalPath } from "./lib/canonical-path.js";
+import { shippedGameCache } from "./lib/shipped-game-cache.js";
 import localBridgeRoutes from "./routes/local-bridge.js";
 import { localSetupRoutes } from "./routes/local-setup.js";
 import { initLocalBridge } from "./lib/local-bridge/registry.js";
@@ -109,9 +112,21 @@ import { socialSimulatorRoutes } from "./routes/social-simulator.js";
 import { combatRoutes } from "./routes/combat.js";
 import { BIND_HOST, IS_DEV } from "./lib/env.js";
 import { isTestingRequest } from "./lib/testing-origin.js";
-import { connectRedis, disconnectRedis } from "./lib/redis.js";
+import { connectRedis, disconnectRedis, redis } from "./lib/redis.js";
 import { posthog, captureServerError } from "./lib/posthog.js";
 import { drainStreams, activeStreamCount } from "./lib/stream-registry.js";
+import { edgePurge } from "./lib/edge-purge.js";
+import { assetIdsForKeys } from "./lib/edge-purge-lookup.js";
+import { redisLaterStore } from "./lib/edge-purge-later.js";
+edgePurge.setLookup(assetIdsForKeys);
+// The second purge of each deleted file's addresses (lib/edge-purge.ts) waits in Redis and is
+// swept every minute by whichever replica gets there first.
+if (redis) edgePurge.setLater(redisLaterStore(redis));
+setInterval(() => {
+  void edgePurge.runDue()
+    .then(count => { if (count > 0) console.log(`[edge-purge] second round: ${count} address(es)`); })
+    .catch(error => captureServerError("edge-purge-later", error));
+}, 60_000).unref();
 import { getMetaForPath, injectMeta, injectContent, robotsValue } from "./lib/seo.js";
 import { publicPageRoutes } from "./routes/public-page.js";
 import { renderPublicContent } from "./lib/prerender.js";
@@ -119,6 +134,8 @@ import { asksForMarkdown, markdownSourcePath, markdownTwinPath, pageMarkdown } f
 import { registerSessionMemoryExtension } from "./extensions/session-memory/hooks.js";
 import { registerStateUpdateGuard } from "./extensions/state-update-guard/hooks.js";
 import { registerLiveCanonExtension } from "./extensions/live-canon/hooks.js";
+import { setPatternRunner } from "@yumina/engine";
+import { createTimeLimitedPatternRunner } from "./lib/pattern-time-limit.js";
 import { runWithRequestCache } from "./lib/request-cache.js";
 import { edition, editionRoutes } from "./edition/index.js";
 import { changelogRoutes } from "./routes/changelog.js";
@@ -132,6 +149,10 @@ import { storageRoutes } from "./routes/storage.js";
 registerSessionMemoryExtension();
 registerStateUpdateGuard();
 registerLiveCanonExtension();
+
+// Patterns card authors wrote run on a worker under a time limit, never
+// unbounded on the thread every player shares (lib/pattern-time-limit.ts).
+setPatternRunner(createTimeLimitedPatternRunner());
 
 // Last-resort process-level handlers. Without these, any unhandled 'error'
 // event or stray rejection from a fire-and-forget promise crashes the whole
@@ -157,11 +178,19 @@ process.on("uncaughtException", (err, origin) => {
 import { startRuntimeMonitor } from "./lib/runtime-monitor.js";
 import { captureBoundedCpuProfile, createStallProfiler } from "./lib/cpu-profile.js";
 import { runtimeIdentity } from "./lib/runtime-identity.js";
+import { startFreezeWatchdog } from "./lib/freeze-watchdog.js";
+import { requireRelayKey, studioAgentProxy } from "./lib/studio-agent-proxy.js";
+import { startGenerationEvents } from "./lib/generation/events.js";
+import { startSessionStopRelay } from "./lib/session-stop-relay.js";
+/** This process is the Studio assistant's own service (lib/studio-agent-proxy.ts). */
+const STUDIO_AGENT_ROLE = process.env.YUMINA_PROCESS_ROLE === "studio-agent";
 import { findDatabaseQueryTimeout, withDatabaseQueryTimeout } from "./db/query-deadline.js";
 const profileStall = createStallProfiler({
   captureMs: env.RUNTIME_STALL_PROFILE_SECONDS * 1000,
   onProfile: (profile, trigger) =>
     console.log(`[CPU_PROFILE] ${JSON.stringify({ ...runtimeIdentity, trigger: "stall", ...trigger, ...profile })}`),
+  onBaseline: (profile, state) =>
+    console.log(`[CPU_PROFILE] ${JSON.stringify({ ...runtimeIdentity, trigger: "baseline", ...state, ...profile })}`),
   onError: error => captureServerError("cpu-profile", error),
 });
 const stopRuntimeMonitor = startRuntimeMonitor((event, properties) => {
@@ -231,6 +260,9 @@ app.use("*", async (c, next) => {
   return next();
 });
 
+// The assistant service answers only requests relayed by the website.
+if (STUDIO_AGENT_ROLE) app.use("*", requireRelayKey(env.BETTER_AUTH_SECRET));
+
 // Deduplicate expensive plan/entitlement resolution within a single request.
 app.use("/api/*", async (_c, next) => runWithRequestCache(next));
 
@@ -272,6 +304,12 @@ app.use("*", async (c, next) => {
   const middleware = compress();
   return middleware(c, next);
 });
+
+// The Studio assistant answers from its own service; the website only relays,
+// so nothing the assistant does can hold the thread the website serves from.
+// After compression (relayed JSON still leaves gzipped), before CORS and the
+// body limit (the assistant service applies its own).
+if (env.STUDIO_AGENT_URL && !STUDIO_AGENT_ROLE) app.use("*", studioAgentProxy(env.STUDIO_AGENT_URL, env.BETTER_AUTH_SECRET));
 
 // Global middleware — CORS for API routes only.
 // Static assets (/assets/*, /sandbox/*, /cdn/*) set their own CORS headers
@@ -660,7 +698,13 @@ if (process.env.NODE_ENV === "production") {
       // 一直显示载入"; still happening 2026-08-29 because the fix landed on an
       // /assets/index-<hash>.html that no code ever requested).
       const isHashedAsset = c.req.path.startsWith("/assets/");
-      if (!isHashedAsset && (path.endsWith(".html") || path.endsWith("sw.js"))) {
+      // A game that ships beside the app (lib/shipped-game-cache.ts): its fingerprinted files are held for a year by
+      // browsers and by the edge, like /assets/; its page and config are asked for every time.
+      const shippedGame = shippedGameCache(c.req.path);
+      if (shippedGame === "year") {
+        c.header("Cache-Control", "public, max-age=31536000, immutable");
+        c.header("CDN-Cache-Control", "public, max-age=31536000, immutable");
+      } else if (!isHashedAsset && (path.endsWith(".html") || path.endsWith("sw.js") || shippedGame === "ask")) {
         c.header("Cache-Control", "no-store, no-cache, must-revalidate");
         c.header("CDN-Cache-Control", "no-store");
       } else {
@@ -786,6 +830,8 @@ async function runSchemaSelfHealOnce(): Promise<void> {
   await ensureWorldReviewTables();
   await ensureWorldVersionSchema();
   await ensureWorldCollaboratorSchema();
+  await ensureSessionTrash();
+  await ensureWorldSoftDelete();
   await ensureJwksTable();
   await ensurePlatformAchievementTables();
   await seedPlatformAchievements();
@@ -853,6 +899,7 @@ function scheduleSchemaSelfHeal(): void {
 // above). PGlite is the exception — the embedded DB starts empty and has no
 // concurrent old deployment to contend with, so it heals synchronously
 // before serving.
+let stopFreezeWatchdog: () => void = () => {};
 async function start() {
   // Fail closed before accepting traffic: this data migration is operator-only.
   if (env.DATABASE_URL) await verifyWorldFeedbackSchema();
@@ -882,10 +929,17 @@ async function start() {
   // Interval jobs, cache prewarms and leader-elected sweeps belong to the
   // edition (hosted: recommendations, payouts, rollups, image generation, ...;
   // local: nothing).
-  edition.startBackgroundJobs();
-  if (edition.name === "hosted") { startSessionMediaCleanup(); startAssetImportWorker(); }
-  // Story rooms: the server sends each round as its host (lib/story-room-runner.ts).
-  if (edition.name === "hosted") registerStoryRoomRunner(app);
+  // The assistant's service runs the assistant and nothing else: the website's
+  // jobs, sweeps and story rooms stay with the website.
+  if (STUDIO_AGENT_ROLE) {
+    startGenerationEvents();
+    startSessionStopRelay();
+  } else {
+    edition.startBackgroundJobs();
+    if (edition.name === "hosted") { startSessionMediaCleanup(); startAssetImportWorker(); }
+    // Story rooms: the server sends each round as its host (lib/story-room-runner.ts).
+    if (edition.name === "hosted") registerStoryRoomRunner(app);
+  }
 
   // Load the cl100k_base ranks up front so token budgeting is exact from the
   // first request. estimateTokens falls back to a char heuristic until the
@@ -902,7 +956,10 @@ async function start() {
       ...(BIND_HOST ? { hostname: BIND_HOST } : {}),
     },
     (info) => {
-      console.log(`Yumina server (${edition.name} edition) running on http://${BIND_HOST ?? "localhost"}:${info.port}`);
+      console.log(`Yumina server (${edition.name} edition${STUDIO_AGENT_ROLE ? ", Studio assistant service" : ""}) running on http://${BIND_HOST ?? "localhost"}:${info.port}`);
+      if (env.STUDIO_AGENT_URL && !STUDIO_AGENT_ROLE) console.log("[STARTUP] Studio assistant requests are relayed to its own service");
+      // 2026-12-08: replicas sat 20-40 minutes inside one regex, alive to Railway, serving nobody.
+      stopFreezeWatchdog = startFreezeWatchdog({ limitMs: env.FREEZE_RESTART_SECONDS * 1000, identity: runtimeIdentity });
       console.log(`[STARTUP] features: bundle-likes`);
       if (env.RUNTIME_CPU_PROFILE_SECONDS > 0) {
         void captureBoundedCpuProfile(env.RUNTIME_CPU_PROFILE_SECONDS * 1000)
@@ -916,12 +973,13 @@ async function start() {
 
   // Real Postgres: heal the schema in the background now that the port is
   // bound and the healthcheck can pass.
-  if (env.DATABASE_URL) {
+  if (env.DATABASE_URL && !STUDIO_AGENT_ROLE) {
     scheduleSchemaSelfHeal();
   }
-  edition.afterListen();
-  // Tasks a deploy paused pick up again here (routes/agent.ts resumeRestartedJobs).
-  if (env.DATABASE_URL) startStudioAutoResume();
+  if (!STUDIO_AGENT_ROLE) edition.afterListen();
+  // Tasks a deploy paused pick up again here (routes/agent.ts resumeRestartedJobs),
+  // in whichever process runs the assistant.
+  if (env.DATABASE_URL && (STUDIO_AGENT_ROLE || !env.STUDIO_AGENT_URL)) startStudioAutoResume();
 
   // Graceful shutdown — drain in-flight generations before exiting.
   // Railway's web service drainingSeconds is 90 (.railway/railway.ts).
@@ -932,6 +990,7 @@ async function start() {
   // instead of a dead connection (see lib/stream-registry.ts).
   process.on("SIGTERM", async () => {
     stopRuntimeMonitor();
+    stopFreezeWatchdog();
     console.log(`[SHUTDOWN] SIGTERM received, draining ${activeStreamCount()} active generation(s)...`);
     // Stop the in-process daily-recovery interval first so its handle no
     // longer keeps the event loop alive once we've finished other cleanup.
@@ -944,13 +1003,15 @@ async function start() {
     stopStudioAutoResume();
     server.close();
     const [{ finishedNaturally, abortedCount }] = await Promise.all([
-      drainStreams(50_000, 10_000), edition.drain(50_000),
+      drainStreams(50_000, 10_000, env.LOCAL_REPLY_DRAIN_SECONDS * 1000), edition.drain(50_000),
     ]);
     console.log(
       finishedNaturally
         ? "[SHUTDOWN] All generations completed naturally"
         : `[SHUTDOWN] Drain deadline hit — aborted ${abortedCount} straggler(s) cleanly`,
     );
+    // A delete in the last moments must still reach the edge before this process is gone.
+    await edgePurge.idle().catch(() => {});
     await disconnectRedis();
     await posthog.shutdown();
     console.log("[SHUTDOWN] Clean exit");

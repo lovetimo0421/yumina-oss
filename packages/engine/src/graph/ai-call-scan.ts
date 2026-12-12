@@ -274,13 +274,36 @@ function positions(source: string, indices: number[]): Array<{ line: number; col
 
 /** Names the sandbox's `ai` namespace was pulled out under:
  *  `const { ai } = api`, `const { ai: model } = useYumina()`, `const ai = api.ai`. */
+/**
+ * Every `{ … ai … } =` in the code: the braces' inside and whether `this`
+ * follows the `=`. The same matches as
+ * `/\{([^{}]*\bai\b[^{}]*)\}\s*=(?![=>])\s*(this\b)?/g`, found in one pass: that
+ * regex went back over the whole text after a `{` once for every `ai` in it
+ * when no `}` came (a 40,000-character stretch took 0.4 s, four times the time
+ * of half as much).
+ */
+export function aiDestructures(code: string): Array<{ inner: string; self: boolean }> {
+  const out: Array<{ inner: string; self: boolean }> = [];
+  const tail = /\s*=(?![=>])\s*(this\b)?/y;
+  for (let open = code.indexOf("{"); open >= 0;) {
+    let close = open + 1;
+    while (close < code.length && code[close] !== "{" && code[close] !== "}") close++;
+    if (code[close] !== "}") { open = close < code.length ? close : -1; continue; }
+    const inner = code.slice(open + 1, close);
+    tail.lastIndex = close + 1;
+    const m = /\bai\b/.test(inner) ? tail.exec(code) : null;
+    if (m) out.push({ inner, self: m[1] !== undefined });
+    open = code.indexOf("{", m ? tail.lastIndex : close + 1);
+  }
+  return out;
+}
+
 function aiAliases(code: string): string[] {
   const names = new Set<string>();
-  const destructure = /\{([^{}]*\bai\b[^{}]*)\}\s*=(?![=>])\s*(this\b)?/g;
   let m: RegExpExecArray | null;
-  while ((m = destructure.exec(code)) !== null) {
-    if (m[2]) continue;
-    for (const part of m[1]!.split(",")) {
+  for (const { inner, self } of aiDestructures(code)) {
+    if (self) continue;
+    for (const part of inner.split(",")) {
       const p = /^\s*ai\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?:=[^,]*)?$/.exec(part);
       if (p) names.add(p[1] ?? "ai");
     }
@@ -355,6 +378,14 @@ function offsetOf(source: string, line: number, column: number): number {
   return at + column - 1;
 }
 
+/** True when `code` has a `.` before `at` with only whitespace between
+ *  (what the lookbehind `(?<!\.\s*)` rejected). */
+export function afterDot(code: string, at: number): boolean {
+  let i = at - 1;
+  while (i >= 0 && /\s/.test(code[i]!)) i--;
+  return i >= 0 && code[i] === ".";
+}
+
 /** `aliasOnly`: only calls on a name pulled out of `.ai`, for the raw read. */
 function scanSource(file: string, source: string, text: string, code: string, aliasOnly = false): FrontendAiCall[] {
   const calls: FrontendAiCall[] = [];
@@ -375,10 +406,34 @@ function scanSource(file: string, source: string, text: string, code: string, al
     if (aliases.length > 0) {
       // A bare `ai.complete(` counts only under a name the file pulled `ai`
       // out as, and never as the tail of `x.ai.complete(` (counted above).
-      const names = aliases.map((a) => a.replace(/\$/g, "\\$")).join("|");
-      const viaAlias = new RegExp(String.raw`(?<![\w$])(?<!\.\s*)(?:${names})(?![\w$])${DOT}(complete|decide|context)\s*(?:\?\.\s*)?\(`, "g");
-      while ((m = viaAlias.exec(code)) !== null) {
-        found.push({ index: m.index, open: m.index + m[0].length - 1, kind: m[1] as FrontendAiCallKind });
+      // No regex sweeps the whole file here. `(?<!\.\s*)` in a global regex
+      // over a 2.6MB card froze the server for good (12/8 01:34 and 02:18 UTC,
+      // every replica the Studio assistant scanned that card on). Each alias is
+      // found with indexOf and the rest is matched anchored at that spot, so
+      // the cost is linear in the file whatever the regex engine does; the
+      // answers are the ones the sweeping regex gave.
+      const tail = new RegExp(String.raw`(?![\w$])${DOT}(complete|decide|context)\s*(?:\?\.\s*)?\(`, "y");
+      const hits: Array<{ index: number; open: number; kind: FrontendAiCallKind }> = [];
+      for (const name of aliases) {
+        for (let at = code.indexOf(name); at >= 0; at = code.indexOf(name, at + 1)) {
+          if (at > 0 && /[\w$]/.test(code[at - 1]!)) continue;
+          if (afterDot(code, at)) continue;
+          tail.lastIndex = at + name.length;
+          const t = tail.exec(code);
+          if (!t) continue;
+          hits.push({ index: at, open: tail.lastIndex - 1, kind: t[1] as FrontendAiCallKind });
+        }
+      }
+      // The sweeping regex reported each start once, the first alias (in
+      // `aliases` order) that matched there, and never a start inside a match.
+      hits.sort((a, b) => a.index - b.index);
+      let next = 0;
+      const firstAt = new Map<number, (typeof hits)[number]>();
+      for (const h of hits) if (!firstAt.has(h.index)) firstAt.set(h.index, h);
+      for (const h of [...firstAt.values()].sort((a, b) => a.index - b.index)) {
+        if (h.index < next) continue;
+        found.push(h);
+        next = h.open + 1;
       }
       found.sort((a, b) => a.index - b.index);
     }

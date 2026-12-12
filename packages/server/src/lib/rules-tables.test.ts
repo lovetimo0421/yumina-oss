@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, before, mock, test } from "node:test";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { rulesPublicTables, user, worlds, worldTesters } from "../db/schema.js";
+import { follows, rulesPublicTables, user, worlds, worldTesters } from "../db/schema.js";
 import { rulesTablesSql } from "../db/rules-tables.js";
 import { userBlocks } from "../db/schema.js";
 import { checkRulesTicket } from "./rules-room.js";
@@ -83,10 +83,19 @@ test("only the host lists a table, only on a published card, and it shows to oth
   assert.deepEqual({ ...seen[0], createdAt: "" }, {
     code: "WOLF1", hostName: "Hana", hostImage: null, phase: "lobby", seated: 1, minSeats: 2, maxSeats: 4,
     online: 1, ai: 0, watchers: 0, takeable: 0, joinable: true, you: false, createdAt: "", live: false,
-    worldId: card.pub, password: false, meta: null,
+    worldId: card.pub, password: false, meta: null, friend: false,
   });
   const hostView = await listPublicTables(ids.host, card.pub);
   assert.equal(Array.isArray(hostView) && hostView[0]!.you, true);
+
+  // 好友在玩: a friend is someone who follows you back.
+  await db.insert(follows).values({ followerId: ids.ann, followingId: ids.host });
+  const oneWay = await listPublicTables(ids.ann, card.pub);
+  assert.equal(Array.isArray(oneWay) && oneWay[0]!.friend, false, "following the host is not friendship yet");
+  await db.insert(follows).values({ followerId: ids.host, followingId: ids.ann });
+  const asFriend = await listPublicTables(ids.ann, card.pub);
+  assert.equal(Array.isArray(asFriend) && asFriend[0]!.friend, true);
+  await db.delete(follows);
 
   live = [table("TEST1", card.draft, ids.author)];
   assert.deepEqual(await setTablePublic(ids.author, card.draft, "TEST1", true), { ok: false, error: "card-not-published", status: 409 });

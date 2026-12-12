@@ -30,6 +30,12 @@ export interface LocalThinkingSetting {
   effort?: LocalEffort;
   /** A reply came back with thinking while we asked for none. */
   thoughtWhileOff?: boolean;
+  /**
+   * The reply length cap the player picked for this model, in tokens (see
+   * reply-cap.ts). Kept here because it is the same kind of thing: a per-model
+   * choice that lives in this browser and is announced to the server.
+   */
+  maxOutput?: number;
 }
 
 export interface LocalThinking {

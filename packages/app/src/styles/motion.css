@@ -197,3 +197,20 @@
 @media (prefers-reduced-motion: reduce) {
   :root [role="dialog"]:not([data-state]), :root :is([data-radix-menu-content], [role="menu"], [role="listbox"])[data-state] { animation: none; }
 }
+
+/* Messages. A new message fades in on the same clock as every other entrance; the loading spinner waits a
+   quarter of a second before it shows at all. Opacity only: a transform on the row changes what its bubble
+   measures its width against, and the bubble was drawn wide for the length of the animation. */
+@keyframes dm-message-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+:root .dm-message-enter { animation: dm-message-enter var(--motion-fade) linear both; }
+@keyframes dm-late-spinner {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+:root .dm-late-spinner { animation: dm-late-spinner var(--motion-fade) linear 250ms both; }
+@media (prefers-reduced-motion: reduce) {
+  :root .dm-message-enter, :root .dm-late-spinner { animation: none; }
+}

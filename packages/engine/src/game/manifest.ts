@@ -403,6 +403,11 @@ export function overlayManifest(world: WorldDefinition, manifest: GameManifest, 
     reminders.push(`After your line, always set \`choices\` to exactly ${manifest.choices} things the player could say next, `
       + (manifest.actions.length ? "and set `action` (\"none\" when nothing happens)." : "even when the line is short."));
   }
+  if (manifest.outputs.length) {
+    // the game reads these after every turn; a fast model writes the line and forgets them about half the time
+    reminders.push("After your line, also set each of these game values, every reply, even a short one, each as its own rules say: "
+      + manifest.outputs.map((o) => `\`${o.id}\``).join(", ") + ".");
+  }
   if (reminders.length) {
     entries.push({
       id: "__game_turn_actions", name: "This turn", content: reminders.join("\n\n"),

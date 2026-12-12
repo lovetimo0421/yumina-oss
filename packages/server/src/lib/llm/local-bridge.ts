@@ -76,11 +76,57 @@ export function localThinkingEffort(effort: string | undefined, disableReasoning
   return effort === "low" || effort === "medium" || effort === "high" ? effort : undefined;
 }
 
-/** Local windows are small; never reserve more of one than a reply (and its thinking) can use. */
-export function clampLocalMaxTokens(maxTokens: number | undefined, effort?: string): number {
-  const reply = maxTokens === undefined ? LOCAL_MAX_OUTPUT_TOKENS : Math.min(maxTokens, LOCAL_MAX_OUTPUT_TOKENS);
+/** The range a player may set a local model's reply length cap to. */
+export const LOCAL_MIN_OUTPUT_CAP = 256;
+export const LOCAL_MAX_OUTPUT_CAP = DEFAULT_LOCAL_CONTEXT / 2;
+
+/**
+ * The reply length cap for one local model: what the player set for it, else
+ * LOCAL_MAX_OUTPUT_TOKENS. Never more than half the window the model runs at,
+ * so a cap typed for a 32K model can't leave an 8K one with no room for the
+ * prompt (the failure the default exists to prevent).
+ */
+export function localOutputCap(chosen: number | undefined, window?: number): number {
+  if (chosen === undefined || !Number.isFinite(chosen)) return LOCAL_MAX_OUTPUT_TOKENS;
+  const runsAt = window !== undefined && Number.isFinite(window) && window > 0
+    ? Math.min(DEFAULT_LOCAL_CONTEXT, window) : DEFAULT_LOCAL_CONTEXT;
+  const ceiling = Math.max(LOCAL_MIN_OUTPUT_CAP, Math.floor(runsAt / 2));
+  return Math.max(LOCAL_MIN_OUTPUT_CAP, Math.min(Math.floor(chosen), ceiling));
+}
+
+/**
+ * Local windows are small; never reserve more of one than a reply (and its thinking) can use.
+ * `cap` is the model's reply length cap (localOutputCap); a call that asks for less keeps its own number.
+ */
+export function clampLocalMaxTokens(maxTokens: number | undefined, effort?: string, cap: number = LOCAL_MAX_OUTPUT_TOKENS): number {
+  const reply = maxTokens === undefined ? Math.min(cap, LOCAL_MAX_OUTPUT_TOKENS) : Math.min(maxTokens, cap);
   const thinking = localThinkingEffort(effort);
   return reply + (thinking ? LOCAL_THINKING_ALLOWANCE[thinking] : 0);
+}
+
+/**
+ * max_tokens for one local turn: up to the player's cap, but only out of the room the prompt leaves.
+ *
+ * The prompt budget reserves just the default reply (clampMaxContextToModel), so raising the cap never
+ * trims chat history: a 12K cap reserved up front left a heavy card's 32K window with no room for any
+ * past turn, and the model was sent only the system prompt and the player's line (2026-12-09). The
+ * reply takes what is left of the window after this prompt, read with the trimmer's 0.85 drift, never
+ * less than the default the budget kept for it and never more than the cap.
+ */
+export function localTurnMaxTokens(input: {
+  maxTokens: number | undefined;
+  effort: LocalThinkingEffort | undefined;
+  cap: number;
+  promptTokens: number;
+  window?: number;
+}): number {
+  const wanted = clampLocalMaxTokens(input.maxTokens, input.effort, input.cap);
+  const reserved = clampLocalMaxTokens(input.maxTokens, input.effort, Math.min(input.cap, LOCAL_MAX_OUTPUT_TOKENS));
+  if (wanted <= reserved) return wanted;
+  const runsAt = input.window !== undefined && Number.isFinite(input.window) && input.window > 0
+    ? Math.min(DEFAULT_LOCAL_CONTEXT, input.window) : DEFAULT_LOCAL_CONTEXT;
+  const room = runsAt - Math.ceil(Math.max(0, input.promptTokens) / 0.85);
+  return Math.max(reserved, Math.min(wanted, room));
 }
 
 /** Never ask a local runtime for less than this — a card's system prompt alone can fill 4K. */
@@ -229,7 +275,14 @@ export class LocalBridgeProvider implements LLMProvider {
     // older build: they send the account-wide level (default "low") on local
     // turns too, and would otherwise start every Qwen turn thinking again.
     const thinking = advertised?.thinks ? localThinkingEffort(params.reasoningEffort, params.disableReasoning) : undefined;
-    const maxTokens = clampLocalMaxTokens(params.maxTokens, thinking);
+    const promptTokens = estimateLocalPromptTokens(params.messages, params.model);
+    const maxTokens = localTurnMaxTokens({
+      maxTokens: params.maxTokens,
+      effort: thinking,
+      cap: localOutputCap(advertised?.maxOutput, advertisedWindow),
+      promptTokens,
+      window: advertisedWindow,
+    });
     const payload: BridgeJobPayload = {
       model: runtimeModel,
       messages: foldTrailingSystemIntoUser(params.messages).map((m) => ({
@@ -238,7 +291,7 @@ export class LocalBridgeProvider implements LLMProvider {
       })),
       num_ctx: localNumCtx({
         contextBudget: params.contextBudget,
-        promptTokens: estimateLocalPromptTokens(params.messages, params.model),
+        promptTokens,
         outputTokens: maxTokens,
         windowCap: advertisedWindow,
         stickyKey: `bridge:${this.userId}:${runtimeModel}`,
@@ -335,6 +388,17 @@ export class LocalBridgeProvider implements LLMProvider {
     const id = toRuntimeModelId(modelId);
     const advertised = await getAdvertisedModels(this.userId);
     return advertised.find((m) => m.id === id)?.contextLength;
+  }
+
+  /**
+   * The reply length cap the player set for this model, bounded by its window.
+   * Undefined when they set none: the caller then reserves the default.
+   */
+  async getOutputCap(modelId?: string): Promise<number | undefined> {
+    if (!modelId) return undefined;
+    const id = toRuntimeModelId(modelId);
+    const model = (await getAdvertisedModels(this.userId)).find((m) => m.id === id);
+    return model?.maxOutput === undefined ? undefined : localOutputCap(model.maxOutput, model.contextLength);
   }
 
   async verify(): Promise<boolean> {

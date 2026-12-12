@@ -6,6 +6,7 @@
  * and atomic validation (all-or-nothing on failure).
  */
 
+import { illustrationBases, readBaseKey } from "../per-turn-image/bases.js";
 import { readBinding } from "../per-turn-image/loras.js";
 import type {
   WorldDefinition,
@@ -22,7 +23,7 @@ import type {
 } from "@yumina/engine";
 import type { EventPattern, EventMatchCondition, VariableActivation } from "@yumina/engine";
 import { parseEntryLinks, removeLinksTo, linkedEntriesOf, isConceptKind, normalizeConceptData } from "@yumina/engine";
-import { AUTHOR_SAMPLING_LIMITS, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, deriveSectionDefaults, deriveSectionDefaultsForEntry, isVariableBoundEntry, estimateTokens, moduleStationSchema, uiKnobGroupsSchema, withPreciseTrackingDefault, worldDefinitionSchema } from "@yumina/engine";
+import { AUTHOR_SAMPLING_LIMITS, STATION_MAX_TOKENS_LIMITS, STATION_TEMPERATURE_LIMITS, memoriesOf, deriveSectionDefaults, deriveSectionDefaultsForEntry, isVariableBoundEntry, estimateTokens, moduleStationSchema, uiKnobGroupsSchema, withPreciseTrackingDefault, worldDefinitionSchema } from "@yumina/engine";
 import { BACKGROUND_FALLBACK_MODEL, catalogModelError, lookupCatalogModel, planDisplayName } from "./model-catalog.js";
 import { resolveMultiplayerArg } from "./multiplayer-setting.js";
 import { LIVE_VOICE, liveCharacterVoiceForEntry, type LiveVoice } from "./live-character-voice.js";
@@ -36,6 +37,7 @@ import { validateTsx, formatTsxIssue } from "./tsx-validate.js";
 import { resolveUniqueMatch, nearestRegion } from "./fuzzy-match.js";
 import { analyzeRootUiReachability, rootUiConnectionNote } from "./root-ui-reachability.js";
 import { RAW_AI_CALL_FIX, rawAiCallNote, undeclaredAiCalls } from "./raw-ai-call-note.js";
+import { hiddenChatBlocks } from "./hidden-chat-blocks.js";
 import { applyUiDocOps, compileUiDocInto, uiDocOwnedFileError } from "./ui-doc-tools.js";
 
 /** Find up to 3 IDs similar to the given ID (prefix or substring match) for error hints */
@@ -889,6 +891,17 @@ export function executeValidateWorld(world: WorldDefinition, options?: { skipTsx
     }
   }
 
+  // A chat rule waiting for a block that a reply rule hides before the chat sees it.
+  for (const hit of hiddenChatBlocks(world)) {
+    issues.push({
+      severity: "error",
+      code: "chat-rule-block-hidden",
+      entity: { type: "world", id: world.id },
+      message: `Reply rule "${hit.replyRule}" (回复处理, hide) takes ${hit.sample.replace("x|y", "…")} out of every reply before it is stored, so the chat's rule "${hit.chatRule}" never sees that block and shows nothing (no option buttons, no styled block).`,
+      fix: `If the chat should show this block, remove reply rule "${hit.replyRule}" with update_settings replyRules (the list without it), or set its hide to false. Keep it only if the card's code still reads that block from the rule's channel and the chat rule is unused.`,
+    });
+  }
+
   const errorCount = issues.filter((i) => i.severity === "error").length;
   const warningCount = issues.filter((i) => i.severity === "warning").length;
 
@@ -1255,6 +1268,7 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
 
     const section = (data.section as WorldEntry["section"]) ?? "system-presets";
     const defaults = deriveSectionDefaults(section);
+    const givenRole = data.role as WorldEntry["role"] | undefined;
 
     // Auto-position
     let position = data.position as number | undefined;
@@ -1268,7 +1282,11 @@ function applyEntryChange(draft: WorldDefinition, action: string, id: string, da
       id,
       name: (data.name as string) ?? "New Entry",
       content: (data.content as string) ?? "",
-      role: (data.role as WorldEntry["role"]) ?? "custom",
+      // The editor treats everything in the examples section as dialogue
+      // examples, so an entry made there is one; the role it was given is kept
+      // in roleBeforeExample and comes back if it moves out.
+      role: defaults.role ?? givenRole ?? "custom",
+      ...(defaults.role && givenRole && givenRole !== defaults.role ? { roleBeforeExample: givenRole as WorldEntry["roleBeforeExample"] } : {}),
       portrait: typeof data.portrait === "string" ? data.portrait : undefined,
       ...(liveRef(data.portraitLive) ? { portraitLive: liveRef(data.portraitLive) } : {}),
       voice: voiceArg(data.voice),
@@ -1374,13 +1392,16 @@ function applyEntryUpdates(entry: WorldEntry, data: Record<string, unknown>): vo
   // defaults must not resurrect always-send on a condition-gated entry.
   if (data.section !== undefined) {
     entry.section = data.section as WorldEntry["section"];
+    if (data.role !== undefined) entry.role = data.role as WorldEntry["role"];
     const defaults = deriveSectionDefaultsForEntry(entry, entry.section);
     entry.alwaysSend = defaults.alwaysSend;
     if (defaults.depth !== undefined) entry.depth = defaults.depth;
+    if (defaults.role) entry.role = defaults.role;
+    if ("roleBeforeExample" in defaults) entry.roleBeforeExample = defaults.roleBeforeExample;
   }
   if (data.name !== undefined) entry.name = data.name as string;
   if (data.content !== undefined) entry.content = data.content as string;
-  if (data.role !== undefined) entry.role = data.role as WorldEntry["role"];
+  if (data.role !== undefined && data.section === undefined) entry.role = data.role as WorldEntry["role"];
   if (typeof data.portrait === "string") entry.portrait = data.portrait;
   if (typeof data.portraitLive === "string") entry.portraitLive = liveRef(data.portraitLive);
   if (typeof data.voice === "string") entry.voice = voiceArg(data.voice);
@@ -1551,6 +1572,7 @@ function applyVariableChange(draft: WorldDefinition, action: string, id: string,
     const existing = draft.variables.find((v) => v.id === id);
     if (existing) {
       applyVariableUpdates(existing, data);
+      applyVariableSet(draft, existing, data);
       return { ...base, status: "success" };
     }
 
@@ -1569,11 +1591,13 @@ function applyVariableChange(draft: WorldDefinition, action: string, id: string,
       aiAccess: normalizeAiAccess(data.aiAccess),
       ...(typeof data.formula === "string" && data.formula.trim() ? { formula: data.formula.slice(0, 1000) } : {}),
       ...(data.persist === "player" ? { persist: "player" as const } : {}),
+      ...(data.perPlayer === true ? { perPlayer: true } : {}),
       activation: normalizeVariableActivation(data.activation),
       enabled: typeof data.enabled === "boolean" ? data.enabled : undefined,
       worldbookId: normalizeWorldbookId(data.worldbookId),
       ...preciseFields(data),
     };
+    applyVariableSet(draft, newVar, data);
     // Precise tracking is on for a new variable unless the assistant said
     // otherwise — the same default the editor gives a variable it makes.
     draft.variables.push(withPreciseTrackingDefault(newVar));
@@ -1584,6 +1608,7 @@ function applyVariableChange(draft: WorldDefinition, action: string, id: string,
     const variable = draft.variables.find((v) => v.id === id);
     if (!variable) return { ...base, status: "error", error: `Variable not found: "${id}".${suggestSimilarIds(id, draft.variables.map((v) => v.id))}` };
     applyVariableUpdates(variable, data);
+    applyVariableSet(draft, variable, data);
     return { ...base, status: "success" };
   }
 
@@ -1595,6 +1620,37 @@ function applyVariableChange(draft: WorldDefinition, action: string, id: string,
   }
 
   return { ...base, status: "error", error: `Unknown action: ${action}` };
+}
+
+/** Sets one card may declare (engine: worldDefinitionSchema.variableSets). */
+const MAX_VARIABLE_SETS = 40;
+
+/**
+ * write_variable's `set`: the named group the variable is filed in (engine: state/variable-sets.ts).
+ * A set's id, or `{ id, name?, note? }`. A set named for the first time is added to the card, called
+ * by its `name` (or its id), so one call both makes the set and puts the variable in it; naming an
+ * existing set with a `name` or `note` updates those. `""` or null takes the variable out of its set.
+ * `setId` is read the same way as a bare id. A card at its limit of sets gains no new one, and the
+ * variable stays where it was.
+ */
+function applyVariableSet(draft: WorldDefinition, variable: Variable, data: Record<string, unknown>): void {
+  const raw = data.set !== undefined ? data.set : data.setId;
+  if (raw === undefined) return;
+  const given = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : { id: raw };
+  const setId = typeof given.id === "string" ? given.id.trim().slice(0, 128) : "";
+  if (!setId) { delete variable.setId; return; }
+  const name = typeof given.name === "string" && given.name.trim() ? given.name.trim().slice(0, 200) : undefined;
+  const note = typeof given.note === "string" ? given.note.trim().slice(0, 1000) : undefined;
+  const sets = draft.variableSets ?? [];
+  const existing = sets.find((set) => set.id === setId);
+  if (existing) {
+    if (name) existing.name = name;
+    if (note !== undefined) { if (note) existing.note = note; else delete existing.note; }
+  } else {
+    if (sets.length >= MAX_VARIABLE_SETS) return;
+    draft.variableSets = [...sets, { id: setId, name: name ?? setId, ...(note ? { note } : {}) }];
+  }
+  variable.setId = setId;
 }
 
 function applyVariableUpdates(variable: Variable, data: Record<string, unknown>): void {
@@ -1614,6 +1670,7 @@ function applyVariableUpdates(variable: Variable, data: Record<string, unknown>)
   if (data.scope !== undefined) variable.scope = data.scope as Variable["scope"];
   if (data.aiAccess !== undefined) variable.aiAccess = normalizeAiAccess(data.aiAccess);
   if (data.persist !== undefined) variable.persist = data.persist === "player" ? "player" : undefined;
+  if (data.perPlayer !== undefined) variable.perPlayer = data.perPlayer === true ? true : undefined;
   if (data.formula !== undefined) variable.formula = typeof data.formula === "string" && data.formula.trim() ? data.formula.slice(0, 1000) : undefined;
   if (data.activation !== undefined) variable.activation = normalizeVariableActivation(data.activation);
   if (data.enabled !== undefined) variable.enabled = typeof data.enabled === "boolean" ? data.enabled : undefined;
@@ -2510,6 +2567,15 @@ function applySettingsChange(draft: WorldDefinition, data: Record<string, unknow
     if (!parsed.success) invalid.push(`replyRules: ${parsed.error.issues[0]?.message ?? "invalid"} at ${parsed.error.issues[0]?.path.join(".") ?? ""}`);
     else replyRules = parsed.data ?? [];
   }
+  // Names for what the card remembers (engine room/memories.ts): the whole
+  // list, checked by the engine's own schema. Naming only; a memory exists
+  // because a station field makes it.
+  let memoryNames: NonNullable<WorldDefinition["memories"]> | null = null;
+  if (data.memories !== undefined) {
+    const parsed = worldDefinitionSchema.shape.memories.safeParse(data.memories ?? []);
+    if (!parsed.success) invalid.push(`memories: ${parsed.error.issues[0]?.message ?? "invalid"} at ${parsed.error.issues[0]?.path.join(".") ?? ""}`);
+    else memoryNames = parsed.data ?? [];
+  }
   if (data.speakerBubbles !== undefined) {
     if (typeof data.speakerBubbles !== "boolean") invalid.push(`speakerBubbles must be true or false`);
     else updates.speakerBubbles = data.speakerBubbles || undefined;
@@ -2527,6 +2593,12 @@ function applySettingsChange(draft: WorldDefinition, data: Record<string, unknow
     if (loraRemoved(data.illustrationLora)) updates.illustrationLora = undefined;
     else if (readBinding(data.illustrationLora)) updates.illustrationLora = readBinding(data.illustrationLora);
     else invalid.push(`illustrationLora must be { modelId: "<id from list_loras>", weight?, trigger? } or null`);
+  }
+  if (data.illustrationBase !== undefined) {
+    // "": back to unset (by the card's LoRAs, else Fast).
+    if (data.illustrationBase === "" || data.illustrationBase === null) updates.illustrationBase = undefined;
+    else if (readBaseKey(data.illustrationBase)) updates.illustrationBase = readBaseKey(data.illustrationBase);
+    else invalid.push(`illustrationBase must be one of ${illustrationBases().map((b) => `"${b.key}"`).join(", ")}, or "model:<id>" for a base model from list_loras`);
   }
   if (data.voiceInputMode !== undefined) {
     if (data.voiceInputMode === "confirm" || data.voiceInputMode === "auto") updates.voiceInputMode = data.voiceInputMode;
@@ -2562,6 +2634,13 @@ function applySettingsChange(draft: WorldDefinition, data: Record<string, unknow
   if (multiplayer?.ok) {
     settings.multiplayer = multiplayer.value;
     notes.push(multiplayer.summary, ...multiplayer.notes);
+  }
+  if (memoryNames !== null) {
+    draft.memories = memoryNames.length ? memoryNames : undefined;
+    // A name for a memory the card does not have is kept and shown nowhere: say which, with the ids it does have.
+    const has = memoriesOf(draft).map((memory) => memory.id);
+    const unmatched = memoryNames.map((memory) => memory.id).filter((id) => !has.includes(id));
+    if (unmatched.length > 0) notes.push(`memories: no memory with id ${unmatched.map((id) => `"${id}"`).join(", ")} on this card, so that name is kept but not used. This card's memories: ${has.map((id) => `"${id}"`).join(", ")}`);
   }
   // Smart tracking switches (the editor's 「智能追踪」).
   if (data.continuity && typeof data.continuity === "object" && !Array.isArray(data.continuity)) {
@@ -2744,7 +2823,7 @@ function normalizeStation(raw: unknown, selfId: string): Worldbook["station"] {
 function customStationParts(r: Record<string, unknown>): Partial<NonNullable<Worldbook["station"]>> {
   const shape = moduleStationSchema.shape;
   const out: Record<string, unknown> = {};
-  for (const key of ["sees", "pieces", "output", "say", "onError", "cooldownSec"] as const) {
+  for (const key of ["sees", "writes", "pieces", "output", "say", "onError", "cooldownSec"] as const) {
     if (r[key] === undefined) continue;
     const parsed = shape[key].safeParse(r[key]);
     if (parsed.success && parsed.data !== undefined) out[key] = parsed.data;
@@ -3056,6 +3135,31 @@ export function resolveEntityType(
   return null;
 }
 
+const UI_WRITE_TOOLS = new Set(["write_custom_ui", "edit_custom_ui", "edit_ui_doc", "set_ui_knobs", "write_ui_knob_groups"]);
+const VARIABLE_KEPT_FIELDS = ["description", "behaviorRules", "updateHints"];
+
+/**
+ * On a copy, the parts the original author kept (lib/sealed-entries.ts) are
+ * blank here and put back whole when the copy is saved, so a write into one
+ * would look done and then quietly vanish. Say so instead. Deleting a kept
+ * part stays allowed: the copy's owner may drop it.
+ */
+export function keptPartWrite(world: WorldDefinition, name: string, args: Record<string, unknown>): string | null {
+  const sealed = (part: unknown) => !!(part && typeof part === "object" && (part as { sealed?: unknown }).sealed);
+  const id = typeof args.id === "string" ? args.id : "";
+  const why = "The original author of the card this one was copied from kept this part to themselves: it runs, but it cannot be read or changed here. Leave it as it is, or delete it and write a new one with a different id.";
+  if (UI_WRITE_TOOLS.has(name) && sealed(world.rootComponent)) {
+    return "The original author of the card this one was copied from kept the interface code to themselves: it runs, but it cannot be read or changed here. The creator can remove it in the interface editor (Custom UI) and build their own; do not write interface code until they do.";
+  }
+  if (!id) return null;
+  if (name === "write_entry" && sealed((world.entries ?? []).find((e) => e.id === id))) return why;
+  if (name === "write_behavior" && (sealed((world.reactions ?? []).find((r) => r.id === id)) || sealed((world.rules ?? []).find((r) => r.id === id)))) return why;
+  if (name === "write_variable" && sealed((world.variables ?? []).find((v) => v.id === id)) && VARIABLE_KEPT_FIELDS.some((k) => k in args)) {
+    return "The original author kept this variable's instructions to the AI (description, behaviorRules, updateHints) to themselves. Its name, type and value can still be changed; leave those three fields out.";
+  }
+  return null;
+}
+
 const TOOL_TO_ENTITY_TYPE: Record<string, SchemaChange["entityType"]> = {
   write_entry: "entry",
   write_variable: "variable",
@@ -3115,6 +3219,12 @@ export function toolCallsToSchemaChanges(
       }
     } catch (e) {
       results.push({ toolCallId: tc.id, toolName: name, error: e instanceof Error ? e.message : "Failed to parse tool arguments" });
+      continue;
+    }
+
+    const kept = keptPartWrite(world, name, args);
+    if (kept) {
+      results.push({ toolCallId: tc.id, toolName: name, error: kept });
       continue;
     }
 

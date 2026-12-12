@@ -49,11 +49,13 @@ Switch Settings > AI Config to Private Key and paste a key from OpenRouter, Anth
 
 ## Run it on your own computer
 
-Yumina also plays on a model running on your own machine through Ollama, LM Studio, Jan or llama.cpp. Nothing is sent to our servers to write the story, and no mushies are spent. Keep the Yumina tab open while you play. If LM Studio refuses the connection, turn on Enable CORS in its server settings.
+Yumina also plays on a model running on your own machine through Ollama, LM Studio, Jan or llama.cpp. The model on your computer writes the story, the text is never sent to an AI provider, and no mushies are spent. Your chat is still saved on Yumina. Keep the Yumina tab open while you play. If LM Studio refuses the connection, turn on Enable CORS in its server settings.
 
 ## Your own prompts
 
 Prompts in Settings holds instructions you add to every chat. Where sets the spot: Start, next to the world's rules; In chat, a set number of messages back; or Last, right before the AI replies, which has the most effect. Send as decides whether the model reads it as a rule or as something the player said. Use them when the AI keeps making the same mistake, like answering in the wrong language. Prompts you switch on inside a chat, under Prompts in the + menu, apply to that world only.
+
+**Add folder** groups prompts so a whole set switches on or off together, and **Import from file** takes a SillyTavern preset. The **Prompt Plaza** has prompts other players shared, ready to add. The same list is on your profile's **Prompts** tab. [More on prompts](../help/how-do-i-change-the-ais-writing-style-or-stop-repeated-phrases.md#prompt-plaza-and-folders).
 
 ## Related
 

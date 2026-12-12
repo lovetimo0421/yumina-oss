@@ -67,7 +67,7 @@ import { SharePlaythroughModal } from "@/features/chat/share-playthrough-modal";
 import { SharePlaythroughPicker } from "./share-playthrough-picker";
 import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
-import { FriendRoomsBar, MultiplayerBadge, PlayWithFriendsButton, useCardMultiplayer } from "@/features/story-room/card-entry";
+import { FriendRoomsBar, MultiplayerStat, useCardMultiplayer } from "@/features/story-room/card-entry";
 import { GalleryStrip } from "@/components/world-gallery";
 import { galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
 import { WorldDetailFacts } from "./world-detail-facts";
@@ -175,11 +175,14 @@ export function LibraryDetailPanelDesktop({
     if (!(await setShelf(libraryRow.worldId, hide ? "hidden" : null))) feedback.error(t("collections.error.failed"));
   };
 
-  const isOrphanedFork = !!selectedItem.sourceWorldId && selectedItem.sourceWorldTakenDown === true;
   // Ownership, never the tab: `isProject` follows the URL and can disagree with
   // the item on screen, which once opened another creator's card for editing.
   const isOwner = !!userId && selectedItem.creatorId === userId;
-  const canEditDirectly = !isOrphanedFork && isOwner;
+  const canEditDirectly = isOwner;
+  // A card someone shared with this person: Edit opens it in Studio with the others, never a copy.
+  const sharedRole = isOwner ? undefined : selectedItem.collabRole;
+  // Only its team plays a card that is not out yet; someone who can view reads it in Studio.
+  const playBlocked = sharedRole === "viewer" && selectedItem.status !== "published";
   const canDelete = isOwner;
   const isAdmin = useUserProfileStore((s) => !!userId && s.profile?.id === userId && s.profile.role === "admin");
   const canViewCreatorAnalytics = isOwner || isAdmin;
@@ -187,7 +190,7 @@ export function LibraryDetailPanelDesktop({
   const isDraft = isProject && !selectedItem.isPublished;
   const { activityStats, reconcileFavoriteCount, detail } = useActivityStats({
     apiBase,
-    enabled: !isDraft && !isOrphanedFork,
+    enabled: !isDraft,
     creatorAnalyticsEnabled: canViewCreatorAnalytics,
     worldId: selectedItem.id,
     downloadCount: selectedItem.downloadCount,
@@ -367,6 +370,10 @@ export function LibraryDetailPanelDesktop({
   }
 
   function handleEdit(worldId?: string) {
+    if (sharedRole) {
+      void navigate({ to: "/app/studio/$worldId", params: { worldId: selectedItem.id } });
+      return;
+    }
     navigate({ to: "/app/worlds/$worldId/edit", params: { worldId: worldId ?? selectedItem.id } });
   }
 
@@ -378,96 +385,6 @@ export function LibraryDetailPanelDesktop({
 
   const tags = selectedItem.tags ?? (selectedItem.schema as Record<string, unknown>)?.tags as string[] | undefined;
   const lastActivityAt = !isProject ? libraryLastPlayedAt ?? selectedItem.updatedAt : selectedItem.updatedAt;
-
-  // Orphaned fork — source world was unpublished
-  if (isOrphanedFork) {
-    return (
-      <div
-        ref={rootRef}
-        data-scroll-restoration-id="library-detail"
-        className="library-detail-root relative flex h-full w-full min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden text-foreground"
-      >
-        <div className="relative z-10 w-full shrink-0">
-          <div className="relative w-full overflow-hidden rounded-[2.15rem] bg-[#202024] ring-1 ring-inset ring-white/10" style={{ aspectRatio: GALLERY_ASPECTS.desktop, maxHeight: "45vh" }}>
-            <button
-              onClick={onBack}
-              className="group absolute left-6 top-6 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/80 shadow-lg backdrop-blur-md transition-all hover:bg-black/60 hover:text-white"
-              title={isProject ? t("detail.backToProjects") : t("detail.backToGames")}
-            >
-              <ArrowLeft size={18} className="group-hover:-translate-x-0.5 transition-transform" />
-            </button>
-
-            {artworkSrc ? (
-              <div className="absolute inset-x-0 top-1/2 min-h-full -translate-y-1/2" style={{ aspectRatio: GALLERY_ASPECTS.desktop }}>
-                <CroppedImage
-                  src={artworkSrc!}
-                  alt={selectedItem.name}
-                  crop={selectGalleryCrop(previewArtwork.crop, "desktop")}
-                  frameAspect={GALLERY_ASPECTS.desktop}
-                  className="absolute inset-0 h-full w-full opacity-30 grayscale"
-                />
-              </div>
-            ) : (
-              <div className="h-full w-full bg-[#212124] opacity-30" />
-            )}
-            <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-              <Lock size={48} className="text-white/30" />
-            </div>
-          </div>
-
-          <div className="relative z-10 mt-4 px-8">
-            <div className="clouded-glass-panel clouded-glass-panel--strong rounded-[1.9rem] p-8">
-              <h1 className="max-w-3xl text-5xl font-black leading-tight text-white/40 line-through drop-shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
-                {selectedItem.name}
-              </h1>
-              <p className="mt-2 mb-5 text-sm text-muted-foreground/70">
-                {t("detail.orphanedMessage")}
-              </p>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleDownloadJSON}
-                  className="flex h-12 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-6 text-sm font-medium text-white/70 transition-all hover:bg-white/10"
-                >
-                  <Download size={16} />
-                  {t("detail.export")}
-                </button>
-                {canDelete && (
-                  <button
-                    onClick={() => setConfirmDelete(true)}
-                    className="flex h-12 items-center gap-2 rounded-lg border border-red-500/20 bg-red-900/20 px-6 text-sm font-medium text-red-400 transition-all hover:bg-red-900/40"
-                  >
-                    <Trash2 size={16} />
-                    {t("detail.delete")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Delete confirmation dialog */}
-        <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-          <DialogContent className="sm:max-w-[400px] bg-[#1A1A1D] border-white/10">
-            <DialogHeader>
-              <DialogTitle className="text-foreground">{t("dialog.deleteProject")}</DialogTitle>
-              <DialogDescription dangerouslySetInnerHTML={{ __html: t("dialog.deleteConfirm", { name: escapeHtml(selectedItem.name) }) }} />
-            </DialogHeader>
-            <DialogFooter>
-              <button onClick={() => setConfirmDelete(false)} className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors">{t("dialog.cancel")}</button>
-              <button
-                onClick={handleDelete}
-                disabled={isDeleting}
-                className="px-4 py-2 text-sm bg-red-600 text-white font-medium rounded hover:bg-red-700 transition-colors flex items-center gap-2"
-              >
-                {isDeleting && <Loader2 size={14} className="animate-spin" />}
-                {t("dialog.deleteAction")}
-              </button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -517,7 +434,7 @@ export function LibraryDetailPanelDesktop({
           <div className="px-4 pt-0 pb-7 sm:px-8">
             {/* Live multiplayer presence (renders nothing for normal worlds). */}
             {features.hub && selectedItem.isPublished && <LiveSeaBadge worldId={selectedItem.id} />}
-            <MultiplayerBadge mp={multiplayer} className="mb-3" />
+            <MultiplayerStat mp={multiplayer} worldId={selectedItem.id} className="mb-3 text-sm text-white/75" />
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h1 className="library-detail-title mb-0 max-w-3xl text-2xl leading-tight text-[#f7f5f1] sm:text-[3.4rem]" style={{ fontFamily: 'Georgia, "Noto Serif SC", serif', fontWeight: 500, letterSpacing: "-1.5px" }}>
                 {selectedItem.name}
@@ -582,15 +499,14 @@ export function LibraryDetailPanelDesktop({
                 <div className="library-detail-hero-buttons flex flex-wrap items-center gap-2.5">
                   <button
                     onClick={handlePlay}
-                    disabled={false}
+                    disabled={playBlocked}
                     className="library-detail-primary-action flex h-14 items-center gap-2 rounded-lg bg-primary px-10 text-lg font-bold text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-50"
                   >
                     <Play fill="currentColor" size={24} />
                     {t("detail.play")}
                   </button>
-                  <PlayWithFriendsButton mp={multiplayer} worldId={selectedItem.id} onPlay={handlePlay} className="h-14 rounded-lg px-6 text-base" />
-                  <FriendRoomsBar worldId={selectedItem.id} mp={multiplayer} className="basis-full" />
-                  {canEditDirectly ? (
+                  <FriendRoomsBar worldId={selectedItem.id} mp={multiplayer} onPlay={handlePlay} className="h-14 rounded-lg text-sm" />
+                  {canEditDirectly || sharedRole ? (
                     <button
                       onClick={() => handleEdit()}
                       className="library-detail-secondary-action flex h-14 items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-7 text-base font-semibold text-white/90 backdrop-blur-md transition-all hover:bg-white/16"
@@ -677,7 +593,7 @@ export function LibraryDetailPanelDesktop({
                   <Share2 size={20} />
                 </button>
                 ))}
-                {(canEditDirectly || selectedItem.allowEdit !== false) && (
+                {(canEditDirectly || (!sharedRole && selectedItem.allowEdit !== false)) && (
                   <button
                     onClick={handleDownloadJSON}
                     className="text-muted-foreground hover:text-primary hover:bg-white/10 rounded-full p-2 transition-colors"

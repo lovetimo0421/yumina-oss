@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Check, ChevronDown, Hand, MessageCircle } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Hand, MessageCircle, PenLine } from "lucide-react";
 import { useYumina } from "../sandbox-context";
 import { postToParentWindow, wrapMessage, type StoryRoomChannelData } from "../protocol";
 import { makeChatT } from "./i18n";
@@ -145,9 +145,7 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
   const acted = room.actedIds.length > 0 ? t("roomActed", { count: room.actedIds.length }) : "";
   const secondsLeft = counting ? Math.max(0, Math.ceil((room.round.dueAt! - now) / 1000)) : 0;
   const clock = counting ? clockText(room.round.dueAt! - now) : "";
-  // An untimed room's dueAt is its safety net, not a countdown the host picked.
-  const fallback = counting && room.round.fallback === true;
-  const fraction = counting && !fallback && room.round.windowMs > 0 ? Math.max(0, Math.min(1, (room.round.dueAt! - now) / room.round.windowMs)) : 0;
+  const fraction = counting && room.round.windowMs > 0 ? Math.max(0, Math.min(1, (room.round.dueAt! - now) / room.round.windowMs)) : 0;
   const typingLine = typing.length
     ? `${typing.map((id) => room.people[id]?.name ?? "?").slice(0, 2).join(", ")}${typing.length > 2 ? "…" : ""} ${t("roomTyping")}`
     : "";
@@ -162,10 +160,10 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
           ? join(acted, counting ? t("roomHostSendsIn", { time: clock }) : t("roomHostSends"))
           : status === "held"
             ? join(acted, t("roomHeld"))
+            : room.allIn
+              ? join(t("roomAllIn"), counting ? clock : "")
             : counting && room.turnMode === "host"
               ? join(t("roomHostAuto", { time: clock }), acted, typingLine)
-            : fallback
-              ? join(t("roomUntimedFallback", { time: clock }), acted, typingLine)
             : counting
               ? join(acted, t("roomCountdown", { s: secondsLeft }), typingLine)
               : status === "counting" && room.round.dueAt == null && room.actedIds.length > 0
@@ -241,15 +239,60 @@ export function RoundStrip({ room }: { room: StoryRoomChannelData }) {
           <button
             type="button"
             onClick={() => callParent("storyRoom.sendNow")}
-            className="h-8 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className={`h-8 shrink-0 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 ${
+              room.allIn ? "ring-2 ring-primary/40 ring-offset-1 ring-offset-background" : ""
+            }`}
           >
             {failed ? t("roomRetry") : t("roomSendNow")}
           </button>
         )}
       </div>
-      {counting && !fallback && (
+      {counting && (
         <div className="absolute inset-x-0 bottom-0 h-[2px] bg-primary/10" aria-hidden>
           <div className="h-full bg-primary transition-[width] duration-200 ease-linear" style={{ width: `${fraction * 100}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the others wrote for this round, before it goes to the AI (when the room shows it). One tap away. */
+export function DraftsFeed({ room }: { room: StoryRoomChannelData }) {
+  const api = useYumina();
+  const t = useMemo(() => makeChatT(api.language), [api.language]);
+  const [open, setOpen] = useState(false);
+  const drafts = room.drafts ?? [];
+  if (!drafts.length || api.isStreaming) return null;
+  const latest = drafts[drafts.length - 1]!;
+
+  return (
+    <div className="play-room-drafts mb-1.5 rounded-xl border border-primary/20 bg-primary/[0.06] text-xs" data-story-room-drafts="">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex min-h-8 w-full items-center gap-1.5 px-2.5 py-1 text-left"
+      >
+        <PenLine className="h-3.5 w-3.5 shrink-0 text-primary/80" />
+        <span className="shrink-0 font-semibold text-primary/90">{t("roomDraftsTitle")}</span>
+        {!open ? (
+          <span className="min-w-0 flex-1 truncate text-foreground/80">
+            <span className="text-primary/70">{latest.name}: </span>
+            {latest.text}
+          </span>
+        ) : (
+          <span className="flex-1 tabular-nums text-muted-foreground">{drafts.length}</span>
+        )}
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="max-h-40 space-y-1 overflow-y-auto px-2.5 pb-2">
+          {drafts.map((d) => (
+            <p key={d.id} className="whitespace-pre-wrap break-words leading-relaxed text-foreground/85">
+              <span className="text-primary/70">{d.name}: </span>
+              {d.text}
+            </p>
+          ))}
         </div>
       )}
     </div>
@@ -354,6 +397,7 @@ export function RoomMemberComposer({ room }: { room: StoryRoomChannelData }) {
     <div className="play-composer-shell shrink-0">
       <div className="play-composer-inner w-full min-w-0">
         <TalkFeed room={room} />
+        <DraftsFeed room={room} />
         <RoundStrip room={room} />
         <RoomModeChips mode={mode} onChange={setMode} />
         <div className={`play-composer-card glass relative flex items-end gap-2 rounded-2xl p-2 ${mode.talk ? "ring-1 ring-sky-400/40" : ""}`}>

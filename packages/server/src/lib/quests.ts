@@ -278,9 +278,29 @@ async function turnsPerWorld(
         gte(messages.createdAt, from),
         lt(messages.createdAt, to),
       ))
-      .groupBy(playSessions.worldId)
-      .orderBy(sql`COUNT(*) DESC`);
-    return rows.map((r) => ({ worldId: r.worldId, turns: Number(r.turns) }));
+      .groupBy(playSessions.worldId);
+    // 「继续」 with nothing typed is a turn too (Jason, 12/04, after a player
+    // asked why 47 numbered messages showed 25 turns). Its reply row looks like
+    // any other reply, so it is counted from its usage_logs row, which the send
+    // route logs as 'continue' (a continue with a note is counted above). The
+    // endpoint and completion filter are literals so the planner can use
+    // usage_play_turns_idx.
+    const continues = await database
+      .select({ worldId: playSessions.worldId, turns: sql<number>`COUNT(*)` })
+      .from(usageLogs)
+      .innerJoin(playSessions, eq(playSessions.id, usageLogs.sessionId))
+      .where(and(
+        eq(usageLogs.userId, userId),
+        sql`${usageLogs.endpoint} = 'continue'`,
+        sql`${usageLogs.completionTokens} > 0`,
+        gte(usageLogs.createdAt, from),
+        lt(usageLogs.createdAt, to),
+        eq(playSessions.ephemeral, false),
+      ))
+      .groupBy(playSessions.worldId);
+    const perWorld = new Map<string, number>();
+    for (const r of [...rows, ...continues]) perWorld.set(r.worldId, (perWorld.get(r.worldId) ?? 0) + Number(r.turns));
+    return [...perWorld].map(([worldId, turns]) => ({ worldId, turns })).sort((a, b) => b.turns - a.turns);
   })();
 
   cache?.set(key, pending);

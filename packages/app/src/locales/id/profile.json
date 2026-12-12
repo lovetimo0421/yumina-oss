@@ -389,6 +389,7 @@
     "hideDetails": "Sembunyikan detail",
     "ledger": "Riwayat Pemakaian Mushies",
     "ledgerTokensNote": "Token yang ditampilkan untuk panggilan AI adalah pemakaian sebenarnya dari model (prompt + generasi), bukan batas konteks per giliran.",
+    "ledgerCachedTokens": "({{tokens}} dari cache)",
     "referralRewardDescription": "Hadiah undang teman: {{reward}}",
     "referralWelcomeBonus": "Bonus sambutan undang teman",
     "referralPlanEquivalent": "Hadiah paket undang teman (setara mushies {{days}} hari)",
@@ -453,7 +454,7 @@
       "costWarning": "Memakai lebih banyak kredit, terutama saat konteks makin panjang",
       "higherCost": "biaya lebih tinggi"
     },
-    "avgCostPerChatRange": "biasanya {{typical}} · hingga {{heavy}} mushies / balasan",
+    "avgCostPerChatRange": "biasanya {{typical}} · kadang {{heavy}} mushies / balasan",
     "pilePerMonth": "{{amount}} per bulan",
     "switchPrivateTitle": "Beralih ke API key pribadi?",
     "switchOfficialTitle": "Beralih ke Yumina API?",
@@ -530,8 +531,10 @@
       "anthropic_claude_opus_4_5": "Penulisan kreatifnya dinilai baik, meski pendapat terbagi; psikologi gelap dan adegan intens bisa dilunakkan.",
       "google_gemini_4_argon": "Petunjuk visual yang konkret dalam naskah; di pengaturan default kontrol panjangnya lebih lemah dan bisa meleset dari panjang yang diminta.",
       "google_gemini_4_carbon": "Gaya tulisnya mirip Argon; dengan penalaran penuh, ia menggali kanon lebih dalam saat membuat kartu. Selalu berpikir: mulai sekitar 3 detik di Low, sekitar 30 detik di default.",
-      "google_gemini_4_hydrogen": "Tulisan bersih yang mengikuti panjang yang diminta; adegan dan dorongan alurnya lebih tertahan dibanding Argon. Selalu berpikir: mulai sekitar 6 detik di Low, sekitar 15 detik di default. Proses berpikir ikut dihitung biayanya, jadi harganya sekitar sama dengan Argon di Low.",
+      "google_gemini_4_hydrogen": "Tulisan bersih yang mengikuti panjang yang diminta; adegan dan dorongan alurnya lebih tertahan dibanding Argon. Selalu berpikir: mulai sekitar 6 detik di Low, sekitar 15 detik di default. Proses berpikir ikut dihitung biayanya, tapi tiap balasan kira-kira sepertiga biaya Argon.",
       "google_gemini_4_neon": "Menjaga lore panjang, aturan, dan format dengan stabil, dengan tulisan alami dalam bahasa Mandarin dan Inggris. Selalu berpikir; default di Low, mulai sekitar 14 detik. Harganya sama dengan Claude Sonnet 4.6, dan proses berpikir ikut dihitung, jadi tiap giliran sedikit lebih mahal.",
+      "z_ai_glm_5_4": "Ingat lore dan giliran sebelumnya tanpa mengarang, rajin memperbarui variabel kartu game, dan jarang bertindak untukmu. Selalu berpikir; default di Low, mulai sekitar 2 detik. Proses berpikir ikut ditagih.",
+      "qwen_qwen4_35b_a3b": "Sangat murah, tulisannya bagus dan mengikuti arahanmu; balasannya panjang. Berpikir mati secara default, mulai sekitar 1 detik; bisa dinyalakan.",
       "anthropic_claude_sonnet_5_5": "Adegan yang detail cocok untuk tempo lambat; bisa berlama-lama di deskripsi, dengan dorongan alur dan kontrol panjang yang lebih lemah.",
       "openai_gpt_6_1_sol": "Prosa yang terkendali dan memasukkan permintaan secara alami ke dalam cerita; pengembangan adegan dan alur cerita yang maju secara proaktif lebih berhati-hati.",
       "anthropic_claude_opus_4_6": "Penataan adegan yang detail dan luas; balasan panjang, sering mengulang citraan yang mirip dan terlalu menjabarkan emosi.",
@@ -1036,7 +1039,7 @@
       "addEntry": "Tambah entri",
       "removeEntry": "Hapus entri: {{name}}",
       "entriesInvalid": "Beri setiap entri judul dan isi. Total semua entri maksimal {{max}} karakter.",
-      "illustrationStyle": "Gaya ilustrasi"
+      "illustrationStyle": "LoRA ilustrasi"
     },
     "duplicate": "Duplikat"
   },
@@ -1431,6 +1434,12 @@
       "never": "Tidak berpikir",
       "levels": "Ada rendah / sedang / tinggi",
       "levelsShort": "rendah / sedang / tinggi"
+    },
+    "dropped": "Koneksi ke {{runtime}} di komputermu terputus di tengah jalan, jadi balasan ini tidak tertulis. Tekan Coba lagi untuk menjalankannya lagi.",
+    "replyCap": {
+      "title": "Batas panjang balasan",
+      "hint": "Jumlah token terbanyak yang ditulis model lokal dalam satu balasan, tidak lebih dari Panjang Balasan kamu. Batas yang lebih tinggi menyisakan lebih sedikit ruang untuk pesan sebelumnya.",
+      "default": "{{n}} (bawaan)"
     },
     "pickerTitle": "Komputer ini",
     "pickerOffline": "Tidak bisa terhubung ke modelmu",

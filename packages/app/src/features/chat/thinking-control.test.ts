@@ -12,8 +12,10 @@ test("the composer only offers thinking choices a model actually honors", () => 
   assert.deepEqual(choices("google/gemini-3.7-flash"), ["low", "medium", "high"]);
   assert.deepEqual(choices("google/gemini-4-hydrogen"), ["low", "medium", "high"]);
   assert.deepEqual(choices("google/gemini-4-neon"), ["low", "medium", "high"]);
+  assert.deepEqual(choices("z-ai/glm-5.4"), ["low", "medium", "high"]);
   // Can switch off, but every level thinks the same: on / off only.
   assert.deepEqual(choices("moonshotai/kimi-k2.6"), ["none", "low"]);
+  assert.deepEqual(choices("qwen/qwen4-35b-a3b"), ["none", "low"]);
   // Must think and levels do nothing: nothing to choose.
   assert.deepEqual(choices("aion-labs/aion-3.0"), []);
   assert.equal(thinkingSupport(["aion-labs/aion-3.0"]).canThink, true);

@@ -13,11 +13,13 @@ import {
   CircleDot,
   RefreshCw,
   SlidersHorizontal,
+  Megaphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { confirmAction } from "@/components/ui/global-confirm-dialog";
 import { useEditorStore } from "@/stores/editor";
 import { useWorldsStore } from "@/stores/worlds";
+import { SubmitUpdateDialog } from "./submit-update-dialog";
 import type { MaterialChangeReason } from "@yumina/shared";
 import {
   DropdownMenu,
@@ -141,6 +143,10 @@ export function ReviewStateControl({
   const [open, setOpen] = useState(false);
   // Failures stay inside the open panel, next to the button that caused them (R4).
   const [actionError, setActionError] = useState<string | null>(null);
+  // 「写公告再提交」 opens the dialog where the creator writes the update
+  // notice for players (and manages past ones) before the changes go to review.
+  const [noticeDialog, setNoticeDialog] = useState(false);
+  const worldName = useEditorStore((s) => s.worldDraft.name);
 
   if (readOnlyInspect) return null;
 
@@ -321,6 +327,9 @@ export function ReviewStateControl({
     actionLabel: string;
     actionIcon: typeof Send;
     onAction: () => void;
+    /** Held changes on a live card: 「写公告再提交」 beside the plain submit. */
+    noticeLabel?: string;
+    onNotice?: () => void;
     /** Optional second (lower-emphasis) action rendered next to the primary. */
     secondaryLabel?: string;
     secondaryIcon?: typeof Send;
@@ -423,6 +432,8 @@ export function ReviewStateControl({
         actionLabel: canAutoPublish ? t("review.pendingEdit.publishBtn") : t("review.pendingEdit.resubmitBtn", { defaultValue: "Resubmit for review" }),
         actionIcon: Send,
         onAction: () => runStoreAction(submitPendingEdit, "review.submitFailed"),
+        noticeLabel: t("submitUpdate.withNotice", { defaultValue: "Add a notice" }),
+        onNotice: () => { setOpen(false); setNoticeDialog(true); },
         ...settingsEntry,
       };
     } else {
@@ -434,9 +445,11 @@ export function ReviewStateControl({
         body: t(canAutoPublish ? "review.pendingEdit.autoPublishBody" : "review.pendingEdit.heldBody"),
         reasons: true,
         hint: t("review.pendingEdit.settingsHint"),
-        actionLabel: canAutoPublish ? t("review.pendingEdit.publishBtn") : t("review.pendingEdit.submitBtn", { defaultValue: "Submit for review" }),
+        actionLabel: canAutoPublish ? t("review.pendingEdit.publishBtn") : t("submitUpdate.submitNow", { defaultValue: "Submit now" }),
         actionIcon: Send,
         onAction: () => runStoreAction(submitPendingEdit, "review.submitFailed"),
+        noticeLabel: t("submitUpdate.withNotice", { defaultValue: "Add a notice" }),
+        onNotice: () => { setOpen(false); setNoticeDialog(true); },
         ...settingsEntry,
       };
     }
@@ -468,6 +481,7 @@ export function ReviewStateControl({
   const ActionIcon = view.actionIcon;
 
   return (
+    <>
     <DropdownMenu
       open={open}
       onOpenChange={(next) => {
@@ -513,20 +527,32 @@ export function ReviewStateControl({
               <p className="mt-2 text-[11px] text-muted-foreground/60">{view.hint}</p>
             )}
             {draftExtra && !isLive && status !== "pending_review" && draftExtra(() => setOpen(false))}
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className={cn("mt-3 gap-2", view.noticeLabel ? "grid grid-cols-2" : "flex flex-wrap items-center")}>
               <button
                 type="button"
                 disabled={busy}
                 onClick={view.onAction}
                 className={cn(
                   "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50",
+                  view.noticeLabel && "justify-center py-2",
                   tone.btn,
                 )}
               >
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ActionIcon className="h-3.5 w-3.5" />}
                 {view.actionLabel}
               </button>
-              {view.secondaryLabel && view.onSecondary && (
+              {view.noticeLabel && view.onNotice && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={view.onNotice}
+                  className="inline-flex items-center justify-center gap-2 rounded-md border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-white/[0.1] disabled:opacity-50"
+                >
+                  <Megaphone className="h-3.5 w-3.5" />
+                  {view.noticeLabel}
+                </button>
+              )}
+              {view.secondaryLabel && view.onSecondary && !view.noticeLabel && (
                 <button
                   type="button"
                   disabled={busy}
@@ -538,10 +564,29 @@ export function ReviewStateControl({
                 </button>
               )}
             </div>
+            {view.noticeLabel && view.secondaryLabel && view.onSecondary && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={view.onSecondary}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-md px-1 py-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              >
+                {view.secondaryIcon && <view.secondaryIcon className="h-3 w-3" />}
+                {view.secondaryLabel}
+              </button>
+            )}
             <FieldError id="review-action-error" message={actionError} />
           </div>
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
+    {noticeDialog && serverWorldId && (
+      <SubmitUpdateDialog
+        worldId={serverWorldId}
+        worldName={worldName || world?.name || ""}
+        onClose={() => setNoticeDialog(false)}
+      />
+    )}
+    </>
   );
 }

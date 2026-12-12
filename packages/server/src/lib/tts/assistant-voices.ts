@@ -12,6 +12,7 @@ import { readTtsCustomVoices, ttsCustomVoiceLabel } from "@yumina/shared";
 import { db } from "../../db/index.js";
 import { user, workbenchElements } from "../../db/schema.js";
 import { sharedElementSql } from "../workbench/elements.js";
+import { lockedItems } from "../club-items.js";
 
 /** The tool is defined with the other Studio tools: lib/studio-tools/tools.ts LIST_VOICES_TOOL. */
 interface ListedVoice { id: string; name: string; sounds?: string; language?: string }
@@ -39,13 +40,16 @@ export async function listVoicesForAssistant(userId: string, input: Record<strin
     seen.add(kept.id);
     mine.push({ id: kept.id, name: ttsCustomVoiceLabel(kept) });
   }
-  const rows = await db.select({ snapshot: workbenchElements.approvedSnapshot, voice: workbenchElements.voice })
+  const listed = await db.select({ id: workbenchElements.id, snapshot: workbenchElements.approvedSnapshot, voice: workbenchElements.voice })
     .from(workbenchElements)
     .innerJoin(user, eq(user.id, workbenchElements.userId))
     .where(and(eq(workbenchElements.kind, "voice"), sharedElementSql("safe"), eq(user.isBanned, false),
       sql`${workbenchElements.voice}->>'provider' = 'fish'`,
       ...(query ? [or(sql`${workbenchElements.approvedSnapshot}->>'name' ILIKE ${like}`, sql`${workbenchElements.approvedSnapshot}->>'description' ILIKE ${like}`)!] : [])))
     .orderBy(desc(workbenchElements.useCount), desc(workbenchElements.createdAt)).limit(30);
+  // a club's voice the creator does not hold is not theirs to use (lib/club-items.ts)
+  const clubLocked = await lockedItems(userId, "element", listed.map((row) => row.id));
+  const rows = listed.filter((row) => !clubLocked.has(row.id));
   const plaza: ListedVoice[] = rows.flatMap((row) => {
     if (row.voice?.provider !== "fish" || !row.snapshot) return [];
     return [{ id: row.voice.voiceId, name: row.snapshot.name, ...(tidy(row.snapshot.description) ? { sounds: tidy(row.snapshot.description) } : {}), ...(row.voice.lang ? { language: row.voice.lang } : {}) }];

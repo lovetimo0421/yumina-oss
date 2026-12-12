@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { AiOutputField, GameState, WorldDefinition } from "@yumina/engine";
+import { mayChange, writesOf, type AiOutputField, type GameState, type WorldDefinition } from "@yumina/engine";
 import { buildAiCallPrompt, extractJson, findCalledAi, randomFields, routeFields, validateFields } from "./ai-call.js";
 
 const world = {
@@ -112,4 +112,65 @@ test("an AI with no fields that answers in JSON is asked for one JSON object, no
   assert.doesNotMatch(system, /words themselves only/);
   const plain = buildAiCallPrompt({ world, state, book, station: { ...station, answer: undefined }, input: "review", history: [], thread: [] })[0]!.content as string;
   assert.match(plain, /words themselves only/);
+});
+
+test("a called AI that names its lorebooks is handed those in place of the card's lore", () => {
+  const book = world.worldbooks![0]!;
+  const named = (lore: string[]): WorldDefinition => ({
+    ...world,
+    entries: [...world.entries, { id: "dust", name: "阁楼的灰", content: "阁楼里全是灰和旧信。", enabled: true, alwaysSend: true, role: "system", worldbookId: "attic" }],
+    worldbooks: world.worldbooks!.map((b) => (b.id === "phone" ? { ...b, station: { ...b.station!, sees: { ...b.station!.sees, lore } } } : b)),
+  }) as unknown as WorldDefinition;
+  const systemOf = (w: WorldDefinition) => {
+    const b = w.worldbooks!.find((x) => x.id === "phone")!;
+    return String(buildAiCallPrompt({ world: w, state, book: b, station: b.station!, input: "在吗？", history: [], thread: [] })[0]!.content);
+  };
+  const before = String(buildAiCallPrompt({ world, state, book, station: book.station!, input: "在吗？", history: [], thread: [] })[0]!.content);
+  assert.match(before, /海边小城/);
+  const attic = systemOf(named(["attic"]));
+  assert.match(attic, /阁楼里全是灰和旧信/);
+  assert.doesNotMatch(attic, /海边小城/, "the card's lore is not sent unless it is named");
+  assert.match(attic, /沈霏，十九岁/, "its own entries are always there");
+  const both = systemOf(named(["card", "attic"]));
+  assert.match(both, /海边小城[\s\S]*阁楼:\n阁楼里全是灰和旧信/);
+});
+
+test("a called AI shown a set of variables is shown every variable in it", () => {
+  const book = world.worldbooks![0]!;
+  const grouped = {
+    ...world,
+    variableSets: [{ id: "shop-stats", name: "书店数值" }],
+    variables: [
+      { id: "favor", name: "好感度", type: "number", defaultValue: 0, setId: "shop-stats" },
+      { id: "bag", name: "背包", type: "json", defaultValue: [] },
+      { id: "rain", name: "雨势", type: "number", defaultValue: 1, setId: "shop-stats" },
+    ],
+  } as unknown as WorldDefinition;
+  const shown = (sees: string[]) => String(buildAiCallPrompt({
+    world: grouped, state, book, station: { ...book.station!, sees: { variables: sees } }, input: "在吗？", history: [], thread: [],
+  })[0]!.content);
+  assert.match(shown(["shop-stats"]), /Current values:\n好感度: 72\n雨势: 1\n/);
+  assert.equal(shown(["shop-stats"]), shown(["favor", "rain"]));
+  // a card with no sets reads the same list as it always did
+  assert.match(String(buildAiCallPrompt({ world, state, book, station: book.station!, input: "在吗？", history: [], thread: [] })[0]!.content), /Current values:\n好感度: 72\n/);
+});
+
+test("a called AI that names what it may change writes only that; its other fields still come back", () => {
+  const values = { text: "在呀", mood: "开心", delta: 3, gift: ["伞"] };
+  const narrowed = (variables: string[] | undefined) => {
+    const card = { ...world, worldbooks: [{ ...world.worldbooks![0]!, station: { ...world.worldbooks![0]!.station!, ...(variables ? { writes: { variables } } : {}) } }] } as unknown as WorldDefinition;
+    const named = writesOf(card, "phone");
+    return routeFields(fields, values, (id) => mayChange(card, named, id));
+  };
+  // names nothing: every routed field is written, as before the field existed
+  assert.deepEqual(narrowed(undefined), routeFields(fields, values));
+  // only the favour: the gift is not put in the bag, and says so
+  const only = narrowed(["favor"]);
+  assert.deepEqual(only.effects, [{ variableId: "favor", operation: "add", value: 3 }]);
+  assert.deepEqual(only.skipped, ["bag"]);
+  assert.equal(only.say, "在呀");
+  assert.deepEqual(only.events, ["开心"]);
+  // nothing at all
+  assert.deepEqual(narrowed([]).effects, []);
+  assert.deepEqual(narrowed([]).skipped, ["favor", "bag"]);
 });

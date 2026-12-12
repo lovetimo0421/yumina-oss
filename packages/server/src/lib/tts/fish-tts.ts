@@ -6,20 +6,27 @@
  * that carry the audio in chunks plus an alignment: one segment per word (a
  * character in Chinese, a word or kana run in Japanese) with its start and end.
  * A live character uses those to shut its mouth between words and open it on
- * each one. Same voice ids, same model, so the audio is what OpenRouter would
- * have made; routes/tts.ts falls back to OpenRouter on any failure here.
+ * each one. Same voice ids; routes/tts.ts falls back to OpenRouter (S2.1 Pro) on any failure here.
  */
 
+import { TTS_MODEL } from "@yumina/shared";
 import { fishApiKey, type FetchLike } from "./fish-voice-design.js";
 
 const FISH_STAMPED_URL = "https://api.fish.audio/v1/tts/stream/with-timestamp";
 const SYNTHESIS_TIMEOUT_MS = 60_000;
 
-/** OpenRouter's model ids for the Fish models Fish serves under its own name. */
+/** What Fish reads each of our voice models with. Chat readouts (TTS_MODEL) go to S3 Pro: same $15 per million
+ *  bytes, 6 of 40 test lines misread against S2.1's 15, a line in 0.8 s against 2.2 s, and it skips (叹气)-style
+ *  stage directions S2.1 reads out (2026-12-06 blind test). OpenRouter serves S3 only as a rate-capped free tier, so
+ *  the OpenRouter fallback stays on S2.1. */
 const FISH_MODEL: Readonly<Record<string, string>> = {
-  "fish-audio/s2.1-pro": "s2.1-pro",
+  [TTS_MODEL]: "s3-pro",
   "fish-audio/drama-3": "drama-3",
 };
+
+/** A voice cloned from someone's recording sounds a little less like them on S3 (speaker similarity 0.88 against
+ *  S2.1's 0.91, 2026-12-06), so 我的声音 clones keep reading on S2.1. */
+const CLONED_VOICE_FISH_MODEL = "s2.1-pro";
 
 /** [start, end] in seconds on the whole clip. */
 export type WordTiming = [number, number];
@@ -32,9 +39,9 @@ export interface StampedSpeech {
 
 /** The platform's Fish key when direct readout is on (TTS_FISH_DIRECT=off switches it off), and Fish's name for
  *  the model; undefined when the readout should go through OpenRouter. */
-export function fishDirectFor(model: string): { key: string; fishModel: string } | undefined {
+export function fishDirectFor(model: string, opts: { clonedVoice?: boolean } = {}): { key: string; fishModel: string } | undefined {
   if ((process.env.TTS_FISH_DIRECT ?? "").trim().toLowerCase() === "off") return undefined;
-  const key = fishApiKey(), fishModel = FISH_MODEL[model];
+  const key = fishApiKey(), fishModel = model === TTS_MODEL && opts.clonedVoice ? CLONED_VOICE_FISH_MODEL : FISH_MODEL[model];
   return key && fishModel ? { key, fishModel } : undefined;
 }
 

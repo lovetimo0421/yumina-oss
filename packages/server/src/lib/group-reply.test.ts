@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeActiveWorldbookIds, replyRoom, type GameState, type WorldDefinition } from "@yumina/engine";
+import { computeActiveWorldbookIds, filterAiEffects, replyRoom, type GameState, type WorldDefinition } from "@yumina/engine";
 import { buildGroupReplyPrompt, nextVoice, readVoiceAnswer, stripOwnName, voiceTag } from "./group-reply.js";
 
 // A bookshop card: the narrator, a cat living on the card, and a dungeon in
@@ -103,4 +103,18 @@ test("group reply: a reply that opens with its own name loses it", () => {
   assert.equal(stripOwnName("**店猫**: 喵。", "店猫"), "喵。");
   assert.equal(stripOwnName("[speaker: 店猫]\n喵。", "店猫"), "喵。");
   assert.equal(stripOwnName("喵。", "店猫"), "喵。");
+});
+
+test("a scenario's own AI that names what it may change writes only that; one that names nothing writes as before", () => {
+  const card = {
+    ...world,
+    variables: [...(world.variables ?? []), { id: "favor", name: "好感", type: "number", defaultValue: 30 }, { id: "dust", name: "灰尘", type: "number", defaultValue: 0 }],
+    worldbooks: (world.worldbooks ?? []).map((book) => book.id === "ghost" ? { ...book, station: { kind: "narrator", writes: { variables: ["dust"] } } } : book),
+  } as unknown as WorldDefinition;
+  const state = { variables: { loc: "阁楼", favor: 30, dust: 0 }, turnCount: 1, metadata: {} } as unknown as GameState;
+  const out = readVoiceAnswer(card, ["书灵: 「你又来了。」", "[favor: add 3]", "[dust: add 1]"].join("\n"), "书灵", null);
+  const ids = (by: string | null) => filterAiEffects(card, state, out.parsed.effects, { judgeRan: false, by }).kept.map((e) => e.variableId).sort();
+  assert.deepEqual(ids("ghost"), ["dust"]);
+  assert.deepEqual(ids("guide"), ["dust", "favor"]);
+  assert.deepEqual(ids(null), ["dust", "favor"]);
 });

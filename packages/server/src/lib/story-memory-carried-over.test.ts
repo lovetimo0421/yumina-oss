@@ -33,3 +33,17 @@ test("new accounts keep their own default", () => {
     { tokens: 16000, source: "new-account-default" },
   );
 });
+
+test("a choice above 200,000 is honoured up to the limit in force, and the schema accepts it", async () => {
+  const { aiGenerationConfigSchema, MAX_STORY_MEMORY } = await import("@yumina/shared");
+  assert.deepEqual(
+    resolveStoryMemory({ saved: 600000, maxContext: 1000000, accountCreatedAt: old, newAccountsFrom: from }),
+    { tokens: 600000, source: "chosen" },
+  );
+  assert.deepEqual(
+    resolveStoryMemory({ saved: 600000, maxContext: 64000, accountCreatedAt: old, newAccountsFrom: from }),
+    { tokens: 64000, source: "chosen" },
+  );
+  assert.equal(aiGenerationConfigSchema.safeParse({ storyMemory: MAX_STORY_MEMORY }).success, true);
+  assert.equal(aiGenerationConfigSchema.safeParse({ storyMemory: MAX_STORY_MEMORY + 1 }).success, false);
+});

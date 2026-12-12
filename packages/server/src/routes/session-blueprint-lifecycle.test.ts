@@ -45,7 +45,8 @@ test("blueprint memory follows session creation, rewind, restart, branches and c
       variables: [], rules: [], components: [], audioTracks: [], customUI: [], settings: { maxTokens: 1000, temperature: 1 },
       worldbooks: [{ id: "n", name: "Narrator", order: 0, activation: { mode: "always" }, station: { kind: "narrator", memoryPool: "private", onClose: "keep" } }],
     };
-    await local.insert(worlds).values({ id: "world", creatorId: "u", name: world.name, status: "draft", schema: world as unknown as Record<string, unknown> });
+    // deletedAt spelled out: this fixture gives every timestamp column a default of now, which would make the card a deleted one.
+    await local.insert(worlds).values({ id: "world", creatorId: "u", name: world.name, status: "draft", schema: world as unknown as Record<string, unknown>, deletedAt: null });
     const call = async (path: string, params: Record<string, string>, body: unknown = {}) => {
       const route = sessionRoutes.routes.find((candidate) => candidate.method === "POST" && candidate.path === path);
       assert.ok(route, path);

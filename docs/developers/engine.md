@@ -5,7 +5,9 @@ description: "@yumina.io/engine is the Apache-2.0 JavaScript library that runs a
 
 # Run a Yumina card in your own app with @yumina.io/engine
 
-`@yumina.io/engine` is the part of Yumina that runs a card. You give it the card and what the player said. It gives you the messages to send to a chat model, then reads the model's reply and updates the card's values. It is plain TypeScript with two dependencies (`zod` and `js-tiktoken`), and it runs in Node, in a browser, or inside a game. There is no server in it.
+`@yumina.io/engine` is the part of Yumina that runs a card. This page is for developers who want to run cards with their own model call and no Yumina server. You give the engine the card and what the player said. It gives you the messages to send to a chat model, then reads the model's reply and updates the card's values.
+
+It is plain TypeScript with two dependencies (`zod` and `js-tiktoken`), and it runs in Node, in a browser, or inside a game.
 
 ```
 npm install @yumina.io/engine
@@ -97,10 +99,12 @@ TypeScript types are included. `WorldDefinition` is a card and `GameState` is a 
 
 ## What it does not include
 
-- **No model call.** You send `prompt.messages` to the model you choose and pay for it, or run a local one.
-- **No storage.** You keep `state` and the history. The engine holds nothing between calls.
-- **No UI.** It returns text and values. Drawing them is your app's job.
-- **No sign-in and no accounts.**
+| Not included | What you do |
+| --- | --- |
+| A model call | Send `prompt.messages` to the model you choose and pay for it, or run a local one. |
+| Storage | Keep `state` and the history yourself. The engine holds nothing between calls. |
+| UI | The engine returns text and values. Your app draws them. |
+| Sign-in and accounts | There are none. |
 
 ## Licence
 

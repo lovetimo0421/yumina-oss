@@ -310,6 +310,8 @@ export function mergeWorldValue(path: string, base: unknown, local: unknown, ser
 const ID_COLLECTIONS = [
   "entries",
   "variables",
+  "variableSets",
+  "memories",
   "rules",
   "reactions",
   "audioTracks",

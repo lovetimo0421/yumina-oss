@@ -193,6 +193,10 @@
     "add": "新增",
     "all": "全部",
     "filter": "篩選",
+    "pick": "選擇",
+    "pickAll": "全選",
+    "unpickAll": "取消全選",
+    "deletedCount": "已刪除 {{count}} 項",
     "editEntry": "編輯詞條",
     "isCharacter": "這是一個角色",
     "isCharacterHint": "角色可以設定立繪和聲音；立繪會顯示在聊天裡，也用於劇情插圖。",
@@ -340,6 +344,12 @@
     "newEntry": "新建詞條",
     "newFolder": "新建資料夾",
     "secondaryKeywords": "輔助關鍵詞",
+    "secondaryLogic": {
+      "AND_ANY": "關鍵詞命中，且任一輔助關鍵詞命中",
+      "AND_ALL": "關鍵詞命中，且所有輔助關鍵詞都命中",
+      "NOT_ANY": "關鍵詞命中，且輔助關鍵詞都沒命中",
+      "NOT_ALL": "關鍵詞命中，且輔助關鍵詞沒有全部命中"
+    },
     "secondaryKeywordsPlaceholder": "治療、恢復",
     "secondaryLogic": "輔助關鍵詞",
     "secondaryLogicLabel": "輔助邏輯",
@@ -836,6 +846,27 @@
     "failed": "更新說明儲存失敗，你填寫的內容還在。",
     "heldDescription": "審核通過、改動上線後發布給玩家。",
     "heldNotify": "儲存更新說明"
+  },
+  "submitUpdate": {
+    "title": "更新公告",
+    "thisOne": "這次的公告",
+    "titleLabel": "標題",
+    "contentLabel": "內容（可選）",
+    "whoGetsIt": "審核通過後，會通知這張卡的所有玩家。",
+    "published": "已發布的公告",
+    "loadFailed": "以前的公告沒載入出來。",
+    "edit": "編輯",
+    "delete": "刪除",
+    "deleteAsk": "刪除這則公告？",
+    "save": "儲存",
+    "saveFailed": "沒儲存成功，再試一次。",
+    "deleteFailed": "沒刪掉，再試一次。",
+    "cancel": "取消",
+    "close": "關閉",
+    "skip": "跳過，直接提交",
+    "submitWithNotice": "帶公告提交審核",
+    "submitNow": "直接提交審核",
+    "withNotice": "寫公告再提交"
   },
   "versionHistory": {
     "menuItem": "版本",
@@ -1845,7 +1876,21 @@
       "renameComponent": "重新命名檔案",
       "fileBadExtension": "副檔名只能是 .tsx、.ts、.jsx 或 .js",
       "fileBadPath": "檔案名稱不能以 / 開頭，也不能包含 ..",
-      "fileExists": "檔案已存在"
+      "fileExists": "檔案已存在",
+      "files": "檔案",
+      "search": "搜尋（Ctrl+F）",
+      "check": "檢查",
+      "import": "匯入",
+      "importFolder": "匯入資料夾",
+      "importFiles": "匯入檔案",
+      "export": "匯出",
+      "docs": "程式碼文件",
+      "closeReport": "關閉",
+      "importNone": "沒有能匯入的檔案：只認 .tsx、.ts、.jsx、.js",
+      "importSame": "這些檔案和卡裡的一樣",
+      "importConfirm": "新增 {{added}} 個檔案，覆蓋 {{changed}} 個同名檔案。",
+      "importTooBig": "這些檔案太大，沒有匯入：{{names}}",
+      "imported": "已匯入 {{count}} 個檔案"
     },
     "canvas": {
       "desktop": "電腦",
@@ -5318,6 +5363,8 @@
     },
     "insp": {
       "persistPlayer": "跨存檔保留（每個玩家自己的）",
+      "perPlayer": "連線時每個玩家各一份",
+      "perPlayerHint": "適合角色卡：名字、職業、血量、背包、角色對你的好感。連線講故事時，每個玩家各有一份，都從初始值開始。介面上每個人看到、改的都是自己的；AI 能看到所有人的，改的時候會改對人。用到它的行為，每個玩家各算一次，用各自的值。詞條裡寫的變數，讀的是房主的。它不是秘密：卡的程式碼能讀到所有人的。一個人玩時和普通變數一樣。",
       "code": "程式碼（玩的時候在卡裡執行）",
       "elseMessagePlaceholder": "金幣不夠，要 {参数.价格}",
       "elseMessage": "條件不滿足時告訴玩家",
@@ -6187,7 +6234,9 @@
       "readByInterface": "介面讀取",
       "readByInterfaceHint": "卡的介面照這個值運行：改它，遊戲就跟著變。",
       "firedByInterface": "介面回報",
-      "firedByInterfaceHint": "遊戲裡發生這件事時，介面程式碼會觸發它（{{action}}）。它做什麼，就是它下面寫的。"
+      "firedByInterfaceHint": "遊戲裡發生這件事時，介面程式碼會觸發它（{{action}}）。它做什麼，就是它下面寫的。",
+      "perPlayer": "每人一份",
+      "perPlayerHint": "連線講故事時，每個玩家各有一份自己的值。在變數設定裡改。"
     },
     "sentence": {
       "every": "每",
@@ -6783,7 +6832,13 @@
     "sealed": {
       "entry": "原作者保留內容",
       "folder": "原作者保留的資料夾",
-      "remove": "刪除這條保留內容"
+      "remove": "刪除這條保留內容",
+      "variableText": "原作者保留了這個變數寫給 AI 的說明",
+      "behavior": "原作者保留的行為",
+      "removeBehavior": "刪除這個保留的行為",
+      "ui": "原作者保留了介面程式碼",
+      "uiHint": "介面照常運作，程式碼不能查看或修改。",
+      "removeUi": "移除介面，自己寫一個"
     },
     "multiplayer": {
       "title": "連線",
@@ -6791,7 +6846,7 @@
       "story": "標準",
       "storySub": "大家一起講故事",
       "rules": "自訂",
-      "rulesSub": "卡裡的程式寫玩法",
+      "rulesSub": "有自己規則的遊戲",
       "seats": "人數",
       "seatsMin": "最少",
       "seatsMax": "最多",
@@ -6809,7 +6864,14 @@
       "noGameCode": "卡裡還沒有連線玩法",
       "fileMissing": "找不到 {{file}}",
       "askAssistant": "讓助手做",
-      "askCustom": "給這張卡做連線玩法（自訂，{{min}}–{{max}} 人）。先看這張卡是什麼遊戲：回合制的用規則檔，要即時操作的用即時房間。做好後把連線設成自訂。",
+      "askAssistantWrite": "讓助手寫",
+      "writeMyself": "自己寫",
+      "replaceIndex": "卡裡的 index.tsx 會換成遊戲畫面，原來的存成 index-old.tsx。",
+      "askCustom": "給這張卡做 {{min}}–{{max}} 人的連線遊戲。先看這張卡現在是什麼，再問我想怎麼玩，問清楚了再動手。",
+      "askTurns": "給這張卡做 {{min}}–{{max}} 人的回合制連線遊戲（大家輪流行動，像牌、棋、狼人殺）。先看這張卡現在是什麼，再問我想怎麼玩，問清楚了再動手。",
+      "askRealtime": "給這張卡做 {{min}}–{{max}} 人的即時連線遊戲（大家同時操作，像對戰、賽車、射擊）。先看這張卡現在是什麼，再問我想怎麼玩，問清楚了再動手。",
+      "turnBasedEg": "牌、棋、狼人殺",
+      "realtimeEg": "對戰、賽車、射擊",
       "aiSeats": "空座位由 AI 坐",
       "aiName": "AI 名字",
       "aiModelDefault": "預設模型",
@@ -7474,7 +7536,7 @@
     "storageFull": "儲存空間滿了。"
   },
   "loraField": {
-    "cardTitle": "故事插圖",
+    "cardTitle": "劇情插圖",
     "styleLabel": "畫風 LoRA",
     "label": "插圖 LoRA",
     "none": "不使用",
@@ -7559,8 +7621,13 @@
       "family": "這個 LoRA 不適合這裡的底模",
       "runsUsed": "這個 LoRA 的樣圖次數用完了，可以換成你自己的圖",
       "cooldown": "剛畫過，過幾分鐘再試",
-      "textRefused": "名字、簡介或觸發詞裡有不能發布的內容"
-    }
+      "textRefused": "名字、簡介或觸發詞裡有不能發布的內容",
+      "baseNotSdxl": "目前只能用 SDXL 系的底模（Pony、Illustrious、NoobAI 都可以）",
+      "upload": "上傳沒成功，再試一次",
+      "isBase": "這是底模，不是 LoRA，到「插圖畫風」的底模裡匯入",
+      "hfLora": "這個連結的 LoRA 請下載後上傳檔案"
+    },
+    "baseTag": "底模"
   },
   "translate": {
     "menu": "AI 翻譯成其他語言",
@@ -7705,6 +7772,8 @@
       "line": "{{name}} 邀請你一起做「{{world}}」",
       "button": "加入並開啟",
       "open": "開啟這張卡",
+      "play": "開始遊戲",
+      "joinPlay": "加入並開始遊戲",
       "youAre": "你已經在這張卡裡了 · {{role}}",
       "gone": "這個連結已經失效了，找作者要一個新的。",
       "blocked": "你無法加入這張卡。",

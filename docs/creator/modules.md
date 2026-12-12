@@ -28,7 +28,7 @@ If you're writing inside a scenario and realise something should really apply ev
 
 ## Add a scenario
 
-**Add → A scenario**. It appears next to the card. Click its title to open its settings.
+**Add → Scenario** (the **＋** in the toolbar at the bottom of the board). It appears next to the card. Click its title to open its settings.
 
 There are two ways to put things in it:
 

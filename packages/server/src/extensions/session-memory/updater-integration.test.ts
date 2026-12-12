@@ -15,6 +15,7 @@ import { encryptApiKey } from "../../lib/crypto.js";
 import { CustomProvider } from "../../lib/llm/custom.js";
 import type { GenerateParams, StreamChunk } from "../../lib/llm/types.js";
 import { retrySessionMemoryForSession, regenerateSessionMemoryForSession, sessionMemoryProgress } from "../../lib/session-memory.js";
+import { dropMemoryVersions } from "../../lib/session-memory-versions.js";
 
 // Exercises the real updater, provider resolution, database claims and commits.
 // Only the provider stream is scripted; no real API key or network is used.
@@ -142,6 +143,9 @@ test("manual retry preserves an empty failure, accepts partial memory, and rebui
         sessionMemoryStatus: "failed", sessionMemorySourceHash: "legacy-attempt",
         sessionMemoryRetryCount: 1,
       }).where(eq(playSessions.id, testSessionId));
+      // With a saved version Retry continues from it and reads nothing; without
+      // one it re-reads the chat, which is what this checks.
+      await dropMemoryVersions(testSessionId);
       await retrySessionMemoryForSession({ sessionId: testSessionId, userId: testUserId });
       const repaired = await readSession();
       assert.equal(repaired.sessionMemoryStatus, "idle");

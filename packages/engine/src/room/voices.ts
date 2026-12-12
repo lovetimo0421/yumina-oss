@@ -12,7 +12,7 @@ import type { GameState, WorldDefinition, Worldbook } from "../types/index.js";
 import { PromptBuilder, type ChatMessage } from "../prompts/prompt-builder.js";
 import { ResponseParser } from "../parser/response-parser.js";
 import { applyReplyRules } from "../parser/reply-rules.js";
-import { sendsEveryTurn } from "../lorebook/entry-triggers.js";
+import { loreFor } from "../lorebook/lore-for.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { followingVoices, type ReplyRoom } from "../lorebook/station.js";
 import { liveSceneMessage, takeStoryEvents, type LiveScene } from "./live-scene.js";
@@ -99,23 +99,9 @@ export function buildGroupReplyPrompt(args: {
   scene?: LiveScene | null;
 }): ChatMessage[] {
   const books = args.world.worldbooks ?? [];
-  const entriesOf = (bookId: string, cap: number) =>
-    (args.world.entries ?? [])
-      .filter((e) => e.worldbookId === bookId && e.enabled !== false && e.role !== "greeting")
-      .map((e) => e.content)
-      .filter(Boolean)
-      .join("\n\n")
-      .slice(0, cap);
-  const persona = entriesOf(args.voice.id, 6000);
-  // The card's own world, and the place the room is in: a voice in a group
-  // has to know whose story it is and where it is standing.
-  const worldLore = (args.world.entries ?? [])
-    .filter((e) => !e.worldbookId && e.role !== "greeting" && sendsEveryTurn(e, args.state.ruleState?.toggledEntries, args.world.loreUiBindings, args.state))
-    .map((e) => e.content)
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 4000);
-  const placeLore = args.room.id !== "card" ? entriesOf(args.room.id, 3000) : "";
+  // Itself, the card's own world, and the place the room is in: a voice in a
+  // group has to know whose story it is and where it is standing.
+  const { own: persona, card: worldLore, place: placeLore } = loreFor(args.world, args.state, { kind: "voice", bookId: args.voice.id, roomId: args.room.id });
   const narrator = "the narrator";
   const others = args.room.members.filter((m) => m?.id !== args.voice.id).map((m) => nameOf(m, narrator));
   const directives = promptBuilder.buildStaticFormatBlock(args.world, {});

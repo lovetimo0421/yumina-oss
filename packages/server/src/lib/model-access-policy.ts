@@ -65,6 +65,7 @@ export const MODEL_ACCESS_POLICY: Record<string, ModelAccessPolicy> = {
   "lib/care-check.ts": { kind: "platform-model" }, // self-harm care check: CARE_SCREEN_MODEL then CARE_CONFIRM_MODEL, the platform pays for every player
   "lib/rig/edit-plan.ts": { kind: "platform-model" }, // a live character edit described in words: RIG_EDIT_PLAN_MODEL on the platform's key
   "lib/tts/voice-describe.ts": { kind: "platform-model" }, // a voice description for a character: VOICE_DESCRIBE_MODEL, the platform pays, per-account window
+  "lib/world-update-draft.ts": { kind: "platform-model" }, // a first draft of a card's update note: UPDATE_DRAFT_MODEL on the platform's key, free, per-account window
 
   // ── Player's own key only ──
   "routes/local-ai.ts": { kind: "byok-only" }, // the game API on a self-hosted install: the owner's own keys, forcePrivate

@@ -32,6 +32,8 @@ export type StoryRoom = {
   costMode: "host" | "split";
   /** Listed on the card page for anyone to join. */
   isPublic: boolean;
+  /** Players see each other's actions before the round goes (off: only "acted"). */
+  actionsVisible: boolean;
 };
 export type StoryRoomMember = {
   userId: string;
@@ -67,8 +69,6 @@ export type StoryRoomRound = {
   windowMs: number;
   failedCode?: string | null;
   need?: { have: number; need: number };
-  /** An untimed room's round: dueAt is the safety net (STORY_ROOM_UNTIMED_FALLBACK_MS), not a countdown the host picked. */
-  fallback?: boolean;
 };
 export type StoryRoomContribution = { userId: string; name: string; text: string; roleId?: string; roleName?: string };
 
@@ -78,20 +78,13 @@ export const STORY_ROOM_MERGE_WINDOW_MIN_MS = 10_000;
 export const STORY_ROOM_MERGE_WINDOW_MAX_MS = 300_000;
 /** A new room's countdown: everyone writes at once, then the round goes. */
 export const STORY_ROOM_DEFAULT_WINDOW_MS = 60_000;
-/** 不限时: no countdown; the round goes when everyone online has acted or is ready, or someone asks. */
-export const STORY_ROOM_UNTIMED = 0;
 /**
- * An untimed room still sends a round this long after its first action, so one
- * player who went quiet cannot hold everyone forever. Five minutes is the
- * longest countdown a host can pick: an untimed room never waits longer than
- * the slowest timed one would.
+ * 不限时: no countdown, and no clock of ours either. In free mode the round goes
+ * when everyone online has acted or said ready, or when anyone presses 让 AI 接;
+ * in host mode when the host sends it. (A 5-minute safety net used to send it
+ * anyway; players who chose 不限时 asked for it to mean what it says.)
  */
-export const STORY_ROOM_UNTIMED_FALLBACK_MS = 5 * 60_000;
-/** The fallback in force: STORY_ROOM_UNTIMED_FALLBACK_MS, or a shorter one a local test sets. */
-export function untimedFallbackMs(): number {
-  const raw = Number(process.env.STORY_ROOM_UNTIMED_FALLBACK_MS);
-  return process.env.NODE_ENV !== "production" && Number.isFinite(raw) && raw >= 1000 ? raw : STORY_ROOM_UNTIMED_FALLBACK_MS;
-}
+export const STORY_ROOM_UNTIMED = 0;
 /** A room whose host started below the card's minimum: the room's own copy, the card is untouched. */
 export const STORY_ROOM_STARTED_MIN_SEATS = 1;
 /** The host gone this long (page closed, offline) dissolves the room, as a host leaving a game does. */
@@ -267,8 +260,6 @@ export type RoundInput = {
   /** The last failed round: the action ids it held and why. */
   failed: { ids: string; code: string } | null;
   now: number;
-  /** An untimed room's safety net; untimedFallbackMs() when not given. */
-  fallbackMs?: number;
 };
 
 export const roundActionKey = (ids: readonly string[]) => [...ids].sort().join(",");
@@ -276,15 +267,15 @@ export const roundActionKey = (ids: readonly string[]) => [...ids].sort().join("
 /**
  * The round as everyone sees it, and whether it should go to the AI now.
  * The clock starts at the round's first non-hold action (or the last reply's
- * end) and runs for the room's countdown; an untimed room (window 0) gets the
- * untimed fallback instead, so a silent player cannot stall it. When the clock
- * runs out the round goes, in either turn mode. Free mode also sends as soon
+ * end) and runs for the room's countdown; an untimed room (window 0) has no
+ * clock. When the clock runs out the round goes, in either turn mode. Free mode also sends as soon
  * as every online member has acted or said ready; in host mode only the host
  * sends early. Hold actions never start the clock. Below the room's minimum
- * nothing goes until the host starts anyway. A failed set of actions is not
+ * nothing goes until the host starts anyway, or until someone has joined and
+ * everyone here has acted (`start`: the room drops its minimum, as 人不够也开始). A failed set of actions is not
  * retried until it changes.
  */
-export function decideRound(input: RoundInput): { round: StoryRoomRound; fire: boolean } {
+export function decideRound(input: RoundInput): { round: StoryRoomRound; fire: boolean; start?: true } {
   const { room, members, writing, now } = input;
   const windowMs = room.mergeWindowMs;
   const round = (status: StoryRoomRoundStatus, extra: Partial<StoryRoomRound> = {}) =>
@@ -296,15 +287,23 @@ export function decideRound(input: RoundInput): { round: StoryRoomRound; fire: b
   if (input.failed && input.failed.ids === roundActionKey(open.map((a) => a.id))) {
     return round("failed", { failedCode: input.failed.code });
   }
-  if (members.length < room.minSeats) return round("waiting", { need: { have: members.length, need: room.minSeats } });
   const armed = open.filter((a) => !a.hold);
+  if (members.length < room.minSeats) {
+    // Below the card's minimum the room waits, unless someone already joined and
+    // everyone here has acted: then nobody is left to wait for, and the room
+    // starts short as if the host had pressed 人不够也开始 (`start`).
+    const acted = new Set(armed.map((a) => a.userId));
+    const online = members.filter((m) => m.online);
+    const everyoneIn = members.length >= 2 && online.length >= 2 && online.every((m) => m.ready || acted.has(m.userId));
+    if (!everyoneIn || !armed.length) return round("waiting", { need: { have: members.length, need: room.minSeats } });
+    return { round: { status: "counting", dueAt: now, windowMs }, fire: true, start: true };
+  }
   if (!armed.length) return round("held");
   const first = Math.min(...armed.map((a) => a.createdAt));
-  // 不限时 (window 0): "everyone is done" sends it, and the fallback catches a silent player.
-  const untimed = windowMs <= 0;
-  const dueAt = Math.max(first, input.lastDoneAt ?? 0) + (untimed ? input.fallbackMs ?? untimedFallbackMs() : windowMs);
-  const counting: StoryRoomRound = { status: "counting", dueAt, windowMs, ...(untimed ? { fallback: true } : {}) };
-  if (now >= dueAt) return { round: counting, fire: true };
+  // 不限时 (window 0): no clock; "everyone is done" or a press sends it.
+  const dueAt = windowMs <= 0 ? null : Math.max(first, input.lastDoneAt ?? 0) + windowMs;
+  const counting: StoryRoomRound = { status: "counting", dueAt, windowMs };
+  if (dueAt != null && now >= dueAt) return { round: counting, fire: true };
   if (room.turnMode === "free") {
     const acted = new Set(open.map((a) => a.userId));
     const online = members.filter((m) => m.online);
@@ -528,6 +527,7 @@ export function serializeRoom(row: typeof storyRooms.$inferSelect): StoryRoom {
     spendCap: row.spendCap ?? null,
     costMode: row.costMode === "split" ? "split" : "host",
     isPublic: row.isPublic === true,
+    actionsVisible: row.actionsVisible !== false,
   };
 }
 
@@ -730,13 +730,19 @@ export async function roomSpend(room: { id: string; sessionId: string; createdAt
  */
 export async function roomCostStats(room: { id: string; sessionId: string; createdAt: Date }, now = Date.now()): Promise<{ spent: number; rounds: number }> {
   const since = new Date(Math.max(now - STORY_ROOM_SPEND_WINDOW_MS, room.createdAt.getTime()));
+  // Each charge is looked up by its exact reference, so the reference index is
+  // used. An OR inside the join made Postgres scan every credit transaction:
+  // past 60 seconds once the table grew, which hung every room page and round.
   const result = await db.execute(sql`
-    SELECT COALESCE(SUM(-ct.amount), 0)::float8 AS spent, COUNT(DISTINCT ul.id)::int AS rounds
-    FROM usage_logs ul
-    JOIN credit_transactions ct ON ct.type = 'usage' AND (
-      ct.reference_id = ul.id
-      OR ct.reference_id IN (SELECT ul.id || ':' || m.user_id FROM story_room_members m WHERE m.room_id = ${room.id}))
-    WHERE ul.session_id = ${room.sessionId} AND ul.created_at >= ${since}`);
+    WITH logs AS (
+      SELECT id FROM usage_logs WHERE session_id = ${room.sessionId} AND created_at >= ${since}),
+    refs AS (
+      SELECT id AS ref, id AS log_id FROM logs
+      UNION ALL
+      SELECT logs.id || ':' || m.user_id, logs.id FROM logs CROSS JOIN story_room_members m WHERE m.room_id = ${room.id})
+    SELECT COALESCE(SUM(-ct.amount), 0)::float8 AS spent, COUNT(DISTINCT refs.log_id)::int AS rounds
+    FROM refs
+    JOIN credit_transactions ct ON ct.reference_id = refs.ref AND ct.type = 'usage'`);
   const row = result.rows[0] as { spent?: unknown; rounds?: unknown } | undefined;
   const spent = Number(row?.spent ?? 0);
   const rounds = Number(row?.rounds ?? 0);

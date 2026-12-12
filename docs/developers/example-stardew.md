@@ -5,27 +5,33 @@ description: "Build a Stardew Valley AI mod with the Yumina kit: a SMAPI project
 
 # Stardew Valley: a mod on the Yumina kit
 
-You don't write a Stardew mod from scratch. Yumina has a **Stardew kit** (`Yumina.Games.Stardew`), and the developer console makes a SMAPI project from your game's manifest that builds and plays as it is.
+This page is for mod makers who want Stardew Valley villagers to answer what the player types, remember it, and give gifts. You start from Yumina's Stardew kit, a library named `Yumina.Games.Stardew`, so you don't write the mod from scratch. The developer console makes a SMAPI project from your game's manifest, and that project builds and plays without changes.
 
 ## From the console to the game
 
-1. **Register the game.** Developer → Register, kind "mod", and Stardew Valley's Steam link (`steam:413150`).
-2. **Write the manifest.** Manifest → Start from a template → "Stardew Valley (Yumina kit)". The kit knows every input and action in it.
-   Change what you like: what villagers may give, from how many hearts (each action's "When it's on offer"), how often.
+You need Stardew Valley, [SMAPI](https://smapi.io) and the .NET 6 SDK or newer.
+
+1. **Register the game.** On yumina.io, go to Developers → Register a game or mod. Choose the kind "A mod for someone else's game" and enter Stardew Valley's Steam id, `steam:413150`.
+2. **Write the manifest.** Manifest → Start from a template → "Stardew Valley (Yumina kit)". The kit handles every input and action in the template. Change what you like: what villagers may give, from how many hearts (each action's "When it's on offer"), and how often.
 3. **Try it.** Talk to a villager in Try it and check the lines and the actions.
-4. **Download the starter project.** Code → Download the starter project. Unzip and run `dotnet build <Project>`: it installs into the game's Mods folder.
-5. **Play.** Start the game with SMAPI, load a save, face a villager and press **Q**. The first time, the player signs in (one click in the browser), or picks a provider in the settings and pastes their own API key.
-6. **Submit for review** from Overview when it's ready; once approved, every player can sign in.
+4. **Download the starter project.** Code → Download the starter project. Unzip it and run `dotnet build <Project>`. The build installs the mod into the game's Mods folder.
+5. **Play.** Start the game with SMAPI, load a save, face a villager and press **Q**. The first time, the player signs in with one click in the browser, or picks a provider in the settings and pastes their own API key.
+6. **Submit for review** from Overview when the mod is ready. Until it is approved, only you and your testers can sign in.
 
 ## What the kit does
 
-- **The game's own UI**: Stardew's text box, dialogue box and question menu; gifts from the game's backpack grid; settings drawn like the game's menus.
-- **Easy to find**: a section at the top of the Options tab, F9, Lewis's letter the day after install, and the talk key in a speech bubble over the villager you face.
-- **Two ways to play**: with a Yumina account (free mushies every month), or the player's own API key: DeepSeek, OpenAI, OpenRouter, Gemini, Claude, Kimi, SiliconFlow, a local Ollama, or any OpenAI-compatible API. Signed in to Yumina, the key goes with each turn (never stored) so memory, action checks and your stats work as usual; signed out, or on a local model, turns run on the player's PC.
-- **Villager cards from the player's own game**: age, manner, birthday, gift tastes and some of their real lines, in the game's language; villagers from other mods work too. No game text ships with the mod.
-- **Gifts, items, gold and plans to meet follow the game's rules** and are reported back to the character; a villager waits where you agreed, and remembers if you didn't come.
-- **What they remember** (a page per villager), help pages, a connection test, Generic Mod Config Menu.
-- **Memory lives in the save**: an older save rewinds what villagers know.
+| Area | What the kit does |
+| --- | --- |
+| Talking | Uses the game's own UI: Stardew's text box, dialogue box and question menu. Gifts come from the game's backpack grid. |
+| Settings | Drawn like the game's menus, in a section at the top of the Options tab and on F9. Includes help pages, a connection test and Generic Mod Config Menu support. |
+| Finding it | Lewis sends a letter the day after install, and the talk key shows in a speech bubble over the villager you face. |
+| Villager cards | Built from the player's own game: age, manner, birthday, gift tastes and some of the villager's real lines, in the game's language. Villagers from other mods work too. No game text ships with the mod. |
+| Actions | Gifts, items, gold and plans to meet follow the game's rules and are reported back to the character. A villager waits where you agreed, and remembers if you didn't come. |
+| Memory | Lives in the save, so loading an older save rewinds what villagers know. The player can read what each villager remembers, a page per villager. |
+
+Players choose how to pay for the AI. With a Yumina account they get free mushies (Yumina's credits) every month. Or they use their own API key: DeepSeek, OpenAI, OpenRouter, Gemini, Claude, Kimi, SiliconFlow, a local Ollama, or any OpenAI-compatible API.
+
+When a player with their own key is also signed in to Yumina, the key goes with each turn and is never stored, so memory, action checks and your stats work as usual. Signed out, or on a local model, turns run on the player's PC.
 
 ## The ids the kit knows
 
@@ -35,7 +41,7 @@ You don't write a Stardew mod from scratch. Yumina has a **Stardew kit** (`Yumin
 | actions | give_item (item: the game's item name, in English or the player's language), give_gold (amount), invite (place: a location's name such as Stardrop Saloon or Beach; hour) |
 | output | friendship_delta (capped per day; players can change the cap) |
 
-Any other id in your manifest gets a stub in the starter's `ModEntry.cs`:
+Any other id in your manifest gets a stub in the starter project's `ModEntry.cs`:
 
 ```csharp
 var valley = Valley.Start(this, new ValleyOptions { ClientId = "ym_…", Name = "My Mod" });
@@ -48,11 +54,18 @@ valley.Action("teach_recipe", ctx =>                                      // an 
 });
 ```
 
-Put rules in the manifest where you can (an action's "When it's on offer") rather than in code: Yumina checks them every turn, and the character declines with your reason.
+Where you can, put rules in the manifest (an action's "When it's on offer") and not in code. Yumina checks manifest rules every turn, and the character declines with your reason.
 
 ## Let players change it without code: content packs
 
-Add a `packs` block to the manifest and the game page offers "Make a content pack": players write who villagers are and what the whole town knows, set each action on or off, how close you must be, which items and how much money, try it in the browser, and download one folder for Mods. The kit reads every content pack in Mods whose `ContentPackFor` is your mod (`yumina-pack.json`): the words go into the villager's card, the rules into each turn's allow / blocked. A pack can only narrow; it can't add actions your manifest doesn't have.
+Add a `packs` block to the manifest and your game's page on yumina.io offers "Make a content pack". In it a player can:
+
+- write who each villager is and what the whole town knows
+- turn each action on or off, and set how close the player must be, which items and how much money
+- try the result in the browser
+- download one folder to drop into Mods
+
+The kit reads every content pack in Mods whose `ContentPackFor` is your mod. Each pack is a `yumina-pack.json`. Its words go into the villager's card, and its rules into each turn's `allow` and `blocked`. A pack can only narrow what your manifest allows. It can't add actions.
 
 ```json
 "packs": {
@@ -62,8 +75,13 @@ Add a `packs` block to the manifest and the game page offers "Make a content pac
 }
 ```
 
-`characters` are the people the editor offers, by the game's internal name (`NPC.Name`). A manifest change is reviewed like any other.
+`characters` lists the people the editor offers, by the game's internal name (`NPC.Name`). Adding `packs` is a manifest change, and it is reviewed like any other.
 
-## Reference
+## Where the kit's files are
 
-`examples/stardew-valley/YuminaValley` in the SDK repo is the kit plus a manifest and nothing else; the kit's source is `dotnet/Yumina.Games.Stardew`.
+The kit ships as compiled files. Its source is not published.
+
+- The starter project carries the DLLs in its `lib` folder and already references them.
+- The same files are on yumina.io: [Yumina.Games.dll](https://yumina.io/downloads/games-sdk/dotnet/Yumina.Games.dll), [Yumina.Games.Stardew.dll](https://yumina.io/downloads/games-sdk/dotnet/Yumina.Games.Stardew.dll), and their API notes for IntelliSense, [Yumina.Games.xml](https://yumina.io/downloads/games-sdk/dotnet/Yumina.Games.xml) and [Yumina.Games.Stardew.xml](https://yumina.io/downloads/games-sdk/dotnet/Yumina.Games.Stardew.xml).
+
+For the smallest working example, download the starter project for a manifest made from the unchanged template. Its `ModEntry.cs` is one `Valley.Start` call, because the kit handles every id in that manifest.

@@ -61,3 +61,26 @@ test("actor context authenticates, resolves current owned schema and presets, pr
     assert.equal((await overflow.json() as { code: string }).code, "ACTOR_CONTEXT_TOO_LARGE");
   } finally { login.mock.restore(); await db.delete(user).where(eq(user.id, uid)); await db.delete(user).where(eq(user.id, otherId)); }
 });
+
+test("a copy stays its owner's to play after the original is taken down", async () => {
+  // It used to answer 403 "The original world is no longer available." A copy holds its own content and its own saves.
+  const authorId = crypto.randomUUID();
+  const playerId = crypto.randomUUID();
+  const [, player] = await db.insert(user).values([{ id: authorId, name: "Author", email: `${authorId}@test.local` }, { id: playerId, name: "Player", email: `${playerId}@test.local` }]).returning();
+  const login = mock.method(auth.api, "getSession", async () => ({ user: player!, session: { id: "test-login", userId: playerId, expiresAt: new Date(Date.now() + 60000) } }));
+  try {
+    const [original] = await db.insert(worlds).values({ creatorId: authorId, name: "Original", status: "published", isPublished: true, publishedAt: new Date(), schema: worldSchema("ORIGINAL_STYLE") }).returning();
+    const [copy] = await db.insert(worlds).values({ creatorId: playerId, name: "Original (1)", status: "draft", sourceWorldId: original!.id, schema: worldSchema("COPY_STYLE") }).returning();
+    const [session] = await db.insert(playSessions).values({ userId: playerId, worldId: copy!.id }).returning();
+    const request = () => completionRoutes.request(`/sessions/${session!.id}/actor-context`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ actor: "voice", model: "anthropic/claude-sonnet-4" }) });
+    assert.match(await (await request()).text(), /COPY_STYLE/);
+
+    // A moderation takedown, and an author pulling the card and reworking it as a draft.
+    for (const pulled of [{ status: "unpublished", moderationAction: "unpublish" }, { status: "draft", moderationAction: null }]) {
+      await db.update(worlds).set({ ...pulled, isPublished: false }).where(eq(worlds.id, original!.id));
+      const response = await request();
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.match(await response.text(), /COPY_STYLE/);
+    }
+  } finally { login.mock.restore(); await db.delete(user).where(eq(user.id, playerId)); await db.delete(user).where(eq(user.id, authorId)); }
+});

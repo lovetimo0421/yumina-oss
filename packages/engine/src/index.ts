@@ -3,6 +3,7 @@ export { getAiAudioTracks, filterAiAudioEffects, isLoopingTrack, filterResumable
 // Types
 export type {
   Variable,
+  VariableSet,
   VariableField,
   VariableActivation,
   Condition,
@@ -118,6 +119,8 @@ export { COMPONENT_TYPE_META, COVER_BACKGROUND_URL } from "./types/index.js";
 // Schemas
 export {
   variableSchema,
+  variableSetSchema,
+  memoryNameSchema,
   conditionSchema,
   effectSchema,
   ruleSchema,
@@ -295,12 +298,34 @@ export type { EntryTriggerCategory } from "./lorebook/entry-triggers.js";
 export { checkConditions, evaluateCondition } from "./state/condition-evaluator.js";
 export type { AiDropReason } from "./state/variable-activation.js";
 export { preserveSetupScopedVariables } from "./state/setup-scope.js";
+export { expandVariableRefs, setOfVariable, variablesOfSet } from "./state/variable-sets.js";
+export { memoriesOf, CONVERSATION_MEMORY, MEMORY_DEFAULT_NAMES, threadMemoryId, notesMemoryId } from "./room/memories.js";
+export type { CardMemory, CardMemoryKind } from "./room/memories.js";
+export {
+  PLAYERS_KEY,
+  findSeat,
+  hasPlayerSeats,
+  perPlayerVariables,
+  playerLabel,
+  playerLines,
+  SEAT_RULES_KEY,
+  readPlayerSheets,
+  reconcilePlayerSheets,
+  routeGuestWrite,
+  splitPlayerTarget,
+  viewForPlayer,
+  withSeatNames,
+  type PlayerSeat,
+  type PlayerSheets,
+} from "./state/player-sheets.js";
 export {
   isVariableActive,
   isAiReadable,
   isAiWritable,
   resolveActiveVariableIds,
   filterAiEffects,
+  writesOf,
+  mayChange,
   resolveEffectVariable,
   aiDropReason,
   isContinuityEnabled,
@@ -330,6 +355,9 @@ export type {
   JevAnswer,
 } from "./continuity/index.js";
 export { keywordMatches } from "./lorebook/keyword-matcher.js";
+export { setPatternRunner, authorPatternTest, authorPatternProbe } from "./parser/pattern-runner.js";
+export type { PatternRunner } from "./parser/pattern-runner.js";
+export { stripClosingFence, stripClosingFenceLoose, fencedBody, stripStandaloneWrapperTags } from "./parser/fence-strip.js";
 export {
   LIVE_CANON_ENTRY_PREFIX,
   resolveLiveCanonOverlay,
@@ -349,6 +377,8 @@ export {
   filterEntriesByActiveWorldbooks,
   UNPLACED_WORLDBOOK_ID,
 } from "./lorebook/worldbook.js";
+export { loreFor, chosenLore, OWN_LORE_CHARS, CARD_LORE_CHARS, PLACE_LORE_CHARS, WORKER_LORE_CHARS, CHOSEN_LORE_CHARS, CARD_LOREBOOK } from "./lorebook/lore-for.js";
+export type { LoreAsker, LoreEntries, LoreText } from "./lorebook/lore-for.js";
 export {
   matchWorldbookSwitches,
   applyWorldbookSwitches,
@@ -384,7 +414,7 @@ export { cleanDisplayText } from "./parser/display-text.js";
 export type { DisplayTextOptions } from "./parser/display-text.js";
 export { stripBookkeepingLines, classifyBracketSpan, findBracketLines } from "./parser/directive-lines.js";
 export type { BracketLineContext } from "./parser/directive-lines.js";
-export { applyReplyRules, readPairs, replyRouteOps } from "./parser/reply-rules.js";
+export { applyReplyRules, readPairs, replyRouteOps, replyRuleMatcher } from "./parser/reply-rules.js";
 export type { ReplyRule, ReplyRuleRoute, ReplyRulesResult } from "./parser/reply-rules.js";
 export type { ParseResult, ParseOptions, UnappliedDirective } from "./parser/response-parser.js";
 export { StructuredResponseParser } from "./parser/structured-response-parser.js";
@@ -492,7 +522,7 @@ export { matchesEventPattern } from "./events/event-matcher.js";
 export { ReactionEvaluator, sampleRandomSpec } from "./reactions/reaction-evaluator.js";
 export type { ReactionEvalResult } from "./reactions/reaction-evaluator.js";
 export { runReactionChain } from "./reactions/reaction-runner.js";
-export type { ReactionRunResult } from "./reactions/reaction-runner.js";
+export type { ReactionRunResult, ReactionPlayers, ReactionRunOptions } from "./reactions/reaction-runner.js";
 
 // Rule → Reaction compiler (backward compat migration)
 export {
@@ -782,6 +812,8 @@ export type { AiCallAnswer } from "./room/ai-call.js";
 
 // Every AI in a work as one kind of thing: a function the card declares and code calls by name.
 export { STORY_AI, worldAis, startAiCall, continueAiCall, runAiCall } from "./game/ai-function.js";
+export { MEDIA_PRODUCTS, mediaProductOf, makeEventFor } from "./game/media-ai.js";
+export type { MediaProduct, MakeEvent, MadeEvent } from "./game/media-ai.js";
 export type { AiWhen, AiReturn, AiFunction, AiCallInput, AiModelCall, AiCallStep } from "./game/ai-function.js";
 
 // The standard memory (Story Summary, Session Memory, layered summaries): the database-free core.
@@ -975,7 +1007,7 @@ export type {
 } from "./room/run-scopes.js";
 
 // Behind-the-scenes AIs: which ones a turn wakes, why, and what each is asked.
-export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerPersona } from "./room/workers.js";
+export { MAX_WORKER_TOKENS, dueWorkers, workerCauseText, buildWorkerPrompt, workerPersona, workerLore } from "./room/workers.js";
 export type { WorkerCause } from "./room/workers.js";
 // The Story Summary run: episodes, then the merge. A host supplies the model calls and its cache.
 export {

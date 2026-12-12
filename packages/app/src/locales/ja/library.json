@@ -26,6 +26,7 @@
     "alphabetical": "アルファベット順",
     "recent": "最近",
     "added": "追加日",
+    "lastUpdated": "最終更新日",
     "releaseDate": "リリース日"
   },
   "games": {
@@ -37,7 +38,7 @@
     "emptyCta": "Discover を見る",
     "loadMore": "もっと見る",
     "removeFromLibrary": "ライブラリから削除",
-    "removeConfirm": "<strong>{{name}}</strong> をライブラリから削除すると、このゲームの保存済みセッションとプレイ履歴がすべて完全に削除されます。",
+    "removeConfirm": "<strong>{{name}}</strong> をライブラリから削除すると、そのセーブもすべて削除されます。48 時間以内ならライブラリ下部の「最近削除した項目」から復元できます。",
     "removeAction": "削除",
     "sessionHistorySoon": "セッション履歴は近日公開",
     "filterEmpty": "条件に合うゲームはありません"
@@ -253,7 +254,6 @@
     "announcement": "お知らせ",
     "about": "概要",
     "noDescriptionAvailable": "説明はありません。",
-    "orphanedMessage": "元のワールドは作成者により非公開にされました。このフォークはアクセスできません。",
     "export": "エクスポート",
     "noLongerAvailable": "現在利用できません",
     "viewHistory": "履歴を表示",
@@ -357,8 +357,8 @@
     "deleteCount": "削除 ({{count}})",
     "deleteTitle": "{{count}} 件を削除しますか?",
     "deleteTitle_other": "{{count}} 件を削除しますか?",
-    "deleteConfirmGames": "<strong>{{count}}</strong> 件のゲームをライブラリから削除しますか? これらのゲームの保存済みセッションとプレイ履歴は完全に削除されます。",
-    "deleteConfirmProjects": "<strong>{{count}}</strong> 件のプロジェクトを完全に削除しますか? この操作は取り消せません。公開済みのワールドは、すべてのプレイヤーのライブラリからも削除されます。",
+    "deleteConfirmGames": "<strong>{{count}}</strong> 件のゲームをライブラリから削除しますか？セーブも削除されます。48 時間以内なら「最近削除した項目」から復元できます。",
+    "deleteConfirmProjects": "48 時間以内なら「最近削除した項目」から復元できます。",
     "deleteConfirmProjectsPublishedBlocked": "選択したプロジェクトのうち {{count}} 件が公開済みです。安全のため、公開済みのプロジェクトは 1 件ずつ削除してください。",
     "deleteConfirmAssets": "<strong>{{count}}</strong> 件のアセットを完全に削除しますか? この操作は取り消せません。",
     "deleteConfirmBundles": "<strong>{{count}}</strong> 件のバンドルを完全に削除しますか? この操作は取り消せません。",
@@ -371,15 +371,16 @@
     "editAsMyProject": "マイプロジェクトとして編集",
     "editAsMyProjectDesc": "これは {{creator}} が公開したゲームです。<strong>{{name}}</strong> の編集可能なコピーをマイプロジェクトに作成しますか? 自由に編集・カスタマイズできます。",
     "createCopy": "コピーを作成",
+    "savesFollowCopy": "元の作品のセーブはコピーに移ります。",
     "cancel": "キャンセル",
     "deleteGame": "ゲームを削除",
     "deleteProject": "プロジェクトを削除",
-    "deleteConfirm": "<strong>{{name}}</strong> を削除してもよろしいですか? この操作は取り消せません。",
-    "deletePublishedWarning": "公開中のワールド <strong>{{name}}</strong> を <strong>完全に削除</strong> しようとしています。このワールドをライブラリに保存しているすべてのプレイヤーはアクセスできなくなります。この操作は <strong>取り消せません</strong>。",
+    "deleteConfirm": "<strong>{{name}}</strong> を削除しますか？48 時間以内なら「最近削除した項目」から復元できます。",
+    "deletePublishedWarning": "公開中のワールド <strong>{{name}}</strong> を削除しようとしています。このワールドをライブラリに保存しているすべてのプレイヤーはアクセスできなくなります。48 時間以内なら「最近削除した項目」から復元できます。",
     "deleteTypeConfirm": "確認のため <strong>{{name}}</strong> と入力してください:",
     "deleteAction": "削除",
     "deletePermanently": "完全に削除",
-    "deleteIrreversible": "AI アシスタントが作った内容や会話も含めて、すべて一緒に削除されます。この操作は取り消せません。",
+    "deleteIrreversible": "AI アシスタントが作った内容や会話も含めて、すべて一緒に削除されます。48 時間以内なら「最近削除した項目」から復元できます。",
     "authorDoesNotAllowEditing": "作者は編集を許可していません",
     "deleteProjectConsequenceFiles": "編集可能なプロジェクトとローカルデータは完全に削除されます。",
     "deletePublishedConsequence": "この公開ワールドを保存したプレイヤーはアクセスできなくなります。",
@@ -422,7 +423,6 @@
     "failedToShare": "共有に失敗しました",
     "unpublishedCannotShare": "未公開のカードは共有できません。",
     "failedToDownload": "ダウンロードに失敗しました",
-    "failedToExport": "エクスポートに失敗しました",
     "failedToCreateRoom": "ルームの作成に失敗しました",
     "failedToDownloadWorld": "ワールドのダウンロードに失敗しました",
     "createBundleFailed": "バンドルを作成できません",
@@ -627,7 +627,7 @@
       "errorQuota": "プランのストレージ容量が足りません",
       "errorImport": "インポートに失敗しました",
       "tabMine": "マイ",
-      "tabCommunity": "コミュニティ",
+      "tabCommunity": "広場",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "ベースモデル"
@@ -721,11 +721,11 @@
       "notReady": "準備中…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "アニメ",
+        "name": "クラシックアニメ",
         "variant": "クラシック"
       },
       "nsfw-anime": {
-        "name": "無制限アニメ",
+        "name": "鮮やか",
         "variant": "クラシック"
       },
       "realistic": {
@@ -743,25 +743,30 @@
       "surchargeChip": "+{{count}} マッシー",
       "version": "バージョン",
       "anime-new": {
-        "name": "アニメ · 新作",
+        "name": "今期アニメ",
         "variant": "新作"
       },
       "anime-story": {
-        "name": "アニメ · ストーリー",
+        "name": "アニメ映画",
         "variant": "ストーリー"
       },
       "anime-anima": {
-        "name": "アニメ · Anima",
+        "name": "精細",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "無制限アニメ · Anima",
+        "name": "精細 · 無制限",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "リアル人物"
       }
     },
     "videoStyleFromReference": "動画は参照画像の画風をそのまま引き継ぎます。",
     "makeReference": "まず一枚生成する",
     "errors": {
+      "CLUB_ONLY": "このモデルはクラブメンバー限定です。",
+      "CLUB_CHECK_FAILED": "クラブを確認できませんでした。少ししてからもう一度お試しください。",
       "TIMED_OUT": "生成に時間がかかりすぎたため停止しました。もう一度お試しください。",
       "INTERRUPTED": "サーバーの更新によりこの生成が中断されました。課金はされていません。もう一度生成してください。",
       "NEVER_STARTED": "ジョブを開始できませんでした。もう一度お試しください。",
@@ -888,7 +893,8 @@
         "seedreamLite": "速い",
         "seedreamPro": "バランス",
         "seedream55": "最新・透過PNG",
-        "nanoBanana21": "最新 · 編集に強い",
+        "nanoBanana3": "最新 · 編集しても位置がずれない",
+        "nanoBanana21": "編集に強い",
         "nanoBanana2": "512 対応",
         "nanoBananaPro": "高品質",
         "gptImage26Flare": "精緻 · 速い",
@@ -1766,6 +1772,14 @@
           "name": "構図ごと変える",
           "hint": "セット全体の構図をまとめて変える（全部全身など）、約6分"
         }
+      },
+      "motions": {
+        "picked": "選んだモーション",
+        "always": "常に含まれます",
+        "remove": "{{name}} を外す",
+        "search": "モーションを探す",
+        "full": "最大 {{count}} 個です。追加するには一つ外してください。",
+        "none": "その名前のモーションはありません"
       }
     },
     "quick": {
@@ -2340,9 +2354,9 @@
       "custom": {
         "change": "変更",
         "ownBase": "自分のベースモデル",
-        "platform": "公式ベースモデル",
+        "platform": "おすすめ",
         "mine": "自分のベースモデル",
-        "community": "コミュニティのベースモデル",
+        "community": "広場",
         "videoLora": "動画LoRA",
         "mismatch": "このベースモデルには合いません",
         "mismatchShort": "非対応",
@@ -2350,18 +2364,19 @@
         "addLora": "LoRAを追加",
         "tab": {
           "mine": "自分の",
-          "community": "コミュニティ",
+          "community": "広場",
           "link": "取り込む"
         },
-        "noMine": "LoRA はまだありません。コミュニティから選ぶか、LoRA のリンクを貼り付けてください",
-        "noCommunity": "コミュニティにLoRAはまだありません",
+        "noMine": "LoRA はまだありません。広場から選ぶか、LoRA のリンクを貼り付けてください",
+        "noCommunity": "広場に LoRA はまだありません",
         "linkHint": "LoRA のリンクを貼り付けてください。ダウンロードと同期に数分かかります",
         "size": "サイズ",
         "advanced": "詳細設定",
         "weight": "強さ",
         "dice": "ランダムなシード",
         "upload": ".safetensors をアップロード",
-        "uploading": "アップロード中 {{pct}}%"
+        "uploading": "アップロード中 {{pct}}%",
+        "moreBases": "ベースモデルを取り込む…"
       },
       "say": {
         "title": "{{name}}にしゃべらせる",
@@ -2715,7 +2730,7 @@
       },
       "source": {
         "cloud": "汎用モデル",
-        "own": "画風モデル"
+        "own": "ベース + LoRA"
       },
       "refine": "この画像を調整",
       "shareUpload": {
@@ -2757,7 +2772,11 @@
         "untitled": {
           "music": "無題の音楽",
           "sfx": "無題の効果音"
-        }
+        },
+        "models": "使ったモデル",
+        "addModel": "モデルを追加",
+        "prompt": "プロンプト",
+        "promptPh": "このイラストのプロンプト（任意）"
       },
       "myWork": "自分の作品",
       "skillPublish": {
@@ -2820,7 +2839,11 @@
         "promptHidden": "作者はプロンプトを公開していません",
         "keptMine": "自分だけに表示",
         "prev": "前へ",
-        "next": "次へ"
+        "next": "次へ",
+        "models": "使ったモデル",
+        "prompt": "プロンプト",
+        "settings": "設定",
+        "size": "サイズ"
       },
       "player": {
         "label": "再生中",
@@ -2844,9 +2867,9 @@
       },
       "connectAi": "AI と接続",
       "lora": {
-        "import": "LoRA ファイルがある？インポート",
-        "square": "LoRA 広場",
-        "mine": "マイ LoRA",
+        "import": "モデルファイルを取り込む",
+        "square": "モデル広場",
+        "mine": "自分のモデル",
         "confirmDelete": "「{{name}}」を削除しますか？使っているカードは LoRA なしで描きます。",
         "confirmRemove": "「{{name}}」をマイ LoRA から外しますか？",
         "attach": "キャラに使う",
@@ -2855,7 +2878,7 @@
         "pickShots": "学習用の絵ができました",
         "openTraining": "開く",
         "inMine": "マイ LoRA にあり",
-        "addToMine": "マイ LoRA に追加",
+        "addToMine": "お気に入り",
         "attachTitle": "使う先",
         "attached": "完了。これからの挿絵に使われます",
         "cardStyle": "カードの画風",
@@ -2867,7 +2890,8 @@
         "failed": "うまくいきませんでした。もう一度お試しください",
         "before": "LoRA なし",
         "after": "LoRA あり",
-        "emptyLine": "LoRA がないと同じキャラでも毎回違う顔に。LoRA があれば同じ人になります"
+        "emptyLine": "LoRA がないと同じキャラでも毎回違う顔に。LoRA があれば同じ人になります",
+        "attachBase": "カードに使う"
       },
       "ask": {
         "placeholder": "作りたいものを言葉で",
@@ -3043,6 +3067,67 @@
           "eye-zoom": "瞳へズーム",
           "smell-lens": "レンズに接近"
         }
+      },
+      "assistant": {
+        "free": "無料",
+        "usedUp": "今日は使い切りました",
+        "perReply": "1回 約{{low}}〜{{high}}",
+        "newChat": "新しい会話",
+        "view": "大きく見る",
+        "resume": "前回の会話を続ける",
+        "addMusic": "音楽をつける",
+        "reply": "続けて入力",
+        "slow": "送信が速すぎます。少し待ってください。",
+        "failed": "返信できませんでした。",
+        "voice": "ボイスデザイン",
+        "line": "ボイス",
+        "keep": "これを残す",
+        "kept": "残しました",
+        "model": "会話モデル",
+        "more": "その他"
+      },
+      "shell": {
+        "chats": "会話",
+        "closeMenu": "サイドバーを閉じる",
+        "openMenu": "サイドバーを開く",
+        "download": "ダウンロード",
+        "emptyFolder": "このフォルダは空です。素材をドラッグして入れられます。",
+        "emptyLibrary": "作ったものはここに出てきます。",
+        "everything": "すべて",
+        "folderName": "フォルダ名",
+        "folders": "フォルダ",
+        "hideLibrary": "素材を閉じる",
+        "keyMove": "選ぶ",
+        "keyOpen": "開く",
+        "library": "素材",
+        "made": "作ったもの",
+        "make": "作成",
+        "more": "もっと見る",
+        "moveTo": "移動",
+        "newFolder": "新しいフォルダ",
+        "nothingFound": "見つかりません",
+        "openLibrary": "マイ素材を開く",
+        "paletteHint": "作ったもの・会話・ツールを検索",
+        "pick": "選択",
+        "picked": "{{count}} 件選択中",
+        "removeChat": "会話を削除",
+        "removeChatHint": "この会話を削除（作ったものは素材に残ります）",
+        "saveTo": "保存先 {{name}}",
+        "saveToHead": "作ったものの保存先",
+        "saveToLabel": "保存先",
+        "savedIn": "「{{name}}」に保存しました",
+        "savingHere": "新しい結果はここに保存されます",
+        "savingHereShort": "保存先",
+        "search": "検索",
+        "searchAll": "検索",
+        "searchFiles": "ファイル名で検索",
+        "showInLibrary": "素材で見る",
+        "thisChat": "この会話",
+        "toChat": "会話に入れる",
+        "today": "今日",
+        "tools": "ツール",
+        "unpick": "キャンセル",
+        "yesterday": "昨日"
       }
     },
     "liveChar": {
@@ -3584,5 +3669,17 @@
   "hidden": {
     "hide": "ライブラリで非表示",
     "show": "ライブラリに表示"
+  },
+  "recentlyDeleted": {
+    "link": "最近削除した項目",
+    "title": "最近削除した項目",
+    "description": "削除したセーブとプロジェクトは 48 時間ここに残り、その後完全に削除されます。",
+    "empty": "過去 48 時間に削除したものはありません",
+    "saves": "セーブ {{count}} 件 · メッセージ {{messages}} 件",
+    "libraryOnly": "セーブなし",
+    "hoursLeft": "残り {{count}} 時間",
+    "restore": "復元",
+    "restored": "{{name}} を復元しました",
+    "project": "プロジェクト"
   }
 }

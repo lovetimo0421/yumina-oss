@@ -502,7 +502,12 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     else if (node && typeof node === "object") for (const [k, x] of Object.entries(node)) walkDefault(i, x, [...path, k]);
   };
   variables.forEach((v, i) => { if (v.type === "string" || v.type === "json") walkDefault(i, v.defaultValue, []); });
-  rules.forEach((r, i) => { put(`rule.${i}.name`, r.name); put(`rule.${i}.description`, r.description); (r.actions ?? []).forEach((a: any, j: number) => put(`rule.${i}.action.${j}.message`, a.message, true)); });
+  rules.forEach((r, i) => { put(`rule.${i}.name`, r.name); put(`rule.${i}.description`, r.description); (r.actions ?? []).forEach((a: any, j: number) => {
+    put(`rule.${i}.action.${j}.message`, a.message, true);
+    // The chapter / day instruction the narrator gets when the rule fires: left untranslated, a translated card's
+    // narrator is handed source-language instructions from chapter 2 on.
+    if (a?.type === "inject-directive") put(`rule.${i}.action.${j}.content`, a.content);
+  }); });
   // Lore folders and situations (worldbooks): their names show in the Studio lore list and the canvas, and an AI
   // situation's name is how its AI is introduced. Only names: a folder's id (entries point at it by folderId, and it
   // is often the original name) and a situation's id stay; so does a situation name that is state or called by code.
@@ -532,7 +537,7 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
   const keys = Object.keys(units);
   // The markers as they appear in this card (【Bella】, <face>smile</face>, [Status Panel]), so the model
   // sees the exact strings to copy rather than a regex.
-  const markerTexts = Object.entries(units).filter(([k]) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt))$/.test(k)).map(([k, text]) => ({ text, facing: playerFacing.has(k) }));
+  const markerTexts = Object.entries(units).filter(([k]) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt)|rule\.\d+\.action\.\d+\.content)$/.test(k)).map(([k, text]) => ({ text, facing: playerFacing.has(k) }));
   const markers = new Set<string>(await rx.markers(markerTexts, lit.patterns));
   if (lit.patterns.some((p) => p.multiline && /`{3}/.test(p.src))) markers.add("```");
   const rulesText = proseRules(src, tgt, varIds, stateValues, glossary, [...markers]);
@@ -594,7 +599,7 @@ async function translateWith(rx: CardPatternRunner, input: CardTranslateInput, c
     const v = variables[Number(k.split(".")[1])];
     return lostValues(units[k]!, text, [...codeMatched, ...stateValues], { ids: varIds, onlyAssigned: v?.type === "number" || v?.type === "boolean" });
   };
-  const isText = (k: string) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt))$/.test(k);
+  const isText = (k: string) => /^(entry\.\d+\.content|settings\.(greeting|systemPrompt)|rule\.\d+\.action\.\d+\.content)$/.test(k);
   const isVarRule = (k: string) => /^var\..*(behaviorRules|description)$/.test(k);
   // Variable rules are where state values are defined: a value translated there means the
   // narrator will write a value the interface does not recognise (zh->en run: 苍浪大学 -> "Canglang University").
@@ -874,7 +879,10 @@ Never change: code, className / CSS / style values, ids, object keys, import pat
   });
   (schema.rules ?? []).forEach((r: any, i: number) => {
     r.name = T(`rule.${i}.name`, r.name); r.description = T(`rule.${i}.description`, r.description);
-    (r.actions ?? []).forEach((a: any, j: number) => { if (a.message != null) a.message = T(`rule.${i}.action.${j}.message`, a.message); });
+    (r.actions ?? []).forEach((a: any, j: number) => {
+      if (a.message != null) a.message = T(`rule.${i}.action.${j}.message`, a.message);
+      if (a.type === "inject-directive" && a.content != null) a.content = T(`rule.${i}.action.${j}.content`, a.content);
+    });
   });
   // A name never ends up empty (a folder needs one); ids are not touched.
   const named = (k: string, fallback: unknown) => (typeof out[k] === "string" && out[k]!.trim() ? out[k]!.trim() : fallback);

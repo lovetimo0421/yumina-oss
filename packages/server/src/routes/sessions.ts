@@ -1,19 +1,22 @@
-import { canReadFollowerWorld, followerWorldAudienceSql } from "../lib/world-follower-access.js";
-import { isActiveWorldTester, passesTesterPlayGate, worldPlayAccessSql } from "../lib/world-testers.js";
+import { followerWorldAudienceSql } from "../lib/world-follower-access.js";
+import { worldRowColumns } from "../lib/world-columns.js";
+import { isActiveWorldTester, testerPlayGateSql, worldPlayAccessSql } from "../lib/world-testers.js";
 import { refreshSessionGreeting } from "../lib/refresh-session-greeting.js";
 import { PLAYTIME_LIVE_MS, playtimeCounts, playtimeDecision } from "../lib/playtime-policy.js";
 import { appendPendingContext } from "../lib/pending-context.js";
 import { loadMessagePage } from "../lib/message-page.js";
 import { discoveryIdentity, prepareDiscoveryOutcome, recordDiscoveryOutcome } from "../lib/discovery-outcomes.js";
 import { deleteSessionsKeepingUsage } from "../lib/delete-sessions.js";
+import { listTrash, purgeExpiredTrash, restoreTrash } from "../lib/session-trash.js";
+import { TRASHED_CARD_PREFIX, listDeletedWorlds, purgeDeletedWorlds, restoreWorld, worldLive } from "../lib/world-trash.js";
 import { PLAY_ENGAGEMENT_LUA } from "../lib/play-engagement.js";
 import { redis } from "../lib/redis.js";
 import { captureServerError } from "../lib/posthog.js";
 import { Hono } from "hono";
 import { stampCompiledLater } from "../lib/card-code/stamp.js";
-import { CARD_CODE_HEADER, playerSchema } from "../lib/card-code/source.js";
+import { CARD_CODE_HEADER, compileKeptUiFor, keepKeptUiStamped, playerSchema, withoutMinifiedStamp } from "../lib/card-code/source.js";
 import { eq, and, ne, gt, desc, asc, sql, count, inArray, isNotNull } from "drizzle-orm";
-import { db, readOwn } from "../db/index.js";
+import { db, readOwn, flagWrite } from "../db/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { playSessions, worlds, messages, apiKeys, worldMemories, checkpoints, userLibrary, user, summaryceptionSnippets, sessionLoreEntries } from "../db/schema.js";
 import { getBlockStatus } from "../lib/blocks.js";
@@ -38,13 +41,13 @@ import { loadSessionWorldDef } from "../lib/world-def-cache.js";
 import { SESSION_NOT_FOUND, SessionBusyError, withSessionRowLock } from "../lib/session-lock.js";
 import { enqueueLifetimePlaytime } from "../lib/lifetime-playtime-sql.js";
 import type { GameState, WorldDefinition, WorldEntry } from "@yumina/engine";
-import { GameStateManager, PromptBuilder, migrateWorldDefinition, ReactionEvaluator, runReactionChain, buildActionFiredEvent, preserveSetupScopedVariables, renewSocialEpoch } from "@yumina/engine";
-import { mergeGameStatePatch, normalizeGameState } from "../lib/game-state.js";
+import { GameStateManager, PromptBuilder, migrateWorldDefinition, ReactionEvaluator, runReactionChain, buildActionFiredEvent, preserveSetupScopedVariables, renewSocialEpoch, routeGuestWrite } from "@yumina/engine";
+import { mergeGameStatePatch, normalizeGameState, withPlayerValues } from "../lib/game-state.js";
 import { activeStateChanges, rewindState } from "../lib/snapshot.js";
 import { runQuietTick } from "../lib/quiet-station.js";
 import { runGroupReply } from "../lib/group-reply.js";
 import { runAiCall } from "../lib/ai-call.js";
-import { loadPlayerValues, savePlayerValues } from "../lib/player-state.js";
+import { loadPlayerValues, playerValuesForRewind, savePlayerValues } from "../lib/player-state.js";
 import { normalizeLiveScene } from "../lib/live-scene.js";
 import { hasStorySummary } from "../lib/session-compaction.js";
 import { applyRunTransitions, detectRunTransitions, ensureActiveRunMemories, restoreRunMemories, rebuildRunMemories, type RunMemories } from "../lib/run-scopes.js";
@@ -149,9 +152,9 @@ sessionRoutes.post("/", async (c) => {
   // Load the world, and in the same round trip whether this person may edit it
   // (its creator or an accepted editor collaborator — one indexed EXISTS).
   const worldRows = await db
-    .select({ world: worlds, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: followerWorldAudienceSql(currentUser.id) })
+    .select({ world: worldRowColumns, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: followerWorldAudienceSql(currentUser.id) })
     .from(worlds)
-    .where(eq(worlds.id, body.worldId));
+    .where(and(eq(worlds.id, body.worldId), worldLive));
 
   if (worldRows.length === 0) {
     return c.json({ error: "World not found" }, 404);
@@ -388,7 +391,8 @@ sessionRoutes.get("/", async (c) => {
   // card. Answering with every session the player has turned a filter into a dump.
   if (worldIdFilter === "") return c.json({ data: [] });
 
-  const conditions = [eq(playSessions.userId, currentUser.id)];
+  // Saves on a card its creator deleted are out of sight with it, and return with it (lib/world-trash.ts).
+  const conditions = [eq(playSessions.userId, currentUser.id), worldLive];
   if (currentUser.limitedContentOnly) conditions.push(eq(worlds.ageRating, "all"), eq(worlds.isNsfw, false));
   if (worldIdFilter) {
     conditions.push(eq(playSessions.worldId, worldIdFilter));
@@ -528,7 +532,7 @@ sessionRoutes.get("/recent-worlds", async (c) => {
     .select({ id: worlds.id, name: worlds.name, thumbnailUrl: worlds.thumbnailUrl, lastPlayedAt })
     .from(playSessions)
     .innerJoin(worlds, eq(playSessions.worldId, worlds.id))
-    .where(and(eq(playSessions.userId, currentUser.id), eq(playSessions.ephemeral, false),
+    .where(and(eq(playSessions.userId, currentUser.id), eq(playSessions.ephemeral, false), worldLive,
       ...(currentUser.limitedContentOnly ? [eq(worlds.ageRating, "all"), eq(worlds.isNsfw, false)] : [])))
     .groupBy(worlds.id)
     .orderBy(desc(lastPlayedAt))
@@ -536,7 +540,38 @@ sessionRoutes.get("/recent-worlds", async (c) => {
   return c.json({ data: rows.map((r) => ({ ...r, thumbnailUrl: resolveImageCdn(r.thumbnailUrl) })) });
 });
 
+/**
+ * Does the save already have a turn, by the test refreshSessionGreeting makes on
+ * `state->>'turnCount'`: the value as Postgres prints it as text, then Number(...) > 0.
+ */
+function hasTakenTurn(state: unknown): boolean {
+  const value = state && typeof state === "object" ? (state as { turnCount?: unknown }).turnCount : undefined;
+  const text = value === undefined || value === null ? null
+    : typeof value === "string" ? value : typeof value === "number" ? String(value) : JSON.stringify(value);
+  return Number(text ?? 0) > 0;
+}
+
 // GET /api/sessions/:id — get session with messages
+// GET /api/sessions/trash — Recently deleted: what this player deleted in the last 48 hours.
+sessionRoutes.get("/trash", async (c) => {
+  const currentUser = c.get("user");
+  const rd = await readOwn(currentUser.id);
+  const [batches, cards] = await Promise.all([
+    listTrash(statement => rd.execute(statement), currentUser.id),
+    listDeletedWorlds(statement => rd.execute(statement), currentUser.id),
+  ]);
+  // A deleted card of the player's own sits in the same list. It comes back whole, so it lists no save names.
+  const items = [
+    ...batches.map(item => ({ ...item, card: false })),
+    ...cards.map(w => ({
+      id: `${TRASHED_CARD_PREFIX}${w.id}`, worldId: w.id, worldName: w.name, thumbnailUrl: w.thumbnailUrl,
+      saves: w.saves, messages: w.messages, names: [] as string[], fromLibrary: false, card: true,
+      deletedAt: w.deletedAt, expiresAt: w.expiresAt,
+    })),
+  ].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+  return c.json({ data: items.map(item => ({ ...item, thumbnailUrl: resolveImageCdn(item.thumbnailUrl) })) });
+});
+
 sessionRoutes.get("/:id", async (c) => {
   const currentUser = c.get("user");
   // Play entry is latency-sensitive and should prefer consistent primary reads.
@@ -562,6 +597,18 @@ sessionRoutes.get("/:id", async (c) => {
     return c.json({ error: "Session not found" }, 404);
   }
 
+  // Reads that need only the session row start now and are awaited where they were used before, so a denied
+  // viewer still gets the same 403 (a later failure of one of these never replaces it) and nothing is written early.
+  // All three are plain reads; the .catch only keeps an unused rejection from going unhandled.
+  const personaRead = resolvePersonaForSession(sessionRows[0]!);
+  const storyRoomRead = findOpenRoomForSession(sessionId);
+  // (Promise.resolve runs the query builder once; awaiting the builder itself twice would run it twice.)
+  const hostAccountRead = roomMember
+    ? Promise.resolve(rd.select({ name: user.name, username: user.username, displayUsername: user.displayUsername, image: user.image })
+      .from(user).where(eq(user.id, sessionRows[0]!.userId)).limit(1))
+    : null;
+  for (const read of [personaRead, storyRoomRead, hostAccountRead]) read?.catch(() => {});
+
   // Fetch messages, world info, and branching context in a single round-trip.
   // All queries depend only on sessionRows[0], which is already loaded.
   //
@@ -580,13 +627,17 @@ sessionRoutes.get("/:id", async (c) => {
       .where(eq(messages.sessionId, sessionId)),
     rd
       .select({
-        world: worlds,
+        world: worldRowColumns,
         viewerCanEdit: viewerCanEditSql(currentUser.id),
         // Ever held a tester seat (removed or not): see the read-only rule below.
         viewerWasTester: sql<boolean>`EXISTS (SELECT 1 FROM world_testers wt WHERE wt.world_id = ${worlds.id} AND wt.user_id = ${currentUser.id})`,
+        // The follower gate (canReadFollowerWorld) and the tester play gate (passesTesterPlayGate), as the same
+        // predicates on the same row of the primary, instead of two more round trips after this one.
+        viewerInAudience: followerWorldAudienceSql(currentUser.id),
+        viewerPassesTesterGate: testerPlayGateSql(currentUser.id),
       })
       .from(worlds)
-      .where(eq(worlds.id, sessionRows[0]!.worldId)),
+      .where(and(eq(worlds.id, sessionRows[0]!.worldId), worldLive)),
     // Parent name (only if this session is itself a branch)
     sessionRows[0]!.parentSessionId
       ? rd
@@ -610,9 +661,11 @@ sessionRoutes.get("/:id", async (c) => {
   const messageTotal = messageTotalRows[0]?.value ?? sessionMessages.length;
 
   const world = worldRows[0]?.world ?? null;
+  // Its card was deleted by its creator: the save is out of reach with it, and returns if the card does.
+  if (!world) return c.json({ error: "Session not found" }, 404);
   // Creator or accepted editor collaborator (folded into the world load above).
   const viewerIsEditor = worldRows[0]?.viewerCanEdit === true;
-  if (world && !viewerIsEditor && !(await canReadFollowerWorld(world.id, currentUser.id))) {
+  if (world && !viewerIsEditor && worldRows[0]?.viewerInAudience !== true) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
   }
   // A removed collaborator's old playtest of a never-published card: the card
@@ -624,18 +677,24 @@ sessionRoutes.get("/:id", async (c) => {
   const parentSessionName = parentRows[0]?.name ?? null;
   const childBranches = childBranchRows;
 
-  const sessionPersona = captureSessionPersona(await resolvePersonaForSession(sessionRows[0]!));
-
   // Determine if this session should be read-only (unpublished world, not its
   // creator or one of its editors)
   const isCreator = world ? world.creatorId === currentUser.id : false;
   // The card's team (creator, editor collaborators) never reads it read-only.
   const isTeam = isCreator || viewerIsEditor;
+  // The remaining reads depend only on what is loaded by now: started together, awaited in their old order.
+  const activeTesterRead = world?.status === "unpublished" && !isTeam ? isActiveWorldTester(world.id, currentUser.id) : null;
+  const pendingEditRead = world && viewerSeesWorkingCopy(world.status, world.creatorId, currentUser.id, viewerIsEditor)
+    ? getPendingEdit(world.id) : null;
+  for (const read of [activeTesterRead, pendingEditRead]) read?.catch(() => {});
+
+  const sessionPersona = captureSessionPersona(await personaRead);
+
   // A tester taken off the list (or whose world stopped being testable) keeps
   // their transcript, read-only, exactly like a player of an unpublished world.
-  const testingEnded = world && !isTeam ? !(await passesTesterPlayGate(world.id, currentUser.id)) : false;
+  const testingEnded = world && !isTeam ? worldRows[0]?.viewerPassesTesterGate !== true : false;
   // An unpublished card stays playable for its current testers (in development again).
-  const unpublishedForViewer = world?.status === "unpublished" && !isTeam && !(await isActiveWorldTester(world.id, currentUser.id));
+  const unpublishedForViewer = world?.status === "unpublished" && !isTeam && !(await activeTesterRead!);
   const isReadOnly = world ? (unpublishedForViewer || testingEnded) && !isTeam : false;
 
   // Creator-only preview parity: when the creator plays/previews their OWN
@@ -649,16 +708,16 @@ sessionRoutes.get("/:id", async (c) => {
   // Players and non-creators never hit this branch, so they keep getting the
   // live approved schema until an admin approves.
   let renderSchema = (world?.schema ?? null) as unknown as WorldDefinition | null;
-  if (world && viewerSeesWorkingCopy(world.status, world.creatorId, currentUser.id, viewerIsEditor)) {
-    const pend = await getPendingEdit(world.id);
+  if (pendingEditRead) {
+    const pend = await pendingEditRead;
     if (pend?.schema) renderSchema = pend.schema as unknown as WorldDefinition;
   }
 
-  const normalizedState = world && renderSchema
-    ? normalizeGameState(
-        migrateWorldDefinition(renderSchema as unknown as WorldDefinition),
-        sessionRows[0]!.state
-      )
+  // Migrated once for the state, the asset scan and the opening refresh below (it was run for each; none of
+  // them changes the definition, and the migration is deterministic).
+  const renderDef = world && renderSchema ? migrateWorldDefinition(renderSchema as unknown as WorldDefinition) : null;
+  const normalizedState = renderDef
+    ? normalizeGameState(renderDef, sessionRows[0]!.state)
     : (sessionRows[0]!.state as unknown as GameState);
 
   // A card that reaches play without precompiled code gets it stamped in the
@@ -673,41 +732,51 @@ sessionRoutes.get("/:id", async (c) => {
   // A player's copy carries the interface's compiled code without its source
   // (lib/card-code/source.ts); the creator, who may be seeing a held edit,
   // always gets the source.
+  // A kept interface goes out compiled only, so it gets a compiled copy first.
+  if (world && !isReadOnly) {
+    // Swaps in a new schema object when it compiles, so the live copy must
+    // stay the one chosen above rather than read as a held edit below.
+    const usesLive = renderSchema === (world.schema as unknown as WorldDefinition);
+    await compileKeptUiFor(world, currentUser.id, isTeam);
+    if (usesLive) renderSchema = world.schema as unknown as WorldDefinition;
+  }
   const worldData = isReadOnly && world
     ? { id: world.id, name: world.name, status: testingEnded ? "unpublished" : world.status, thumbnailUrl: world.thumbnailUrl }
     : world && renderSchema && renderSchema !== (world.schema as unknown as WorldDefinition)
       ? { ...world, schema: renderSchema as unknown as typeof world.schema }
       : world
-        ? { ...world, schema: playerSchema(world, { clientFormat: c.req.header(CARD_CODE_HEADER), isCreator }) }
+        // Kept parts come out first, as the world read does, so only a kept
+        // interface's minified copy can stand in for its source.
+        ? { ...world, schema: playerSchema({ ...world, schema: redactSchemaFor(world, world.schema, currentUser.id, "play") }, { clientFormat: c.req.header(CARD_CODE_HEADER), isCreator }) }
         : world;
-  // Entries the author kept never reach a player (lib/sealed-entries.ts).
+  // Entries the author kept never reach a player (lib/sealed-entries.ts); a
+  // kept interface goes out compiled, so it keeps its compiled copy current.
+  if (world && !isReadOnly) keepKeptUiStamped(world);
   if (world && worldData && "schema" in worldData) {
     (worldData as { schema: unknown }).schema = redactSchemaFor(world, worldData.schema, currentUser.id, "play");
+    // Whoever is sent the source compiles it, not a kept interface's minified copy.
+    (worldData as { schema: unknown }).schema = withoutMinifiedStamp((worldData as { schema: unknown }).schema);
   }
   // Asset preload manifest — client emits <link rel="preload"> for priority,
   // <link rel="prefetch"> for deferred, BEFORE the sandbox iframe mounts. This
   // parallelizes CDN fetches with the iframe boot instead of serializing them
   // behind the MutationObserver pass. Suppressed for read-only tombstones
   // (we don't ship the schema in that case).
-  const assetManifest = (!isReadOnly && world && renderSchema)
-    ? scanAssets(
-        migrateWorldDefinition(renderSchema as unknown as WorldDefinition),
-        sessionMessages,
-      )
+  const assetManifest = (!isReadOnly && renderDef)
+    ? scanAssets(renderDef, sessionMessages)
     : { priority: [], deferred: [] };
 
-  const greeting = !isReadOnly && !roomMember && renderSchema
-    ? await refreshSessionGreeting(sessionId, currentUser.id, migrateWorldDefinition(renderSchema)) : null;
+  // refreshSessionGreeting returns null without writing once the save has a turn; its first step re-reads the
+  // turn count. The row loaded above (primary) already has it, so a played save skips that read.
+  const greeting = !isReadOnly && !roomMember && renderDef && !hasTakenTurn(sessionRows[0]!.state)
+    ? await refreshSessionGreeting(sessionId, currentUser.id, renderDef) : null;
   if (greeting) {
     const index = sessionMessages.findIndex(message => message.id === greeting.id);
     if (index >= 0) sessionMessages[index] = { ...greeting, createdAt: greeting.createdAt?.toISOString() ?? null };
   }
   // The chat reattaches its story room from this (host after a reload, members on entry).
-  const storyRoom = await findOpenRoomForSession(sessionId);
-  const personaAccount = roomMember
-    ? (await rd.select({ name: user.name, username: user.username, displayUsername: user.displayUsername, image: user.image })
-      .from(user).where(eq(user.id, sessionRows[0]!.userId)).limit(1))[0] ?? {}
-    : currentUser;
+  const storyRoom = await storyRoomRead;
+  const personaAccount = hostAccountRead ? (await hostAccountRead)[0] ?? {} : currentUser;
   applyPersonaMetadataToState(normalizedState, sessionPersona.persona, personaAccount);
   return c.json({
     data: {
@@ -743,15 +812,37 @@ sessionRoutes.delete("/:id", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
 
+  const trashId = crypto.randomUUID();
   const result = await db.transaction(tx => deleteSessionsKeepingUsage(
-    statement => tx.execute(statement), currentUser.id, { sessionId },
+    statement => tx.execute(statement), currentUser.id, { sessionId }, trashId,
   ));
 
   if (result.length === 0) {
     return c.json({ error: "Session not found" }, 404);
   }
+  purgeExpiredTrash(statement => db.execute(statement)).catch(() => {});
+  purgeDeletedWorlds(statement => db.execute(statement)).catch(() => {});
 
-  return c.json({ data: { deleted: true } });
+  return c.json({ data: { deleted: true, trashId } });
+});
+
+// POST /api/sessions/trash/:batchId/restore — put one delete back: its saves, and its library entry if it had one.
+sessionRoutes.post("/trash/:batchId/restore", async (c) => {
+  const currentUser = c.get("user");
+  const batchId = c.req.param("batchId");
+  if (batchId.startsWith(TRASHED_CARD_PREFIX)) {
+    // One of their own cards. It was only hidden, so it returns with every save on it (lib/world-trash.ts).
+    const worldId = batchId.slice(TRASHED_CARD_PREFIX.length);
+    const card = await db.transaction(tx => restoreWorld(statement => tx.execute(statement), currentUser.id, worldId));
+    if (!card) return c.json({ error: "Nothing to restore" }, 404);
+    flagWrite(currentUser.id);
+    return c.json({ data: { saves: 0, worldIds: [worldId], card: true } });
+  }
+  const restored = await db.transaction(tx =>
+    restoreTrash(statement => tx.execute(statement), currentUser.id, batchId));
+  if (!restored) return c.json({ error: "Nothing to restore" }, 404);
+  flagWrite(currentUser.id);
+  return c.json({ data: restored });
 });
 
 // PUT /api/sessions/:id/pin { pinned } — pin a save to the top of the picker.
@@ -806,6 +897,8 @@ sessionRoutes.put("/:id/persona-lock", async (c) => {
   return c.json({ data: { ...personaIdentityReceipt(sessionId, result.data, currentUser), greeting } });
 });
 
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
 // PATCH /api/sessions/:id/state — update session state
 sessionRoutes.patch("/:id/state", async (c) => {
   const currentUser = c.get("user");
@@ -834,7 +927,7 @@ sessionRoutes.patch("/:id/state", async (c) => {
   }
   // Background work a member's press starts is the host's bill: none past the host's limit.
   const hostBilled = writer.kind === "owner" || !writer.overCap;
-  const body = writer.kind === "owner"
+  const body: { state: Record<string, unknown> } = writer.kind === "owner"
     ? raw
     : { state: raw?.state?.variables && typeof raw.state.variables === "object" ? { variables: raw.state.variables } : {} };
   // Version-stamped cache of the parsed definition (lib/world-def-cache.ts):
@@ -854,9 +947,16 @@ sessionRoutes.patch("/:id/state", async (c) => {
   try {
     result = await withSessionRowLock(sessionId, async (tx, row) => {
     const currentState = row.state;
-    // The run ledger rides on the same locked row; the lock helper carries state only.
-    const memoryRows = await tx.execute(sql`SELECT run_memories FROM play_sessions WHERE id = ${sessionId}`);
-    const lockedRow = { state: currentState, run_memories: (memoryRows.rows[0] as { run_memories?: RunMemories | null } | undefined)?.run_memories ?? null };
+    // The stored state normalized once, for every reader below (each used to build the same snapshot; none of
+    // them changes it).
+    const currentNormalized = normalizeGameState(worldDef, currentState);
+    // 每个玩家各一份: a friend's values go to their own seat, never the host's or another friend's.
+    if (writer.kind === "member" && isPlainRecord((body.state as { variables?: unknown }).variables)) {
+      body.state = {
+        variables: routeGuestWrite(worldDef, currentNormalized.variables,
+          (body.state as { variables: Record<string, unknown> }).variables, currentUser.id, currentUser.name ?? ""),
+      };
+    }
     const mergedState = mergeGameStatePatch(worldDef, currentState, body.state);
 
     // 副本 run boundaries — the frontend's own gate flips travel THIS road
@@ -865,12 +965,32 @@ sessionRoutes.patch("/:id/state", async (c) => {
     // moved it commit together.
     const runTransitions = detectRunTransitions(
       worldDef.worldbooks,
-      normalizeGameState(worldDef, currentState),
+      currentNormalized,
       mergedState,
     );
+    const transitioned = runTransitions.opened.length > 0 || runTransitions.closed.length > 0;
+    // The run ledger rides on the same locked row (the lock helper carries state only). Only two things use it: a
+    // module opening or closing here, and the generation handed to a worker this patch wakes (below, after the
+    // commit: the same pure dueWorkers call, which with nothing closed gets no closed records). Most patches do
+    // neither, so the ledger is read, still under the lock, only when one of them will. A dueWorkers that throws
+    // reads it too, and throws again after the commit exactly as before.
+    let wakesWorker = false;
+    if (!transitioned && hostBilled) {
+      try {
+        wakesWorker = dueWorkers({ worldDef, prevState: currentNormalized, nextState: mergedState, closedRecords: [], turnCount: mergedState.turnCount }).length > 0;
+      } catch {
+        wakesWorker = true;
+      }
+    }
+    let ledgerRow: RunMemories | null = null;
+    if (transitioned || wakesWorker) {
+      const memoryRows = await tx.execute(sql`SELECT run_memories FROM play_sessions WHERE id = ${sessionId}`);
+      ledgerRow = (memoryRows.rows[0] as { run_memories?: RunMemories | null } | undefined)?.run_memories ?? null;
+    }
+    const lockedRow = { state: currentState, run_memories: ledgerRow };
     let closedRecords: ReturnType<typeof applyRunTransitions>["closedRecords"] = [];
     let nextRunMemories: Record<string, unknown> | undefined;
-    if (runTransitions.opened.length > 0 || runTransitions.closed.length > 0) {
+    if (transitioned) {
       // A patch has no message of its own — the boundary is the newest
       // message's timestamp for CLOSES (the run's last narrated moment) and
       // "now" for OPENS (the run's first message will come after this patch).
@@ -883,7 +1003,7 @@ sessionRoutes.patch("/:id/state", async (c) => {
       const closeBoundary = (lastMsg?.createdAt ?? new Date()).toISOString();
       const openBoundary = new Date().toISOString();
       const afterCloses = applyRunTransitions(
-        ensureActiveRunMemories(lockedRow.run_memories, worldDef.worldbooks, normalizeGameState(worldDef, currentState), closeBoundary),
+        ensureActiveRunMemories(lockedRow.run_memories, worldDef.worldbooks, currentNormalized, closeBoundary),
         { opened: [], closed: runTransitions.closed },
         closeBoundary,
       );
@@ -896,16 +1016,23 @@ sessionRoutes.patch("/:id/state", async (c) => {
       nextRunMemories = afterOpens.memories as unknown as Record<string, unknown>;
     }
 
-    const updated = await tx
+    const updatedAt = new Date();
+    // Not .returning(): that parsed the whole row back (the state just written, megabytes on some saves, plus the
+    // run ledger and the memories) and sent it all out again on every patch. Clients read the id and the state;
+    // the row is locked, so what was written is what is there.
+    await tx
       .update(playSessions)
       .set({
         state: mergedState as unknown as Record<string, unknown>,
         ...(nextRunMemories !== undefined ? { runMemories: nextRunMemories } : {}),
-        updatedAt: new Date(),
+        updatedAt,
       })
-      .where(eq(playSessions.id, sessionId))
-      .returning();
-    return { data: updated[0], closedRecords, nextState: mergedState, prevState: normalizeGameState(worldDef, currentState) };
+      .where(eq(playSessions.id, sessionId));
+    const ledger = (nextRunMemories ?? lockedRow.run_memories) as { generation?: string } | null;
+    return {
+      data: { id: sessionId, userId: meta.userId, worldId: meta.worldId, state: mergedState as unknown as Record<string, unknown>, updatedAt },
+      runGeneration: ledger?.generation, closedRecords, nextState: mergedState, prevState: currentNormalized,
+    };
     }, c.req.header('X-Yumina-State-Acknowledgement') === 'required'
       ? { acknowledged: { userId: meta.userId, signal: c.req.raw.signal } } : undefined);
   } catch (err) {
@@ -943,7 +1070,7 @@ sessionRoutes.patch("/:id/state", async (c) => {
       book,
       state: result.nextState,
       cause,
-      expectedGeneration: (result.data?.runMemories as RunMemories | null)?.generation,
+      expectedGeneration: result.runGeneration,
     });
   }
   if (body.state && typeof body.state === "object" && "variables" in body.state) {
@@ -1064,7 +1191,11 @@ sessionRoutes.post("/:id/execute-action", async (c) => {
       [clock !== null ? { type: "clock:every", seconds: clock } : { ...buildActionFiredEvent(body.actionId!), ...(params ? { params } : {}) }],
       worldDef.reactions ?? [],
       worldDef.rules ?? [],
-      { worldbooks: worldDef.worldbooks },
+      {
+        worldbooks: worldDef.worldbooks,
+        // 每个玩家各一份: a press changes the presser's own values; the clock is everyone's.
+        players: clock !== null ? "all" : writer.kind === "owner" ? "host" : { userId: currentUser.id, name: currentUser.name ?? undefined },
+      },
     );
 
     // A fired reaction may stash one-shot context (tell-ai) for the AI to read
@@ -1360,6 +1491,8 @@ export async function revertSession(args: {
   userRole?: string;
   sessionId: string;
   messageId?: string;
+  /** persist:"player" values the open game sent along (see playerValuesForRewind). */
+  playerValues?: unknown;
 }): Promise<{
   status: number;
   body: {
@@ -1388,7 +1521,7 @@ export async function revertSession(args: {
   const currentPersona = await resolvePersonaForSession(session);
   // The live audience (follower + tester gate, which also ends a never-published
   // card for someone no longer working on it); editor collaborators pass.
-  const worldRows = await db.select({ world: worlds, viewerCanEdit: viewerCanEditSql(userId), viewerCanReadFollowers: worldPlayAccessSql(userId) }).from(worlds).where(eq(worlds.id, session.worldId));
+  const worldRows = await db.select({ world: worldRowColumns, viewerCanEdit: viewerCanEditSql(userId), viewerCanReadFollowers: worldPlayAccessSql(userId) }).from(worlds).where(eq(worlds.id, session.worldId));
   if (worldRows[0] && !worldRows[0].viewerCanReadFollowers && worldRows[0].viewerCanEdit !== true) {
     return { status: 403, body: { error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" } };
   }
@@ -1398,6 +1531,8 @@ export async function revertSession(args: {
   // or working-copy-only setup vars get stripped. See resolveSessionWorldSchema.
   const rawWorldDef = (await resolveSessionWorldSchema(worldRows[0]!.world, workingCopyViewerId(worldRows[0]!.world, userId, worldRows[0]!.viewerCanEdit === true))) as unknown as WorldDefinition;
   const worldDef = migrateWorldDefinition(rawWorldDef);
+  // 跨存档保留: read before the transaction (it uses the primary connection).
+  const keptPlayerValues = await playerValuesForRewind(userId, session.worldId, worldDef, args.playerValues);
 
   const result = await db.transaction(async (tx) => {
     // The timeline boundary, its messages and its memory ledger must move
@@ -1522,6 +1657,8 @@ export async function revertSession(args: {
     }
 
     restoredState = normalizeGameState(worldDef, restoredState) as unknown as Record<string, unknown>;
+    // 跨存档保留: variables that persist for the player keep their current values.
+    restoredState = withPlayerValues(worldDef, restoredState as unknown as GameState, keptPlayerValues) as unknown as Record<string, unknown>;
 
     // Setup-scoped choices (e.g. the pre-game cast the player picked) are session
     // config, not narrative state — a revert must not reset them to world defaults.
@@ -1590,13 +1727,14 @@ export async function revertSession(args: {
 sessionRoutes.post("/:id/revert", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
-  const body = (await c.req.json().catch(() => ({}))) as { messageId?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; playerValues?: unknown };
 
   const result = await revertSession({
     userId: currentUser.id,
     userRole: currentUser.role ?? undefined,
     sessionId,
     messageId: body.messageId,
+    playerValues: body.playerValues,
   });
   return c.json(result.body, result.status as 200 | 400 | 403 | 404);
 });
@@ -1620,7 +1758,7 @@ sessionRoutes.post("/:id/restart", async (c) => {
   await resolvePersonaForSession(session);
 
   // Load world definition
-  const worldRows = await db.select({ world: worlds, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: worldPlayAccessSql(currentUser.id) }).from(worlds).where(eq(worlds.id, session.worldId));
+  const worldRows = await db.select({ world: worldRowColumns, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: worldPlayAccessSql(currentUser.id) }).from(worlds).where(eq(worlds.id, session.worldId));
   if (worldRows.length === 0) return c.json({ error: "World not found" }, 404);
   // The live audience (follower + tester gate, which also ends a never-published
   // card for someone no longer working on it); editor collaborators pass.
@@ -1632,9 +1770,14 @@ sessionRoutes.post("/:id/restart", async (c) => {
   // (not live), so working-copy-only vars/greetings apply. See resolveSessionWorldSchema.
   const rawWorldDef = (await resolveSessionWorldSchema(worldRows[0]!.world, workingCopyViewerId(worldRows[0]!.world, currentUser.id, worldRows[0]!.viewerCanEdit === true))) as unknown as WorldDefinition;
   const worldDef = migrateWorldDefinition(rawWorldDef);
+  // 跨存档保留: a restart is a new playthrough, which starts from what the
+  // player kept (as a new chat does), not from the defaults.
+  const restartBody = (await c.req.json().catch(() => ({}))) as { playerValues?: unknown };
+  const keptPlayerValues = await playerValuesForRewind(currentUser.id, session.worldId, worldDef, restartBody.playerValues);
 
   // Prepare the new opening before locking and replacing the old timeline.
   const stateManager = new GameStateManager(worldDef);
+  for (const [k, v] of Object.entries(keptPlayerValues)) stateManager.set(k, v as never);
   const resetPersona = await resolvePersonaForSession(session);
   applyPersonaMetadata(stateManager, resetPersona ?? null, {
     username: currentUser.username,
@@ -1660,6 +1803,7 @@ sessionRoutes.post("/:id/restart", async (c) => {
       image: currentUser.image,
     });
     for (const [k, v] of Object.entries(g.initialVariables ?? {})) sm.set(k, v);
+    for (const [k, v] of Object.entries(keptPlayerValues)) sm.set(k, v as never);
     const snap = sm.getSnapshot();
     snap.activeGreetingId = g.id;
     return snap;
@@ -1768,6 +1912,10 @@ export async function branchSession(args: {
   userRole?: string;
   sessionId: string;
   messageId: string;
+  /** The new chat's name (cleaned by cleanSaveName); without one it is "<parent> · 分支 N". */
+  name?: string | null;
+  /** persist:"player" values the open game sent along (see playerValuesForRewind). */
+  playerValues?: unknown;
 }): Promise<{
   status: 201 | 400 | 403 | 404 | 500;
   body: {
@@ -1828,7 +1976,7 @@ export async function branchSession(args: {
   // since the pivot message was recorded.
   // The live audience (follower + tester gate, which also ends a never-published
   // card for someone no longer working on it); editor collaborators pass.
-  const worldRows = await db.select({ world: worlds, viewerCanEdit: viewerCanEditSql(args.userId), viewerCanReadFollowers: worldPlayAccessSql(args.userId) }).from(worlds).where(eq(worlds.id, parent.worldId));
+  const worldRows = await db.select({ world: worldRowColumns, viewerCanEdit: viewerCanEditSql(args.userId), viewerCanReadFollowers: worldPlayAccessSql(args.userId) }).from(worlds).where(eq(worlds.id, parent.worldId));
   if (worldRows[0] && !worldRows[0].viewerCanReadFollowers && worldRows[0].viewerCanEdit !== true) {
     return { status: 403, body: { error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" } };
   }
@@ -1839,7 +1987,10 @@ export async function branchSession(args: {
   // has a held edit, so working-copy-only vars survive the branch. See resolveSessionWorldSchema.
   const branchSchema = await resolveSessionWorldSchema(worldRows[0]!.world, workingCopyViewerId(worldRows[0]!.world, args.userId, worldRows[0]!.viewerCanEdit === true));
   const worldDef = migrateWorldDefinition(branchSchema as unknown as WorldDefinition);
-  const normalizedState = normalizeGameState(worldDef, branchState);
+  // 跨存档保留: variables that persist for the player keep their current
+  // values in the branch; only the story's own variables go back.
+  const keptPlayerValues = await playerValuesForRewind(args.userId, parent.worldId, worldDef, args.playerValues);
+  const normalizedState = withPlayerValues(worldDef, normalizeGameState(worldDef, branchState), keptPlayerValues);
 
   // ── Summary/compaction consistency (Q2, 2026-06-10) ──────────────────────
   // Invariant: every compacted=true message in the BRANCH must be covered by
@@ -1908,13 +2059,16 @@ export async function branchSession(args: {
       )
     `);
 
-    // Generate branch name — "<parent name> · 分支 N"
-    const existingBranches = await tx
-      .select({ count: count() })
-      .from(playSessions)
-      .where(eq(playSessions.parentSessionId, args.sessionId));
-    const branchNumber = (existingBranches[0]?.count ?? 0) + 1;
-    const branchName = `${parentDisplayName} · 分支 ${branchNumber}`;
+    // The caller's name, else generate one — "<parent name> · 分支 N"
+    let branchName = cleanSaveName(args.name);
+    if (!branchName) {
+      const existingBranches = await tx
+        .select({ count: count() })
+        .from(playSessions)
+        .where(eq(playSessions.parentSessionId, args.sessionId));
+      const branchNumber = (existingBranches[0]?.count ?? 0) + 1;
+      branchName = `${parentDisplayName} · 分支 ${branchNumber}`;
+    }
 
     const [inserted] = await tx
       .insert(playSessions)
@@ -2101,11 +2255,11 @@ export async function branchSession(args: {
 }
 
 // POST /api/sessions/:id/branch — fork a new session from a specific message
-// Body: { messageId: string }
+// Body: { messageId: string; name?: string; playerValues?: object }
 sessionRoutes.post("/:id/branch", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
-  const body = (await c.req.json().catch(() => ({}))) as { messageId?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { messageId?: string; name?: unknown; playerValues?: unknown };
 
   if (!body.messageId) {
     return c.json({ error: "messageId is required" }, 400);
@@ -2116,6 +2270,8 @@ sessionRoutes.post("/:id/branch", async (c) => {
     userRole: currentUser.role ?? undefined,
     sessionId,
     messageId: body.messageId,
+    name: cleanSaveName(body.name),
+    playerValues: body.playerValues,
   });
   return c.json(result.body, result.status);
 });
@@ -2266,10 +2422,18 @@ sessionRoutes.get("/:id/branch-context", async (c) => {
 
 // ─── Checkpoints ────────────────────────────────────────────────────
 
+/** A save name a card (or player) gave: trimmed, capped like a chat name; null when blank. */
+export function cleanSaveName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  return raw.replace(/\s+/g, " ").trim().slice(0, MAX_SESSION_NAME) || null;
+}
+
 // POST /api/sessions/:id/checkpoints — create checkpoint
+// Body (optional): { name?: string } — without one it is "Checkpoint #N".
 sessionRoutes.post("/:id/checkpoints", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown };
 
   // Verify ownership
   const sessionRows = await db
@@ -2291,13 +2455,15 @@ sessionRoutes.post("/:id/checkpoints", async (c) => {
     .where(eq(messages.sessionId, sessionId))
     .orderBy(asc(messages.createdAt));
 
-  // Auto-name: "Checkpoint #N"
-  const existingCheckpoints = await db
-    .select()
-    .from(checkpoints)
-    .where(eq(checkpoints.sessionId, sessionId));
-
-  const name = `Checkpoint #${existingCheckpoints.length + 1}`;
+  // The card's own name, else auto-name: "Checkpoint #N"
+  let name = cleanSaveName(body.name);
+  if (!name) {
+    const [existing] = await db
+      .select({ count: count() })
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, sessionId));
+    name = `Checkpoint #${(existing?.count ?? 0) + 1}`;
+  }
 
   const result = await db
     .insert(checkpoints)
@@ -2350,11 +2516,38 @@ sessionRoutes.get("/:id/checkpoints", async (c) => {
   return c.json({ data: list });
 });
 
+// PATCH /api/sessions/:id/checkpoints/:checkpointId — rename checkpoint
+// Body: { name: string } (blank is refused; a save always has a name).
+sessionRoutes.patch("/:id/checkpoints/:checkpointId", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("id");
+  const checkpointId = c.req.param("checkpointId");
+  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown };
+  const name = cleanSaveName(body.name);
+  if (!name) return c.json({ error: "name is required" }, 400);
+
+  const [owned] = await db
+    .select({ id: playSessions.id })
+    .from(playSessions)
+    .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)));
+  if (!owned) return c.json({ error: "Session not found" }, 404);
+
+  const [renamed] = await db
+    .update(checkpoints)
+    .set({ name })
+    .where(and(eq(checkpoints.id, checkpointId), eq(checkpoints.sessionId, sessionId)))
+    .returning();
+  if (!renamed) return c.json({ error: "Checkpoint not found" }, 404);
+  return c.json({ data: { id: renamed.id, name: renamed.name } });
+});
+
 // POST /api/sessions/:id/checkpoints/:checkpointId/restore — restore checkpoint
+// Body (optional): { playerValues?: object } — see playerValuesForRewind.
 sessionRoutes.post("/:id/checkpoints/:checkpointId/restore", async (c) => {
   const currentUser = c.get("user");
   const sessionId = c.req.param("id");
   const checkpointId = c.req.param("checkpointId");
+  const body = (await c.req.json().catch(() => ({}))) as { playerValues?: unknown };
 
   // Verify ownership
   const sessionRows = await db
@@ -2379,7 +2572,7 @@ sessionRoutes.post("/:id/checkpoints/:checkpointId/restore", async (c) => {
   await resolvePersonaForSession(sessionRows[0]!);
   const checkpoint = cpRows[0]!;
   const snapshotMessages = checkpoint.messages as unknown as Array<Record<string, unknown>>;
-  const worldRows = await db.select({ world: worlds, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: worldPlayAccessSql(currentUser.id) }).from(worlds).where(eq(worlds.id, sessionRows[0]!.worldId));
+  const worldRows = await db.select({ world: worldRowColumns, viewerCanEdit: viewerCanEditSql(currentUser.id), viewerCanReadFollowers: worldPlayAccessSql(currentUser.id) }).from(worlds).where(eq(worlds.id, sessionRows[0]!.worldId));
   if (worldRows.length === 0) return c.json({ error: "World not found" }, 404);
   // The live audience (follower + tester gate, which also ends a never-published
   // card for someone no longer working on it); editor collaborators pass.
@@ -2391,7 +2584,10 @@ sessionRoutes.post("/:id/checkpoints/:checkpointId/restore", async (c) => {
   // working-copy-only vars aren't stripped. See resolveSessionWorldSchema.
   const cpSchema = await resolveSessionWorldSchema(worldRows[0]!.world, workingCopyViewerId(worldRows[0]!.world, currentUser.id, worldRows[0]!.viewerCanEdit === true));
   const worldDef = migrateWorldDefinition(cpSchema as unknown as WorldDefinition);
-  const restoredState = renewSocialEpoch(normalizeGameState(worldDef, checkpoint.state), randomUUID());
+  // 跨存档保留: variables that persist for the player keep their current
+  // values; only the story's own variables go back to the save.
+  const kept = await playerValuesForRewind(currentUser.id, sessionRows[0]!.worldId, worldDef, body.playerValues);
+  const restoredState = renewSocialEpoch(withPlayerValues(worldDef, normalizeGameState(worldDef, checkpoint.state), kept), randomUUID());
   applyPersonaMetadataToState(restoredState, await resolvePersonaForSession(sessionRows[0]!), currentUser);
 
   const invalidation = collectExtensionInvalidation({ reason: "checkpoint-restore", sessionId });
@@ -2555,10 +2751,12 @@ sessionRoutes.post("/:id/playtime", async (c) => {
   let observedAt=0;
   try {
     const result=await db.transaction(async tx=>{
-      await tx.execute(sql`SET LOCAL lock_timeout = '250ms'`);
+      // The 250 ms lock wait rides on the locking statement itself: set_config(…, true) is SET LOCAL (it holds for
+      // the rest of this transaction and ends with it), and a filter is evaluated on the row before FOR UPDATE takes
+      // (or waits for) its lock, so the wait is bounded exactly as when SET LOCAL ran first. One round trip less.
       const [session]=await tx.select({id:playSessions.id,worldId:playSessions.worldId,leaseId:playSessions.playtimeLeaseId,ephemeral:playSessions.ephemeral,
         seenAt:playSessions.playtimeLastSeenAt,syncedAt:playSessions.lastHeartbeatAt,lastTurnAt:playSessions.updatedAt}).from(playSessions)
-        .where(and(eq(playSessions.id,sessionId),eq(playSessions.userId,currentUser.id))).for("update");
+        .where(and(eq(playSessions.id,sessionId),eq(playSessions.userId,currentUser.id),sql`set_config('lock_timeout', '250ms', true) IS NOT NULL`)).for("update");
       if(!session)return null;
       worldId=session.worldId;
       const now=new Date();
@@ -2567,50 +2765,73 @@ sessionRoutes.post("/:id/playtime", async (c) => {
       if(!decision.accepted)return decision;
       // One world at a time: with other sessions of this player open now, only the one last played in is credited
       // (lib/playtime-policy.ts). The others keep their lease and their clock moves on, so nothing is owed later.
+      // The world (for the play-day rules below) comes in the same read, after the lock as before.
+      let playedWorld:{creatorId:string|null;status:string}|undefined;
       if(decision.deltaSeconds>0){
-        const othersOpen=await tx.select({id:playSessions.id,lastTurnAt:playSessions.updatedAt}).from(playSessions)
-          .where(and(eq(playSessions.userId,currentUser.id),ne(playSessions.id,sessionId),isNotNull(playSessions.playtimeLeaseId),
-            gt(playSessions.playtimeLastSeenAt,new Date(+now-PLAYTIME_LIVE_MS)))).limit(50);
-        if(!playtimeCounts({id:session.id,lastTurnAt:session.lastTurnAt},othersOpen))decision={...decision,deltaSeconds:0,reason:"another-session-counts"};
+        const read=await tx.execute(sql`SELECT NULL::text AS other_id, NULL::timestamp AS other_turn_at, w.creator_id, w.status
+          FROM worlds w WHERE w.id = ${session.worldId}
+          UNION ALL (SELECT o.id, o.updated_at, NULL, NULL FROM play_sessions o
+            WHERE o.user_id = ${currentUser.id} AND o.id <> ${sessionId} AND o.playtime_lease_id IS NOT NULL
+              AND o.playtime_last_seen_at > ${new Date(+now-PLAYTIME_LIVE_MS).toISOString()} LIMIT 50)`);
+        const rows=read.rows as {other_id:string|null;other_turn_at:string|null;creator_id:string|null;status:string|null}[];
+        const worldRow=rows.find(r=>r.other_id===null);
+        if(!session.ephemeral&&worldRow)playedWorld={creatorId:worldRow.creator_id,status:worldRow.status!};
+        // Mapped as the column maps it, so ties on the last turn break exactly as before.
+        const othersOpen=rows.filter(r=>r.other_id!==null).map(r=>({id:r.other_id!,
+          lastTurnAt:r.other_turn_at===null?null:playSessions.updatedAt.mapFromDriverValue(r.other_turn_at) as Date}));
+        if(!playtimeCounts({id:session.id,lastTurnAt:session.lastTurnAt},othersOpen)){
+          decision={...decision,deltaSeconds:0,reason:"another-session-counts"};
+          playedWorld=undefined;
+        }
       }
-      await tx.update(playSessions).set({
+      // The session row, the lifetime queue and the analytics interval are independent writes to three tables:
+      // one statement (data-modifying CTEs) instead of three.
+      const sessionUpdate=tx.update(playSessions).set({
         playtimeLeaseId:decision.active?leaseId:null,
         playtimeLastSeenAt:decision.active?now:null,
         lastHeartbeatAt:decision.active?decision.syncedAt:null,
         ...(decision.deltaSeconds>0?{playtimeSeconds:sql`${playSessions.playtimeSeconds} + ${decision.deltaSeconds}`}:{})
       }).where(eq(playSessions.id,sessionId));
-      if(decision.deltaSeconds>0)await tx.execute(enqueueLifetimePlaytime(currentUser.id,decision.deltaSeconds));
+      if(decision.deltaSeconds>0){
+        const alongside=[sql`lifetime AS (${enqueueLifetimePlaytime(currentUser.id,decision.deltaSeconds)})`];
+        if(process.env.ANALYTICS_CAPTURE_ENABLED==="true"){
+          // Store exactly the awarded seconds, including UTC midnight crossings.
+          // Overlapping sessions are unioned per person by warehouse reports.
+          const end=decision.syncedAt ?? now;
+          const start=new Date(+end-decision.deltaSeconds*1000);
+          const id=`${sessionId}:${leaseId}:${session.syncedAt!.toISOString()}`;
+          if (process.env.DISCOVERY_MEASUREMENT_ENABLED === "true") {
+            const consumerEligible = playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
+            alongside.push(sql`interval_row AS (INSERT INTO analytics_play_intervals (id,user_id,world_id,started_at,ended_at,session_id,consumer_eligible)
+              VALUES (${id},${currentUser.id},${session.worldId},${start.toISOString()},${end.toISOString()},${session.id},${consumerEligible}) ON CONFLICT (id) DO NOTHING)`);
+          } else {
+            alongside.push(sql`interval_row AS (INSERT INTO analytics_play_intervals (id,user_id,world_id,started_at,ended_at)
+              VALUES (${id},${currentUser.id},${session.worldId},${start.toISOString()},${end.toISOString()}) ON CONFLICT (id) DO NOTHING)`);
+          }
+        }
+        await tx.execute(sql`WITH tick AS (${sessionUpdate.getSQL()}), ${sql.join(alongside,sql`, `)} SELECT 1`);
+      } else await sessionUpdate;
       // Counted, active play also adds to the player's quest day for the account level (lib/play-days.ts) and,
       // with the same credited seconds, to their day in this world for the creator pool (lib/world-play-days.ts):
-      // no recompute here. Hosted only (a local install has no user_play_days), and inside a
-      // savepoint so a database without the table yet can never fail the tick itself.
-      let playedWorld:{creatorId:string|null;status:string}|undefined;
-      if(decision.deltaSeconds>0&&!session.ephemeral){
-        [playedWorld]=await tx.select({creatorId:worlds.creatorId,status:worlds.status}).from(worlds).where(eq(worlds.id,session.worldId));
-        if(!IS_LOCAL_EDITION&&playCountsForLevel({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id})
-          &&playIsActive({lastTurnAt:session.lastTurnAt,recentInput:body.recentInput===true,now})){
-          // Play in your own published world counts toward your level, never toward your world's pool.
-          const own=!playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
-          await tx.transaction(async sp=>{
-            if(own){const levelOnly=addPlaySecondsSql(currentUser.id,decision.syncedAt ?? now,decision.deltaSeconds);if(levelOnly)await sp.execute(levelOnly);}
-            else await addCountedPlay(sp,currentUser.id,session.worldId,decision.syncedAt ?? now,decision.deltaSeconds);
-          }).catch(error=>warnPlayDaysOnce(error));
-        }
-      }
-      if(process.env.ANALYTICS_CAPTURE_ENABLED==="true"&&decision.deltaSeconds>0){
-        // Store exactly the awarded seconds, including UTC midnight crossings.
-        // Overlapping sessions are unioned per person by warehouse reports.
-        const end=decision.syncedAt ?? now;
-        const start=new Date(+end-decision.deltaSeconds*1000);
-        const id=`${sessionId}:${leaseId}:${session.syncedAt!.toISOString()}`;
-        if (process.env.DISCOVERY_MEASUREMENT_ENABLED === "true") {
-          const consumerEligible = playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
-          await tx.execute(sql`INSERT INTO analytics_play_intervals (id,user_id,world_id,started_at,ended_at,session_id,consumer_eligible)
-            VALUES (${id},${currentUser.id},${session.worldId},${start.toISOString()},${end.toISOString()},${session.id},${consumerEligible}) ON CONFLICT (id) DO NOTHING`);
-        } else {
-          await tx.execute(sql`INSERT INTO analytics_play_intervals (id,user_id,world_id,started_at,ended_at)
-            VALUES (${id},${currentUser.id},${session.worldId},${start.toISOString()},${end.toISOString()}) ON CONFLICT (id) DO NOTHING`);
-        }
+      // no recompute here. Hosted only (a local install has no user_play_days), and inside a savepoint: a failure
+      // there (a lock wait past 250 ms on the player's day row, shared by all their tabs, or a database without
+      // the table yet) rolls back only this part and never fails the tick. Nothing runs after it, so the savepoint
+      // is left for COMMIT to release instead of spending a round trip on RELEASE.
+      if(decision.deltaSeconds>0&&playedWorld&&!IS_LOCAL_EDITION&&playCountsForLevel({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id})
+        &&playIsActive({lastTurnAt:session.lastTurnAt,recentInput:body.recentInput===true,now})){
+        // Play in your own published world counts toward your level, never toward your world's pool.
+        const own=!playCounts({ephemeral:session.ephemeral,world:playedWorld,userId:currentUser.id});
+        const credit=decision;
+        await (async()=>{
+          await tx.execute(sql`SAVEPOINT play_days`);
+          try{
+            if(own){const levelOnly=addPlaySecondsSql(currentUser.id,credit.syncedAt ?? now,credit.deltaSeconds);if(levelOnly)await tx.execute(levelOnly);}
+            else await addCountedPlay(tx,currentUser.id,session.worldId,credit.syncedAt ?? now,credit.deltaSeconds);
+          }catch(error){
+            await tx.execute(sql`ROLLBACK TO SAVEPOINT play_days`);
+            throw error;
+          }
+        })().catch(error=>warnPlayDaysOnce(error));
       }
       return decision;
     });

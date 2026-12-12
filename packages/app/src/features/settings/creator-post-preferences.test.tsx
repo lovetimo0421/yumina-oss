@@ -10,7 +10,9 @@ import { transform } from "sucrase";
 test("notification settings shortcut changes sections even when Settings is already mounted", () => {
   const source = readFileSync(new URL("./settings-page.tsx", import.meta.url), "utf8").replace(/\r\n?/g, "\n");
   const syncStart = source.indexOf("    const syncFromHash =");
-  const effect = source.slice(source.lastIndexOf("  useEffect(() => {", syncStart), source.indexOf("\n\n  useEffect", syncStart));
+  // The hash-sync effect alone: from its useEffect to its own closing deps line.
+  const effectEnd = "\n  }, [router]);";
+  const effect = source.slice(source.lastIndexOf("  useEffect(() => {", syncStart), source.indexOf(effectEnd, syncStart) + effectEnd.length);
   const dom = new JSDOM("", { url: "https://yumina.test/app/settings#account" });
   let activeSection = "";
   let mobileShowNav = true;

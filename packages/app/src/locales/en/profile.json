@@ -389,6 +389,7 @@
     "hideDetails": "Hide details",
     "ledger": "Mushies Usage History",
     "ledgerTokensNote": "Tokens shown for AI calls are the model's actual usage (prompt + generation), not the same as the per-turn context cap.",
+    "ledgerCachedTokens": "({{tokens}} from cache)",
     "referralRewardDescription": "Friend-invite reward: {{reward}}",
     "referralWelcomeBonus": "Friend-invite welcome bonus",
     "referralPlanEquivalent": "Friend-invite plan reward ({{days}}-day Mushies equivalent)",
@@ -453,7 +454,7 @@
       "costWarning": "Costs more credits, especially as context grows larger",
       "higherCost": "higher cost"
     },
-    "avgCostPerChatRange": "typically {{typical}} · up to {{heavy}} mushies / reply",
+    "avgCostPerChatRange": "typically {{typical}} · sometimes {{heavy}} mushies / reply",
     "pilePerMonth": "{{amount}} a month",
     "switchPrivateTitle": "Switch to a private API key?",
     "switchOfficialTitle": "Switch to Yumina API?",
@@ -530,8 +531,10 @@
       "anthropic_claude_opus_4_5": "Creative writing is well regarded, though opinions differ; dark psychology and intense scenes may be softened.",
       "google_gemini_4_argon": "Concrete visual cues in scripts; default settings have weaker length control and may miss the requested length.",
       "google_gemini_4_carbon": "Writes much like Argon; with full thinking it digs deeper into canon when building cards. Always thinks: about 3 s to start on low, about 30 s on default.",
-      "google_gemini_4_hydrogen": "Clean prose that keeps to the requested length; scenes and plot push are more restrained than Argon. Always thinks: about 6 s to start on Low, about 15 s on default. Thinking is billed, so it costs about the same as Argon on Low.",
+      "google_gemini_4_hydrogen": "Clean prose that keeps to the requested length; scenes and plot push are more restrained than Argon. Always thinks: about 6 s to start on Low, about 15 s on default. Thinking is billed too; a reply costs about a third of Argon's.",
       "google_gemini_4_neon": "Keeps long lore, rules and formats steady, with natural prose in Chinese and English. Always thinks; set to Low by default, about 14 s to start. Same price as Claude Sonnet 4.6, and thinking is billed, so a turn costs a little more.",
+      "z_ai_glm_5_4": "Remembers lore and earlier turns without making things up, keeps game-card variables updated, and rarely acts for you. Always thinks; set to Low by default, about 2 s to start. Thinking is billed.",
+      "qwen_qwen4_35b_a3b": "Very cheap, with good prose that follows your lead; replies run long. Thinking is off by default, about 1 s to start; you can turn it on.",
       "anthropic_claude_sonnet_5_5": "Detailed scenes suit slow pacing; can linger on description, with weaker plot momentum and length control.",
       "openai_gpt_6_1_sol": "Restrained prose that weaves requirements naturally into the story; scene development and proactive plot progression are more cautious.",
       "anthropic_claude_opus_4_6": "Detailed, expansive scene-setting; replies run long, repeating similar imagery and spelling out too much emotion.",
@@ -1037,7 +1040,7 @@
       "addEntry": "Add entry",
       "removeEntry": "Remove entry: {{name}}",
       "entriesInvalid": "Give each entry a title and content. Keep all entries within {{max}} characters.",
-      "illustrationStyle": "Illustration style"
+      "illustrationStyle": "Illustration LoRA"
     },
     "duplicate": "Duplicate"
   },
@@ -1433,6 +1436,11 @@
       "levels": "Has low / medium / high",
       "levelsShort": "low / medium / high"
     },
+    "replyCap": {
+      "title": "Response length cap",
+      "hint": "The most tokens a local model writes in one reply, never more than your Response Length. A higher cap leaves less room for earlier messages.",
+      "default": "{{n}} (default)"
+    },
     "pickerTitle": "This computer",
     "pickerOffline": "Can't reach your models",
     "pickerOfflineHint": "Start your runtime, then reconnect.",
@@ -1574,6 +1582,7 @@
       "sizeTime": "At 50 Mbps, 8 GB takes about 20 minutes."
     },
     "unreachable": "Can't reach {{runtime}} on your computer. It may have been closed. Open {{runtime}} again, then retry.",
+    "dropped": "The connection to {{runtime}} on your computer dropped partway, so this reply wasn't written. Press Retry to run it again.",
     "picker": {
       "sourceLabel": "This computer",
       "freeChip": "Free",

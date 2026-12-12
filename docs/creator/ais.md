@@ -27,7 +27,7 @@ You can drag an AI row straight onto another scenario or onto the card. That mov
 
 ## Add an AI
 
-**Add → An AI call**. It's added to whichever scenario you're looking at (or the card, if no scenario is selected), and its settings open on the right at the same time. At the top is **Model & settings**: whether the AI runs on the **Player's settings** or ones **Set by author**. Below that you pick what kind of AI it is. To change it later, click its row and the settings open again.
+**Add → AI call** (the **＋** in the toolbar at the bottom of the board). It's added to whichever scenario you're looking at (or the card, if no scenario is selected), and its settings open on the right at the same time. At the top is **Model & settings**: whether the AI runs on the **Player's settings** or ones **Set by author**. Below that you pick what kind of AI it is. To change it later, click its row and the settings open again.
 
 The card's own AI shows all four kinds too. It is always the one that replies to the player, so it stays **Turn-based**; the other three carry a **+**, and picking one adds an AI of that kind to the card and opens it.
 
@@ -130,7 +130,7 @@ If you code, your card's interface code can call it directly with `api.callAi("F
 
 ## AI table
 
-When a card has more than one AI, **View → AI table** shows one big table: for every lore entry and every variable, which AI can see it and which AI can change it. With lots of AIs it's easy to lose track, and this table helps you make sure the Rat King doesn't know things he shouldn't.
+When a card has more than one AI, open **View → AI lineup** and click **AI table** on it for one big table: for every lore entry and every variable, which AI can see it and which AI can change it. With lots of AIs it's easy to lose track, and this table helps you make sure the Rat King doesn't know things he shouldn't.
 
 ## When the wiring doesn't work
 

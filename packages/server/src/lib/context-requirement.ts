@@ -47,9 +47,22 @@ export interface WorldContextRequirement {
 }
 
 // Tokenizing a multi-hundred-KB schema is CPU-bound work — cache per world
-// version. Insertion-order Map doubles as a simple LRU.
+// version. Insertion-order Map doubles as a simple LRU. An entry is a key and
+// eight numbers, so the cap is generous: every card people open stays warm.
 const cache = new Map<string, WorldContextRequirement>();
-const CACHE_MAX = 300;
+export const CONTEXT_REQUIREMENT_CACHE_MAX = 5000;
+
+/**
+ * The cached requirement for this world version, if any (refreshes recency).
+ * Lets the route skip reading the multi-MB schema when the answer is known.
+ */
+export function getCachedWorldContextRequirement(cacheKey: string): WorldContextRequirement | null {
+  const hit = cache.get(cacheKey);
+  if (!hit) return null;
+  cache.delete(cacheKey);
+  cache.set(cacheKey, hit);
+  return hit;
+}
 
 function roundUpToThousand(n: number): number {
   return Math.ceil(n / 1000) * 1000;
@@ -69,13 +82,8 @@ export function computeWorldContextRequirement(
 ): WorldContextRequirement | null {
   if (!rawSchema || typeof rawSchema !== "object") return null;
   if (cacheKey) {
-    const hit = cache.get(cacheKey);
-    if (hit) {
-      // refresh LRU position
-      cache.delete(cacheKey);
-      cache.set(cacheKey, hit);
-      return hit;
-    }
+    const hit = getCachedWorldContextRequirement(cacheKey);
+    if (hit) return hit;
   }
 
   let result: WorldContextRequirement;
@@ -134,7 +142,7 @@ export function computeWorldContextRequirement(
 
   if (cacheKey) {
     cache.set(cacheKey, result);
-    if (cache.size > CACHE_MAX) {
+    if (cache.size > CONTEXT_REQUIREMENT_CACHE_MAX) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);
     }

@@ -117,6 +117,7 @@ async function linkByToken(token: string) {
   const [row] = await db.select({
     role: worldInviteLinks.role, worldId: worlds.id, worldName: worlds.name, thumbnailUrl: worlds.thumbnailUrl,
     creatorId: worlds.creatorId, creatorName: user.name, creatorBanned: user.isBanned,
+    gamePath: worlds.gamePath, status: worlds.status,
   }).from(worldInviteLinks)
     .innerJoin(worlds, eq(worlds.id, worldInviteLinks.worldId))
     .innerJoin(user, eq(user.id, worlds.creatorId))
@@ -159,6 +160,8 @@ worldInviteLinkRoutes.get("/links/:token", async (c, next) => {
     data: {
       worldId: link.worldId, worldName: link.worldName, thumbnailUrl: resolveImageCdn(link.thumbnailUrl),
       creatorName: link.creatorName, role: link.role,
+      // For the page's Play button: a game card plays straight in, and a published card is anyone's to play.
+      gamePath: link.gamePath, published: link.status === "published",
       alreadyMember: !!access, myRole: access?.role ?? null,
       // Joining would be refused (REMOVED_BY_OWNER): only a new invite lets them back.
       removed: !access && await removedFromCard(link.worldId, me.id),

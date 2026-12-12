@@ -8,7 +8,7 @@ export interface ToolResult {
 }
 
 // Studio skills
-export { getTemplateCatalogSummary, readTemplateContent, readTemplateMeta, getHybridSkillContent, getSkillContent } from "../studio-skills/index.js";
+export { getHybridSkillContent, getSkillContent } from "../studio-skills/index.js";
 
 // Agent tools & executor
 export { STUDIO_TOOLS, READ_TOOL_NAMES, WRITE_TOOL_NAMES, CONTROL_TOOL_NAMES } from "./tools.js";

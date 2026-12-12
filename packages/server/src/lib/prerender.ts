@@ -478,10 +478,13 @@ export function renderThread(page: ThreadPage): string {
   const shared = page.worlds.length
     ? `<section class="pre-more pre-shared"><h2 class="pre-h2">${page.worlds.length === 1 ? "World in this post" : "Worlds in this post"}</h2>${renderGrid(page.worlds)}</section>`
     : "";
+  const nearby = page.nearby?.length
+    ? `<section class="pre-more"><h2 class="pre-h2">More in ${esc(thread.forumName)}</h2>${threadList(page.nearby, false)}</section>`
+    : "";
   return (
     `<main class="pre pre-thread"><article>${crumbs}` +
     `<h1 class="pre-h1">${esc(thread.title)}</h1>${byline}` +
-    `<div class="pre-text">${body}</div></article>${shared}${repliesBlock}${pager}</main>`
+    `<div class="pre-text">${body}</div></article>${shared}${repliesBlock}${pager}${nearby}</main>`
   );
 }
 

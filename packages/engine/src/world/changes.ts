@@ -56,7 +56,7 @@ export type PathStep = string | { id: string };
 /** Collections diffed row by row. Every row must carry a string id; a
  *  collection where one doesn't is sent as a whole field instead. */
 export const WORLD_ROW_COLLECTIONS = [
-  "entries", "variables", "rules", "reactions", "audioTracks", "sceneImages",
+  "entries", "variables", "variableSets", "memories", "rules", "reactions", "audioTracks", "sceneImages",
   "backgrounds", "entryFolders", "customUI", "worldbooks", "scenes",
   "replyRules", "conditionalBGM", "characters",
 ] as const;

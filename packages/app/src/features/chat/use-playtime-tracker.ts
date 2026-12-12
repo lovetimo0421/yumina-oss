@@ -19,7 +19,11 @@ type PlaytimeAction =
   | { type: "SYNC_OK"; event: PlaytimeEvent; active: boolean }
   | { type: "SYNC_FAIL"; event: PlaytimeEvent; leaseHeld?: boolean };
 
-const PLAYTIME_TICK_MS = 15_000;
+// The server counts the seconds between heartbeats, so the interval sets how often we
+// ask, not how much play is credited. It must stay well inside the server's 75 s
+// "still open" window and its 90 s continuity window (lib/playtime-policy.ts). A beat
+// that fails drops to the 5 s resume retry below, which recovers the elapsed time.
+const PLAYTIME_TICK_MS = 30_000;
 const PLAYTIME_RESUME_RETRY_MS = 5_000;
 
 function reducePlaytimeState(state: PlaytimeState, action: PlaytimeAction): PlaytimeState {

@@ -311,7 +311,7 @@
       "community": "Komunitas",
       "communityDesc": "Balasan, suka, dan hadiah di postingan forummu.",
       "games": "Permainan",
-      "gamesDesc": "Giliranmu di meja multipemain saat kamu pergi, dan saat permainan menyebutmu."
+      "gamesDesc": "Giliranmu di ruangan saat kamu pergi, dan saat permainan menyebutmu."
     }
   },
   "display": {
@@ -362,6 +362,7 @@
       "title": "Bacakan suara",
       "description": "Ketuk ikon speaker di balasan untuk mendengarnya, atau aktifkan baca otomatis di bawah.",
       "offDescription": "Nonaktif secara default. Aktifkan agar balasan dibacakan; pembacaan memakai mushies.",
+      "onForGame": "Pembacaan suara aktif. Kamu bisa kembali ke game.",
       "autoPlay": {
         "title": "Baca otomatis",
         "description": "Bacakan balasan baru begitu muncul. Setiap pembacaan baru memakai mushies."
@@ -481,6 +482,11 @@
       "ariaLabel": "Kekuatan kaca buram"
     },
     "autoSaves": "Perubahan tersimpan otomatis",
+    "communityTheme": {
+      "title": "Komunitas",
+      "light": "Terang",
+      "dark": "Gelap"
+    },
     "library": {
       "title": "Pustaka wallpaper",
       "description": "Klik wallpaper untuk memilih halaman yang memakainya."
@@ -508,7 +514,7 @@
       },
       "library": {
         "label": "Pustaka",
-        "description": "Halaman Pustaka dan pilihan buat baru"
+        "description": "Halaman Pustaka, Komunitas, dan pilihan buat baru"
       }
     },
     "unused": "Tidak dipakai",

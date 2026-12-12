@@ -30,7 +30,14 @@ function withLangParam(url: string, lang?: string): string {
  * (2026-11-05, Jason); it has to open the main site.
  */
 export function earningsShopUrl(hostname = typeof window !== "undefined" ? window.location.hostname : ""): string {
-  const path = "/app/plans?tab=packs&pay=earnings";
+  return mainSiteUrl("/app/plans?tab=packs&pay=earnings", hostname);
+}
+
+/**
+ * A page of the main site as an address: the path itself there, and the main site's own address from the
+ * creator host, which holds nothing but the creator hub.
+ */
+export function mainSiteUrl(path: string, hostname = typeof window !== "undefined" ? window.location.hostname : ""): string {
   if (typeof window === "undefined" || !isCreatorHost(hostname)) return path;
   return `${window.location.protocol}//${hostname.replace(/^creator\./i, "")}${window.location.port ? `:${window.location.port}` : ""}${path}`;
 }
@@ -49,4 +56,12 @@ export function getCreatorHubUrl(lang?: string): string {
   }
 
   return withLangParam(new URL(CREATOR_HUB_TESTING_PATH, window.location.origin).toString(), lang);
+}
+
+/** The creator hub's club tab, at one of its sections. */
+export function clubDeskUrl(section = "overview"): string {
+  const url = new URL(getCreatorHubUrl(), window.location.origin);
+  url.searchParams.set("tab", "club");
+  url.hash = "club-desk-" + section;
+  return url.origin === window.location.origin ? url.pathname + url.search + url.hash : url.toString();
 }

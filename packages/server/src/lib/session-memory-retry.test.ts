@@ -37,7 +37,7 @@ test("per-turn path stops auto-retrying after the cap", () => {
   const incrementalBlock = src.slice(src.indexOf("async function updateSessionMemoryIncrementally"));
   assert.match(
     incrementalBlock.slice(0, 1600),
-    /sessionMemoryStatus === "failed"[\s\S]{0,200}SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES/,
-    "incremental path must guard on failed status + cap before spending an LLM call",
+    /!args\.force &&\s*\(row\.session\.sessionMemoryRetryCount \?\? 0\) >= SESSION_MEMORY_MAX_CONSECUTIVE_FAILURES/,
+    "incremental path must guard on the cap (whatever the status) before spending an LLM call",
   );
 });

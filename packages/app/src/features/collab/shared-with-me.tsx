@@ -5,6 +5,7 @@ import { Loader2, Users } from "lucide-react";
 import { feedback } from "@/lib/feedback";
 import { resolveImageUrl } from "@/lib/asset-url";
 import type { WorldItem } from "@/stores/worlds";
+import type { PlayableWorld } from "@/hooks/use-play-with-language";
 import { useNotificationEventAt } from "@/edition/slots.state";
 import { LibraryGameCard } from "@/features/library/library-game-card";
 import type { SharedWorld } from "./collab-api";
@@ -88,7 +89,7 @@ export function CollabInviteList() {
 }
 
 /** A shared card in the shape the library's cards take. */
-function sharedAsItem(world: SharedWorld): WorldItem {
+export function sharedAsItem(world: SharedWorld): WorldItem {
   return {
     id: world.id,
     creatorId: world.creatorId,
@@ -99,6 +100,8 @@ function sharedAsItem(world: SharedWorld): WorldItem {
     status: world.status,
     isNsfw: null,
     allowEdit: null,
+    collabRole: world.role,
+    gamePath: world.gamePath ?? null,
     downloadCount: 0,
     tags: null,
     announcement: null,
@@ -106,7 +109,6 @@ function sharedAsItem(world: SharedWorld): WorldItem {
     approxTime: null,
     galleryImages: null,
     sourceWorldId: null,
-    sourceWorldTakenDown: null,
     moderationNote: null,
     moderationAction: null,
     creatorName: world.creatorName,
@@ -117,10 +119,16 @@ function sharedAsItem(world: SharedWorld): WorldItem {
 
 /**
  * In My projects, under the creator's own cards: the cards other people
- * shared with them, as the same cards as their own. Matches the search box by
- * name. Renders nothing for the (many) people nobody shared a card with.
+ * shared with them, as the same cards as their own: open one to work on it, or
+ * play it. Matches the search box by name. Renders nothing for the (many) people nobody shared a card with.
  */
-export function SharedWithMe({ searchQuery = "" }: { searchQuery?: string }) {
+export function SharedWithMe({ searchQuery = "", onPlay, onSelect }: {
+  searchQuery?: string;
+  /** Open the card's overview (Play, Edit), as a card of one's own does. Without it a click goes straight to Studio. */
+  onSelect?: (item: WorldItem) => void;
+  /** Start a normal playthrough of a shared card, the way the creator plays their own. */
+  onPlay?: (world: PlayableWorld) => void;
+}) {
   const { t } = useTranslation("editor");
   const router = useRouter();
   useLiveCollabInvites();
@@ -142,7 +150,15 @@ export function SharedWithMe({ searchQuery = "" }: { searchQuery?: string }) {
       <div className="library-card-grid">
         {shown.map((world) => (
           <div key={world.id} className="flex flex-col">
-            <LibraryGameCard item={sharedAsItem(world)} onClick={() => open(world.id)} onEdit={() => open(world.id)} />
+            <LibraryGameCard
+              item={sharedAsItem(world)}
+              onClick={() => (onSelect ? onSelect(sharedAsItem(world)) : open(world.id))}
+              onEdit={() => open(world.id)}
+              // Someone who can edit plays the card as its creator does; a card that is out is anyone's to play.
+              onPlay={onPlay && (world.role === "editor" || world.status === "published")
+                ? () => onPlay({ id: world.id, name: world.name, thumbnailUrl: world.thumbnailUrl, gamePath: world.gamePath ?? null })
+                : undefined}
+            />
             <p className="mt-0.5 truncate text-[10px] text-muted-foreground/70">
               {t("collab.sharedBy", { name: world.creatorName, role: roleLabel(world.role), defaultValue: "{{name}} · {{role}}" })}
             </p>

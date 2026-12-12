@@ -80,6 +80,11 @@ export interface WorkbenchPublicElement {
   author: { id: string; name: string; username: string | null; image: string | null };
   /** A voice's Fish voice id, to listen to it and use it (声音广场); null for every other kind. */
   voiceId?: string | null;
+  /**
+   * A club's element still locked to the viewer (club-items.ts): it is taken by joining. A locked voice has no
+   * voiceId here; its sample is asked for by the element's id (POST /tts/preview { element }).
+   */
+  clubLocked?: boolean;
   /** The language its maker recommends for it; null when they did not say. */
   voiceLang?: WorkbenchVoiceLang | null;
   /** A voice's name and description machine-translated into the reader's language, when asked for (?ui=). */

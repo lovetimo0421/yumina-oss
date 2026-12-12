@@ -49,3 +49,4 @@ ALTER TABLE story_rooms ADD COLUMN IF NOT EXISTS cost_mode text NOT NULL DEFAULT
 ALTER TABLE story_rooms ADD COLUMN IF NOT EXISTS is_public boolean NOT NULL DEFAULT false;
 ALTER TABLE story_room_members ADD COLUMN IF NOT EXISTS split_ok boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS story_rooms_public_idx ON story_rooms (world_id) WHERE status = 'open' AND is_public;
+ALTER TABLE story_rooms ADD COLUMN IF NOT EXISTS actions_visible boolean NOT NULL DEFAULT true;

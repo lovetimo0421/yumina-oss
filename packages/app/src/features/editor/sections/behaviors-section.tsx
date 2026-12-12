@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Dices,
   X,
+  Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DOCS_URLS } from "@/lib/docs-urls";
@@ -30,6 +31,7 @@ import { ModuleScopeChips } from "../components/module-scope-chips";
 import { inModuleScope, moduleIdOfScope, normalizeModuleScope } from "../lib/module-scope";
 import { DebouncedInput, DebouncedTextarea } from "../components/debounced-field";
 import { StyledCheckbox } from "../components/styled-checkbox";
+import { SealedNote } from "../components/sealed-note";
 import { DraftNumberInput } from "../components/condition-editor";
 import { Select } from "@/components/ui/select";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -375,15 +377,19 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
                   <div className="min-w-0 flex-1">
                     <span
                       className={cn(
-                        "block truncate text-sm font-bold",
-                        isActive ? "text-primary" : "text-foreground"
+                        "flex items-center gap-1.5 truncate text-sm font-bold",
+                        isActive ? "text-primary" : "text-foreground",
+                        reaction.sealed && !isActive && "text-muted-foreground/70"
                       )}
                     >
-                      {reaction.name || t("behaviors.namePlaceholder")}
+                      {reaction.sealed && <Lock aria-hidden className="h-3.5 w-3.5 shrink-0" />}
+                      <span className="truncate">{reaction.sealed ? t("blueprint.sealed.behavior") : reaction.name || t("behaviors.namePlaceholder")}</span>
                     </span>
-                    <span className="studio-phone-row-meta block truncate text-xs text-muted-foreground">
-                      {describeWhen(reaction, t, worldDraft.variables)}
-                    </span>
+                    {!reaction.sealed && (
+                      <span className="studio-phone-row-meta block truncate text-xs text-muted-foreground">
+                        {describeWhen(reaction, t, worldDraft.variables)}
+                      </span>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {!reaction.enabled && (
@@ -421,7 +427,36 @@ export function BehaviorsSection({ compact, mobileListMode }: { compact?: boolea
             !selected && "hidden @[640px]:flex"
           )}
         >
-          {selected ? (
+          {selected?.sealed ? (
+            <div className="mx-auto w-full max-w-3xl p-8 lg:p-12">
+              <button
+                onClick={() => setSelectedId(null)}
+                className="mb-4 flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground @[640px]:hidden"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                {t("behaviors.back")}
+              </button>
+              {/* Kept by the author of the card this one was copied from: it
+                  runs, and can be switched off or deleted, never read. */}
+              <SealedNote text={t("blueprint.sealed.behavior")}>
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <StyledCheckbox
+                    checked={selected.enabled}
+                    onChange={(enabled) => updateReaction(selected.id, { enabled })}
+                    label={t("behaviors.enabled")}
+                  />
+                  <TwoTapDeleteButton
+                    onConfirm={() => handleDelete(selected.id)}
+                    className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+                    armedChildren={<><Trash2 className="h-4 w-4" />{t("twoTapConfirm")}</>}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {t("blueprint.sealed.removeBehavior")}
+                  </TwoTapDeleteButton>
+                </div>
+              </SealedNote>
+            </div>
+          ) : selected ? (
             <>
             <PhoneDetailHead
               key={selected.id}
@@ -782,7 +817,7 @@ function LegacyTriggerFields({ trigger, variables, onChange }: {
       <label className="block text-sm">{t("entries.secondaryKeywords")}</label>
       <KeywordsInput value={trigger.secondaryKeywords ?? []} onChange={secondaryKeywords => update({ secondaryKeywords })} />
       <Select value={trigger.secondaryKeywordLogic ?? "AND_ANY"}
-        options={SECONDARY_LOGIC_OPTIONS.map(({ value, hint }) => ({ value, label: hint }))}
+        options={SECONDARY_LOGIC_OPTIONS.map(({ value, hint }) => ({ value, label: t(`entries.secondaryLogic.${value}`, { defaultValue: hint }) }))}
         onValueChange={value => update({ secondaryKeywordLogic: value as TriggerConfig["secondaryKeywordLogic"] })} />
     </div>;
   }

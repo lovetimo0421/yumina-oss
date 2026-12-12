@@ -44,7 +44,7 @@ test("a late parent tick cannot pause a branch or restart a hidden tracker", asy
   const resolve = (request: typeof requests[number], active: boolean) => act(async () => {
     request.resolve({ ok: true, json: async () => ({ data: { accepted: active, active } }) });
   });
-  const tick = () => act(async () => { for (const timer of [...timers.values()]) if (timer.delay === 15_000) void timer.callback(); });
+  const tick = () => act(async () => { for (const timer of [...timers.values()]) if (timer.delay === 30_000) void timer.callback(); });
   try {
     await render("parent");
     assert.equal(requests.at(-1)!.recoverElapsed, false);
@@ -62,7 +62,7 @@ test("a late parent tick cannot pause a branch or restart a hidden tracker", asy
     await act(async () => dom.window.document.dispatchEvent(new dom.window.Event("visibilitychange")));
     await resolve(branchTick, true);
     assert.equal(state.status, "paused", "late tick must not revive a hidden tracker");
-    assert.equal([...timers.values()].filter(t => t.delay === 15_000).length, 0);
+    assert.equal([...timers.values()].filter(t => t.delay === 30_000).length, 0);
     Object.defineProperty(dom.window.document, "visibilityState", { configurable: true, value: "visible" });
     await act(async () => dom.window.document.dispatchEvent(new dom.window.Event("visibilitychange")));
     assert.equal(requests.at(-1)!.recoverElapsed, false, "visibility restore cannot assume the pause reached the server");

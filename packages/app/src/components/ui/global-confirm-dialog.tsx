@@ -11,6 +11,9 @@ interface ConfirmRequest {
   /** See ConfirmDialog.armDelayMs: for asks a page outside Yumina can trigger. */
   armDelayMs?: number;
   option?: { label: string; defaultChecked?: boolean };
+  /** Runs inside the player's click on the confirm button, before the promise settles:
+   *  for work the browser only allows during a click (navigator.share, a download). */
+  onConfirm?: () => void;
 }
 
 export interface ConfirmChoice {
@@ -68,7 +71,10 @@ export function GlobalConfirmDialog() {
   }, [request]);
 
   const settle = (confirmed: boolean) => {
-    const resolve = useGlobalConfirmStore.getState().resolve;
+    const { resolve, request: current } = useGlobalConfirmStore.getState();
+    if (confirmed) {
+      try { current?.onConfirm?.(); } catch { /* the caller's own failure; the dialog still closes */ }
+    }
     useGlobalConfirmStore.setState({ request: null, resolve: null });
     resolve?.({ confirmed, option: confirmed && optionChecked });
   };

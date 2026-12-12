@@ -34,12 +34,12 @@ Paste the spec contents (or relevant sections) into the conversation, then descr
 
 The downloadable file combines all sections into one document:
 
-1. World schema (top-level structure)
+1. World schema (top-level structure, settings, multiplayer, scenarios, reply processing, backgrounds and scene images)
 2. Entries & sections (types, keywords, matching, presets)
-3. Variables & directives (types, operations, syntax, behavior rules)
-4. Rules & reactions (triggers, conditions, actions, system effects)
+3. Variables & directives (fields, types, operations, syntax, platform directives, behavior rules)
+4. Rules & reactions (triggers, conditions, events, random values, actions, system effects)
 5. Macros (all placeholders)
 6. Custom UI API (rootComponent, useYumina(), components)
 7. Audio (tracks, directives, playlists)
 
-The file is ~15KB of pure technical reference — no tutorials, no explanations, just the spec. Optimized for AI consumption.
+The file is about 70 KB of technical reference: no tutorials, just the spec, written for an AI tool to read.

@@ -199,6 +199,8 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
   const { requireAuth } = useAuthGuard();
   // A guest sees the board the way an inspector does: nothing they can change.
   const readOnlyInspect = useEditorStore(s => s.readOnlyInspect || s.guestMode);
+  // An admin's read-only look (the inspect page): nothing here runs the card or asks the assistant to change it.
+  const adminInspecting = useEditorStore(s => s.readOnlyInspect);
   const canUndo = useEditorStore(s => s.canUndo);
   const canRedo = useEditorStore(s => s.canRedo);
   const mode = useStudioStore(s => s.mode);
@@ -532,7 +534,7 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
 
 
           {/* 试玩: running the card, beside saving and publishing it. */}
-          <button
+          {!adminInspecting && <button
             type="button"
             onClick={togglePlay}
             data-onboarding="playtest-switch"
@@ -550,7 +552,7 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
           >
             {isPlaytest ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}
             <span data-bar-label="play">{t(isPlaytest ? "studio.stopPlay" : "studio.play")}</span>
-          </button>
+          </button>}
           {/* Publish + review state in one control — the only review entry point
               in Studio. Green "Publish update" when live & clean; otherwise the
               button shows the state (not live / changes to submit / in review /
@@ -568,7 +570,7 @@ function StudioDesktopShell({ guest, onReturnToPhone }: { guest?: GuestStudioExi
               player's screen; this is the one switch now. The
               column's own close still puts it away. Not while playing: a
               playtest has one place to type (blueprint-stage). */}
-          {stageAssistant && !isPlaytest && (
+          {stageAssistant && !isPlaytest && !adminInspecting && (
             <button
               type="button"
               onClick={stageAssistant.toggle}

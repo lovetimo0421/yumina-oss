@@ -85,6 +85,8 @@ interface UiState {
    *  put the player view over the rail — the rail simply has to go, the way
    *  it does for theater mode on a play page. Transient — not persisted. */
   studioTakeover: boolean;
+  /** A conversation on the workbench has the screen: the site's own rail and top bar step away until it closes. Transient. */
+  workbenchFocus: boolean;
   guestContentLevel: ContentLevel;
   guestBlurSensitive: boolean;
   setFontSize: (size: FontSize) => void;
@@ -111,6 +113,7 @@ interface UiState {
   openTipModal: () => void;
   closeTipModal: () => void;
   setStudioTakeover: (on: boolean) => void;
+  setWorkbenchFocus: (on: boolean) => void;
   setGuestContentLevel: (level: ContentLevel) => void;
   setGuestBlurSensitive: (blur: boolean) => void;
 }
@@ -187,6 +190,7 @@ export const useUiStore = create<UiState>()(
       sceneGalleryOpen: false,
       tipModalOpen: false,
       studioTakeover: false,
+      workbenchFocus: false,
       guestContentLevel: "safe" satisfies ContentLevel as ContentLevel,
       guestBlurSensitive: true,
       setFontSize: (size) => set({ fontSize: size }),
@@ -215,6 +219,7 @@ export const useUiStore = create<UiState>()(
       openTipModal: () => set({ tipModalOpen: true }),
       closeTipModal: () => set({ tipModalOpen: false }),
       setStudioTakeover: (on) => set((s) => (s.studioTakeover === on ? s : { studioTakeover: on })),
+      setWorkbenchFocus: (on) => set((s) => (s.workbenchFocus === on ? s : { workbenchFocus: on })),
       setGuestContentLevel: (level) => set({ guestContentLevel: level }),
       setGuestBlurSensitive: (blur) => set({ guestBlurSensitive: blur }),
       recordRecentPlayedWorld: (world) =>
@@ -241,7 +246,7 @@ export const useUiStore = create<UiState>()(
       name: "yumina-ui",
       // Don't persist the transient persona-manager overlay flag, or it would
       // auto-reopen on the next page load.
-      partialize: ({ personaManagerOpen: _omit, sharePlaythroughOpen: _omit2, tipModalOpen: _omit3, studioTakeover: _omit4, sceneGalleryOpen: _omit5, promptComposerOpen: _omit6, ...rest }) => rest,
+      partialize: ({ personaManagerOpen: _omit, sharePlaythroughOpen: _omit2, tipModalOpen: _omit3, studioTakeover: _omit4, workbenchFocus: _omit7, sceneGalleryOpen: _omit5, promptComposerOpen: _omit6, ...rest }) => rest,
       // Migrate the legacy "r18" guestContentLevel value (persisted before the
       // sensitive-content rename) so old browser caches don't keep round-tripping it.
       // Also drop the retired sidebar-collapse and play-zoom keys so old

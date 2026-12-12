@@ -312,7 +312,7 @@
       "community": "Community",
       "communityDesc": "Replies, likes, and rewards on your forum posts.",
       "games": "Games",
-      "gamesDesc": "Your turn at a multiplayer table while you're away, and when a game mentions you."
+      "gamesDesc": "Your turn in a room while you're away, and when a game mentions you."
     }
   },
   "display": {
@@ -363,6 +363,7 @@
       "title": "Voice readout",
       "description": "Tap the speaker on a reply to hear it, or turn on auto-read below.",
       "offDescription": "Off by default. Turn it on to have replies read aloud; readouts cost mushies.",
+      "onForGame": "Voice readout is on. You can go back to your game.",
       "autoPlay": {
         "title": "Auto read-along",
         "description": "Read new replies as they arrive. Each new reading costs mushies."
@@ -482,6 +483,11 @@
       "ariaLabel": "Cloudy glass strength"
     },
     "autoSaves": "Changes save automatically",
+    "communityTheme": {
+      "title": "Community",
+      "light": "Light",
+      "dark": "Dark"
+    },
     "library": {
       "title": "Wallpaper Library",
       "description": "Click a wallpaper to choose which page uses it."
@@ -509,7 +515,7 @@
       },
       "library": {
         "label": "Library",
-        "description": "Library and create picker pages"
+        "description": "Library, Community and create picker pages"
       }
     },
     "unused": "Unused",

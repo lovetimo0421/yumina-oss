@@ -27,6 +27,7 @@ Use `write_audio` to create or update a track. Key fields:
 | volume | 0.0–1.0 |
 | fadeIn | Fade-in duration in seconds |
 | fadeOut | Fade-out duration in seconds |
+| maxDuration | Auto-stop after N seconds (useful for SFX) |
 | aiNote | "When to play" cue for AI music pick (below) |
 | allowAiControl | false = only behaviors/playlists/scripts may play it |
 
@@ -48,7 +49,7 @@ If a reply already contains an `[audio:]` directive, the judge stays out of audi
 
 ## Voice readout (TTS)
 
-Players can turn on voice readout (Settings, or yes in the dialog a card's "turn on her voice" button opens; see the tsx skill's **Voice Companion** pattern); lines are read by fish.audio voices. Authors can pin voices:
+Players can turn on voice readout (Settings, or yes in the dialog a card's "turn on her voice" button opens; see the tsx-voice skill's **Voice Companion** pattern); lines are read by fish.audio voices. Authors can pin voices:
 - A character's voice: `write_entry { id, voice: "<32-hex id>" }` on a `role: "character"` entry. It wins over the player's own pick.
 - The narrator: `update_settings { narratorVoice: "<id>" }` — also used for speaking characters with no voice.
 - Unset = the AI casts voices from the player's voice pool automatically, which is usually fine. Pin voices only when the creator asks.
@@ -57,8 +58,8 @@ Where a voice id comes from:
 - `list_voices`: the creator's own voices (designed from a description, cloned from a recording, or kept from the voice plaza) and the voices people shared on the voice plaza (声音广场), each with what it sounds like. Use it when the creator says "my voice", "the one I made", "find her a voice", or the catalog has no fit; `list_voices { query: "…" }` searches the plaza by words.
 - An id the creator pastes.
 - A live character's own voice. A live character (动态立绘) can keep a voice (the 声音 button on her card on the AI generation page; `save_voice` with `live_character`; `edit_live_character` `voice` over MCP). `write_entry { portraitLive: "@rig:<id>" }` on an entry with no voice also gives the entry hers. An entry with another voice keeps it and the result says so: ask the creator which one.
-Tell the creator which voice you chose by its name, and that the card's voice picker (right-click a character on the canvas → Voice…) plays a sample of it and of any other. A voice does not exist yet? The same picker has "Design a voice with AI", and the workbench's voice page clones one from a 5-90 s recording. When the creator asks you to make one: `design_voice` from words (paid, a few candidates to listen to), then `save_voice` the one they pick (free); over MCP, `clone_voice` takes a recording. Both land in the creator's voices (我的声音) and work as any character's voice.
-These voices are for lines read aloud (`api.tts.speak` and voice readout). A live call (the tsx skill's **Live call** pattern) cannot use them: it has two voices of its own. `voiceInputMode` ("confirm"/"auto") controls hold-to-talk input: fill the box vs. send immediately.
+Tell the creator which voice you chose by its name, and that the card's voice picker (right-click a character on the canvas → Voice…) plays a sample of it and of any other. A voice does not exist yet? The same picker has "Design a voice with AI", and the creator clones one from a 5-90 s recording on the workbench's voice page. When the creator asks you to make one: `design_voice` from words (paid, a few candidates to listen to), then `save_voice` the one they pick (free). The Studio assistant cannot clone; over the outside MCP, `clone_voice` takes a recording. Both land in the creator's voices (我的声音) and work as any character's voice.
+These voices are for lines read aloud (`api.tts.speak` and voice readout). A live call (the tsx-voice skill's **Live call** pattern) cannot use them: it has two voices of its own. `voiceInputMode` ("confirm"/"auto") controls hold-to-talk input: fill the box vs. send immediately.
 
 ## AI Audio Directives
 
@@ -66,9 +67,11 @@ Once tracks exist, the AI can control them in its responses:
 ```
 [audio: battle-bgm play]
 [audio: tavern-ambient stop]
-[audio: battle-bgm crossfade]
+[audio: battle-bgm crossfade 2]
 [audio: ambient-rain volume 0.3]
 ```
+
+The number after `crossfade` is the fade in seconds; after `volume` it is the level.
 
 The engine automatically tells the AI about available tracks in the prompt. No manual entry needed.
 
@@ -103,7 +106,7 @@ Use behaviors to change music based on game state. Two approaches:
 ### Chain-To (SFX → BGM Transitions)
 Play a sound effect that automatically starts a BGM track when it ends:
 ```
-[audio: intro-sfx play chainTo=main-bgm]
+[audio: intro-sfx play chain:main-bgm]
 ```
 In behaviors, use the `emit` effect:
 ```json
@@ -123,7 +126,7 @@ Automatically lower BGM volume while a sound effect plays, then restore:
 
 ### Audio API in Custom Components
 Custom components (full-screen mode) have access to audio controls via `useYumina()`.
-**All durations are in SECONDS, not milliseconds** (passing `1000` = a 1000-second fade):
+**All durations are in SECONDS, not milliseconds**, everywhere (track `fadeIn`/`fadeOut`, `fadeDuration`, `maxDuration`; passing `1000` = a 1000-second fade):
 - `api.playAudio(trackId, opts?)` — play a track. `opts`: `volume`, `fadeDuration` (seconds), `chainTo`, `maxDuration` (seconds), `duckBgm`, `loop` (override the track's loop setting for this playback)
 - `api.stopAudio(trackId?, fadeDuration?)` — stop a track (or all tracks if no ID). **Destroys** the element — use `pauseAudio` if you want to resume from the same position
 - `api.pauseAudio(trackId)` — pause in place, keeping the playback position
@@ -145,11 +148,8 @@ React.useEffect(() => api.onAudioEnded((endedId) => {
 
 ## Tips
 
-- Set `loop: true` for BGM and ambient
 - Use `crossfade` for smooth transitions between scenes
 - Use `chainTo` for cinematic SFX → BGM transitions (e.g., title sting → exploration music)
 - Use `duckBgm` for impactful SFX that need audio focus (explosions, reveals)
-- Keep BGM volume moderate so it doesn't overpower the experience
 - Use `fadeIn`/`fadeOut` on tracks for polished transitions
 - Pair audio behaviors with variable-crossed or keyword triggers for reactive soundscapes
-- **Durations are in seconds** everywhere (track `fadeIn`/`fadeOut`, `playAudio`/`stopAudio` `fadeDuration`, `maxDuration`) — never pass milliseconds

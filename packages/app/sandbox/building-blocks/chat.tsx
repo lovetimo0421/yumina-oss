@@ -167,8 +167,8 @@ export function Chat({ renderBubble, className, children, aboveInput, design, fo
         <MessageList rendererComponent={rendererComponent} rendererEpoch={rendererEpochRef.current} design={design} fontMap={fontMap} />
       </div>
       {aboveInput != null && <div className="relative min-w-0 shrink-0">{aboveInput}</div>}
-      {(!api.readOnly || api.storyRoom) && <MessageInput />}
-      {api.readOnly && !api.storyRoom &&
+      {(!api.__readOnly || api.storyRoom) && <MessageInput />}
+      {api.__readOnly && !api.storyRoom &&
         (api.messages as unknown[])?.length > 0 && (
           <div className="shrink-0 border-t border-border px-4 py-3 text-center text-xs text-muted-foreground/60">
             {t("readOnlySession")}

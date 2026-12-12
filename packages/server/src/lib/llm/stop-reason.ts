@@ -22,11 +22,13 @@ export function normalizeStopReason(fr: string | null | undefined): string | und
 }
 
 /** Why a saved reply ended before the model finished: it hit the reply length
- *  limit, or the model's provider stopped it partway for its content. */
-export type ReplyCut = "length" | "filter";
+ *  limit, the model's provider stopped it partway for its content, or the
+ *  player's own computer lost its model partway ("interrupted", local only). */
+export type ReplyCut = "length" | "filter" | "dropped";
 
 export function replyCutOf(stopReason: string | undefined): ReplyCut | undefined {
   if (stopReason === "max_tokens") return "length";
   if (stopReason === "content_filter" || stopReason === "SAFETY") return "filter";
+  if (stopReason === "interrupted") return "dropped";
   return undefined;
 }

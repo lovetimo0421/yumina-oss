@@ -75,7 +75,7 @@ CREATE INDEX IF NOT EXISTS retained_user_asset_files_url_idx ON retained_user_as
 export const WORLDS_TABLE_SQL = `
 CREATE TABLE IF NOT EXISTS worlds (
     id TEXT PRIMARY KEY,
-    creator_id TEXT NOT NULL,
+    creator_id TEXT NOT NULL, deleted_at TIMESTAMP, deleted_state JSONB,
     name TEXT NOT NULL, description TEXT DEFAULT '', extended_description TEXT,
     schema JSONB NOT NULL DEFAULT '{}', thumbnail_url TEXT,
     is_published BOOLEAN DEFAULT false, status TEXT NOT NULL DEFAULT 'draft',
@@ -143,4 +143,5 @@ ALTER TABLE worlds ADD COLUMN IF NOT EXISTS search_doc TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS search_doc_normalized TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS embedding TEXT;
 ALTER TABLE worlds ADD COLUMN IF NOT EXISTS embedding_updated_at TIMESTAMP;
+ALTER TABLE worlds ADD COLUMN IF NOT EXISTS embedding_model TEXT;
 `;

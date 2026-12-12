@@ -54,6 +54,9 @@ export function isBearerApiPath(path: string): boolean {
 export const bearerCorsMiddleware = cors({
   origin: "*",
   allowHeaders: ["Content-Type", "Authorization", "X-Own-Key", "X-Yumina-Game"],
+  // What a browser game on another origin may read off an answer: the model of an
+  // open-mic session (/listen), and how long to wait after a 429.
+  exposeHeaders: ["X-Voice-Model", "Retry-After"],
   allowMethods: ["GET", "POST", "OPTIONS"],
   credentials: false,
   maxAge: 86400,

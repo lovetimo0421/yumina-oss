@@ -176,7 +176,7 @@ A visual novel needs background images and character sprites. Two ways to provid
 
 #### Uploading assets to Yumina
 
-1. Open **Panels → Assets**
+1. Click the cover on the card's block, then **Asset library**
 2. **Drag and drop** your image files into it, or click **Upload**
 3. Each uploaded file gets an `@asset:` reference (like `@asset:a1b2c3d4-e5f6-7890`)
 4. Use **Copy ref** on an asset to copy its reference
@@ -251,10 +251,10 @@ The opening doesn't set variables with directives. A new session starts from eac
 
 The interface code takes over the entire screen. Instead of nesting `<Chat />`, it paints its own background, sprites, dialogue box, and choice buttons. Player input is handled by `<MessageInput />` placed at the bottom of the screen.
 
-Open **Panels → Interface code** → `index.tsx` and replace its contents with the following. Fill in `SPRITES` with your own references from Step 3:
+Click **Code** on the Player interface block, open `index.tsx` and replace its contents with the following. Fill in `SPRITES` with your own references from Step 3:
 
 ```tsx
-// Sprite for each "name_emotion" (lowercase name). Copy the refs from Panels → Assets.
+// Sprite for each "name_emotion" (lowercase name). Copy the refs from the Asset library.
 const SPRITES = {
   yuki_neutral: "@asset:your-yuki-neutral-reference",
   yuki_happy: "@asset:your-yuki-happy-reference",
@@ -608,13 +608,13 @@ The AI has already been told these rules in the lore entry. If it occasionally g
 
 | Symptom | Likely Cause | Fix |
 |---------|-------------|-----|
-| Background is black or a plain gradient | `current_bg` is empty or not a valid image reference | Check the variable's value in the playtest. It should be an `@asset:` reference from **Panels → Assets** or an `https://` URL |
+| Background is black or a plain gradient | `current_bg` is empty or not a valid image reference | Check the variable's value in the playtest. It should be an `@asset:` reference from the **Asset library** or an `https://` URL |
 | No sprite visible | No `SPRITES` entry for that name and emotion | Check that the key is the lowercase name + `_` + emotion (`yuki_happy`) and that the reference is right |
 | Directive lines show on screen | Directive format is non-standard and the regex didn't match | Confirm the format is `[variableName: set "value"]` — note the space after the colon |
 | All text is narration / all text is dialogue | The AI isn't following the format rules | Check that the lore entry's format instructions are clear. You can reinforce them in the Behavior Rules |
 | Choice buttons don't appear | `show_choices` wasn't set to `true`, or there are no `A)` format choices | Check that the AI's response includes `[show_choices: set true]` and choices in `A)` format |
 | Screen isn't fullscreen | The root element doesn't fill the visible area | Add `minHeight: "100vh"` or `height: "100%"` to the outermost div |
-| Nothing renders | A compile error | **Panels → Interface code** shows **Error** with the message; fix the line it points to |
+| Nothing renders | A compile error | **Interface code** shows **Error** with the message; fix the line it points to |
 
 ---
 
@@ -663,7 +663,7 @@ Give each scene its own music. Either use **Conditional BGM** on the audio track
 | Show choice buttons | AI sends `[show_choices: set true]` + choices in `A) B) C)` format |
 | Distinguish narration from dialogue | `*italic*` = narration, plain text = dialogue |
 | Fullscreen VN experience | `index.tsx` returns the VN layout directly (no `<Chat />`), with `<MessageInput />` at the bottom for player input |
-| Character sprites | Upload them to **Panels → Assets** and list their refs in `SPRITES` as `name_emotion` |
+| Character sprites | Upload them to the **Asset library** and list their refs in `SPRITES` as `name_emotion` |
 | Send message when player clicks a choice | Button `onClick` calls `api.sendMessage(choiceText)` |
 | Portraits, a background that follows a variable, choice buttons, without code | Lore entry → **Portrait…**; Player interface **Image** part set to **Follows** a variable; Player interface buttons |
 

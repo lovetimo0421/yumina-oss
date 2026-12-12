@@ -1,9 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { Card, Yumina, YuminaError, type TokenStore } from "./index.js";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { Card, Yumina, YuminaError, type ListenEvent, type TokenStore } from "./index.js";
 
 /** A stand-in Yumina host: just enough of the token endpoint and the game API to drive the client. */
 function host() {
-  const calls: Array<{ url: string; body: unknown; auth: string | null }> = [];
+  const calls: Array<{ url: string; body: unknown; auth: string | null; init: RequestInit }> = [];
+  /** What the host answers an open-mic offer with: the SDP, or an error status. */
+  const listen = { status: 201 };
   let refresh = 1;
   let access = 1;
   const turns: Array<(body: Record<string, unknown>) => Response | Record<string, unknown>> = [];
@@ -13,7 +15,7 @@ function host() {
     const auth = (init.headers as Record<string, string> | undefined)?.authorization ?? null;
     const raw = init.body;
     const body = raw instanceof URLSearchParams ? Object.fromEntries(raw) : typeof raw === "string" ? JSON.parse(raw) : null;
-    calls.push({ url, body, auth });
+    calls.push({ url, body, auth, init });
     if (url.endsWith("/api/auth/oauth2/token")) {
       const b = body as Record<string, string>;
       if (b.grant_type === "refresh_token" && b.refresh_token !== `r${refresh}`) return json(400, { error: "invalid_grant" });
@@ -27,10 +29,54 @@ function host() {
       return out instanceof Response ? out : json(200, { turn: out });
     }
     if (url.endsWith("/me")) return json(200, { name: "Farmer", balance: 12 });
+    if (url.endsWith("/media")) return json(200, { id: "door-0001", tool: "sfx", status: "succeeded", outputs: [{ url: "https://yumina.io/cdn/s1", assetId: "s1", kind: "audio" }], yumina: { cost: 9.6, balance: 470, paidBy: "player" } });
+    if (url.endsWith("/media/quote")) return json(200, { tool: "song", cost: 630, allowed: false, seconds: 60 });
+    if (url.endsWith("/media/tools")) return json(200, { object: "list", data: [{ id: "sfx", group: "audio", output: "audio", seconds: 10, inputs: [] }], maxCost: 1500 });
+    if (url.endsWith("/music")) return json(200, { music: { url: "https://yumina.io/cdn/m1", assetId: "m1", seconds: 30, format: "mp3" }, yumina: { cost: 48, paidBy: "player" } });
+    if (url.endsWith("/images")) return json(202, { id: "scene-0001", status: "running", images: [], model: "seedream", yumina: { cost: 0, balance: 480, paidBy: "player" } });
+    if (url.endsWith("/images/scene-0001")) return json(200, { id: "scene-0001", status: "succeeded", images: [{ url: "https://yumina.io/cdn/a1", assetId: "a1" }], model: "seedream", yumina: { cost: 21.6, balance: null, paidBy: "player" } });
     if (url.endsWith("/speech")) return json(200, { speech: { url: "https://yumina.io/cdn/tts/abc", voice: "v1", cached: false, format: "mp3" }, yumina: { cost: 0.4 } });
+    if (url.endsWith("/listen")) {
+      return listen.status === 201
+        ? new Response("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=answer\r\n", { status: 201, headers: { "content-type": "application/sdp", "x-voice-model": "gpt-4o-mini-transcribe" } })
+        : json(listen.status, { error: { code: listen.status === 429 ? "rate_limit_exceeded" : "voice_input_unavailable", message: "no" } });
+    }
+    if (url.endsWith("/listen/usage")) return json(200, { ok: true });
+    if (url.endsWith("/transcriptions")) return json(200, { text: "Morning! Anything warm?" });
     return json(404, { error: { code: "not_found", message: "no" } });
   }) as typeof fetch;
-  return { calls, fetchImpl, turns, expire: () => { access += 100; }, json };
+  return { calls, fetchImpl, turns, listen, expire: () => { access += 100; }, json };
+}
+
+/** A browser's microphone and WebRTC, just enough to open a listening session against the stand-in host. */
+function browserMic(refuse?: string) {
+  const track = { enabled: true, stopped: false, stop() { track.stopped = true; } };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  const peers: FakePeer[] = [];
+  class FakePeer {
+    connectionState = "new";
+    onconnectionstatechange: (() => void) | null = null;
+    channel = { label: "", onmessage: null as ((message: { data: string }) => void) | null };
+    remote: { type: string; sdp: string } | null = null;
+    closed = false;
+    constructor() { peers.push(this); }
+    addTrack() {}
+    createDataChannel(label: string) { this.channel.label = label; return this.channel; }
+    async createOffer() { return { type: "offer", sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=offer\r\n" }; }
+    async setLocalDescription() {}
+    async setRemoteDescription(description: { type: string; sdp: string }) { this.remote = description; }
+    close() { this.closed = true; }
+    /** A message from the transcription session, as it arrives on the data channel. */
+    hear(event: Record<string, unknown>) { this.channel.onmessage?.({ data: JSON.stringify(event) }); }
+  }
+  const asked: unknown[] = [];
+  vi.stubGlobal("RTCPeerConnection", FakePeer);
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async (constraints: unknown) => {
+    asked.push(constraints);
+    if (refuse) throw Object.assign(new Error(refuse), { name: refuse });
+    return stream;
+  } } });
+  return { track, peers, asked };
 }
 const turnBody = (id: string, extra: Record<string, unknown> = {}) => ({
   id, character: "mira", conversation: "c1", text: "Up since four?", choices: ["Thanks.", "Strong.", "How much?"],
@@ -302,5 +348,224 @@ describe("@yumina.io/games", () => {
     // A turn that fails mid-stream throws, with the server's own message.
     const failing = new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", selfHosted: true, fetch: (async () => sse([["error", { error: { code: "own_key_rejected", message: "Your API key was turned down." } }]])) as typeof fetch });
     await expect(failing.world(Card.id("town")).say("Hi", { onText: () => {} })).rejects.toMatchObject({ code: "own_key_rejected" });
+  });
+
+  it("asks a host once what it can do, with no sign-in, and treats a host that does not say as supporting nothing extra", async () => {
+    let asked = 0;
+    const answering = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      asked += 1;
+      expect(String(input)).toBe("http://localhost:3000/api/ai/v1/capabilities");
+      expect((init.headers as Record<string, string>).authorization).toBeUndefined();
+      return new Response(JSON.stringify({ protocol: 1, host: "self-hosted", pays: "server", signIn: false, features: { worlds: true, speech: false, somethingNew: true } }), { status: 200 });
+    }) as typeof fetch;
+    const yumina = new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", selfHosted: true, fetch: answering });
+    expect(await yumina.supports("worlds")).toBe(true);
+    expect(await yumina.supports("speech")).toBe(false);
+    expect(await yumina.supports("neverHeardOfIt")).toBe(false);
+    expect((await yumina.capabilities()).pays).toBe("server");
+    expect(asked).toBe(1);
+
+    // An older host with no such endpoint: nothing is assumed, and nothing throws.
+    const silent = new Yumina({ clientId: "inn", baseUrl: "http://localhost:3000", fetch: (async () => new Response("{}", { status: 404 })) as typeof fetch });
+    expect(await silent.capabilities()).toMatchObject({ protocol: 1, host: "unknown", signIn: true, features: {} });
+    expect(await silent.supports("worlds")).toBe(false);
+  });
+
+  it("asks for a picture, then reads it until it is done", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = host();
+      const drawing = client(h).picture("a lighthouse at dusk", { aspect: "16:9", requestId: "scene-0001" });
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(await drawing).toEqual({ id: "scene-0001", status: "succeeded", urls: ["https://yumina.io/cdn/a1"], assetIds: ["a1"], model: "seedream", cost: 21.6, balance: null });
+      const sent = h.calls.find((c) => c.url.endsWith("/images"))!;
+      expect(sent.body).toEqual({ prompt: "a lighthouse at dusk", aspect: "16:9", requestId: "scene-0001" });
+      expect(sent.auth).toBe("Bearer a2");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("runs a media tool, lists the tools and asks what a run would cost", async () => {
+    const h = host();
+    const yumina = client(h);
+    expect(await yumina.media("sfx", { prompt: "a heavy door creaks", seconds: 4 }, { confirmMushies: 10, requestId: "door-0001" }))
+      .toEqual({ id: "door-0001", tool: "sfx", status: "succeeded", outputs: [{ url: "https://yumina.io/cdn/s1", assetId: "s1", kind: "audio" }], cost: 9.6, balance: 470 });
+    expect(h.calls.find((c) => c.url.endsWith("/media"))!.body).toEqual({ tool: "sfx", inputs: { prompt: "a heavy door creaks", seconds: 4 }, confirmMushies: 10, requestId: "door-0001" });
+    expect(await yumina.mediaTools()).toEqual({ tools: [{ id: "sfx", group: "audio", output: "audio", seconds: 10, inputs: [] }], maxCost: 1500 });
+    expect(await yumina.mediaQuote("song", { prompt: "a sea shanty" })).toEqual({ cost: 630, allowed: false, seconds: 60 });
+  });
+
+  it("asks for a piece of music and gets its address and what it cost", async () => {
+    const h = host();
+    expect(await client(h).music("a slow harbor theme, piano", { length: "clip" })).toEqual({ url: "https://yumina.io/cdn/m1", seconds: 30, format: "mp3", cost: 48 });
+    expect(h.calls.find((c) => c.url.endsWith("/music"))!.body).toEqual({ prompt: "a slow harbor theme, piano", length: "clip" });
+  });
+
+  it("with wait: false a picture resolves at once as running; your own server cannot draw yet", async () => {
+    const h = host();
+    expect((await client(h).picture("a map", { wait: false })).status).toBe("running");
+    const own = new Yumina({ clientId: "my-game", baseUrl: "http://localhost:3000", selfHosted: true, fetch: h.fetchImpl });
+    await expect(own.picture("a map")).rejects.toMatchObject({ code: "images_unavailable" });
+  });
+
+  it("turns a recorded clip into text: the file, the language and the hint go up with the player's token", async () => {
+    const h = host();
+    const clip = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" });
+    expect(await client(h).transcribe(clip, { hint: "Mira, Stardrop Saloon" })).toBe("Morning! Anything warm?");
+    const sent = h.calls.find((c) => c.url.endsWith("/transcriptions"))!;
+    expect(sent.url).toBe("https://yumina.io/api/ai/v1/transcriptions");
+    expect(sent.auth).toBe("Bearer a2");
+    const form = sent.init.body as FormData;
+    const file = form.get("file") as File;
+    expect([file.type, file.size, form.get("language"), form.get("hint")]).toEqual(["audio/webm", 4, "en", "Mira, Stardrop Saloon"]);
+    // fetch writes the multipart boundary itself: no content-type is set by hand.
+    expect((sent.init.headers as Record<string, string>)["content-type"]).toBeUndefined();
+  });
+
+  describe("listening", () => {
+    afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+    const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    it("cannot listen without a microphone and WebRTC (Node), or on your own server, and asks the host nothing", async () => {
+      const h = host();
+      expect(await client(h).listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "unsupported" });
+      browserMic();
+      const own = new Yumina({ clientId: "my-game", baseUrl: "http://localhost:3000", selfHosted: true, fetch: h.fetchImpl });
+      expect(await own.listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "unavailable" });
+      await expect(own.transcribe(new Blob(["x"], { type: "audio/wav" }))).rejects.toMatchObject({ code: "voice_input_unavailable" });
+      expect(h.calls).toHaveLength(0);
+    });
+
+    it("opens the microphone: the offer goes to /listen with the player's token, and the session's messages become events", async () => {
+      const h = host();
+      const mic = browserMic();
+      let now = 1_000_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+      const yumina = client(h);
+      const events: ListenEvent[] = [];
+      const hearing = yumina.listen({ onEvent: (e) => events.push(e), hint: "Mira", silenceMs: 600 });
+      await vi.waitFor(() => expect(events).toEqual([{ k: "ready", model: "gpt-4o-mini-transcribe" }]));
+
+      const offered = h.calls.find((c) => c.url.endsWith("/listen"))!;
+      expect(offered.url).toBe("https://yumina.io/api/ai/v1/listen");
+      expect(offered.auth).toBe("Bearer a2");
+      expect(offered.body).toEqual({ sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=offer\r\n", language: "en", hint: "Mira", silenceMs: 600 });
+      const peer = mic.peers[0]!;
+      expect(peer.channel.label).toBe("oai-events");
+      expect(peer.remote).toMatchObject({ type: "answer", sdp: expect.stringContaining("a=answer") });
+      expect(mic.asked).toEqual([{ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }]);
+
+      events.length = 0;
+      peer.hear({ type: "input_audio_buffer.speech_started", item_id: "i1" });
+      peer.hear({ type: "conversation.item.input_audio_transcription.delta", item_id: "i1", delta: "Morn" });
+      peer.hear({ type: "conversation.item.input_audio_transcription.delta", item_id: "i1", delta: "ing!" });
+      now += 800;
+      peer.hear({ type: "input_audio_buffer.speech_stopped", item_id: "i1" });
+      peer.hear({ type: "conversation.item.input_audio_transcription.completed", item_id: "i1", transcript: " Morning! " });
+      peer.channel.onmessage?.({ data: "not json" });
+      expect(events).toEqual([
+        { k: "speech" }, { k: "partial", id: "i1", text: "Morn" }, { k: "partial", id: "i1", text: "Morning!" },
+        { k: "pause" }, { k: "final", id: "i1", text: "Morning!" },
+      ]);
+
+      // One session at a time; the second neither opens a microphone nor disturbs the first.
+      expect(await yumina.listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "busy" });
+      expect(mic.peers).toHaveLength(1);
+
+      // Paused while the game's own voice plays: the track is muted, not closed.
+      hearing.pause(true);
+      expect(mic.track.enabled).toBe(false);
+      hearing.pause(false);
+      expect(mic.track.enabled).toBe(true);
+
+      hearing.stop();
+      expect(await hearing.ended).toEqual({ ok: true });
+      expect([peer.closed, mic.track.stopped]).toEqual([true, true]);
+      await settled();
+      const usage = h.calls.find((c) => c.url.endsWith("/listen/usage"))!;
+      expect(usage.auth).toBe("Bearer a2");
+      expect(usage.body).toEqual({ model: "gpt-4o-mini-transcribe", speechMs: 800 });
+      expect(usage.init.keepalive).toBe(true);
+      // Nothing more is heard once it is over, and the next session can open.
+      events.length = 0;
+      peer.hear({ type: "input_audio_buffer.speech_started" });
+      expect(events).toEqual([]);
+      const again = yumina.listen({ onEvent: (e) => events.push(e), language: "ja", variant: "live" });
+      await vi.waitFor(() => expect(events).toHaveLength(1));
+      expect(h.calls.filter((c) => c.url.endsWith("/listen"))[1]!.body).toMatchObject({ language: "ja", variant: "live" });
+      again.stop();
+      await again.ended;
+    });
+
+    it("says why it could not listen: the browser refused, there is no microphone, or the host turned it down", async () => {
+      const h = host();
+      browserMic("NotAllowedError");
+      expect(await client(h).listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "denied" });
+      browserMic("NotFoundError");
+      expect(await client(h).listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "unsupported" });
+      expect(h.calls.filter((c) => c.url.endsWith("/listen"))).toHaveLength(0);
+
+      const mic = browserMic();
+      const yumina = client(h);
+      h.listen.status = 429;
+      expect(await yumina.listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "rate-limited" });
+      // A session that could not run leaves room for the next one.
+      h.listen.status = 503;
+      expect(await yumina.listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "unavailable" });
+      // Signed out: the call cannot be made.
+      expect(await client(h, store(null)).listen({ onEvent: () => {} }).ended).toEqual({ ok: false, reason: "error" });
+      // Each refused session let go of the microphone and reported no usage.
+      expect(mic.peers.map((p) => p.closed)).toEqual([true, true, true]);
+      expect(mic.track.stopped).toBe(true);
+      expect(h.calls.filter((c) => c.url.endsWith("/listen/usage"))).toHaveLength(0);
+    });
+
+    it("stopped before the browser hands over the microphone: nothing is opened and the microphone is let go", async () => {
+      const h = host();
+      const mic = browserMic();
+      const yumina = client(h);
+      const hearing = yumina.listen({ onEvent: () => { throw new Error("no event is expected"); } });
+      hearing.stop();
+      expect(await hearing.ended).toEqual({ ok: true });
+      await settled();
+      expect([mic.track.stopped, mic.peers.length, h.calls.length]).toEqual([true, 0, 0]);
+    });
+  });
+
+  describe("in Node, with no bundler in the way", () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    it("signs in through the system browser and a loopback port", async () => {
+      const h = host();
+      const tokens = store(null);
+      const yumina = client(h, tokens);
+      let redirect = "";
+      await yumina.signInWithLoopback(async (url) => {
+        // The player's browser: Yumina sends it back to the loopback address with a code.
+        const asked = new URL(url).searchParams;
+        redirect = asked.get("redirect_uri")!;
+        const back = await fetch(`${redirect}?code=c1&state=${encodeURIComponent(asked.get("state")!)}`);
+        expect(back.status).toBe(200);
+      });
+      expect(redirect).toMatch(/^http:\/\/127\.0\.0\.1:4761[3-7]\/callback$/);
+      expect(h.calls.at(-1)!.body).toMatchObject({ grant_type: "authorization_code", code: "c1", redirect_uri: redirect, client_id: "ym_test" });
+      expect(tokens.value).toBe("r2");
+      expect(await yumina.isSignedIn()).toBe(true);
+    });
+
+    it("makes the PKCE challenge where Web Crypto is only on the module (Node 18)", async () => {
+      const h = host();
+      const seen: string[] = [];
+      const fetchImpl = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+        if (!String(input).endsWith("/api/apps/link")) return h.fetchImpl(input, init);
+        seen.push(String((JSON.parse(String(init.body)) as { authorize_url: string }).authorize_url));
+        return h.json(200, { user_code: "ACDE-2345", verification_uri: "https://yumina.io/l", verification_uri_complete: "https://yumina.io/l/ACDE2345", qr: { size: 1, rows: ["1"] }, poll_token: "p", interval: 1, expires_in: 600 });
+      }) as typeof fetch;
+      vi.stubGlobal("crypto", undefined);
+      const link = await new Yumina({ clientId: "ym_test", fetch: fetchImpl, tokenStore: store(null) }).startQrSignIn();
+      link.cancel();
+      const asked = new URL(seen[0]!).searchParams;
+      expect(asked.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(asked.get("code_challenge_method")).toBe("S256");
+    });
   });
 });

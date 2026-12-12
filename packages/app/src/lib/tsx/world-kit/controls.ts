@@ -22,12 +22,16 @@ export class Controls {
   yaw = 0;
   pitch = 0;
   pos = new THREE.Vector3();
+  /** Where the player's eyes are (the camera, unless a shot has it). */
+  eye = new THREE.Vector3();
   crouchT = 0;
   jumpT = -1;
   moving = false;
   moved = 0;
   touch = false;
   enabled = true;
+  /** A shot (w.shot) has the camera: the body stands still, looking stops, the camera is left alone. */
+  held = false;
   paused = false;
   locked = false;
   onUse: (x?: number, y?: number) => void = () => {};
@@ -57,7 +61,7 @@ export class Controls {
     on(doc, "keydown", (e: KeyboardEvent) => {
       if (typing(e) || !this.enabled) return;
       if (e.code === "Escape") { if (!this.locked) this.setPaused(!this.paused); return; }
-      if (this.paused) return;
+      if (this.paused || this.held) return;
       this.keys.add(e.code);
       if (e.code === "KeyE" && !e.repeat) this.onUse();
       if (e.code === "Space" && this.o.jump && this.jumpT < 0) { this.jumpT = 0; e.preventDefault(); }
@@ -104,7 +108,7 @@ export class Controls {
       }
     });
     on(canvas, "pointermove", (e: PointerEvent) => {
-      if (this.paused || !this.enabled) return;
+      if (this.paused || !this.enabled || this.held) return;
       if (this.locked && e.pointerType === "mouse") { this.look(e.movementX, e.movementY, 0.0022); return; }
       if (this.stick && e.pointerId === this.stick.id) {
         const r = canvas.getBoundingClientRect();
@@ -132,6 +136,14 @@ export class Controls {
     };
     on(canvas, "pointerup", up);
     on(canvas, "pointercancel", up);
+  }
+
+  hold(on: boolean) {
+    if (this.held === on) return;
+    this.held = on;
+    this.keys.clear();
+    if (this.stick) { this.stick = null; this.onStick(0, 0, 0, 0, false); }
+    this.lookPtr = null;
   }
 
   setPaused(p: boolean) {
@@ -184,7 +196,7 @@ export class Controls {
   update(dt: number) {
     const k = this.keys;
     let f = 0, s = 0;
-    if (!this.paused && this.enabled) {
+    if (!this.paused && this.enabled && !this.held) {
       f = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
       s = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
       if (this.stick) {
@@ -215,7 +227,9 @@ export class Controls {
     }
     const eye = this.o.height - this.crouchT * (this.o.height * 0.4);
     const bobY = foot > 0 ? 0 : Math.sin(this.bob) * 0.022 * (this.moving ? 1 : 0);
-    this.camera.position.set(this.pos.x, foot + eye + bobY, this.pos.z);
+    this.eye.set(this.pos.x, foot + eye + bobY, this.pos.z);
+    if (this.held) return;
+    this.camera.position.copy(this.eye);
     this.camera.rotation.set(this.pitch, this.yaw, 0, "YXZ");
   }
 

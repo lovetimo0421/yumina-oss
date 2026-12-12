@@ -44,8 +44,9 @@ export function isWorldTestable(world: { status: string | null; moderationAction
   return IN_DEVELOPMENT.includes(world.status ?? "") && !TESTING_CLOSED_BY.includes(world.moderationAction ?? "");
 }
 
+// A card its creator deleted is hidden for 48 hours as an unpublished one (lib/world-trash.ts): nobody tests it.
 const testableSql = sql`(${worlds.status} IN ('draft', 'pending_review', 'rejected', 'unpublished')
-  AND COALESCE(${worlds.moderationAction}, '') NOT IN ('unpublish', 'ban_creator'))`;
+  AND COALESCE(${worlds.moderationAction}, '') NOT IN ('unpublish', 'ban_creator') AND ${worlds.deletedAt} IS NULL)`;
 
 const activeTesterSql = (viewerId: string) => sql`EXISTS (
   SELECT 1 FROM world_testers wt

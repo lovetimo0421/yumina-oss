@@ -108,6 +108,6 @@ describe("a themed card with no interface of its own", () => {
     expect(code).toContain("<Chat />");
     expect(code).toContain('data-ui-el="portrait"');
     // The overlay still scales; only the chat underneath does not.
-    expect(code).toContain('transform: "scale(" + scale + ")"');
+    expect(code).toContain(`"scale(" + scale + ")", transformOrigin: "center center"`);
   });
 });

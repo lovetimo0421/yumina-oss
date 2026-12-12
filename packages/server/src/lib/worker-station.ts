@@ -9,6 +9,7 @@ import {
   resolveStation,
   workerCauseText,
   workerPersona,
+  workerLore,
   type GameState,
   type WorkerCause,
   type WorldDefinition,
@@ -229,6 +230,7 @@ async function runWorkerNow(args: {
     const material = context;
 
     const persona = workerPersona(args.worldDef, args.book.id);
+    const lore = workerLore(args.worldDef, args.state, args.book.id);
 
     const model = applyModelRedirect(
       await worldAiModel(args.userId, station.model, session.summaryModel),
@@ -248,6 +250,7 @@ async function runWorkerNow(args: {
         worldName: args.worldName,
         book: args.book,
         persona,
+        lore,
         task,
         context: material,
         languageInstruction: buildSummaryLanguageInstruction(language, { keepEnglishHeadings: false }),

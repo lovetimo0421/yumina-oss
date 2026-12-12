@@ -27,6 +27,7 @@
     "alphabetical": "가나다순",
     "recent": "최근",
     "added": "추가한 날짜",
+    "lastUpdated": "최근 업데이트",
     "releaseDate": "출시일"
   },
   "games": {
@@ -38,7 +39,7 @@
     "emptyCta": "탐색 둘러보기",
     "loadMore": "더 보기",
     "removeFromLibrary": "라이브러리에서 제거",
-    "removeConfirm": "라이브러리에서 <strong>{{name}}</strong>을(를) 삭제하면 이 게임의 저장된 플레이와 플레이 기록이 모두 영구적으로 삭제돼요.",
+    "removeConfirm": "<strong>{{name}}</strong>을(를) 라이브러리에서 제거하면 저장도 모두 삭제돼요. 48시간 안에는 라이브러리 맨 아래 '최근 삭제한 항목'에서 복구할 수 있어요.",
     "removeAction": "제거",
     "sessionHistorySoon": "플레이 기록 기능이 곧 추가돼요",
     "filterEmpty": "이 필터에 맞는 게임이 없어요"
@@ -260,7 +261,6 @@
     "announcement": "공지",
     "about": "소개",
     "noDescriptionAvailable": "설명이 없어요.",
-    "orphanedMessage": "원본 월드가 크리에이터에 의해 게시 중단되었어요. 이 포크는 더 이상 접근할 수 없어요.",
     "export": "내보내기",
     "noLongerAvailable": "더 이상 사용할 수 없음",
     "viewHistory": "기록 보기",
@@ -366,9 +366,9 @@
     "deleteTitle": "{{count}}개 항목을 삭제할까요?",
     "deleteTitle_other": "{{count}}개 항목을 삭제할까요?",
     "deleteConfirmGames_one": "라이브러리에서 게임 <strong>{{count}}</strong>개를 삭제할까요? 이 게임의 저장된 플레이와 플레이 기록이 영구적으로 삭제돼요.",
-    "deleteConfirmGames": "라이브러리에서 <strong>{{count}}</strong>개의 게임을 삭제할까요? 이 게임들의 저장된 플레이와 플레이 기록이 영구적으로 삭제돼요.",
-    "deleteConfirmProjects_one": "프로젝트 <strong>{{count}}</strong>개를 영구적으로 삭제할까요? 이 작업은 되돌릴 수 없어요. 게시된 월드는 모든 플레이어의 라이브러리에서도 삭제돼요.",
-    "deleteConfirmProjects": "프로젝트 <strong>{{count}}</strong>개를 영구적으로 삭제할까요? 이 작업은 되돌릴 수 없어요. 게시된 월드도 모든 플레이어의 라이브러리에서 삭제돼요.",
+    "deleteConfirmGames": "게임 <strong>{{count}}</strong>개를 라이브러리에서 제거할까요? 저장도 함께 삭제돼요. 48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
+    "deleteConfirmProjects_one": "48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
+    "deleteConfirmProjects": "48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
     "deleteConfirmProjectsPublishedBlocked_one": "선택한 프로젝트 중 {{count}}개가 게시된 상태예요. 안전을 위해 게시된 프로젝트는 하나씩 삭제해 주세요.",
     "deleteConfirmProjectsPublishedBlocked": "선택한 프로젝트 중 {{count}}개가 게시된 상태예요. 안전을 위해 게시된 프로젝트는 하나씩 삭제해 주세요.",
     "deleteConfirmAssets_one": "에셋 <strong>{{count}}</strong>개를 영구적으로 삭제할까요? 이 작업은 되돌릴 수 없어요.",
@@ -385,15 +385,16 @@
     "editAsMyProject": "내 프로젝트로 편집",
     "editAsMyProjectDesc": "{{creator}} 님의 <strong>{{name}}</strong>을(를) 내 프로젝트에 편집 가능한 사본으로 만들까요?",
     "createCopy": "사본 만들기",
+    "savesFollowCopy": "원본의 저장은 사본으로 옮겨져요.",
     "cancel": "취소",
     "deleteGame": "게임 삭제",
     "deleteProject": "프로젝트 삭제",
-    "deleteConfirm": "<strong>{{name}}</strong>을(를) 정말 삭제할까요? 이 작업은 되돌릴 수 없어요.",
-    "deletePublishedWarning": "게시한 월드 <strong>{{name}}</strong>을(를) <strong>영구적으로 삭제</strong>하려고 해요. 이 월드를 라이브러리에 담아 둔 모든 플레이어가 접근 권한을 잃게 돼요. 이 작업은 <strong>되돌릴 수 없어요</strong>.",
+    "deleteConfirm": "<strong>{{name}}</strong>을(를) 삭제할까요? 48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
+    "deletePublishedWarning": "게시한 월드 <strong>{{name}}</strong>을(를) 삭제하려고 해요. 이 월드를 라이브러리에 담아 둔 모든 플레이어가 접근 권한을 잃게 돼요. 48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
     "deleteTypeConfirm": "확인하려면 <strong>{{name}}</strong>을(를) 입력하세요:",
     "deleteAction": "삭제",
     "deletePermanently": "영구 삭제",
-    "deleteIrreversible": "AI 어시스턴트가 만든 내용과 대화까지 모두 함께 삭제돼요. 이 작업은 되돌릴 수 없어요.",
+    "deleteIrreversible": "AI 어시스턴트가 만든 내용과 대화까지 모두 함께 삭제돼요. 48시간 안에는 '최근 삭제한 항목'에서 복구할 수 있어요.",
     "authorDoesNotAllowEditing": "작성자가 편집을 허용하지 않아요",
     "deleteProjectConsequenceFiles": "편집 가능한 프로젝트와 로컬 데이터가 영구적으로 삭제돼요.",
     "deletePublishedConsequence": "이 게시된 월드를 저장한 플레이어는 더 이상 이용할 수 없어요.",
@@ -436,7 +437,6 @@
     "failedToShare": "공유하지 못했어요",
     "unpublishedCannotShare": "게시되지 않은 카드는 공유할 수 없어요.",
     "failedToDownload": "다운로드하지 못했어요",
-    "failedToExport": "내보내기에 실패했어요",
     "failedToCreateRoom": "방을 만들지 못했어요",
     "failedToDownloadWorld": "월드를 다운로드하지 못했어요",
     "createBundleFailed": "리소스 팩을 만들 수 없어요",
@@ -643,7 +643,7 @@
       "errorQuota": "요금제의 저장 공간이 부족해요",
       "errorImport": "가져오기에 실패했어요",
       "tabMine": "내 것",
-      "tabCommunity": "커뮤니티",
+      "tabCommunity": "광장",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "기본 모델"
@@ -737,11 +737,11 @@
       "notReady": "준비 중…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "애니메이션",
+        "name": "클래식 애니",
         "variant": "클래식"
       },
       "nsfw-anime": {
-        "name": "Limitless 애니메이션",
+        "name": "선명",
         "variant": "클래식"
       },
       "realistic": {
@@ -759,25 +759,30 @@
       "surchargeChip": "+{{count}} 버섯코인",
       "version": "버전",
       "anime-new": {
-        "name": "애니메이션 · 신작",
+        "name": "신작 애니",
         "variant": "신작"
       },
       "anime-story": {
-        "name": "애니메이션 · 스토리",
+        "name": "애니 영화",
         "variant": "스토리"
       },
       "anime-anima": {
-        "name": "애니메 · Anima",
+        "name": "정밀",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "Limitless 애니메 · Anima",
+        "name": "정밀 · Limitless",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "실사 인물"
       }
     },
     "videoStyleFromReference": "영상이 참조 이미지의 화풍을 그대로 유지해요.",
     "makeReference": "먼저 생성해 주세요",
     "errors": {
+      "CLUB_ONLY": "이 모델은 클럽 멤버 전용이에요.",
+      "CLUB_CHECK_FAILED": "지금은 클럽을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
       "TIMED_OUT": "생성 시간이 너무 길어져 중단되었어요. 다시 시도해 주세요.",
       "INTERRUPTED": "서버 업데이트로 생성이 중단되었어요. 비용은 청구되지 않았어요. 다시 생성해 주세요.",
       "NEVER_STARTED": "작업을 시작하지 못했어요. 다시 시도해 주세요.",
@@ -904,7 +909,8 @@
         "seedreamLite": "빠름",
         "seedreamPro": "균형",
         "seedream55": "최신 · 투명 PNG",
-        "nanoBanana21": "최신 · 강력한 편집",
+        "nanoBanana3": "최신 · 편집해도 위치 그대로",
+        "nanoBanana21": "강력한 편집",
         "nanoBanana2": "512 포함",
         "nanoBananaPro": "고품질",
         "gptImage26Flare": "정제됨 · 빠름",
@@ -956,7 +962,7 @@
     "customWorkshopLink": "모델과 LoRA 선택하기 →",
     "changeReference": "참고 이미지 변경",
     "workflow": {
-      "baseModel": "기본 모델",
+      "baseModel": "베이스 모델",
       "platformModel": "기본 제공 모델",
       "manageModels": "모델 추가 및 관리",
       "moreParameters": "파라미터 더보기",
@@ -2146,6 +2152,14 @@
           "name": "구도 바꾸기",
           "hint": "세트 전체 구도를 함께 바꿔요(예: 모두 전신), 약 6분"
         }
+      },
+      "motions": {
+        "picked": "고른 동작",
+        "always": "항상 포함돼요",
+        "remove": "{{name}} 빼기",
+        "search": "동작 찾기",
+        "full": "최대 {{count}}개예요. 하나를 빼야 더 넣을 수 있어요.",
+        "none": "그 이름의 동작이 없어요"
       }
     },
     "quick": {
@@ -2699,9 +2713,9 @@
       "custom": {
         "change": "변경",
         "ownBase": "내 기본 모델",
-        "platform": "플랫폼 기본 모델",
+        "platform": "추천",
         "mine": "내 기본 모델",
-        "community": "커뮤니티 기본 모델",
+        "community": "광장",
         "videoLora": "비디오 LoRA",
         "mismatch": "현재 기본 모델과 맞지 않아요",
         "mismatchShort": "맞지 않음",
@@ -2709,18 +2723,19 @@
         "addLora": "LoRA 추가",
         "tab": {
           "mine": "내 것",
-          "community": "커뮤니티",
+          "community": "광장",
           "link": "가져오기"
         },
-        "noMine": "아직 LoRA가 없어요. 커뮤니티에서 고르거나 LoRA 링크를 붙여넣으세요",
-        "noCommunity": "커뮤니티에 아직 LoRA가 없어요",
+        "noMine": "아직 LoRA가 없어요. 광장에서 고르거나 LoRA 링크를 붙여넣으세요",
+        "noCommunity": "광장에 아직 LoRA가 없어요",
         "linkHint": "LoRA 링크를 붙여넣으세요. 다운로드와 동기화에 몇 분 걸려요",
         "size": "크기",
         "advanced": "고급",
-        "weight": "가중치",
+        "weight": "강도",
         "dice": "랜덤 시드",
         "upload": ".safetensors 업로드",
-        "uploading": "업로드 중 {{pct}}%"
+        "uploading": "업로드 중 {{pct}}%",
+        "moreBases": "베이스 모델 가져오기…"
       },
       "say": {
         "title": "{{name}}에게 말하게 하기",
@@ -3074,7 +3089,7 @@
       },
       "source": {
         "cloud": "범용",
-        "own": "화풍"
+        "own": "베이스 + LoRA"
       },
       "refine": "이미지 이어서 수정",
       "shareUpload": {
@@ -3116,7 +3131,11 @@
         "untitled": {
           "music": "제목 없는 음악",
           "sfx": "제목 없는 효과음"
-        }
+        },
+        "models": "사용한 모델",
+        "addModel": "모델 추가",
+        "prompt": "프롬프트",
+        "promptPh": "이 그림에 쓴 프롬프트 (선택)"
       },
       "myWork": "내 작품",
       "skillPublish": {
@@ -3179,7 +3198,11 @@
         "promptHidden": "크리에이터가 프롬프트를 공개하지 않았어요",
         "keptMine": "나에게만 보여요",
         "prev": "이전",
-        "next": "다음"
+        "next": "다음",
+        "models": "사용한 모델",
+        "prompt": "프롬프트",
+        "settings": "설정",
+        "size": "크기"
       },
       "player": {
         "label": "재생 중",
@@ -3203,9 +3226,9 @@
       },
       "connectAi": "AI 연결",
       "lora": {
-        "import": "LoRA 파일이 이미 있나요? 가져오기",
-        "square": "LoRA 광장",
-        "mine": "내 LoRA",
+        "import": "모델 파일이 있나요? 가져오기",
+        "square": "모델 광장",
+        "mine": "내 모델",
         "confirmDelete": "“{{name}}”을(를) 삭제할까요? 이 LoRA를 사용하는 카드는 LoRA 없이 이미지를 그려요.",
         "confirmRemove": "“{{name}}”을(를) 내 LoRA에서 제거할까요?",
         "attach": "캐릭터에 사용",
@@ -3214,7 +3237,7 @@
         "pickShots": "학습 이미지가 준비됐어요. 골라 보세요",
         "openTraining": "열기",
         "inMine": "내 LoRA에 추가됨",
-        "addToMine": "내 LoRA에 추가",
+        "addToMine": "즐겨찾기",
         "attachTitle": "사용할 곳…",
         "attached": "완료했어요. 앞으로 만드는 일러스트에 적용돼요",
         "cardStyle": "카드의 그림체",
@@ -3227,7 +3250,8 @@
         "failed": "실패했어요. 다시 시도해 주세요",
         "before": "LoRA 미사용",
         "after": "LoRA 사용",
-        "emptyLine": "LoRA가 없으면 같은 캐릭터도 그림마다 다르게 보이지만, LoRA를 쓰면 늘 같은 모습으로 그려져요."
+        "emptyLine": "LoRA가 없으면 같은 캐릭터도 그림마다 다르게 보이지만, LoRA를 쓰면 늘 같은 모습으로 그려져요.",
+        "attachBase": "카드에 쓰기"
       },
       "ask": {
         "placeholder": "만들고 싶은 걸 말해 주세요",
@@ -3403,6 +3427,67 @@
           "eye-zoom": "눈동자 줌",
           "smell-lens": "렌즈에 가까이"
         }
+      },
+      "assistant": {
+        "free": "무료",
+        "usedUp": "오늘 다 썼어요",
+        "perReply": "회당 약 {{low}}~{{high}}",
+        "newChat": "새 대화",
+        "view": "크게 보기",
+        "resume": "지난 대화 이어가기",
+        "addMusic": "음악 넣기",
+        "reply": "이어서 말하기",
+        "slow": "너무 빨라요. 잠시 후에 보내 주세요.",
+        "failed": "답하지 못했어요.",
+        "voice": "보이스 디자인",
+        "line": "대사 음성",
+        "keep": "이걸로 남기기",
+        "kept": "남겼어요",
+        "model": "대화 모델",
+        "more": "더 보기"
+      },
+      "shell": {
+        "chats": "대화",
+        "closeMenu": "사이드바 닫기",
+        "openMenu": "사이드바 열기",
+        "download": "다운로드",
+        "emptyFolder": "이 폴더는 비어 있어요. 에셋을 끌어다 놓으면 들어가요.",
+        "emptyLibrary": "만든 것이 여기에 나타나요.",
+        "everything": "전체",
+        "folderName": "폴더 이름",
+        "folders": "폴더",
+        "hideLibrary": "에셋 닫기",
+        "keyMove": "선택",
+        "keyOpen": "열기",
+        "library": "에셋",
+        "made": "만든 것",
+        "make": "만들기",
+        "more": "더 보기",
+        "moveTo": "이동",
+        "newFolder": "새 폴더",
+        "nothingFound": "찾지 못했어요",
+        "openLibrary": "내 에셋 열기",
+        "paletteHint": "만든 것, 대화, 도구 검색",
+        "pick": "선택",
+        "picked": "{{count}}개 선택됨",
+        "removeChat": "대화 삭제",
+        "removeChatHint": "이 대화 삭제 (만든 것은 에셋에 남아요)",
+        "saveTo": "{{name}}에 저장",
+        "saveToHead": "만든 것을 저장할 곳",
+        "saveToLabel": "저장 위치",
+        "savedIn": "“{{name}}”에 저장했어요",
+        "savingHere": "새 결과는 여기에 저장돼요",
+        "savingHereShort": "저장 위치",
+        "search": "검색",
+        "searchAll": "검색",
+        "searchFiles": "파일 이름 검색",
+        "showInLibrary": "에셋에서 보기",
+        "thisChat": "이 대화",
+        "toChat": "대화에 넣기",
+        "today": "오늘",
+        "tools": "도구",
+        "unpick": "취소",
+        "yesterday": "어제"
       }
     },
     "loraTrain": {
@@ -3608,5 +3693,17 @@
   "hidden": {
     "hide": "라이브러리에서 숨기기",
     "show": "라이브러리에 표시"
+  },
+  "recentlyDeleted": {
+    "link": "최근 삭제한 항목",
+    "title": "최근 삭제한 항목",
+    "description": "삭제한 저장과 프로젝트는 48시간 동안 여기 남아 있다가 완전히 삭제돼요.",
+    "empty": "최근 48시간 동안 삭제한 항목이 없어요",
+    "saves": "저장 {{count}}개 · 메시지 {{messages}}개",
+    "libraryOnly": "저장 없음",
+    "hoursLeft": "{{count}}시간 남음",
+    "restore": "복구",
+    "restored": "{{name}}을(를) 복구했어요",
+    "project": "프로젝트"
   }
 }

@@ -179,3 +179,21 @@ export async function saveWorldUpdate({
   }
   return item;
 }
+
+export async function deleteWorldUpdate({
+  worldId,
+  updateId,
+  fetcher = fetch,
+  baseUrl = apiBase,
+}: {
+  worldId: string;
+  updateId: string;
+  fetcher?: typeof fetch;
+  baseUrl?: string;
+}): Promise<void> {
+  const response = await fetcher(
+    `${baseUrl}/api/worlds/${encodeURIComponent(worldId)}/updates/${encodeURIComponent(updateId)}`,
+    { method: "DELETE", credentials: "include" },
+  );
+  if (!response.ok) throw new Error(`Update delete request failed: ${response.status}`);
+}

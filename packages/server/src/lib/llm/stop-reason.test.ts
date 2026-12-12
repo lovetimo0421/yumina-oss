@@ -20,3 +20,7 @@ test("a reply is cut only when it stopped early", () => {
   assert.equal(replyCutOf("end_turn"), undefined);
   assert.equal(replyCutOf(undefined), undefined);
 });
+
+test("a local reply whose connection broke partway is kept as a dropped cut", () => {
+  assert.equal(replyCutOf("interrupted"), "dropped");
+});

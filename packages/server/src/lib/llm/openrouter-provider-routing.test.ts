@@ -77,6 +77,10 @@ test("deepseek v4 flash: OpenInference is ignored up front (empty-reply host)", 
   assert.equal(providerRoutingFor("deepseek/deepseek-v4-flash", false, undefined, true), undefined);
 });
 
+test("qwen4 35b: Alibaba is ignored up front (its output check blanks adult turns)", () => {
+  assert.deepEqual(providerRoutingFor("qwen/qwen4-35b-a3b", false), { ignore: ["alibaba"] });
+});
+
 test("OpenRouter BYOK preserves account routing for Gemini", () => {
   assert.equal(
     providerRoutingFor("google/gemini-3.1-pro-preview", true, undefined, true),

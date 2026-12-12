@@ -389,6 +389,7 @@
     "hideDetails": "자세히 접기",
     "ledger": "버섯코인 사용 내역",
     "ledgerTokensNote": "AI 호출에 표시되는 토큰은 모델이 실제로 사용한 양(프롬프트 + 생성)이며, 턴당 컨텍스트 한도와는 다른 개념이에요.",
+    "ledgerCachedTokens": "(그중 캐시 {{tokens}})",
     "referralRewardDescription": "친구 초대 보상: {{reward}}",
     "referralWelcomeBonus": "친구 초대 가입 보너스",
     "referralPlanEquivalent": "친구 초대 플랜 보상 ({{days}}일치 버섯코인 상당)",
@@ -453,7 +454,7 @@
       "costWarning": "특히 컨텍스트가 길어질수록 크레딧이 더 많이 들어요",
       "higherCost": "비용 높음"
     },
-    "avgCostPerChatRange": "보통 {{typical}} · 최대 {{heavy}} 버섯코인 / 답변",
+    "avgCostPerChatRange": "보통 {{typical}} · 많을 때 {{heavy}} 버섯코인 / 답변",
     "pilePerMonth": "월 {{amount}}",
     "switchPrivateTitle": "프라이빗 API 키로 전환할까요?",
     "switchOfficialTitle": "Yumina API로 전환할까요?",
@@ -530,8 +531,10 @@
       "anthropic_claude_opus_4_5": "창작 글쓰기에서 평이 좋지만 의견이 엇갈려요. 어두운 심리나 강렬한 장면은 순하게 표현될 수 있어요.",
       "google_gemini_4_argon": "대본에서 화면 연출 지시가 구체적이에요. 기본 설정에서는 분량 조절이 약해서 요청한 길이에서 벗어날 수 있어요.",
       "google_gemini_4_carbon": "문체가 Argon과 매우 비슷해요. 카드를 만들 때 생각을 최대로 켜면 원작 고증을 더 깊게 해요. 항상 생각해요: 낮음은 시작까지 약 3초, 기본은 약 30초 걸려요.",
-      "google_gemini_4_hydrogen": "문장이 깔끔하고 요청한 분량을 정확히 지켜요. 장면 연출과 전개 추진은 Argon보다 절제되어 있어요. 항상 생각해요: 낮음은 시작까지 약 6초, 기본은 약 15초 걸려요. 생각 과정도 과금되어 낮음 기준 비용은 Argon과 비슷해요.",
+      "google_gemini_4_hydrogen": "문장이 깔끔하고 요청한 분량을 정확히 지켜요. 장면 연출과 전개 추진은 Argon보다 절제되어 있어요. 항상 생각해요: 낮음은 시작까지 약 6초, 기본은 약 15초 걸려요. 생각 과정도 과금되지만 답변당 비용은 Argon의 약 3분의 1이에요.",
       "google_gemini_4_neon": "긴 설정과 규칙, 형식을 안정적으로 지키고 중국어와 영어 모두 자연스럽게 써요. 항상 생각해요: 기본은 낮음이고 시작까지 약 14초 걸려요. Claude Sonnet 4.6과 같은 가격이지만 생각 과정도 과금되어 한 턴 비용이 조금 더 나와요.",
+      "z_ai_glm_5_4": "설정과 앞선 대화를 잘 기억하고 지어내지 않으며, 게임 카드의 변수도 꾸준히 업데이트하고 당신 대신 행동을 정하는 일이 드물어요. 항상 생각해요: 기본은 낮음, 약 2초 후 시작하고 생각도 요금에 포함돼요.",
+      "qwen_qwen4_35b_a3b": "아주 저렴하고 문장도 좋고 당신의 흐름을 잘 따라와요. 답변이 긴 편이에요. 기본은 생각 끔, 약 1초 후 시작하고 켤 수도 있어요.",
       "anthropic_claude_sonnet_5_5": "장면을 세밀하게 묘사해서 느린 전개에 어울려요. 묘사에 오래 머물 수 있고 줄거리 진행과 분량 조절은 약한 편이에요.",
       "openai_gpt_6_1_sol": "절제된 문장으로 요구 사항을 이야기에 자연스럽게 녹여 내요. 장면 전개와 줄거리를 먼저 이끄는 면은 비교적 보수적이에요.",
       "anthropic_claude_opus_4_6": "묘사가 세밀하고 장면을 풍성하게 펼쳐요. 답변이 길고, 비슷한 이미지를 반복하며 인물의 감정을 지나치게 설명하는 경향이 있어요.",
@@ -1036,7 +1039,7 @@
       "addEntry": "항목 추가",
       "removeEntry": "항목 삭제: {{name}}",
       "entriesInvalid": "각 항목에 제목과 내용을 입력해 주세요. 모든 항목의 합계는 {{max}}자 이내여야 해요.",
-      "illustrationStyle": "삽화 화풍"
+      "illustrationStyle": "일러스트 LoRA"
     },
     "duplicate": "복제"
   },
@@ -1431,6 +1434,12 @@
       "never": "생각 안 함",
       "levels": "낮음 / 보통 / 높음 있음",
       "levelsShort": "낮음 / 보통 / 높음"
+    },
+    "dropped": "이 컴퓨터의 {{runtime}}과의 연결이 중간에 끊겨 이번 답변이 작성되지 않았어요. 다시 시도를 눌러 주세요.",
+    "replyCap": {
+      "title": "응답 길이 상한",
+      "hint": "로컬 모델이 한 번의 응답에 쓸 수 있는 최대 토큰 수예요. '응답 길이'에 설정한 값은 넘지 않아요. 올리면 이전 대화에 쓸 공간이 줄어요.",
+      "default": "{{n}} (기본)"
     },
     "pickerTitle": "이 컴퓨터",
     "pickerOffline": "모델에 연결할 수 없어요",

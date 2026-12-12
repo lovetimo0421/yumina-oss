@@ -224,4 +224,8 @@ export interface WorldPendingEditSummary {
   rejectionReason: string | null;
   rejectionDetail: string | null;
   updatedAt: string;
+  /** The note players get when this update goes live (the creator's own text). */
+  updateTitle?: string | null;
+  updateContent?: string | null;
+  updateIsMajor?: boolean;
 }

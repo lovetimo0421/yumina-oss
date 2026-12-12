@@ -147,6 +147,10 @@ export function SpotGenerate(_props: SpotGenerateProps) { return null; }
 export function MediaToolSheet(_props: MediaToolSheetProps) { return null; }
 export function toolsFor(_mediaKind: "image" | "video" | "audio"): MediaTool[] { return []; }
 export function IllustrationLoraField(_props: IllustrationLoraFieldProps) { return null; }
+export function StyleLoraPickerHost() { return null; }
+export function openStyleLoraPicker(_args: { worldId: string }): Promise<boolean> { return Promise.resolve(false); }
+export function CardStyleField() { return null; }
+export function DefaultStyleSetting(_props: { base: string; setBase: (key: string) => Promise<void>; onChange: () => void }) { return null; }
 export function useIllustrationLorasOffered(): boolean { return false; }
 
 // ── Games that run Yumina characters ────────────────────────────────────────
@@ -177,3 +181,6 @@ export function CelebrationHost() { return null; }
 
 /** Creator clubs are hosted: no world wears a club lock here. */
 export function ClubCardMark(_props: { worldId: string }) { return null; }
+/** No voice is a club's here either: its usual button is drawn, and nothing is refused. */
+export function ClubItemJoinButton(props: { kind: import("@yumina/shared").ClubItemKind; id: string; className?: string; ready?: () => boolean; children: import("react").ReactNode }) { return <>{props.children}</>; }
+export function ClubRefusal(_props: { answer: unknown }) { return null; }

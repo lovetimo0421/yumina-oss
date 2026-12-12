@@ -272,6 +272,8 @@ export interface SandboxState {
   storyRoom?: StoryRoomChannelData | null;
   /** The card is on for playing with friends in story mode, and this viewer may open a room. */
   storyRoomOffer?: boolean;
+  /** Studio preview of a card this viewer may edit: api.images.generate works without a session. */
+  studioImages?: boolean;
 }
 
 // ── Channel data shapes ─────────────────────────────────────────────
@@ -413,6 +415,8 @@ export interface UIChannelData {
   storyRoom?: StoryRoomChannelData | null;
   /** The card is on for playing with friends in story mode, and this viewer may open a room. */
   storyRoomOffer?: boolean;
+  /** Studio preview of a card this viewer may edit: api.images.generate works without a session. */
+  studioImages?: boolean;
 }
 
 /** A story room as the chat UI needs it. The server sends each round to the
@@ -433,9 +437,8 @@ export interface StoryRoomChannelData {
   waiting: { have: number; need: number } | null;
   /** Below the minimum, this viewer (the host) may start anyway. */
   canStartAnyway?: boolean;
-  /** The server's round clock. `dueAt` (epoch ms) while counting; `failedCode` when the last send failed;
-   *  `fallback` when an untimed room's dueAt is the safety net rather than a countdown. */
-  round: { status: "idle" | "counting" | "held" | "writing" | "failed" | "waiting"; dueAt: number | null; windowMs: number; failedCode: string | null; fallback?: boolean };
+  /** The server's round clock. `dueAt` (epoch ms) while counting (null in an untimed room); `failedCode` when the last send failed. */
+  round: { status: "idle" | "counting" | "held" | "writing" | "failed" | "waiting"; dueAt: number | null; windowMs: number; failedCode: string | null };
   /** The round stopped at the host's spending limit: the host may raise it one step (`to`: null = no limit). */
   raiseCap?: { to: number | null } | null;
   meReady: boolean;
@@ -444,6 +447,10 @@ export interface StoryRoomChannelData {
   onlineCount: number;
   /** This viewer may press 让 AI 接. */
   canSendNow: boolean;
+  /** Host mode, for the host: everyone online is done, the round is theirs to send. */
+  allIn?: boolean;
+  /** What the others wrote for this round, when the room shows it (oldest first). */
+  drafts?: Array<{ id: string; userId: string; name: string; text: string }>;
   /** When each other player last showed they were writing (epoch ms). */
   typingAt: Record<string, number>;
   /** 只给队友看 lines, oldest first. */

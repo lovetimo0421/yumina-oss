@@ -12,7 +12,7 @@
 // `turn-image:` usage row, free ones at 0; a refund writes a refund row under
 // the same reference), never from anything the player can edit.
 
-import { and, count, eq, like } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { creditTransactions, creditWallets } from "../../db/schema.js";
 import { checkBalance, deductCredits, refundCredits } from "../credit-service.js";
@@ -37,7 +37,8 @@ export interface TurnImageQuote {
 /** Pictures that count against the free allowance: draws minus refunded draws. */
 async function usedTurnImages(walletId: string, database: LedgerDatabase): Promise<number> {
   const rows = await database.select({ type: creditTransactions.type, n: count() }).from(creditTransactions)
-    .where(and(eq(creditTransactions.walletId, walletId), like(creditTransactions.referenceId, `${REF_PREFIX}%`)))
+    // The predicate is written as a literal so the partial index credit_txn_wallet_turn_image_idx matches it.
+    .where(and(eq(creditTransactions.walletId, walletId), sql`${creditTransactions.referenceId} LIKE ${sql.raw(`'${REF_PREFIX}%'`)}`))
     .groupBy(creditTransactions.type);
   const of = (type: string) => Number(rows.find((r) => r.type === type)?.n ?? 0);
   return Math.max(0, of("usage") - of("refund"));

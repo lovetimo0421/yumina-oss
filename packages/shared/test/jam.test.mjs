@@ -19,7 +19,7 @@ test("the stage follows the dates, each a midnight UTC", () => {
 });
 
 test("a vote weighs nothing below level 2, then 1 to 5 by level", () => {
-  assert.deepEqual([0, 1, 2, 9, 10, 19, 20, 39, 40, 400].map((l) => jamVoteWeight(l)), [0, 1, 1, 1, 2, 2, 3, 4, 5, 5]);
+  assert.deepEqual([0, 1, 2, 19, 20, 39, 40, 60, 80, 400].map((l) => jamVoteWeight(l)), [0, 0, 1, 1, 2, 2, 3, 4, 5, 5]);
 });
 
 test("voting is refused for the first reason that applies", () => {
@@ -27,7 +27,7 @@ test("voting is refused for the first reason that applies", () => {
   assert.equal(jamVoteRefusal(ok), null);
   assert.equal(jamVoteRefusal({ ...ok, stage: "build" }), "not_voting");
   assert.equal(jamVoteRefusal({ ...ok, isOwnWorld: true }), "own_world");
-  assert.equal(jamVoteRefusal({ ...ok, level: 0 }), "level");
+  assert.equal(jamVoteRefusal({ ...ok, level: 1 }), "level");
   assert.equal(jamVoteRefusal({ ...ok, secondsPlayed: 299 }), "play_more");
 });
 

@@ -320,3 +320,44 @@ test("LM Studio's nested error bodies come out readable", () => {
   assert.equal(runtimeErrorDetail(JSON.stringify({ error: "'response_format.type' must be 'json_schema' or 'text'" })), "'response_format.type' must be 'json_schema' or 'text'");
   assert.equal(runtimeErrorDetail("", 502), "HTTP 502");
 });
+
+/** A stream that sends these frames, then breaks the way a dropped connection does. */
+function brokenSse(...frames: string[]): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const frame of frames) controller.enqueue(new TextEncoder().encode(frame));
+      setTimeout(() => controller.error(new TypeError("network error")), 20);
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
+const LOADED_QWEN = [{ runtime: LMSTUDIO, models: [{ id: QWEN.key, loaded: true, contextLength: 262144, reasoningOptions: ["off", "on"] }] }];
+const ONE_TURN = [{ model: QWEN.key, messages: PROMPT, max_tokens: 2048, think: false }];
+
+test("a connection to LM Studio that breaks partway keeps the story written so far, marked cut", async () => {
+  const turn = await runTurns(LOADED_QWEN, ONE_TURN, (url) => {
+    if (url.endsWith("/api/v1/models")) return Response.json({ models: [QWEN] });
+    if (url.endsWith("/v1/chat/completions")) return brokenSse(delta("The door "), delta("creaks open"));
+  });
+  assert.equal(text(turn), "The door creaks open");
+  const last = turn.reports.at(-1) as Report & { stopReason?: string };
+  assert.equal(last.kind, "done");
+  assert.equal(last.stopReason, "interrupted");
+  assert.match((last as Report & { detail?: string }).detail ?? "", /^TypeError: network error .* text=true/);
+});
+
+test("a break after only thinking says the connection dropped, not that LM Studio is closed", async () => {
+  const turn = await runTurns(LOADED_QWEN, ONE_TURN, (url) => {
+    if (url.endsWith("/api/v1/models")) return Response.json({ models: [QWEN] });
+    if (url.endsWith("/v1/chat/completions")) return brokenSse(delta("", { reasoning_content: "Let me think" }));
+  });
+  const last = turn.reports.at(-1)!;
+  assert.equal(last.kind, "error");
+  assert.equal(last.message, "profile:localModel.dropped:LM Studio");
+  // What the browser said rides along for the server log, so the next break can be told apart.
+  const detail = (last as Report & { detail?: string }).detail ?? "";
+  assert.match(detail, /^TypeError: network error /);
+  assert.match(detail, / thought=12 text=false otherJobs=0/);
+  assert.match(detail, / lastToken=\d+s/);
+});

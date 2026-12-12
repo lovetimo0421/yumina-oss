@@ -27,7 +27,7 @@ import {
   type TagPage,
   type ThreadPage,
 } from "./public-pages.js";
-import { listBlogPosts, type BlogPost } from "./blog.js";
+import { blogIndexPath, blogPostPath, blogTranslatedLangs, listBlogPosts, type BlogPost } from "./blog.js";
 import {
   listPublicUpdateEntries,
   loadUpdatePage,
@@ -1218,9 +1218,29 @@ export async function generateSitemaps(): Promise<SitemapFiles> {
       const lastmod = newestChange(posts.filter((p) => p.topic === topic));
       pages.push({ xml: urlBlock(`${SITE_URL}/blog/topic/${topic}`, `    <lastmod>${lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.6</priority>\n`), lastmod });
     }
+    // A post with translations lists every language version under each of
+    // them (hreflang), English as the default; a post without has none.
+    // The folder is read once here: outside production every list call reads it again.
+    const translations = blogTranslatedLangs().map((lang) => ({ lang, posts: listBlogPosts(lang) }));
+    const versionsBySlug = new Map<string, BlogPost[]>();
+    for (const post of [...posts, ...translations.flatMap((t) => t.posts)]) versionsBySlug.set(post.slug, [...(versionsBySlug.get(post.slug) ?? []), post]);
+    const alternatesOf = (slug: string) => {
+      const versions = versionsBySlug.get(slug) ?? [];
+      if (versions.length < 2) return "";
+      const link = (lang: string, post: BlogPost) => `    <xhtml:link rel="alternate" hreflang="${lang}" href="${SITE_URL}${blogPostPath(post)}" />\n`;
+      return versions.map((v) => link(v.lang, v)).join("") + link("x-default", versions[0]!);
+    };
     for (const post of posts) {
       const lastmod = lastChange(post);
-      pages.push({ xml: urlBlock(`${SITE_URL}/blog/${post.slug}`, `    <lastmod>${lastmod}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n`), lastmod });
+      pages.push({ xml: urlBlock(`${SITE_URL}/blog/${post.slug}`, `${alternatesOf(post.slug)}    <lastmod>${lastmod}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n`), lastmod });
+    }
+    for (const { lang, posts: translated } of translations) {
+      const indexLastmod = newestChange(translated);
+      pages.push({ xml: urlBlock(`${SITE_URL}${blogIndexPath(lang)}`, `    <lastmod>${indexLastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.5</priority>\n`), lastmod: indexLastmod });
+      for (const post of translated) {
+        const lastmod = lastChange(post);
+        pages.push({ xml: urlBlock(`${SITE_URL}${blogPostPath(post)}`, `${alternatesOf(post.slug)}    <lastmod>${lastmod}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.7</priority>\n`), lastmod });
+      }
     }
   }
 

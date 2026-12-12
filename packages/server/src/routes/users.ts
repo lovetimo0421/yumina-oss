@@ -1,6 +1,8 @@
+import { illustrationBases } from "../lib/per-turn-image/bases.js";
 import { followerWorldAudienceSql } from "../lib/world-follower-access.js";
 import { snapshotForeignTriggers } from "../lib/generation/lora-square.js";
 import { sanitizePersonaLoras, turnImageLorasEnabled } from "../lib/per-turn-image/loras.js";
+import { dropLockedNewPersonaLoras } from "../lib/club-models.js";
 import { worldAudienceCondition } from "../lib/world-publication-access.js";
 import { requireUnmuted } from "../middleware/user-mute.js";
 import { isUserMuted } from "@yumina/shared";
@@ -125,6 +127,8 @@ users.get("/me", authMiddleware, async (c) => {
     turnImagesOffered: perTurnImagesEnabled(),
     // Creators' Anima LoRAs for story illustrations: the binding fields show.
     turnImageLorasOffered: perTurnImagesEnabled() && turnImageLorasEnabled(),
+    // The base models story illustrations can be drawn on (bases.ts): the pickers list these.
+    illustrationBases: perTurnImagesEnabled() ? illustrationBases() : [],
     // Scene video (the realtime film) is on for this server: the player and its switch show.
     filmOffered: realtimeFilmEnabled(),
     // The fal live stream is an engine choice only where this server holds a fal key.
@@ -807,6 +811,17 @@ users.post("/me/wall", authMiddleware, requireUnmuted, rateLimitMiddleware("cont
     .values({ userId: currentUser.id, content })
     .returning();
   flagWrite(currentUser.id);
+  // The creator's followers hear of it: following is the free way to keep up with a creator (owner, 2026-12-06).
+  // Off for each follower with "posts from creators" turned off (lib/notify.ts).
+  void (async () => {
+    const rows = await db.select({ followerId: follows.followerId }).from(follows).where(eq(follows.followingId, currentUser.id));
+    const followers = rows.map((row) => row.followerId).filter((id) => id !== currentUser.id);
+    if (!followers.length || !post) return;
+    const { notifyMany } = await import("../lib/notify.js");
+    await notifyMany(followers, "creator_followed_post", {
+      kind: "wall", creatorId: currentUser.id, creatorName: currentUser.name ?? "", postId: post.id, excerpt: [...content].slice(0, 120).join(""), link: `/app/users/${currentUser.id}`,
+    }, { actorUserId: currentUser.id, dedupeKey: "wall:" + post.id });
+  })().catch((error) => console.error("[wall] follower notifications failed:", error instanceof Error ? error.message : error));
   return c.json({ data: post }, 201);
 });
 
@@ -897,7 +912,10 @@ users.on(["POST", "PATCH"], "/me", authMiddleware, rateLimitMiddleware("profile-
     // The profile's own order is read into a query: store only a bounded list of ids.
     // Persona id → illustration LoRA: read server-side when drawing, so bounded and typed.
     if ("personaImageLoras" in clientPreferences) {
-      const personaLoras = sanitizePersonaLoras(clientPreferences.personaImageLoras);
+      // A club's LoRA is bound by one of its members; a binding the player already has stays (lib/club-models.ts).
+      const [had] = await db.select({ preferences: user.preferences }).from(user).where(eq(user.id, currentUser.id)).limit(1);
+      const personaLoras = await dropLockedNewPersonaLoras(sanitizePersonaLoras(clientPreferences.personaImageLoras),
+        sanitizePersonaLoras((had?.preferences as Record<string, unknown> | null)?.personaImageLoras), currentUser.id);
       await snapshotForeignTriggers(Object.values(personaLoras).map((binding) => ({ binding })), currentUser.id);
       clientPreferences.personaImageLoras = personaLoras;
     }

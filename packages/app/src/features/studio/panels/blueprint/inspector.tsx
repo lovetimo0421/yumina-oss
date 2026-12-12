@@ -3,6 +3,8 @@ import { CustomAiPanel, CustomBehaviorPanel } from "./custom-implementation";
 import type { FrontendFileFacts } from "@yumina/engine";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SealedNote } from "@/features/editor/components/sealed-note";
+import { StyledCheckbox } from "@/features/editor/components/styled-checkbox";
 import { AlertTriangle, Bot, Check as CheckIcon, ChevronRight, Copy, FolderOpen, History, Images, Maximize2, MoreHorizontal, Trash2, Upload, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { GenerateActions, assetOf } from "./generate-actions";
@@ -595,7 +597,7 @@ export function EntryForm({ entryId }: { entryId: string }) {
                   className={rowControl}
                 >
                   {SECONDARY_LOGIC_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    <option key={opt.value} value={opt.value}>{t(`entries.secondaryLogic.${opt.value}`, { defaultValue: opt.hint })}</option>
                   ))}
                 </select>
               </Row>
@@ -736,6 +738,9 @@ export function VariableForm({ variableId }: { variableId: string }) {
   const entries = useEditorStore((s) => s.worldDraft.entries);
   const variables = useMemo(() => allVariables.filter((v) => !v.internal), [allVariables]);
   const greetings = useMemo(() => entries.filter((entry) => entry.role === "greeting"), [entries]);
+  // 每个玩家各一份 only means something on a card friends play together as a story.
+  const multiplayer = worldDraft.settings?.multiplayer as { enabled?: boolean; mode?: string } | undefined;
+  const storyRoomOn = multiplayer?.enabled === true && multiplayer.mode === "story";
   if (!variable || index < 0) return null;
   const commit = (updates: Partial<Variable>) => {
     // Debounced inputs may finish after the variable list was reordered.
@@ -845,21 +850,32 @@ export function VariableForm({ variableId }: { variableId: string }) {
             <span className={cn("absolute top-[2px] h-[14px] w-[14px] rounded-full bg-foreground transition-[left]", isVariableOnScreen(worldDraft.uiDoc, variable.id) ? "left-[14px]" : "left-[2px]")} />
           </span>
         </button>
+        {/* 每个玩家各一份: only on a card friends play together as a story
+            (engine state/player-sheets.ts). Shown while on, so it can be undone. */}
+        {(storyRoomOn || variable.perPlayer === true) && !variable.formula && (
+          <div data-var-per-player="">
+            <Check label={t("blueprint.insp.perPlayer")} hint={t("blueprint.insp.perPlayerHint")} checked={variable.perPlayer === true} onChange={(on) => commit({ perPlayer: on ? true : undefined })} />
+          </div>
+        )}
       </Group></div>
 
       {/* The variable's own description — when it changes and how. The one
           field that says what the number means; the row on the board shows
           its first line. */}
       <div data-learn="var-rules"><Group title={t("variables.behaviorRules")} hint={t("variables.behaviorRulesHint")}>
-        <DebouncedTextarea
-          value={variable.behaviorRules ?? variable.updateHints ?? ""}
-          onCommit={(behaviorRules) => commit({ behaviorRules: behaviorRules.trim() ? behaviorRules : undefined })}
-          syncKey={variableId}
-          sharedKey={variable.updateHints === undefined || variable.behaviorRules !== undefined ? textFieldKey({ kind: "row", key: "variables", id: variableId, field: "behaviorRules" }) : undefined}
-          rows={3}
-          placeholder={t("blueprint.insp.rulesPlaceholder", { defaultValue: "When it goes up and when it goes down, in one sentence" })}
-          className={cn(inputClass, "resize-y text-[13px] leading-relaxed")}
-        />
+        {variable.sealed ? (
+          <SealedNote text={t("blueprint.sealed.variableText")} />
+        ) : (
+          <DebouncedTextarea
+            value={variable.behaviorRules ?? variable.updateHints ?? ""}
+            onCommit={(behaviorRules) => commit({ behaviorRules: behaviorRules.trim() ? behaviorRules : undefined })}
+            syncKey={variableId}
+            sharedKey={variable.updateHints === undefined || variable.behaviorRules !== undefined ? textFieldKey({ kind: "row", key: "variables", id: variableId, field: "behaviorRules" }) : undefined}
+            rows={3}
+            placeholder={t("blueprint.insp.rulesPlaceholder", { defaultValue: "When it goes up and when it goes down, in one sentence" })}
+            className={cn(inputClass, "resize-y text-[13px] leading-relaxed")}
+          />
+        )}
       </Group></div>
 
       {variable.type === "string" && (
@@ -986,6 +1002,17 @@ export function BehaviorForm({ reactionId }: { reactionId: string }) {
   };
   const jumpToVariable = (id: string) => window.dispatchEvent(new CustomEvent("yumina:studio-canvas-focus", { detail: { objId: `var:${id}` } }));
   if (!reaction) return null;
+  // Kept by the author of the card this one was copied from: it runs, and can
+  // be switched off, never read.
+  if (reaction.sealed) {
+    return (
+      <SealedNote text={t("blueprint.sealed.behavior")}>
+        <div className="mt-3">
+          <StyledCheckbox checked={reaction.enabled} onChange={(enabled) => updateReaction(reactionId, { enabled })} label={t("behaviors.enabled")} />
+        </div>
+      </SealedNote>
+    );
+  }
   const logic = reaction.conditionLogic ?? "all";
   return (
     <div className="space-y-1">

@@ -150,7 +150,7 @@ Click **Play** in the top bar.
 
 If you write your own interface, read the same variables in the interface code. Everything above stays as it is.
 
-**Panels → Interface code** → open `index.tsx` and replace the default `return <Chat />`:
+Click **Code** on the Player interface block, open `index.tsx` and replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -262,7 +262,7 @@ export default function MyWorld() {
 - `completedCount` counts finished quests for the progress line and the "all complete" banner
 - The panel only shows under the last message, and updates as soon as a variable changes
 
-The status next to the file in **Panels → Interface code** should read a green **OK**.
+The status next to the file in **Interface code** should read a green **OK**.
 
 ::: tip Don't want to write code yourself?
 Click **Creation assistant** at the top right of the canvas and describe the panel you want.

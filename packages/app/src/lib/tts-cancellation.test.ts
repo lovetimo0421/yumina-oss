@@ -58,6 +58,8 @@ const stubs: Record<string, string> = {
   "@/lib/tts-cast-store": "export const castFor=()=>({});export const rememberCast=()=>{};export const voicePicksFor=()=>({});",
   "@/lib/tts-stop-signal":
     "export const registerTtsHalt=()=>{};export const consumeTtsUserStop=()=>false;",
+  "@/components/ui/global-confirm-dialog":
+    "export const confirmAction=async()=>false;export const confirmChoice=async()=>null;",
   "@/edition/slots.state":
     "export const useCreditStore={getState:()=>({fetchCredits(){}})};",
 };

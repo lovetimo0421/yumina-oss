@@ -1,13 +1,13 @@
 ---
 name: world-design
-description: Compositional patterns for building Yumina worlds — stat systems, relationships, combat loops, choice branching, inventory, time/day cycles. Use as a reference library when the user asks for a game system that spans multiple entities.
+description: Use when a request builds or changes 3+ things at once or a whole card — a stat system (HP, sanity, willpower), relationships/affinity, a combat loop, branching choices or routes, an inventory, a time/day cycle, a roster or group card where the player picks who appears, or a whole-card build. Pattern library for systems that span variables, behaviors, entries and the interface.
 ---
 
 # Skill: World Design Patterns
 
-When designing a card’s player interface, use the **play-settings** skill. When building navigation, add or reuse a Settings button on the gameplay screen that directly opens the shared panel. A themed card or pause menu alone leaves those defaults in place.
-
 This skill is a pattern library. When a user asks for "a combat system" or "relationship tracking", reach for the matching pattern below — don't invent from scratch. A world is a **designed experience** assembled from these recurring compositions, not a loose pile of entries + variables + behaviors.
+
+**Numbers and precise tracking.** A new number, boolean, or string with `options` is precise-tracked by default (variables skill): a judge sets it after each reply, and a number moves at most `deltaDown`/`deltaUp` per turn (default 15% of max−min). Size those windows to the biggest swing the design allows (a lethal hit, a full heal); together they can't exceed 254 (`deltaDown + deltaUp`), so a value that must jump further in one turn, or one behaviors or the interface own, takes `precise: false`. A number that follows from others (attack from level, days left) is a `formula`, not something the AI keeps in step. Values the player should follow go on screen: a `meter` part (ui-doc) on a document or plain-chat card, or the card's own frontend.
 
 ---
 
@@ -19,10 +19,10 @@ This skill is a pattern library. When a user asks for "a combat system" or "rela
 **Skip when:** The number is purely cosmetic and never affects behavior — that's flavor, not a system.
 
 **Composition:**
-1. A **numeric variable** with `min`, `max`, clear defaults.
+1. A **numeric variable** with `min`, `max`, clear defaults, and a per-turn window that fits its biggest swing.
 2. Precise `behaviorRules` with **ranges** and **threshold meanings**.
 3. Optional **threshold behaviors** (`state:crossed`) to trigger narrative beats.
-4. Optional **stat-bar component** (or custom TSX) so the player sees the value.
+4. A **meter part** (or the card frontend) so the player sees the value.
 
 **Worked example — willpower with temptation:**
 
@@ -32,6 +32,7 @@ write_variable {
   name: "Willpower",
   type: "number",
   defaultValue: 80, min: 0, max: 100,
+  deltaDown: 25, deltaUp: 10,          // a major transgression may cost 25 in one turn
   category: "stat",
   behaviorRules: "Player's resistance to temptation.
     80-100 = strong, clear-headed, resists easily.
@@ -40,8 +41,7 @@ write_variable {
     0-19 = broken, describes compulsive behavior.
     Decrease 5-10 when player engages with tempting scenes.
     Decrease 15-25 on major transgressions.
-    Increase 5-10 on moments of clarity or refusal.
-    Never below 0 or above 100."
+    Increase 5-10 on moments of clarity or refusal."
 }
 
 write_behavior {
@@ -59,12 +59,7 @@ write_behavior {
 }
 ```
 
-**Pitfalls:**
-- **Vague behaviorRules kill the system.** "Goes up and down" → AI never updates it. Write ranges. See the `variables` skill for depth examples.
-- **No `maxFireCount` on threshold behaviors** → fires every turn after the crossing. Use `maxFireCount: 1` for one-shot beats.
-- **Stat without narrative consequence** → player ignores the number. Tie at least one threshold to a directive or entry.
-
-**Proven variant — critical-state notification** (safe `state:changed` pattern that `validate_world` does NOT flag):
+**Variant — a warning at low values:**
 ```
 write_behavior {
   id: "critical-health-warning",
@@ -76,7 +71,13 @@ write_behavior {
   cooldownTurns: 3
 }
 ```
-Safe: the effect targets a `@ui.notification` path (not the triggering variable) so no self-loop, and `cooldownTurns: 3` rate-limits toast spam.
+The effect targets `@ui.notification`, not the triggering variable, so there is no self-loop; `cooldownTurns` rate-limits the toast.
+
+**Pitfalls:**
+- **Vague behaviorRules kill the system.** "Goes up and down" → the value never moves meaningfully. Write ranges (variables skill).
+- **Swings bigger than the per-turn window.** A rule that says "-40 on a critical hit" with the default window of 15 is silently clipped. Raise `deltaDown`/`deltaUp`.
+- **No `maxFireCount` on threshold behaviors** → fires every turn after the crossing. Use `maxFireCount: 1` for one-shot beats.
+- **Stat without narrative consequence** → player ignores the number. Tie at least one threshold to a directive or entry.
 
 ---
 
@@ -109,7 +110,7 @@ write_variable {
     50 to 79 = close, shares secrets, offers to accompany player.
     80 to 100 = loyal, will die for the player.
     +5 to +10 for helping or agreeing. +20 for major aid.
-    -5 to -15 for rudeness. -30+ for betrayal or harming her allies."
+    -5 to -15 for rudeness. -30 for betrayal or harming her allies."
 }
 
 # Entry gated on high trust — only surfaces when earned
@@ -148,11 +149,11 @@ write_variable {
 **Skip when:** Combat is narrative-only (describe a fight without tracking numbers).
 
 **Composition:**
-1. Resource variables: `hp` (player), optionally `enemy-hp`, `stamina`, `mana`.
+1. Resource variables: `hp` (player), optionally `enemy-hp`, `stamina`, `mana`, with per-turn windows wide enough for a lethal blow and a full heal.
 2. Precise behaviorRules on **damage ranges** and **death semantics**.
 3. Death threshold behavior (`state:crossed drops-below 1`) → directive that changes the game mode to "defeated".
 4. Optional: `enemy-id` variable for current enemy + enemy lore entries gated on it.
-5. Optional: combat HUD (stat-bar component for hp, text-display for enemy name).
+5. Optional: a combat HUD (meter parts for the HP values, a text part for the enemy name).
 
 **Worked example:**
 
@@ -160,15 +161,17 @@ write_variable {
 write_variable {
   id: "hp", name: "HP", type: "number",
   defaultValue: 100, min: 0, max: 100, category: "stat",
+  deltaDown: 100, deltaUp: 50,         // a lethal blow and a potion both land in one turn
   behaviorRules: "Player health.
     100 = full, 50 = bloodied (narrate visible wounds), 20 = critical (hands shaking, vision blurs), 0 = defeated.
     Light hit: -5 to -15. Solid blow: -20 to -35. Critical strike: -40 to -60. Lethal: set to 0.
-    Resting: +10 to +30. Healing potion: +50. Never below 0 or above 100."
+    Resting: +10 to +30. Healing potion: +50."
 }
 
 write_variable {
   id: "enemy-hp", name: "Enemy HP", type: "number",
   defaultValue: 0, min: 0, max: 999, category: "stat",
+  precise: false,                      // jumps to the enemy's max in one turn: too wide for precise tracking
   behaviorRules: "Current enemy's health. Default 0 = no enemy. Set to enemy's max on encounter.
     Decrease as player attacks. At 0, enemy is defeated — narrate conclusion, set enemy-id to empty."
 }
@@ -188,10 +191,11 @@ write_behavior {
 ```
 
 **Pitfalls:**
-- **No `maxFireCount` on death trigger** → fires every turn after HP hits 0. Use `maxFireCount: 1`.
+- **Default per-turn window on a combat stat** → a critical strike or a potion is clipped to 15. Set `deltaDown`/`deltaUp`, or `precise: false` when behaviors compute the damage.
+- **No `maxFireCount` on death trigger** → fires every turn after HP hits 0.
 - **Damage ranges overlap with healing ranges** → numbers never change meaningfully. Keep damage > healing for tension.
 - **No enemy-hp tracking** → combat is vague ("you fight it for a while"). Track the enemy for pacing.
-- **Over-precise damage** (e.g., "subtract exactly 7 on a punch") → mechanical. Give the AI a range.
+- **Over-precise damage** (e.g., "subtract exactly 7 on a punch") → mechanical. Give a range.
 
 ---
 
@@ -203,10 +207,10 @@ write_behavior {
 **Skip when:** The story is fully emergent and the AI should decide consequences freely.
 
 **Composition:**
-1. A variable (flag, string enum, or number) capturing the choice.
-2. Entries (conditional, chat-history) with different content per outcome.
-3. Optional: a directive that shifts overall tone/arc based on the choice.
-4. Optional: an app-surface TSX component rendering choice buttons.
+1. A variable capturing the choice: a string with `options`, `aiAccess: "read"` so the AI narrates it but cannot change it.
+2. The interface writes it: a `choice` part or buttons with a `set-variable` action, hidden once the choice is made. Interface writes (set-variable, choice, `api.setVariable`) raise no `state:changed`: a behavior that must react to the pick listens for `action:fired` from a `run-behavior` step on the same button.
+3. Entries (conditional, chat-history) with different content per outcome.
+4. Optional: a directive that shifts overall tone/arc based on the choice.
 
 **Worked example — moral alignment:**
 
@@ -214,18 +218,20 @@ write_behavior {
 write_variable {
   id: "alignment", name: "Alignment", type: "string",
   defaultValue: "undecided",
-  behaviorRules: "Player's moral path. Values: 'undecided' (default), 'light', 'dark', 'neutral'.
-    Set when player makes a defining choice:
-    - Sparing an enemy → light.
-    - Executing a prisoner → dark.
-    - Refusing both → neutral.
-    Once set, cannot change (the world remembers). Narrate consistent consequences."
+  options: ["undecided", "light", "dark", "neutral"],
+  aiAccess: "read",                    // only the player's pick writes it; AI directives are dropped
+  behaviorRules: "Player's moral path, chosen once at the trial. Narrate consistent consequences."
 }
+
+# Interface: a choice part on the trial screen, hidden once alignment is set
+#   options: Spare him → set alignment "light" · Execute him → "dark" · Walk away → "neutral"
+#   each option's actions: set-variable alignment, then { kind: "run-behavior", actionId: "alignment-chosen" }
+#   visibleWhen: { variableId: "alignment", operator: "eq", value: "undecided" }
 
 write_behavior {
   id: "alignment-decided",
-  when: { eventType: "state:changed",
-          match: { variableId: { operator: "eq", value: "alignment" } } },
+  when: { eventType: "action:fired",
+          match: { actionId: { operator: "eq", value: "alignment-chosen" } } },
   conditions: [{ variableId: "alignment", operator: "neq", value: "undecided" }],
   then: [{ type: "set", path: "@prompt.directive.alignment-tone",
            value: { content: "Player has chosen {{alignment}}. Let NPCs remember this and react accordingly — fear, admiration, or indifference.",
@@ -243,13 +249,14 @@ write_entry {
 }
 ```
 
-**Route variant — pick the branch at the START (openings + worldbooks):** when the branch is chosen up front (which heroine, which scenario, which difficulty), don't make the AI infer it mid-play. Give the card **multiple openings (greetings)**, each seeding a route flag via `initialVariables` (e.g. `{ "route": "mayu" }`) and/or bound to a **worldbook** (knowledge base) that holds only that route's lore. Picking an opening activates its worldbook and seeds its variables — the other routes' books stay off, so contradictory routes never bleed together and you stay within budget. See the **lore** skill ("Worldbooks — one card, many routes"). Use this instead of one big always-on book + conditions when routes are mutually exclusive and chosen at the opening.
+When the AI itself should judge the moment ("sparing an enemy → light"), keep `aiAccess: "write"` with `options`: precise tracking then picks one value each turn, and nothing locks it. A choice that must never change is written by the interface or a behavior, never by the AI.
+
+**Route variant — pick the branch at the START (openings + worldbooks):** when the branch is chosen up front (which heroine, which scenario, which difficulty), don't make the AI infer it mid-play. Give the card **multiple openings (greetings)**, each seeding a route flag via `initialVariables` (e.g. `{ "route": "mayu" }`) and/or bound to a **worldbook** that holds only that route's lore. Picking an opening activates its worldbook and seeds its variables — the other routes' books stay off, so contradictory routes never bleed together. See the **lore** skill, "Modules (Worldbooks / Knowledge Bases)" → "Building routes". Use this instead of one big always-on book + conditions when routes are mutually exclusive and chosen at the opening.
 
 **Pitfalls:**
 - **Branch without consequence.** If the choice doesn't change any entry or directive, the player feels their choice didn't matter.
-- **Reversible alignment.** If the AI can change it back, the branch loses weight. Lock with `maxFireCount: 1` on the setter or enforce in behaviorRules.
 - **Too many branches.** 2-4 outcomes is tractable. 10+ becomes unmanageable.
-- **Two always-on books that contradict.** Putting mutually-exclusive routes on `always`-mode worldbooks injects both at once (the AI sees "you are a girl" AND "you are a boy"). Gate each by its opening (greeting mode) or a route condition.
+- **Two always-on books that contradict.** Mutually-exclusive routes on `always`-mode worldbooks inject both at once. Gate each by its opening (greeting mode) or a route condition.
 
 ---
 
@@ -264,7 +271,7 @@ write_entry {
 1. A JSON variable, typically an array of item objects.
 2. `behaviorRules` specifying the object schema and when items are added/removed.
 3. Optional: capacity cap enforced in behaviorRules.
-4. Optional: an app-surface TSX component (grid or list) reading the JSON.
+4. Optional: a `list` part (ui-doc) reading the array, or the card frontend.
 
 **Worked example — simple inventory with capacity:**
 
@@ -289,7 +296,7 @@ write_variable { id: "consumables", type: "json", defaultValue: [], behaviorRule
 ```
 
 **Pitfalls:**
-- **No schema in behaviorRules** → AI adds inconsistent object shapes, component can't render reliably.
+- **No schema in behaviorRules** → inconsistent object shapes; the list can't render reliably.
 - **No capacity rule** → inventory bloats, clutters prompt.
 - **Tracking items the narrative ignores** → pure overhead. Only track items the player can use or lose.
 
@@ -303,55 +310,50 @@ write_variable { id: "consumables", type: "json", defaultValue: [], behaviorRule
 **Skip when:** Time is narrative flavor only — say "three days later" without tracking.
 
 **Composition:**
-1. A string-enum variable for the current time period.
-2. A counter or decay variable + `turn:complete` behavior to advance it.
+1. A string variable with `options` for the current time period (the judge picks one each turn).
+2. A day counter a behavior advances, and any per-turn decay driven by `turn:complete`.
 3. Conditional entries or behaviors gated on the time value.
 
-**Gold-standard worked example — adapted from a shipped world's day/night cycle:**
+**Worked example:**
 
 ```
-# Time period as a string enum — AI narrates consistently within each period.
 write_variable {
-  id: "time-period",
-  name: "Time of day",
-  type: "string",
+  id: "time-period", name: "Time of day", type: "string",
   defaultValue: "Morning",
-  category: "custom",
-  behaviorRules: "One of: Morning, Afternoon, Night.
-    Advance one period after every 2–4 player actions or one major event.
+  options: ["Morning", "Afternoon", "Night"],
+  behaviorRules: "Advance one period after every 2–4 player actions or one major event.
     Morning → Afternoon → Night → (new day) Morning.
-    Use to justify scene tone: shops closed at night, NPCs asleep, different ambience.
+    Shops closed at night, NPCs asleep, different ambience.
     Do not change mid-scene for narrative convenience — the cycle is authoritative."
 }
 
-# Day count auto-increments when the cycle rolls over to Morning.
+# The day count belongs to the engine: a behavior adds 1 when a new Morning starts.
 write_variable {
-  id: "day-count",
-  name: "Day",
-  type: "number",
-  defaultValue: 0, min: 0, max: 99,
-  category: "stat",
-  behaviorRules: "0 before the game starts. Begins at 1 once the game begins.
-    Increment by 1 at the end of each Night period."
+  id: "day-count", name: "Day", type: "number",
+  defaultValue: 1, min: 1, max: 99, category: "stat",
+  aiAccess: "read"
 }
 
-# Auto-decay mechanic: a resource drops each turn via turn:complete.
-# This pattern is fully safe — turn:complete fires once per exchange; hunger is external to the trigger.
+write_behavior {
+  id: "new-day",
+  when: { eventType: "state:changed",
+          match: { variableId: { operator: "eq", value: "time-period" } } },
+  conditions: [{ variableId: "time-period", operator: "eq", value: "Morning" }],
+  then: [{ type: "set", path: "day-count", value: 1, operation: "add" }]
+}
+
+# Per-turn decay: a behavior drives it, the AI only restores it, so no precise tracking.
 write_variable {
-  id: "hunger",
-  name: "Hunger",
-  type: "number",
-  defaultValue: 100, min: 0, max: 100,
-  category: "stat",
+  id: "hunger", name: "Hunger", type: "number",
+  defaultValue: 100, min: 0, max: 100, category: "stat",
+  precise: false,
   behaviorRules: "100 = full, 50 = tired/weaker narration, 0 = starving (movement penalties, confusion).
-    Decreases 5 per turn via auto-decay behavior. Restored by eating (+20 to +40). Never below 0 or above 100."
+    Drops 5 per turn on its own. Eating restores +20 to +40."
 }
 
 write_behavior {
   id: "auto-hunger-decay",
-  name: "Per-turn hunger decay",
   when: { eventType: "turn:complete" },
-  conditions: [],
   then: [{ type: "set", path: "hunger", value: 5, operation: "subtract" }],
   priority: 50
 }
@@ -367,7 +369,8 @@ write_entry {
 ```
 
 **Pitfalls:**
-- **Self-loop trap:** a `state:changed` behavior whose effect writes back to the same variable will re-fire forever — add `cooldownTurns` or target a different variable (this is what `validate_world` flags as `behavior-self-loop-risk`).
+- **Self-loop trap:** a `state:changed` behavior whose effect writes back to the same variable re-fires forever — add `cooldownTurns` or target a different variable (`validate_world` flags `behavior-self-loop-risk`).
+- **A behavior-driven value left precise-tracked** → the judge and the behavior both write it. `precise: false` (AI may still restore it) or `aiAccess: "read"` (only behaviors write it).
 - **Mechanical advancement feels artificial** → consider advancing time only on travel/rest actions or major narrative beats, not raw turn count.
 - **No entries or behaviors depend on time** → the variable is decorative.
 
@@ -377,48 +380,56 @@ write_entry {
 
 **What it is:** The player chooses a subset of a large cast (idol group, harem, party, class roster) at the start, and ONLY the chosen characters appear in the story. Everyone else stays off-stage.
 
-**Use when:** The world ships many characters (a K-pop group, a class of students, a full party) and the player wants to focus on 1–N of them. "选两个成员，只有这两个出现" is exactly this pattern.
+**Use when:** The world ships many characters and the player wants to focus on 1–N of them. "选两个成员，只有这两个出现" is exactly this pattern.
 **Skip when:** All characters are always present (an ensemble where the whole cast matters every scene).
 
-**The trap that breaks this every time:** building the selection UI + a variable that stores the picks, but forgetting the **gate entry**. Per-character profile entries are `system-presets` / always-send, so the engine injects ALL of them every turn regardless of the variable. Writing `selected-members` does nothing on its own — nothing reads it. The model sees all 13 full profiles and no instruction restricting the cast, so every character keeps showing up. **The variable + UI are necessary but NOT sufficient. The gate entry is the part that actually does the work.**
+A selection variable alone changes nothing: profile entries the selection does not gate keep reaching the AI, and every character keeps showing up. The selection has to gate the profiles.
 
-**Composition (all FOUR are mandatory):**
-1. A `json` variable (e.g. `selected-members`) holding the array of chosen character names. Its `behaviorRules` must say: set by the frontend UI, do not modify during RP, lists the legal names. **It MUST carry `scope: "setup"`** (see the next point — the single most-missed field).
-2. **`scope: "setup"` on that variable is NON-NEGOTIABLE for this pattern.** These cards almost always flow `pre-game cast screen → pick an opening (greeting)`. Picking an opening calls `switchGreeting`, and the engine RESETS session state to that opening's snapshot (built from world defaults), which silently wipes the player's cast pick back to the default `[]`/`""`. The engine carries a variable across that reset ONLY when it is `scope: "setup"` (see `preserveSetupScopedVariables` in `state/setup-scope.ts`). Without it, the gate entry below reads an empty roster every turn and the model falls back to "everyone is here." Do NOT try to fix this in the frontend with snapshot-and-rewrite hacks — they race against the engine's own async reset and are unreliable. The one-field data change is the correct fix.
-3. The frontend selection UI calls `api.setVariable("selected-members", [...])` with the chosen names. Gate the picker on whether the variable is already set so it doesn't re-ask on re-entry (see front-ui skill).
-4. **A gate entry** — `alwaysSend`, `section: "system-presets"`, low `position` so it sorts before the profiles — that names the selection variable and lays down the hard rule.
+**Composition:**
+1. A `json` variable (e.g. `selected-members`) holding the array of chosen names, `defaultValue: []`, **`scope: "setup"`** and `aiAccess: "read"`. Picking an opening resets session state to that opening's snapshot; only setup-scoped variables survive it, so without the scope the pick is wiped the moment the player taps an opening.
+2. The selection UI writes it with `api.setVariable("selected-members", [...])` **before** `switchGreeting`, and hides itself once the variable is set (front-ui skill, persistence section).
+3. **Each character's profile entry is gated on the selection:** conditions `[{ variableId: "selected-members", operator: "contains", value: "<exact name the UI writes>" }, { variableId: "selected-members", operator: "eq", value: [] }]` with `conditionLogic: "any"` (the second condition makes an empty selection mean everyone). Give profiles no keywords: an entry with conditions and keywords still needs a keyword match. A condition wins over `alwaysSend`, so the profile goes in while its character is picked (as a triggered entry: a lorebook budget cap, if set, applies to it, unlike always-send).
+4. Optional gate entry: one short always-send rule naming who is on stage. Add it when other always-on entries (a group overview, the main description) mention the whole cast.
 
-**Worked example — the scoped variable + the gate entry (both required):**
+**Worked example:**
 
 ```
 write_variable {
   id: "selected-members",
   name: "登场成员",
   type: "json",
-  defaultValue: "[]",
-  scope: "setup",                     // ← survives the opening switch; without this it resets to []
-  behaviorRules: "由前端选人 UI 写入，列出本场登场成员的艺名。RP 过程中不得修改。空数组 [] = 全员登场。"
+  defaultValue: [],
+  scope: "setup",
+  aiAccess: "read",
+  behaviorRules: "本场登场成员的名字，由开场选人界面写入。空数组 = 全员登场。"
+}
+
+write_entry {
+  id: "profile-aria",
+  name: "Aria",
+  section: "system-presets",
+  content: "...",
+  keywords: [],
+  conditions: [{ variableId: "selected-members", operator: "contains", value: "Aria" },
+               { variableId: "selected-members", operator: "eq", value: [] }],
+  conditionLogic: "any"
 }
 
 write_entry {
   id: "active-members-instruction",
   name: "登场成员限制",
   section: "system-presets",
-  position: -1,                       // sorts before the per-character profiles
-  content:
-"【本场登场成员 · 铁律】\n" +
-"本次会话的登场成员，以 <game-state> 区块中 `selected-members` 字段列出的名单为准。\n\n" +
-"**只有 `selected-members` 名单里的成员，才能出现在这次故事中。没有被列入名单的成员，一律不得登场、不得被描写为在场、不参与任何对话或行动，也不得中途突然加入。所有旁白、对话和行动都只围绕名单内的成员展开。**\n\n" +
-"若 `selected-members` 为空数组（[]），则视为全员登场。"
+  alwaysSend: true,
+  content: "本场登场成员：{{selected-members}}（为空则全员登场）。只有这些成员出现在故事中；其他成员不登场、不被描写为在场、不中途加入。"
 }
 ```
 
+`{{selected-members}}` expands to the picked names separated by commas (empty when nothing is picked); the same value is in `<game-state>`.
+
 **Pitfalls:**
-- **Forgetting `scope: "setup"` on the selection variable** (the silent #1 failure for any card that has the player pick an opening after the cast screen). Everything looks built — UI, variable, gate entry — but the cast pick is wiped the instant the player taps an opening, so the gate entry sees `[]` and the model plays everyone. Symptom the creator reports: "I selected 2 members but the narrator says `selected-members` is empty." If you ever hear that, check `scope` FIRST, before touching the frontend. Frontend timing patches (snapshot before `switchGreeting`, re-apply after, Promise chains, fallback writes on a later component mount) do NOT reliably fix it — they race the engine's async state reset.
-- **Forgetting the gate entry** (the other top failure — see above). The UI works, the variable saves, and the player still sees everyone.
-- **Trying to interpolate the picks inline with `{{selected-members}}`.** It stays LITERAL. The `{{...}}` macro only resolves bare word-identifiers (`{{class}}`) — a hyphenated id (`selected-members`) never interpolates, and the `{{var:...}}` / `{{getvar::...}}` forms do not exist. The reliable surface for any variable's live value is the `<game-state>` block, which is injected every turn (`selected-members: ["S.Coups","Mingyu"]`). So the gate entry must **reference the variable by id and point at `<game-state>`**, not embed `{{...}}`.
-- **Gating per-character profiles with `conditions` instead of the prose rule.** `alwaysSend` entries bypass `conditions`, so a condition on an always-send profile is ignored. Either keep profiles always-send + rely on the gate entry (simplest, this is how shipped roster cards work), or make profiles non-always-send and toggle them via behaviors — do not mix.
-- **Editing an already-built card and only doing the visible half.** When a card already exists with all-character always-send profiles and the user asks to "add member selection," you MUST add the gate entry too — do not report the feature complete after only building the UI and variable.
+- **Forgetting `scope: "setup"`.** The creator reports "I picked two members but the narrator says the list is empty." Check the scope first; frontend timing patches do not fix it.
+- **A name mismatch.** `contains` compares exactly: the value in each profile's condition must be the string the UI writes.
+- **Editing an existing card and doing only the visible half.** When a card already has all-character profiles and the creator asks for member selection, gate the profiles too; the UI and variable alone change nothing.
 
 ---
 
@@ -435,7 +446,7 @@ When composing: create variables first, then behaviors, then gated entries last.
 
 ### Package each mechanic as a MODULE
 
-When a composed system has its own on/off state — a country the player can enter, a route, a chapter, a mini-game phase — put its entries + variables + behaviors + openings into ONE module (write_worldbook, then `{ worldbookId }` on every member; create the module FIRST so members can reference it in the same batch). One activation rule (opening pick or a condition like `location == "kingdom"`) then gates the whole mechanic: entries leave the prompt, variables leave `<game-state>`, behaviors stop firing. This beats copying the same IF condition onto every piece, keeps big cards within budget, and reads as one clean container node on the Studio Blueprint canvas — the creator literally watches you assemble the mechanic as you write it.
+When a composed system has its own on/off state — a country the player can enter, a route, a chapter, a mini-game phase — put its entries + variables + behaviors + openings into ONE module (write_worldbook, then `{ worldbookId }` on every member; create the module FIRST so members can reference it in the same batch). One activation rule (opening pick or a condition like `location == "kingdom"`) then gates the whole mechanic: entries leave the prompt, variables leave `<game-state>`, behaviors stop firing. This beats copying the same IF condition onto every piece, keeps big cards within budget, and reads as one container on the Studio canvas.
 
 ## Pre-Flight Checklist (before writing a system)
 
@@ -444,6 +455,7 @@ Before calling write tools, answer:
 2. **Which pattern(s) apply?** Name them. If none apply, ask whether the user wants something truly novel or a mis-scoped request.
 3. **What's the minimum entity set?** List each with its role ("variable X tracks Y, behavior Z triggers at threshold W").
 4. **What are the threshold narrative beats?** Each threshold should change what the AI does. If not — drop the threshold.
-5. **Does any part of this already exist?** Read the inventory. Extend, don't duplicate.
+5. **Who writes each value?** The judge (precise, with a window that fits), the AI by directive (`precise: false`), behaviors or the interface (`aiAccess: "read"`/`"none"`), or a `formula`.
+6. **Does any part of this already exist?** Read the inventory. Extend, don't duplicate.
 
 Skip the checklist only for trivial requests ("add a greeting", "rename this entry"). For any system spanning 3+ entities, run it.

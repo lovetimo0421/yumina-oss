@@ -33,6 +33,7 @@ import { collectionFilter, filterCollectionId, filterLibraryGameItems, formatLas
 import { CollectionEditorDialog, CollectionMenuItems, useLibraryCollections, type CollectionEditorTarget } from "./library-collections";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LibraryEmptyState } from "./library-empty-state";
+import { RecentlyDeleted, offerUndo } from "./recently-deleted";
 import { LibraryTombstoneCard } from "./library-tombstone-card";
 import { SortDropdown } from "./sort-dropdown";
 import { BulkActionsBar } from "./bulk-actions-bar";
@@ -45,6 +46,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SessionPickerModal } from "@/components/session-picker-modal";
 
 const apiBase = import.meta.env.VITE_API_URL || "";
 
@@ -65,12 +67,14 @@ export function LibraryGameGrid({
   userId,
   loading: externalLoading,
 }: LibraryGameGridProps) {
-  const { t, i18n } = useTranslation("library");
+  const { t, i18n } = useTranslation(["library", "common"]);
   const sortBy = useLibrarySearchStore((s) => s.gameSort);
   const setSortBy = useLibrarySearchStore((s) => s.setGameSort);
   const gameFilter = useLibrarySearchStore((s) => s.gameFilter);
   const setGameFilter = useLibrarySearchStore((s) => s.setGameFilter);
   const [confirmCopyItem, setConfirmCopyItem] = useState<WorldItem | null>(null);
+  // A taken-down card whose saves the player is looking through (read only).
+  const [historyItem, setHistoryItem] = useState<LibraryItem | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<{
     worldId: string;
     worldName: string;
@@ -254,6 +258,10 @@ export function LibraryGameGrid({
     }
   }
 
+  // A taken-down card cannot be played, so the saves on it go with the copy (the server moves them).
+  const copyTakesSaves = !!confirmCopyItem
+    && libraryItems.some((li) => li.worldId === confirmCopyItem.id && li.worldStatus === "unpublished");
+
   async function handleCopyToProject() {
     if (!confirmCopyItem) return;
     await performCopy(confirmCopyItem.id);
@@ -337,10 +345,56 @@ export function LibraryGameGrid({
           ? t("bulk.deletedFailed")
           : t("bulk.deletedPartial", { success, total: ids.length, failed }),
       );
+    } else {
+      offerUndo(t("common:recentlyDeleted.removedMany", { count: ids.length }),
+        results.map((r) => (r.status === "fulfilled" ? r.value : null)));
     }
     setBulkDeleting(false);
     setConfirmBulkDelete(false);
     exitBulkMode();
+  }
+
+  // A library row carries enough of a card to stand in for it where the full record is not loaded.
+  function worldItemFromLibrary(li: LibraryItem, isPublished: boolean): WorldItem {
+    return {
+      id: li.worldId,
+      creatorId: li.creatorId,
+      name: li.worldName,
+      description: li.worldDescription,
+      schema: {},
+      thumbnailUrl: li.worldThumbnailUrl,
+      coverCrop: li.worldCoverCrop ?? null,
+      galleryCoverCrop: li.worldGalleryCoverCrop ?? null,
+      landscapeCoverUrl: li.worldLandscapeCoverUrl ?? null,
+      landscapeCoverCrop: li.worldLandscapeCoverCrop ?? null,
+      landscapeCoverPhoneUrl: li.worldLandscapeCoverPhoneUrl ?? null,
+      landscapeCoverPhoneCrop: li.worldLandscapeCoverPhoneCrop ?? null,
+      isPublished,
+      isNsfw: li.worldIsNsfw,
+      // Pass through the variant's actual allow_edit so disabled-fork
+      // variants render the correct UI affordances. Hard-coded `null`
+      // previously caused the Library "Edit" button to appear even on
+      // variants the author had locked, leading to a server 403 →
+      // generic "复制游戏到项目失败" toast (the kljws bug).
+      allowEdit: li.worldAllowEdit ?? null,
+      allowReviews: li.worldAllowReviews ?? null,
+      downloadCount: li.worldDownloadCount ?? 0,
+      messageCount: li.worldMessageCount ?? 0,
+      tags: li.worldTags,
+      announcement: null,
+      totalTokens: li.worldTotalTokens ?? null,
+      approxTime: li.worldApproxTime ?? null,
+      galleryImages: null,
+      sourceWorldId: null,
+      moderationNote: null,
+      moderationAction: null,
+      creatorName: li.creatorName,
+      language: li.worldLanguage ?? null,
+      languageGroupId: li.worldLanguageGroupId ?? null,
+      // The card's creation date; `addedAt` is when this player saved it.
+      createdAt: li.worldCreatedAt ?? li.addedAt,
+      updatedAt: li.lastPlayedAt ?? li.addedAt,
+    };
   }
 
   // Helper: render a library item either as a normal card or tombstone
@@ -349,12 +403,20 @@ export function LibraryGameGrid({
     const isSelected = selectedIds.has(li.worldId);
 
     if (isUnpublished) {
+      // A taken-down card is still the player's to take when its author let others copy it; the server says
+      // which (worldRemovedOpen). Any other one only its creator can read, and a download would hold no card.
+      const ownsRemoved = !!userId && li.creatorId === userId;
+      const openToTake = li.worldRemovedOpen === true;
       return (
         <LibraryTombstoneCard
           key={li.libraryId}
           worldName={li.worldName}
           thumbnailUrl={li.worldThumbnailUrl}
-          onExport={() => handleDownload(li.worldId, li.worldName, li.worldLanguageGroupId)}
+          // What they played stays theirs to read, whoever took the card down and whether or not it can be copied.
+          onViewHistory={li.lastPlayedAt ? () => setHistoryItem(li) : undefined}
+          onCopy={openToTake && !ownsRemoved ? () => setConfirmCopyItem(worldItemFromLibrary(li, false)) : undefined}
+          // This card alone, not a pick among its language versions: the others are separate cards still on Discover.
+          onExport={openToTake || ownsRemoved ? () => handleDownload(li.worldId, li.worldName) : undefined}
           onRemove={() => setConfirmRemoveId({ worldId: li.worldId, worldName: li.worldName, thumbnailUrl: li.worldThumbnailUrl })}
           selectable={bulkMode}
           selected={isSelected}
@@ -367,47 +429,7 @@ export function LibraryGameGrid({
     const worldItem = worldsById.get(li.worldId);
     if (!worldItem) {
       // We have a library reference but no local world record, render a minimal card
-      // Construct a synthetic WorldItem from library data
-      const syntheticItem: WorldItem = {
-        id: li.worldId,
-        creatorId: li.creatorId,
-        name: li.worldName,
-        description: li.worldDescription,
-        schema: {},
-        thumbnailUrl: li.worldThumbnailUrl,
-        coverCrop: li.worldCoverCrop ?? null,
-        galleryCoverCrop: li.worldGalleryCoverCrop ?? null,
-        landscapeCoverUrl: li.worldLandscapeCoverUrl ?? null,
-        landscapeCoverCrop: li.worldLandscapeCoverCrop ?? null,
-        landscapeCoverPhoneUrl: li.worldLandscapeCoverPhoneUrl ?? null,
-        landscapeCoverPhoneCrop: li.worldLandscapeCoverPhoneCrop ?? null,
-        isPublished: true,
-        isNsfw: li.worldIsNsfw,
-        // Pass through the variant's actual allow_edit so disabled-fork
-        // variants render the correct UI affordances. Hard-coded `null`
-        // previously caused the Library "Edit" button to appear even on
-        // variants the author had locked, leading to a server 403 →
-        // generic "复制游戏到项目失败" toast (the kljws bug).
-        allowEdit: li.worldAllowEdit ?? null,
-        allowReviews: li.worldAllowReviews ?? null,
-        downloadCount: li.worldDownloadCount ?? 0,
-        messageCount: li.worldMessageCount ?? 0,
-        tags: li.worldTags,
-        announcement: null,
-        totalTokens: li.worldTotalTokens ?? null,
-        approxTime: li.worldApproxTime ?? null,
-        galleryImages: null,
-        sourceWorldId: null,
-        sourceWorldTakenDown: null,
-        moderationNote: null,
-        moderationAction: null,
-        creatorName: li.creatorName,
-        language: li.worldLanguage ?? null,
-        languageGroupId: li.worldLanguageGroupId ?? null,
-        // The card's creation date; `addedAt` is when this player saved it.
-        createdAt: li.worldCreatedAt ?? li.addedAt,
-        updatedAt: li.lastPlayedAt ?? li.addedAt,
-      };
+      const syntheticItem = worldItemFromLibrary(li, true);
 
       const ownsSynthetic = !!userId && li.creatorId === userId;
       const canDownload = li.worldAllowEdit !== false || ownsSynthetic;
@@ -614,6 +636,8 @@ export function LibraryGameGrid({
         )}
       </div>
 
+      <RecentlyDeleted />
+
       <CollectionEditorDialog
         target={editor}
         onClose={() => setEditor(null)}
@@ -642,6 +666,22 @@ export function LibraryGameGrid({
         }}
       />
 
+      {historyItem && (
+        <SessionPickerModal
+          open
+          recordOnly
+          onClose={() => setHistoryItem(null)}
+          onSelectSession={(sessionId) => {
+            setHistoryItem(null);
+            navigate({ to: "/app/chat/$sessionId", params: { sessionId }, search: { moderationGroupKey: undefined } });
+          }}
+          onCreateSession={() => {}}
+          // This card's saves alone: its other language versions are separate cards, still playable.
+          world={{ id: historyItem.worldId, name: historyItem.worldName, language: historyItem.worldLanguage }}
+          variants={[]}
+        />
+      )}
+
       <ConfirmDialog
         open={!!confirmRemoveId}
         onOpenChange={(open) => { if (!open && !removing) setConfirmRemoveId(null); }}
@@ -658,8 +698,9 @@ export function LibraryGameGrid({
         onConfirm={async () => {
           if (!confirmRemoveId || removing) return;
           setRemoving(true);
-          await removeFromLibrary(confirmRemoveId.worldId);
+          const trashId = await removeFromLibrary(confirmRemoveId.worldId);
           setRemoving(false);
+          offerUndo(t("common:recentlyDeleted.removed", { name: confirmRemoveId.worldName }), [trashId]);
           setConfirmRemoveId(null);
         }}
       />
@@ -673,6 +714,7 @@ export function LibraryGameGrid({
           <DialogHeader>
             <DialogTitle>{t("dialog.editAsMyProject")}</DialogTitle>
             <DialogDescription dangerouslySetInnerHTML={{ __html: t("dialog.editAsMyProjectDesc", { creator: escapeHtml(confirmCopyItem?.creatorName || "another creator"), name: escapeHtml(confirmCopyItem?.name ?? "") }) }} />
+            {copyTakesSaves && <p className="text-sm text-muted-foreground">{t("dialog.savesFollowCopy")}</p>}
           </DialogHeader>
           <DialogFooter>
             <button

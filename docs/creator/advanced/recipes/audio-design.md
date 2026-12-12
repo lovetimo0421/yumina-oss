@@ -24,7 +24,7 @@ There are several places to control sound:
 | Player interface buttons | **Play audio** / **Stop audio** steps | A button that plays or stops a track, no code |
 | Interface code | `api.playAudio()` / `api.stopAudio()` | Full control, for things like a jukebox |
 
-The **Audio** page opens from the audio block on the canvas (click **＋ Audio** in the **Add** row if the card doesn't have one yet), or from **Panels → Audio**.
+The **Audio** page opens from the audio block on the canvas (click **＋ Audio** in the **Add** row if the card doesn't have one yet), or from ⋮ → **Full-page lists** → **Audio**.
 
 ---
 
@@ -266,7 +266,7 @@ In **Player interface**, select a **Button** and under **When pressed, do in ord
 
 `playAudio` doesn't stop other music by itself. To switch between BGM tracks, stop the others first.
 
-Copy each track's **Track ID** from the **Audio** page, then in **Panels → Interface code** → `index.tsx`, replace the default `return <Chat />`:
+Copy each track's **Track ID** from the **Audio** page, then click **Code** on the Player interface block and, in `index.tsx`, replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -402,7 +402,7 @@ React.useEffect(() => api.onAudioEnded((endedId) => {
 | Keep the AI off a track | Turn off **Allow AI control** | Track settings |
 | Sound as part of a behavior | **Play music**, **Play sound effect**, **Stop audio** | Behavior effects |
 | A button that plays a track | **Play audio** / **Stop audio** step | **Player interface** |
-| Full control from code | `api.playAudio()` / `api.stopAudio()` | **Panels → Interface code** |
+| Full control from code | `api.playAudio()` / `api.stopAudio()` | **Code** on the Player interface block |
 
 ### Conditional BGM fields
 

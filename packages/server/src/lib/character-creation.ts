@@ -27,7 +27,6 @@ export interface CharacterCreationResolution {
 }
 
 const QUOTE_WRAP_RE = /^[「『“"'`]+|[」』”"'`]+$/gu;
-const FIELD_RE = /^\s*([^:：\n]+)\s*[:：]\s*(.+?)\s*$/u;
 const NEW_RUN_MARKER_RE = /^\s*【新周目开始】/u;
 const LEGACY_CONFIRM_MARKER_RE = /^\s*\[玩家确认\]/u;
 
@@ -81,6 +80,30 @@ function shouldPreserveAcrossRuns(variable: Variable): boolean {
   return /跨周目保留|永久解锁|永久保留/u.test(searchableText);
 }
 
+/**
+ * What `part.match(/^\s*([^:：\n]+)\s*[:：]\s*(.+?)\s*$/u)` gave as [label,
+ * value], up to blanks at either end (the caller trims both), and null where
+ * that match failed or its value was blank (the caller skipped those too).
+ * That regex is cubic on leading blanks: a 4,000-character message held the
+ * server's main thread for 25 s, and any player's message reaches it.
+ */
+export function matchField(part: string): [label: string, value: string] | null {
+  let colon = -1;
+  for (let i = 0; i < part.length; i++) {
+    if (part[i] === ":" || part[i] === "：") { colon = i; break; }
+  }
+  if (colon < 0) return null;
+  const before = part.slice(0, colon);
+  const label = before.trim();
+  // The label may not cross a newline; an all-blank label matched only if one
+  // of its blanks was something other than a newline.
+  if (label ? label.includes("\n") : !/[^\n]/u.test(before)) return null;
+  const value = part.slice(colon + 1).trim();
+  // A value may not cross a line break of any kind (what `.` refuses).
+  if (!value || /[\n\r\p{Zl}\p{Zp}]/u.test(value)) return null;
+  return [label, value];
+}
+
 function parseLabeledFields(
   parts: string[],
   source: ParsedCharacterCreationInput["source"]
@@ -88,10 +111,10 @@ function parseLabeledFields(
   const fieldMap = new Map<string, string>();
 
   for (const part of parts) {
-    const match = part.match(FIELD_RE);
+    const match = matchField(part);
     if (!match) continue;
-    const rawLabel = match[1]!.trim();
-    const rawValue = cleanFieldValue(match[2]!);
+    const rawLabel = match[0].trim();
+    const rawValue = cleanFieldValue(match[1]);
     if (!rawValue) continue;
     fieldMap.set(rawLabel, rawValue);
   }
@@ -132,8 +155,10 @@ function parseCharacterCreationInput(
 
   if (LEGACY_CONFIRM_MARKER_RE.test(trimmed)) {
     const payload = trimmed.replace(LEGACY_CONFIRM_MARKER_RE, "").trim();
+    // The same parts split(/\s*\|\s*/u) and trim gave, without that regex: it is
+    // quadratic on a long run of spaces, and this runs on every message sent.
     const parts = payload
-      .split(/\s*\|\s*/u)
+      .split("|")
       .map((part) => part.trim())
       .filter(Boolean);
     return parseLabeledFields(parts, "legacy-ui-confirm");

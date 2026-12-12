@@ -19,7 +19,7 @@ The words Yumina uses, in alphabetical order. The schema names in the card's dat
 
 **Card.** A world: the whole package of characters, story, variables, behaviors, interface and audio. The two words mean the same thing.
 
-**Conditional BGM.** Music that switches by itself when a variable, keyword or turn count matches a rule, set under BGM Configuration in Panels → Audio.
+**Conditional BGM.** Music that switches by itself when a variable, keyword or turn count matches a rule, set under BGM Configuration on the Audio page.
 
 **Context.** The block at the bottom of the card and of every scenario that lists what the AI there reads each turn, with its history, pinned note and budget settings.
 
@@ -33,7 +33,7 @@ The words Yumina uses, in alphabetical order. The schema names in the card's dat
 
 **Language version** (variant). A separate copy of a card in another language, linked to the original so players see the one in their language.
 
-**Lorebook.** All of a card's entries together. Panels → Lorebook lists every one on a page.
+**Lorebook.** All of a card's entries together. ⋮ → Full-page lists → Lorebook lists every one on a page.
 
 **Macro.** A `{{name}}` placeholder in lore or an opening, swapped for the real thing before the AI reads it: `{{user}}`, `{{char}}`, `{{turnCount}}`, or a variable's value.
 
@@ -43,7 +43,7 @@ The words Yumina uses, in alphabetical order. The schema names in the card's dat
 
 **Pinned note.** A line placed near the end of the conversation every turn, where the AI listens best. Set in Context, or by the player in the Memory panel.
 
-**Player interface.** The screen players see, built from templates and parts, or written as interface code in Panels → Interface code. See [Player interface](/creator/player-view).
+**Player interface.** The screen players see, built from templates and parts, or written as interface code, which Code on the Player interface block opens. See [Player interface](/creator/player-view).
 
 **Playlist.** The background music tracks that play by themselves, in loop, shuffle or sequence, with autoplay and a gap between tracks.
 
@@ -55,7 +55,7 @@ The words Yumina uses, in alphabetical order. The schema names in the card's dat
 
 **Reply processing.** Rules in Card settings that catch a tagged block in the AI's reply, write it into variables or an event, and can hide it from the player. See [Reply processing](/creator/reply-rules).
 
-**Root component.** The entry point of a card's interface code, `index.tsx` in Panels → Interface code. The default is a plain chat. See the [Custom UI guide](/creator/advanced/custom-ui-deep).
+**Root component.** The entry point of a card's interface code, `index.tsx`, which Code on the Player interface block opens. The default is a plain chat. See the [Custom UI guide](/creator/advanced/custom-ui-deep).
 
 **Scenario** (worldbook). A part of the card with its own lore, variables, behaviors, AIs and memory, open only at certain times: a dungeon, a chapter, a side story. See [Scenarios](/creator/modules).
 

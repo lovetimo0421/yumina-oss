@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { worldRowColumns } from "../lib/world-columns.js";
 import { appendPendingContext } from "../lib/pending-context.js";
 import { getTableColumns, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
@@ -51,7 +52,7 @@ combatRoutes.post("/sessions/:sessionId/action", async (c) => {
 
     // Load world definition
     const worldRows = await tx
-      .select({ ...getTableColumns(worlds), viewerCanReadFollowers: worldPlayAccessSql(currentUser.id), viewerCanEdit: viewerCanEditSql(currentUser.id) })
+      .select({ ...worldRowColumns, viewerCanReadFollowers: worldPlayAccessSql(currentUser.id), viewerCanEdit: viewerCanEditSql(currentUser.id) })
       .from(worlds)
       .where(eq(worlds.id, session.world_id));
 

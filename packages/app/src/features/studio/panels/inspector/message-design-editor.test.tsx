@@ -26,6 +26,7 @@ const vite = await createServer({
   esbuild: { jsx: "automatic" }, server: { middlewareMode: true },
 });
 const { MessageDesignEditor, StockChatDesignEditor, makePresetRule } = await vite.ssrLoadModule("/src/features/studio/panels/inspector/message-design-editor.tsx") as typeof import("./message-design-editor");
+const { ElementPanel } = await vite.ssrLoadModule("/src/features/studio/panels/inspector/element-panel.tsx") as typeof import("./element-panel");
 after(async () => {
   await vite.close();
   dom.window.close();
@@ -124,6 +125,69 @@ test("the platform chat under a card with no chat part takes the choices block o
   await click(byText(host, "studio.messages.remove"));
   assert.equal(latest.chat, undefined, "nothing left: the field leaves the document");
   await act(async () => root.unmount());
+});
+
+test("with nothing selected, a page whose one chat part draws the conversation shows its 特殊写法", async () => {
+  // The starting chat page a blank card opens on: its conversation is a part,
+  // and the creator should not have to find that part on the canvas first.
+  let latest: UiDoc = {
+    version: 1, entryPageId: "p1",
+    pages: [{ id: "p1", name: "Main", height: 812, elements: [
+      { id: "m", type: "messages", x: 0, y: 0, w: 375, h: 704 },
+      { id: "c", type: "composer", x: 0, y: 716, w: 375, h: 96 },
+    ] }],
+  };
+  const { useEditorStore } = await vite.ssrLoadModule("/src/stores/editor.ts") as typeof import("../../../../stores/editor");
+  const setUiDoc = useEditorStore.getState().setUiDoc;
+  useEditorStore.setState({ setUiDoc: (next: UiDoc) => { latest = next; } } as never);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const render = () => act(async () => root.render(createElement(I18nextProvider, { i18n },
+    createElement(ElementPanel, { doc: latest, selectedElementId: null, variables: [], canvas: "phone", onAddVariable: () => ({ id: "v", name: "v" }) as never, editPageId: "p1" }))));
+  try {
+    await render();
+    if (!byText(host, "studio.messages.add")) { await click(byText(host, "studio.messages.fineTune")); }
+    await click(byText(host, "studio.messages.add"));
+    await click(byText(host, "studio.messages.rulePresets.choices-block"));
+    const part = latest.pages[0]!.elements.find((el) => el.id === "m") as Extract<UiElement, { type: "messages" }>;
+    assert.equal(part.rules?.[0]?.show, "choices", "the rule lands on the page's chat part");
+    assert.equal(latest.chat, undefined, "not on the platform chat, which this page does not show");
+  } finally {
+    useEditorStore.setState({ setUiDoc } as never);
+    await act(async () => root.unmount());
+  }
+});
+
+test("a blank card styles the platform chat itself, leaving the player's screen as it was", async () => {
+  const standIn: UiDoc = {
+    version: 1, entryPageId: "p1",
+    pages: [{ id: "p1", name: "聊天", height: 812, elements: [
+      { id: "m", type: "messages", x: 0, y: 0, w: 375, h: 704 },
+      { id: "c", type: "composer", x: 0, y: 716, w: 375, h: 96 },
+    ] }],
+  };
+  const platformChat: UiDoc = { version: 1, playSettings: { mode: "shared" }, entryPageId: "p1", pages: [{ id: "p1", name: "聊天", height: 812, elements: [] }], surface: "chat" };
+  let latest: UiDoc | undefined;
+  const { useEditorStore } = await vite.ssrLoadModule("/src/stores/editor.ts") as typeof import("../../../../stores/editor");
+  const setUiDoc = useEditorStore.getState().setUiDoc;
+  useEditorStore.setState({ setUiDoc: (next: UiDoc) => { latest = next; } } as never);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(I18nextProvider, { i18n },
+      createElement(ElementPanel, { doc: standIn, platformChat, selectedElementId: null, variables: [], canvas: "phone", onAddVariable: () => ({ id: "v", name: "v" }) as never, editPageId: "p1" }))));
+    if (!byText(host, "studio.messages.add")) await click(byText(host, "studio.messages.fineTune"));
+    await click(byText(host, "studio.messages.add"));
+    await click(byText(host, "studio.messages.rulePresets.choices-block"));
+    assert.equal(latest?.surface, "chat");
+    assert.equal(latest?.chat?.rules?.[0]?.show, "choices");
+    assert.equal(latest?.pages[0]!.elements.length, 0, "no chat part takes the page over");
+  } finally {
+    useEditorStore.setState({ setUiDoc } as never);
+    await act(async () => root.unmount());
+  }
 });
 
 test("preset rules take the creator's words for their marker", () => {

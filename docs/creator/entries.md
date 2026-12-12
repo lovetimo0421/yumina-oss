@@ -80,6 +80,12 @@ Every entry, once opened, has a **When the AI sees this** line. Click it to swit
 
 ![When the AI sees this](./images/canvas/entry-delivery.webp)
 
+### Deleting several at once
+
+On the canvas, pick **Select** in the toolbar at the bottom and drag a box around the rows (or Ctrl/Shift-click them), then click **Delete** in the bar that appears.
+
+In the full-page lorebook (⋮ → **Full-page lists** → **Lorebook**) and on a phone, press **Select** (on a computer, in the **By position** view). Each row gets a checkbox, and **Select all** ticks every row on screen. Press **Delete**, then press again to confirm. They go in one step: Ctrl+Z brings them back, and so does **Undo** on the message that pops up for a few seconds, as long as nothing else changed the card in between.
+
 ### More settings
 
 You usually won't need these:
@@ -90,7 +96,7 @@ You usually won't need these:
 
 ### See how much it all costs
 
-The more lore you write, the more the AI has to read every turn. That costs more, and the AI gets worse at telling what matters. The canvas keeps a small bar in its top-right corner with the per-turn and total counts and a little dot; click it to open the breakdown. **Panels → Lorebook** shows the same numbers at the bottom left:
+The more lore you write, the more the AI has to read every turn. That costs more, and the AI gets worse at telling what matters. The canvas keeps a small bar in its top-right corner with the per-turn and total counts and a little dot; click it to open the breakdown. The full-page lorebook (⋮ → **Full-page lists** → **Lorebook**) shows the same numbers at the bottom left:
 
 ![How many tokens your lore takes](./images/canvas/lore-tokens.webp)
 

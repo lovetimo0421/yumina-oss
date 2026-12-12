@@ -167,8 +167,38 @@ export function classLiteralStarts(program: any): Set<number> {
   return out;
 }
 
+const WORD_OR_DASH = /[\w-]/;
+
+/**
+ * Whether the text holds a rule block: a word on the line before a `{`, and a
+ * `:` before the matching `}` with no other brace between. The same answer as
+ * `/[.#@]?[\w-]+[^{}\n]*\{[^{}]*:[^{}]*\}/.test(text)`, in one pass: that regex
+ * restarted at every word character and went back over the text after each `:`
+ * (cubic on a long string of colons with no closing brace).
+ */
+export function hasCssRuleBlock(text: string): boolean {
+  let wordSinceBreak = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "{") {
+      if (wordSinceBreak) {
+        let colon = false;
+        let j = i + 1;
+        for (; j < text.length && text[j] !== "{" && text[j] !== "}"; j++) if (text[j] === ":") colon = true;
+        if (colon && text[j] === "}") return true;
+      }
+      wordSinceBreak = false;
+    } else if (c === "}" || c === "\n") {
+      wordSinceBreak = false;
+    } else if (WORD_OR_DASH.test(c)) {
+      wordSinceBreak = true;
+    }
+  }
+  return false;
+}
+
 /** CSS rules in a string (`.dm-x { color: red }`, `@keyframes`): style code, not text. */
-const looksLikeCss = (text: string) => /[.#@]?[\w-]+[^{}\n]*\{[^{}]*:[^{}]*\}/.test(text) || /^\s*@(?:keyframes|media|font-face|import)\b/.test(text);
+export const looksLikeCss = (text: string) => hasCssRuleBlock(text) || /^\s*@(?:keyframes|media|font-face|import)\b/.test(text);
 
 const KEY_PROPS = /^(k|key|id|value|type|kind|state|mode|variant|slot|tone|icon|cls|class|className|ref|name|tag|href|src|as)$/i;
 const SCAN_METHODS = new Set(["includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "has"]);

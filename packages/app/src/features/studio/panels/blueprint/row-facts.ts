@@ -53,19 +53,22 @@ export function rowFacts(g: Pick<GraphNode, "id" | "kind">, draft: RowFactsDraft
     // the card's game owns: that is not in any editor, and renaming it breaks
     // the game, so the row says which side of the game it is on.
     const side = gameSide(draft.game, id);
+    // 每个玩家各一份: in a multiplayer story every player has their own, which
+    // changes how the whole card reads it, so the row says so.
+    const own = v.perPlayer === true ? [{ text: t("blueprint.row.perPlayer"), hint: t("blueprint.row.perPlayerHint") }] : [];
     if (!side) {
       // State the interface keeps for itself (1984's ledger, Godot's stage):
       // the row says who writes it, since nothing else on the board does.
-      if (draft.interfaceWrites?.has(v.id) || draft.interfaceWrites?.has(v.name)) return { tags: [{ text: t("blueprint.row.byInterface"), hint: t("blueprint.row.byInterfaceHint") }] };
+      if (draft.interfaceWrites?.has(v.id) || draft.interfaceWrites?.has(v.name)) return { tags: [...own, { text: t("blueprint.row.byInterface"), hint: t("blueprint.row.byInterfaceHint") }] };
       // A number the interface runs by (1984's "seconds crouching before he
       // notices"): changing it here changes the game, and the row says so.
       // Only a setting the AI cannot change: a value the AI writes and the
       // screen merely shows (health, hunger) is the AI's, not a setting.
-      if (v.aiAccess === "none" && (draft.interfaceReads?.has(v.id) || draft.interfaceReads?.has(v.name))) return { tags: [{ text: t("blueprint.row.readByInterface"), hint: t("blueprint.row.readByInterfaceHint") }] };
-      return {};
+      if (v.aiAccess === "none" && (draft.interfaceReads?.has(v.id) || draft.interfaceReads?.has(v.name))) return { tags: [...own, { text: t("blueprint.row.readByInterface"), hint: t("blueprint.row.readByInterfaceHint") }] };
+      return own.length ? { tags: own } : {};
     }
     const game = gameNameOf(draft.game!, t);
-    return { tags: [{ text: t(side === "in" ? "blueprint.game.in" : "blueprint.game.out"), accent: true, hint: t(side === "in" ? "blueprint.game.inHint" : "blueprint.game.outHint", { game }) }] };
+    return { tags: [...own, { text: t(side === "in" ? "blueprint.game.in" : "blueprint.game.out"), accent: true, hint: t(side === "in" ? "blueprint.game.inHint" : "blueprint.game.outHint", { game }) }] };
   }
   if (g.kind === "rule" && g.id.startsWith("reaction:")) {
     // A behaviour the interface sets off when something happens in it (the

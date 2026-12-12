@@ -47,3 +47,18 @@ export async function savePlayerValues(userId: string, worldId: string, world: P
     });
   return picked;
 }
+
+/**
+ * The player's current kept values, for a rewind (undo, swipe, regenerate,
+ * restart, checkpoint restore, branch). The open game saves its values ~1s
+ * after they change, so it also sends them along with the rewind (`sent`, an
+ * untrusted request body field): saved first, so a rewind pressed right after
+ * an unlock does not lose it. Only variables that persist are taken.
+ */
+export async function playerValuesForRewind(userId: string, worldId: string, world: Pick<WorldDefinition, "variables">, sent?: unknown): Promise<Record<string, unknown>> {
+  if (persistentVariableIds(world).size === 0) return {};
+  if (sent && typeof sent === "object" && !Array.isArray(sent)) {
+    await savePlayerValues(userId, worldId, world, sent as Record<string, unknown>).catch(() => ({}));
+  }
+  return loadPlayerValues(userId, worldId, world);
+}

@@ -28,7 +28,13 @@ export interface PersonHandle {
   walkTo(at: number[], o?: { speed?: number; then?: () => void }): void;
   /** Turn to follow the player (default on). */
   follow(on: boolean): void;
-  update(t: number, dt: number, camera: THREE.Camera, near: boolean): void;
+  /** `camera`: whoever the person turns to (the camera, or the player while a shot has the camera). */
+  update(t: number, dt: number, camera: THREE.Object3D, near: boolean): void;
+  /**
+   * Depth of field is on: only the solid part of a standee may count as "here" for the blur, or the background seen
+   * through its soft edges and faded bottom would stay sharp. Off, it draws exactly as always.
+   */
+  solidDepth?(on: boolean): void;
   dispose(): void;
 }
 
@@ -70,18 +76,25 @@ export async function liveStandee(bytes: ArrayBuffer, o: { size: number; top: nu
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   const h = o.size, w = h * aspect;
   const fade = { value: o.fade };
-  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.04, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (s) => {
+  const fadeIn = (s: THREE.WebGLProgramParametersWithUniforms) => {
     s.uniforms.uFade = fade;
     s.fragmentShader = "uniform float uFade;\n" + s.fragmentShader.replace("#include <alphamap_fragment>",
       "#include <alphamap_fragment>\n  diffuseColor.a *= smoothstep(0.0, max(0.001, uFade), vMapUv.y);");
   };
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.04, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
+  mat.onBeforeCompile = fadeIn;
+  // With depth of field on, this writes the depth of the solid part (alpha over a half) instead of the picture itself.
+  const solid = new THREE.MeshDepthMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  solid.onBeforeCompile = fadeIn;
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
   // o.top is the top of the hair; the pad above it rides higher
   plane.position.y = o.top + h * (padT / (f[3] - f[1])) - h / 2;
   plane.castShadow = true; plane.receiveShadow = false;
   plane.customDepthMaterial = depth;
+  const core = new THREE.Mesh(plane.geometry, solid);
+  core.visible = false;
+  plane.add(core);
   const group = new THREE.Group();
   group.add(plane);
   let following = true, last = -1;
@@ -94,6 +107,7 @@ export async function liveStandee(bytes: ArrayBuffer, o: { size: number; top: nu
     play(n) { alive.cue(n); },
     walkTo(at, w2) { group.position.x = at[0]; group.position.z = at[at.length - 1]; w2?.then?.(); },
     follow(on) { following = on; },
+    solidDepth(on) { if (core.visible !== on) { core.visible = on; mat.depthWrite = !on; } },
     update(_t, dt, camera, near) {
       if (following) {
         camera.getWorldPosition(toCam);
@@ -111,7 +125,7 @@ export async function liveStandee(bytes: ArrayBuffer, o: { size: number; top: nu
       alive.frame(now, step);
       tex.needsUpdate = true;
     },
-    dispose() { alive.dispose(); rig.dispose(); tex.dispose(); mat.dispose(); depth.dispose(); plane.geometry.dispose(); },
+    dispose() { alive.dispose(); rig.dispose(); tex.dispose(); mat.dispose(); depth.dispose(); solid.dispose(); plane.geometry.dispose(); },
   };
 }
 

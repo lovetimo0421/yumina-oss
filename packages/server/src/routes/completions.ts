@@ -1,3 +1,4 @@
+import { cacheLiveWorldDef, cachePendingWorldDef, liveWorldDefCache, pendingWorldDefCache } from "../lib/world-def-cache.js";
 import { createHash } from "node:crypto";
 import { bodyLimit } from "hono/body-limit";
 import { decisionRoutes } from "./decisions.js";
@@ -28,7 +29,7 @@ import { draftAccessEnded, viewerCanEditSql, viewerSeesWorkingCopy } from "../li
 import { activeWorldTesterSql } from "../lib/world-testers.js";
 import { recordUsageLog } from "../lib/usage-log.js";
 import { bumpWorldMessageCount } from "../lib/world-message-counter.js";
-import { registerStream } from "../lib/stream-registry.js";
+import { isShutdownAbort, registerStream } from "../lib/stream-registry.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { resolveProviderForModel } from "../lib/resolve-provider.js";
 import { classifyGenerationFailure } from "../lib/turn-failure-codes.js";
@@ -60,7 +61,6 @@ import {
   LorebookMatcher,
   estimateTokens,
   filterEntriesByActiveWorldbooks,
-  migrateWorldDefinition,
   type WorldDefinition,
   type WorldEntry,
 } from "@yumina/engine";
@@ -423,7 +423,15 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
       if (!generationDone) throw new Error("Generation ended before completion");
     } catch (err: any) {
       streamAborted = true;
-      if (err?.name !== "AbortError") {
+      if (isShutdownAbort(abortController.signal)) {
+        // A deploy is stopping this server. Say so, so the player's browser
+        // sends the call again to the new one (app side-call-retry.ts); the
+        // cut call is not charged (below).
+        await stream.writeSSE({
+          event: "error",
+          data: JSON.stringify({ error: "The server is restarting", code: "SERVER_RESTART" }),
+        }).catch(() => {});
+      } else if (err?.name !== "AbortError") {
         captureServerEvent(currentUser.id, "llm_error", {
           model,
           error_message: err?.message ?? "Generation failed",
@@ -506,50 +514,29 @@ completionRoutes.post("/sessions/:sessionId/completions", bodyLimit({ maxSize: 2
 // ── Helpers ──────────────────────────────────────────────────────────
 
 /** Cache migration work, never the decision about which revision a viewer sees.
- * Probe current metadata on every call; keep approved and working copies apart. */
-const sideCallWorldCache = new Map<string, { worldDef: WorldDefinition; updatedAt: number; expiresAt: number }>();
-const SIDE_CALL_CACHE_TTL = 5 * 60_000;
-const SIDE_CALL_CACHE_MAX = 100;
-
-function cachedSideWorld(key: string, updatedAt: Date | null): WorldDefinition | undefined {
-  const cached = sideCallWorldCache.get(key);
-  if (updatedAt && cached?.updatedAt === updatedAt.getTime() && cached.expiresAt > Date.now()) return cached.worldDef;
-  sideCallWorldCache.delete(key);
-}
-function cacheSideWorld(key: string, row: { schema: Record<string, unknown>; updatedAt: Date | null }): WorldDefinition {
-  const worldDef = migrateWorldDefinition(row.schema as unknown as WorldDefinition);
-  if (sideCallWorldCache.size >= SIDE_CALL_CACHE_MAX) {
-    const oldest = sideCallWorldCache.keys().next().value;
-    if (oldest) sideCallWorldCache.delete(oldest);
-  }
-  // Cache the version read with the schema, not the earlier metadata probe.
-  if (row.updatedAt) sideCallWorldCache.set(key, { worldDef, updatedAt: row.updatedAt.getTime(), expiresAt: Date.now() + SIDE_CALL_CACHE_TTL });
-  return worldDef;
-}
-
+ * Probe current metadata on every call; keep approved and working copies apart.
+ * Both caches are the process-wide ones in lib/world-def-cache.ts. */
 async function loadWorldDef(worldId: string, viewerId: string): Promise<WorldDefinition | null> {
   const [meta] = await db.select({ updatedAt: worlds.updatedAt, status: worlds.status, creatorId: worlds.creatorId, viewerCanEdit: viewerCanEditSql(viewerId) })
     .from(worlds).where(eq(worlds.id, worldId)).limit(1);
   if (!meta) return null;
   if (viewerSeesWorkingCopy(meta.status, meta.creatorId, viewerId, meta.viewerCanEdit === true)) {
-    const key = `working:${worldId}`;
     const [pending] = await db.select({ updatedAt: worldPendingEdits.updatedAt })
       .from(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId)).limit(1);
     if (pending) {
-      const cached = cachedSideWorld(key, pending.updatedAt);
+      const cached = pendingWorldDefCache.get(worldId, pending.updatedAt);
       if (cached) return cached;
       const [full] = await db.select({ schema: worldPendingEdits.schema, updatedAt: worldPendingEdits.updatedAt })
         .from(worldPendingEdits).where(eq(worldPendingEdits.worldId, worldId)).limit(1);
-      if (full) return cacheSideWorld(key, full);
+      if (full) return cachePendingWorldDef(worldId, full);
     }
-    sideCallWorldCache.delete(key);
+    pendingWorldDefCache.delete(worldId);
   }
-  const key = `live:${worldId}`;
-  const cached = cachedSideWorld(key, meta.updatedAt);
+  const cached = liveWorldDefCache.get(worldId, meta.updatedAt);
   if (cached) return cached;
   const [full] = await db.select({ schema: worlds.schema, updatedAt: worlds.updatedAt })
     .from(worlds).where(eq(worlds.id, worldId)).limit(1);
-  return full ? cacheSideWorld(key, full) : null;
+  return full ? cacheLiveWorldDef(worldId, full) : null;
 }
 
 /** Build the lorebook system message. Returns null when the caller didn't

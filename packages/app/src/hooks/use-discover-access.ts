@@ -1,7 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useSession } from "@/lib/auth-client";
 import { IS_LOCAL_BUILD } from "@/edition/edition";
-import { CLOSED_DISCOVER_ACCESS, currentDiscoverAccess, parseDiscoverAccess, type DiscoverAccess } from "@/lib/discover-access-state";
+import { CLOSED_DISCOVER_ACCESS, currentDiscoverAccess, parseDiscoverAccess, unansweredDiscoverAccess, type DiscoverAccess } from "@/lib/discover-access-state";
+
+// The public switch survives a reload, so a reload while the check cannot get through still draws the same page.
+const PUBLIC_KEY = "yumina:discover-public";
+function publicRemembered(): boolean { try { return window.localStorage.getItem(PUBLIC_KEY) === "1"; } catch { return false; } }
+function rememberPublic(on: boolean) { try { if (on) window.localStorage.setItem(PUBLIC_KEY, "1"); else window.localStorage.removeItem(PUBLIC_KEY); } catch { /* storage is optional */ } }
 
 type Snapshot = { owner: string | null; access: DiscoverAccess; loaded: boolean };
 let snapshot: Snapshot = { owner: null, access: CLOSED_DISCOVER_ACCESS, loaded: false };
@@ -18,9 +23,17 @@ async function load(owner: string, refresh = false) {
   if (snapshot.owner !== owner) update({ owner, access: CLOSED_DISCOVER_ACCESS, loaded: false });
   try {
     const response = await fetch(`${import.meta.env.VITE_API_URL || ""}/api/discover/access`, { credentials: "include", cache: "no-store", signal: controller.signal });
-    const access = response.ok ? parseDiscoverAccess(await response.json()) : CLOSED_DISCOVER_ACCESS;
-    if (!controller.signal.aborted) update({ owner, access, loaded: true });
-  } catch { if (!controller.signal.aborted) update({ owner, access: CLOSED_DISCOVER_ACCESS, loaded: true }); }
+    if (!response.ok) throw new Error("no answer");
+    const access = parseDiscoverAccess(await response.json());
+    if (controller.signal.aborted) return;
+    rememberPublic(access.publicEnabled);
+    update({ owner, access, loaded: true });
+  } catch {
+    // No answer is not a "no": keep what this account was last told (discover-access-state.ts).
+    if (controller.signal.aborted) return;
+    const known = snapshot.owner === owner && snapshot.loaded ? snapshot.access : null;
+    update({ owner, access: unansweredDiscoverAccess(known, publicRemembered()), loaded: true });
+  }
   finally { if (pending?.controller === controller) pending = null; }
 }
 

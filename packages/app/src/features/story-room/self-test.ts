@@ -6,7 +6,7 @@ import { parseTableCode } from "./room-logic";
  * its seat, so the name survives navigation inside it and the two never read
  * each other's flags (sessionStorage is shared between same-origin frames).
  *
- *  - Seat 1 opens the room the way a player would (「开一桌」) and tells the
+ *  - Seat 1 opens the room the way a player would (「开房间」) and tells the
  *    page which room it joined.
  *  - Seat 2 then opens with that room as its invite, and its tickets ask for
  *    the creator's second seat (the server checks they may edit the card).

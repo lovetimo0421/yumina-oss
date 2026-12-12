@@ -25,12 +25,14 @@ import type { GameState, WorldAi, WorldAiWhen } from "../types/index.js";
 import type { GameEvent } from "../events/types.js";
 import type { ChatMessage, VariableChange } from "../prompts/prompt-builder.js";
 import { GameStateManager } from "../state/game-state-manager.js";
+import { mayChange, writesOf } from "../state/variable-activation.js";
 import { ReactionEvaluator } from "../reactions/reaction-evaluator.js";
 import { runReactionChain } from "../reactions/reaction-runner.js";
 import { buildMessageAIEvent } from "../reactions/compile-rule.js";
 import { resolveStation } from "../lorebook/station.js";
 import { STORY_AI, readAis, stationsToAis, storyAi } from "../world/ais.js";
 
+import { makeEventFor } from "./media-ai.js";
 export { STORY_AI };
 import { normalizeLiveScene } from "../room/live-scene.js";
 import { stripStageNotes } from "../room/voices.js";
@@ -254,8 +256,15 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
     }
   }
 
-  const routed = routeFields(fields, answer.fields);
-  const toStory = step.say === "story" && !!answer.text.trim();
+  // An AI that names what it may change writes only that (station.writes.variables).
+  const named = writesOf(world, book.id);
+  const routed = routeFields(fields, answer.fields, (id) => mayChange(world, named, id));
+  // An AI that makes a picture or a video wrote a description, not a line of the story. A voice's words
+  // are both: said in the story as any line, and to be spoken. A fallback line is words only.
+  const name = station.name?.trim() || book.name;
+  const make = answer.fallback ? null : makeEventFor(station, book.id, name, answer.text);
+  if (make) answer.make = { product: make.product, text: make.text };
+  const toStory = step.say === "story" && !!answer.text.trim() && (!make || make.product === "speech");
   const manager = new GameStateManager(world, step.session.state as GameState);
   const changes = manager.applyEffects(routed.effects);
   const calls = (manager.getSnapshot().metadata?.aiCalls as Record<string, string> | undefined) ?? {};
@@ -275,9 +284,9 @@ export function continueAiCall(step: AiCallStep, rawText: string): AiCallStep {
     manager.setMetadata("pendingContext", [...waiting, ...rules.contextMessages]);
   }
 
-  const name = station.name?.trim() || book.name;
   const events: WorldEvent[] = [];
   if (toStory) events.push({ type: "line", speaker: name, voice: book.id, text: answer.text });
+  if (make) events.push(make);
   const allChanges = [...changes, ...(rules.changes as VariableChange[])];
   if (allChanges.length) events.push({ type: "state", changes: allChanges });
   for (const event of routed.events) events.push({ type: "event", name: event });

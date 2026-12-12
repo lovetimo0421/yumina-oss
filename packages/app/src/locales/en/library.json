@@ -27,6 +27,7 @@
     "alphabetical": "Alphabetical",
     "recent": "Recent",
     "added": "Added",
+    "lastUpdated": "Last updated",
     "releaseDate": "Release Date"
   },
   "games": {
@@ -38,7 +39,7 @@
     "emptyCta": "Browse Discover",
     "loadMore": "Load More",
     "removeFromLibrary": "Remove from Library",
-    "removeConfirm": "Removing <strong>{{name}}</strong> from your library will permanently delete all your saved sessions and play history for this game.",
+    "removeConfirm": "Removing <strong>{{name}}</strong> from your library also deletes all its saves. For 48 hours you can bring them back from Recently deleted at the bottom of your library.",
     "removeAction": "Remove",
     "sessionHistorySoon": "Session history coming soon",
     "filterEmpty": "No games match this filter"
@@ -260,7 +261,6 @@
     "announcement": "Announcement",
     "about": "About",
     "noDescriptionAvailable": "No description available.",
-    "orphanedMessage": "The original world has been unpublished by its creator. This fork is no longer accessible.",
     "export": "Export",
     "noLongerAvailable": "No longer available",
     "viewHistory": "View History",
@@ -366,9 +366,9 @@
     "deleteTitle": "Delete {{count}} items?",
     "deleteTitle_other": "Delete {{count}} items?",
     "deleteConfirmGames_one": "Remove <strong>{{count}}</strong> game from your library? Your saved sessions and play history for this game will be permanently deleted.",
-    "deleteConfirmGames": "Remove <strong>{{count}}</strong> games from your library? Your saved sessions and play history for these games will be permanently deleted.",
-    "deleteConfirmProjects_one": "Permanently delete <strong>{{count}}</strong> project? This cannot be undone. Published worlds will also be removed from every player's library.",
-    "deleteConfirmProjects": "Permanently delete <strong>{{count}}</strong> projects? This cannot be undone. Published worlds will also be removed from every player's library.",
+    "deleteConfirmGames": "Remove <strong>{{count}}</strong> games from your library? Their saves are deleted too. For 48 hours you can bring them back from Recently deleted.",
+    "deleteConfirmProjects_one": "For 48 hours you can bring it back from Recently deleted.",
+    "deleteConfirmProjects": "For 48 hours you can bring them back from Recently deleted.",
     "deleteConfirmProjectsPublishedBlocked_one": "{{count}} of your selected projects is published. For safety, please delete published projects one at a time.",
     "deleteConfirmProjectsPublishedBlocked": "{{count}} of your selected projects are published. For safety, please delete published projects one at a time.",
     "deleteConfirmAssets_one": "Permanently delete <strong>{{count}}</strong> asset? This cannot be undone.",
@@ -385,15 +385,16 @@
     "editAsMyProject": "Edit as My Project",
     "editAsMyProjectDesc": "Create an editable copy of <strong>{{name}}</strong> by {{creator}} in your projects?",
     "createCopy": "Create Copy",
+    "savesFollowCopy": "Your saves on the original move to the copy.",
     "cancel": "Cancel",
     "deleteGame": "Delete Game",
     "deleteProject": "Delete Project",
-    "deleteConfirm": "Are you sure you want to delete <strong>{{name}}</strong>? This action cannot be undone.",
-    "deletePublishedWarning": "You are about to <strong>permanently delete</strong> your published world <strong>{{name}}</strong>. All players who have this in their library will lose access. This action <strong>cannot be undone</strong>.",
+    "deleteConfirm": "Delete <strong>{{name}}</strong>? For 48 hours you can bring it back from Recently deleted.",
+    "deletePublishedWarning": "You are about to delete your published world <strong>{{name}}</strong>. All players who have this in their library will lose access. For 48 hours you can bring it back from Recently deleted.",
     "deleteTypeConfirm": "Type <strong>{{name}}</strong> to confirm:",
     "deleteAction": "Delete",
     "deletePermanently": "Delete Permanently",
-    "deleteIrreversible": "Everything in it goes too, including what the AI assistant built and your chats with it. This cannot be undone.",
+    "deleteIrreversible": "Everything in it goes too, including what the AI assistant built and your chats with it. For 48 hours you can bring it back from Recently deleted.",
     "authorDoesNotAllowEditing": "Author does not allow editing",
     "deleteProjectConsequenceFiles": "The editable project and its local data will be permanently deleted.",
     "deletePublishedConsequence": "Players who saved this published world will lose access.",
@@ -436,7 +437,6 @@
     "failedToShare": "Failed to share",
     "unpublishedCannotShare": "Unpublished cards cannot be shared.",
     "failedToDownload": "Failed to download",
-    "failedToExport": "Failed to export",
     "failedToCreateRoom": "Failed to create room",
     "failedToDownloadWorld": "Failed to download world",
     "createBundleFailed": "Couldn't create bundle",
@@ -646,7 +646,7 @@
       "errorQuota": "Not enough storage space in your plan",
       "errorImport": "Import failed",
       "tabMine": "Mine",
-      "tabCommunity": "Community",
+      "tabCommunity": "Plaza",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "Base model"
@@ -742,11 +742,11 @@
       "notReady": "Preparing…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "Anime",
+        "name": "Classic anime",
         "variant": "Classic"
       },
       "nsfw-anime": {
-        "name": "Limitless Anime",
+        "name": "Vivid",
         "variant": "Classic"
       },
       "realistic": {
@@ -764,25 +764,30 @@
       "surchargeChip": "+{{count}} mushies",
       "version": "Version",
       "anime-new": {
-        "name": "Anime · New",
+        "name": "Seasonal anime",
         "variant": "New"
       },
       "anime-story": {
-        "name": "Anime · Story",
+        "name": "Anime film",
         "variant": "Story"
       },
       "anime-anima": {
-        "name": "Anime · Anima",
+        "name": "Detailed",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "Limitless Anime · Anima",
+        "name": "Detailed · Limitless",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "Realistic portrait"
       }
     },
     "videoStyleFromReference": "The video keeps the reference image’s art style.",
     "makeReference": "Generate one first",
     "errors": {
+      "CLUB_ONLY": "This model is for club members.",
+      "CLUB_CHECK_FAILED": "Couldn't check the club just now. Try again in a moment.",
       "TIMED_OUT": "Generation took too long and was stopped. Please try again.",
       "INTERRUPTED": "A server update interrupted this generation. You were not charged. Please generate again.",
       "NEVER_STARTED": "The job couldn't start. Please try again.",
@@ -909,7 +914,8 @@
         "seedreamLite": "Fast",
         "seedreamPro": "Balanced",
         "seedream55": "Newest · transparent PNG",
-        "nanoBanana21": "Newest · strong edits",
+        "nanoBanana3": "Newest · edits stay in place",
+        "nanoBanana21": "Strong edits",
         "nanoBanana2": "Has 512",
         "nanoBananaPro": "High quality",
         "gptImage26Flare": "Polished · fast",
@@ -2152,6 +2158,14 @@
           "name": "New framing",
           "hint": "The whole set changes framing together (all full body, say). About 6 min"
         }
+      },
+      "motions": {
+        "picked": "Picked motions",
+        "always": "Always included",
+        "remove": "Remove {{name}}",
+        "search": "Find a motion",
+        "full": "{{count}} at most. Remove one to add another.",
+        "none": "No motion by that name"
       }
     },
     "quick": {
@@ -2408,7 +2422,7 @@
           "moving": "In motion"
         },
         "square": {
-          "title": "Square",
+          "title": "Plaza",
           "skills": "Recipes",
           "lora": "LoRA",
           "voice": "Voices",
@@ -2727,9 +2741,9 @@
       "custom": {
         "change": "Change",
         "ownBase": "My base model",
-        "platform": "Platform base models",
+        "platform": "Recommended",
         "mine": "My base models",
-        "community": "Community base models",
+        "community": "Plaza",
         "videoLora": "Video LoRA",
         "mismatch": "Doesn't fit this base model",
         "mismatchShort": "Doesn't fit",
@@ -2737,18 +2751,19 @@
         "addLora": "Add LoRA",
         "tab": {
           "mine": "Mine",
-          "community": "Community",
+          "community": "Plaza",
           "link": "Import"
         },
-        "noMine": "No LoRAs yet. Pick one from the community or paste a LoRA link",
-        "noCommunity": "No community LoRAs yet",
+        "noMine": "No LoRAs yet. Pick one from the Plaza or paste a LoRA link",
+        "noCommunity": "No LoRAs on the Plaza yet",
         "linkHint": "Paste a LoRA link. Download and sync take a few minutes",
         "size": "Size",
         "advanced": "Advanced",
-        "weight": "Weight",
+        "weight": "Strength",
         "dice": "Random seed",
         "upload": "Upload .safetensors",
-        "uploading": "Uploading {{pct}}%"
+        "uploading": "Uploading {{pct}}%",
+        "moreBases": "Import or upload a base model…"
       },
       "say": {
         "title": "Make {{name}} talk",
@@ -3102,7 +3117,7 @@
       },
       "source": {
         "cloud": "General",
-        "own": "Art styles"
+        "own": "Base + LoRA"
       },
       "refine": "Refine",
       "shareUpload": {
@@ -3144,7 +3159,11 @@
         "untitled": {
           "music": "Untitled track",
           "sfx": "Untitled sound"
-        }
+        },
+        "models": "Models used",
+        "addModel": "Add model",
+        "prompt": "Prompt",
+        "promptPh": "The prompt you used (optional)"
       },
       "myWork": "My work",
       "skillPublish": {
@@ -3207,7 +3226,11 @@
         "promptHidden": "The creator kept the prompt private",
         "keptMine": "Only you see this",
         "prev": "Previous",
-        "next": "Next"
+        "next": "Next",
+        "models": "Models used",
+        "prompt": "Prompt",
+        "settings": "Settings",
+        "size": "Size"
       },
       "player": {
         "label": "Now playing",
@@ -3231,9 +3254,9 @@
       },
       "connectAi": "Connect an AI",
       "lora": {
-        "import": "Already have a LoRA file? Import",
-        "square": "LoRA square",
-        "mine": "My LoRAs",
+        "import": "Already have a model file? Import",
+        "square": "Model Plaza",
+        "mine": "My models",
         "confirmDelete": "Delete “{{name}}”? Cards using it will draw without it.",
         "confirmRemove": "Remove “{{name}}” from your LoRAs?",
         "attach": "Use on a character",
@@ -3242,7 +3265,7 @@
         "pickShots": "Pictures ready to pick",
         "openTraining": "Open",
         "inMine": "In my LoRAs",
-        "addToMine": "Add to my LoRAs",
+        "addToMine": "Favorite",
         "attachTitle": "Use on…",
         "attached": "Done. New illustrations will use it.",
         "cardStyle": "The card's art style",
@@ -3255,7 +3278,8 @@
         "failed": "That didn't work, try again",
         "before": "Without LoRA",
         "after": "With LoRA",
-        "emptyLine": "Without a LoRA the same character looks different in every picture; with one it's the same person."
+        "emptyLine": "Without a LoRA the same character looks different in every picture; with one it's the same person.",
+        "attachBase": "Use on a card"
       },
       "ask": {
         "placeholder": "Say what you want to make",
@@ -3431,6 +3455,67 @@
           "eye-zoom": "Into the eye",
           "smell-lens": "Up to the lens"
         }
+      },
+      "assistant": {
+        "free": "Free",
+        "usedUp": "Used up today",
+        "perReply": "~{{low}}–{{high}} / reply",
+        "newChat": "New chat",
+        "view": "View large",
+        "resume": "Continue last conversation",
+        "addMusic": "Add music",
+        "reply": "Reply",
+        "slow": "Too fast. Wait a moment.",
+        "failed": "Couldn't reply.",
+        "voice": "Voice design",
+        "line": "Voice line",
+        "keep": "Keep this one",
+        "kept": "Kept",
+        "model": "Chat model",
+        "more": "More"
+      },
+      "shell": {
+        "chats": "Chats",
+        "closeMenu": "Hide sidebar",
+        "openMenu": "Show sidebar",
+        "download": "Download",
+        "emptyFolder": "This folder is empty. Drag assets onto it to put them here.",
+        "emptyLibrary": "What you make shows up here.",
+        "everything": "All",
+        "folderName": "Folder name",
+        "folders": "Folders",
+        "hideLibrary": "Hide assets",
+        "keyMove": "move",
+        "keyOpen": "open",
+        "library": "Assets",
+        "made": "Made",
+        "make": "Create",
+        "more": "Load more",
+        "moveTo": "Move to",
+        "newFolder": "New folder",
+        "nothingFound": "Nothing found",
+        "openLibrary": "Open My assets",
+        "paletteHint": "Search what you made, chats and tools",
+        "pick": "Select",
+        "picked": "{{count}} selected",
+        "removeChat": "Delete chat",
+        "removeChatHint": "Delete this chat (what it made stays in your assets)",
+        "saveTo": "Save to {{name}}",
+        "saveToHead": "Save what you make to",
+        "saveToLabel": "Save to",
+        "savedIn": "Saved to “{{name}}”",
+        "savingHere": "New results are saved here",
+        "savingHereShort": "saves here",
+        "search": "Search",
+        "searchAll": "Search",
+        "searchFiles": "Search file names",
+        "showInLibrary": "Show in assets",
+        "thisChat": "This chat",
+        "toChat": "Add to chat",
+        "today": "Today",
+        "tools": "Tools",
+        "unpick": "Cancel",
+        "yesterday": "Yesterday"
       }
     },
     "loraTrain": {
@@ -3614,5 +3699,19 @@
   "hidden": {
     "hide": "Hide from library",
     "show": "Show in library"
+  },
+  "recentlyDeleted": {
+    "link": "Recently deleted",
+    "title": "Recently deleted",
+    "description": "Deleted saves and projects stay here for 48 hours, then they're gone for good.",
+    "empty": "Nothing deleted in the last 48 hours",
+    "saves_one": "{{count}} save · {{messages}} messages",
+    "saves_other": "{{count}} saves · {{messages}} messages",
+    "libraryOnly": "No saves",
+    "hoursLeft_one": "{{count}} hour left",
+    "hoursLeft_other": "{{count}} hours left",
+    "restore": "Restore",
+    "restored": "Restored {{name}}",
+    "project": "Project"
   }
 }

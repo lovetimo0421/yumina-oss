@@ -21,6 +21,7 @@ function DeleteAccountRoute() {
   });
   return (
     <main
+      data-full-screen-page
       className="h-[100dvh] w-full touch-pan-y overflow-x-hidden overflow-y-auto overscroll-y-contain"
       style={{ WebkitOverflowScrolling: "touch" }}
     >

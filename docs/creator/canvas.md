@@ -1,6 +1,6 @@
 ---
 title: "Getting started on the canvas"
-description: "Build your first playable card on the Yumina canvas: an opening, a character and world entry, a variable, a behavior, a playtest and a cover."
+description: "Build your first playable card on the Yumina canvas: an opening, a character and world entry, a variable, a behavior, a playtest and a cover. Plus the top bar, working with others, and Studio on a phone."
 ---
 
 # Getting Started on the Canvas
@@ -15,7 +15,7 @@ Click **Create** on the left and choose a template or **Blank Project**. The car
 
 If you'd rather fill in a one-page form, the ⋮ menu at the top right has **Simple mode**: fill it in from top to bottom and you can play. It's handy when you just want a quick character card.
 
-Cards you already have open on the canvas too. Look at the top left: next to the back arrow is a small switch labelled **Canvas**. Turn it off to go to the full editor, and every card you open goes there until you turn it back on. It's the same card either way, and nothing gets lost.
+Cards you already have open on the canvas too. In the top bar, after the card's name, is a small switch with two sides, **Canvas** and **List**. Click **List** to go to the full editor, and every card you open goes there until you switch back. It's the same card either way, and nothing gets lost.
 
 ![The Canvas switch in the top left](./images/canvas/canvas-switch.webp)
 
@@ -29,7 +29,7 @@ The big frame in the middle is **This card**. Right now it holds just two things
 
 The strip above the frame is the **Player interface**. Once you've written an opening, it shows what the player will see. For a different look, press **Switch interface** on it: a column of interfaces opens on the right, a click puts one on here at once, **Use this** keeps it and **Undo** puts back what you had. On the right is **Cover & blurb**, the first thing players see on Discover. We'll do that last.
 
-Drag empty space to move around, Ctrl + scroll (⌘ on a Mac) to zoom, and **Fit everything** in the bottom left if you get lost.
+Drag empty space to move around, Ctrl + scroll (⌘ on a Mac) to zoom, and **Fit everything** in the bottom left if you get lost. The toolbar at the bottom middle of the board holds **Move the board** and **Select** (drag a box to pick several things), a sticky note, a picture, an area, **＋** (**Add**), **Resource market** and **Generate**.
 
 ## 3. Write the opening
 
@@ -111,7 +111,7 @@ Click **Add a cover** in **Cover & blurb** on the right:
 
 ![Card settings](./images/canvas/w-card-settings.webp)
 
-Upload portrait artwork for 2:3 cards and wide artwork for gallery views, or reuse the portrait. In Gallery display, adjust Desktop banner (21:9) and Mobile and gallery cards (16:9) separately. Save crop keeps both selections.
+Upload portrait artwork for 2:3 cards and wide artwork for gallery views, or reuse the portrait. In Gallery display, adjust Desktop banner (21:9) and Mobile and gallery cards (16:9) separately. Save crop keeps both selections. If text on your wide cover gets cut on narrow screens, add a **Phone image** in the Mobile and gallery cards view: phones then show that picture in the wide spots instead of a crop of the desktop one. It's optional.
 
 ![Adjusting the cover crop](./images/canvas/w-crop.webp)
 
@@ -123,19 +123,25 @@ Card settings also has the blurb, language, gallery, and card-wide switches like
 
 ![The top bar](./images/canvas/topbar.webp)
 
-The three buttons in the middle are three ways of looking at your card. **Story** is this canvas. **Player interface** is the screen the player sees, covered in [Player interface](/creator/player-view). **AI generation** makes pictures, covered in [Visuals & audio](/creator/visuals-audio#ai-image-generation). On the right, **Connect your AI** lets your own Claude, ChatGPT or Cursor edit the card, the ⋮ menu holds Change History, import and export, and simple mode, and **Not live** is where you publish.
+On the left are the back arrow, the card's name, whether it's saved, undo and redo, the **Canvas** / **List** switch and the language menu, where you make [language versions](/creator/publishing#language-versions).
 
-**Panels** on the second row holds Card settings, Interface code, Assets, Languages & variants and Version History, plus **Full-page lists**, which show your openings, lore, variables and behaviors as tables on one page. Much faster when you have lots to change. **Add** holds the three things you want once a card gets big: a scenario, an AI call and a sticky note. Everything else is added where it lives, with the ＋ on its own block.
+The three buttons in the middle are three ways of looking at your card. **Story** is this canvas. **Player interface** is the screen the player sees, covered in [Player interface](/creator/player-view). **Atelier** makes pictures, video, music and voices, covered in [Visuals & audio](/creator/visuals-audio#ai-image-generation).
 
-The **Creation assistant** is the built-in AI. New conversations start in Plan: tell it what you want, settle the scope, then choose **Start building**. See [The Creation assistant and your own AI](/creator/studio-ai). **Guide** is Yumina, the little mushroom, walking you through it lesson by lesson on your own card.
+On the right, the AI logos open **Connect your AI**, which lets your own Claude, ChatGPT or Cursor edit the card. **Collaborate** invites people to work on it with you (see [Working with others](#working-with-others)). Then come your mushie balance, **Play**, and **Not live**, which is where you publish. The speech bubble opens and closes the **Creation assistant**.
+
+The ⋮ menu holds **Version History**, **Full-page lists**, **Guide**, the **Creator Guide**, bundle import and export, **Import File** and **Simple mode**. **Full-page lists** shows your openings, lore, variables, behaviors, scenarios, interface bindings, audio or scene images as one whole page. Much faster when you have lots to change. Every other page opens from its own block on the board: click **Cover & blurb** for Card settings and assets, and the **Player interface** block for its code.
+
+**＋** (**Add**) in the toolbar at the bottom of the board holds four things that belong to no block: a **Scenario**, an **AI call**, a **Sticky note**, and **Generate**, which makes a scene image, a chat background, music, ambience or a sound effect straight onto the card. The generator opens with a prompt written from your card and shows the price before it runs. Everything else is added where it lives, with the ＋ on its own block.
+
+The **Creation assistant** is the built-in AI. New conversations start in Plan: tell it what you want, settle the scope, then choose **Start building**. See [The Creation assistant and your own AI](/creator/studio-ai). **Guide** in the ⋮ menu is Yumina, the little mushroom, walking you through it lesson by lesson on your own card.
 
 ## 11. When your card gets bigger
 
-**Sticky notes.** Right-click any row and pick **Sticky note**, or use **Add → A sticky note**, to leave yourself a reminder like "Make the price change with the time of day?". Select several things first and the note sticks to all of them. Notes are never sent to the AI that runs the game, but the Creation assistant reads them and knows where each one is stuck, so you can jot every idea down as a note and then say "go through the sticky notes and make the changes".
+**Sticky notes.** Right-click any row and pick **Sticky note**, or use **Add → Sticky note**, to leave yourself a reminder like "Make the price change with the time of day?". Select several things first and the note sticks to all of them. Notes are never sent to the AI that runs the game, but the Creation assistant reads them and knows where each one is stuck, so you can jot every idea down as a note and then say "go through the sticky notes and make the changes".
 
 ![A sticky note on a behavior](./images/canvas/sticky-note.webp)
 
-**Relationship lines.** The lines show what is connected to what: which variable a behavior watches, which lore waits for a variable. Hover a row and its lines light up. Some you can drag out yourself. Drag a variable onto a piece of lore and you get "only send this lore when the variable meets a condition", then click the line to change the condition. With several rows selected, a floating bar offers **Move to…** a scenario, **Share with every scenario** and **Delete**.
+**Relationship lines.** The lines show what is connected to what: which variable a behavior watches, which lore waits for a variable. Hover a row and its lines light up. Some you can drag out yourself. Drag a variable onto a piece of lore and you get "only send this lore when the variable meets a condition", then click the line to change the condition. With several rows selected, a floating bar offers **Make a resource pack**, **Move to…** (a scenario, or back onto the card so every scenario shares it), **Duplicate** and **Delete**.
 
 ## 12. Save and publish
 
@@ -157,8 +163,22 @@ Later on you can add scenarios, a few more AIs and a player interface, and a car
 
 ![A card after it's grown](./images/canvas/overview.webp)
 
+## Working with others
+
+Click **Collaborate** in the top bar to invite people to work on the card with you. Search by name or @username, or pick from your friends, and give each person a role:
+
+- **Can edit**: changes the card, uses the assistant, playtests and restores versions
+- **Can edit & publish**: the same, and can also submit updates for review
+- **Can view**: opens the card in Studio and reads everything, but changes nothing
+
+They get a notification and accept it under **Shared with me** in their library. You can also turn on an **Invite link** that lets anyone signed in who opens it join as an editor or a viewer; **Reset link** makes a new one and the old one stops working. A card can have up to 10 collaborators. Access covers the card's language versions too.
+
+While others are in the card, their faces show in the top bar. Hover one to see what they're editing, and click it to follow them or jump to where they are. If two of you change the same thing, the last save wins. Whoever uses the assistant, makes pictures or playtests pays with their own mushies. Some things stay with you as the card's creator: deleting or unpublishing it, visibility and permissions, adding language versions, earnings, and who is on the card.
+
 ## On a phone
 
-A phone screen can't fit the whole canvas, so phones get their own Studio. Drag empty space to pan, pinch to zoom, tap a block to edit it, then go Back to the board. The switch in the top left is called **Studio** on a phone. Turn it on and the bar along the bottom reads **Assistant**, **Opening**, **Lore**, **Playtest** and **More**. The Creation assistant comes first and is what you see when you open it, because on a phone, typing "add some coins for me" to the assistant is often quicker than tapping around yourself.
+A phone screen can't fit the whole canvas, so phones get their own Studio. Drag empty space to pan, pinch to zoom, tap a block to open it, then go back to the board.
 
-You can edit openings, lore, variables and behaviors on a phone, and playtest too. Adding or editing AIs and dragging things into scenarios still needs the canvas on a computer.
+The top bar reads back, the card's name, **Play** and ⋯. The bar along the bottom is the Creation assistant's input box, because on a phone, typing "add some coins for me" to the assistant is often quicker than tapping around yourself. The **＋** at its right adds a sticky note, a picture, an area, a **Scenario**, an **AI call** or **Ideas**, opens the **Resource market**, and has **Generate** for a picture, music, a sound, a scene image, a chat background or ambience. Everything else is behind ⋯: the **Canvas** / **List** switch, publishing, undo, search, **View**, **Language versions**, **Collaborate**, **Versions**, **Panels** (the full-page lists), the guides, import and export, and **Simple mode**.
+
+You can edit openings, lore, variables and behaviors on a phone, add scenarios and AI calls, and playtest too. To see the computer's canvas on a phone, open ⋯ → **View** → **Canvas · Beta**.

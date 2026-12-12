@@ -475,6 +475,8 @@ export {
   DEFAULT_MIX_MODE,
   STUDIO_RECOMMENDED_MODEL,
   STUDIO_FREE_DEFAULT_MODEL,
+  WORKBENCH_FREE_CHAT_MODEL,
+  WORKBENCH_PAID_CHAT_MODELS,
   studioDefaultModel,
   PLAN_HIERARCHY,
   formatModelId,
@@ -511,6 +513,7 @@ export { MODEL_POPULARITY_SEED } from "./constants/model-popularity-seed.js";
 export { orderOfficialModels, type OfficialModelSort } from "./constants/official-model-order.js";
 export { PICKER_MODEL_FAMILIES, groupPlayModels, activeVariant, type PickerModelFamily, type PlayModelGroup, type PlayModelVariant, type ModelGroup, type ModelVariant, type GroupableModel } from "./constants/model-families.js";
 export type { StateValidationAudit, StateGuardSettings } from "./types/state-validation.js";
+export { STATE_GUARD_STALE_MS, stateGuardLooksStuck } from "./types/state-validation.js";
 export { parseStateGuardModel, stateGuardModelSelection, DEFAULT_STATE_GUARD_MODEL, FREE_STATE_GUARD_MODEL } from "./types/state-guard-model.js";
 export {
   TTS_MODEL,
@@ -635,6 +638,11 @@ export { COMPILED_FORMAT_VERSION, CARD_CODE_REQUEST_HEADERS, hashRootFiles, isCo
 export type { CompiledRoot } from "./card-code/format.js";
 export { codeRevision, sourceExcerpt, createCodeDiagnostic, formatCodeDiagnostic } from "./card-code/diagnostics.js";
 export type { DiagnosticPhase, CodeDiagnostic } from "./card-code/diagnostics.js";
+export { maskNonCode, matchInCode, replaceInCode } from "./card-code/code-mask.js";
+export { stripModuleSyntax, cardCodeBody } from "./card-code/run-shape.js";
+export { adaptGalleryFiles } from "./card-code/gallery-adapt.js";
+// Realtime rules: a card's realtime game run on game-rt, predicted in each browser.
+export * from "./realtime/index.js";
 export * from "./constants/creator-payouts.js";
 export * from "./constants/library.js";
 export * from "./constants/image-posts.js";
@@ -647,6 +655,8 @@ export * from "./jam.js";
 export * from "./economy.js";
 
 export * from "./club.js";
+export * from "./club-items.js";
 export * from "./yume.js";
 
 export * from "./cosmetics.js";
+export * from "./rig-motions.js";

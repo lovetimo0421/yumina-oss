@@ -1,6 +1,7 @@
 import type { Effect, GameState, Variable, Worldbook, WorldDefinition } from "../types/index.js";
 import { checkConditions } from "./condition-evaluator.js";
 import { isMemberActive } from "../lorebook/worldbook.js";
+import { expandVariableRefs } from "./variable-sets.js";
 
 /**
  * Variable activation + AI-access resolution — the single authority every
@@ -178,6 +179,12 @@ export function isContinuityOwned(world: Pick<WorldDefinition, "continuity">, va
  * top-level writes use ID first, then the last variable with that display name.
  * Permission checks must resolve the same target as the eventual write. */
 export function resolveEffectVariable(world: Pick<WorldDefinition, "variables">, variableId: string): Variable | undefined {
+  // `hp@Bob` (one player's value, state/player-sheets.ts) targets hp.
+  const at = variableId.lastIndexOf("@");
+  if (at > 0) {
+    const base = resolveEffectVariable(world, variableId.slice(0, at).trim());
+    if (base) return base;
+  }
   if (variableId.includes(".") || /\[\d+\]/.test(variableId)) {
     const root = variableId.replace(/\[(\d+)\]/g, ".$1").split(".")[0];
     return world.variables.find((v) => v.id === root);
@@ -188,6 +195,42 @@ export function resolveEffectVariable(world: Pick<WorldDefinition, "variables">,
     if (world.variables[i]!.name === variableId) return world.variables[i];
   }
   return undefined;
+}
+
+/**
+ * What one of the card's declared AIs may change.
+ *
+ * An AI (`worldbooks[].station`) can name the variables it may change:
+ * `writes.variables`, each name a variable's id or a variable set's
+ * (state/variable-sets.ts). The result is those variable ids, or `null` when
+ * it names none and so is not narrowed: a card written before this reads the
+ * same. `by` is the id of the AI's own module; the card's story AI has none.
+ * An empty set is a real answer: it may change nothing.
+ *
+ * The list narrows and never widens. A variable the AI could not write before
+ * (read-only, internal, out of play, the judge's) is still not its to write
+ * when it is named here.
+ */
+export function writesOf(
+  world: Pick<WorldDefinition, "variables"> & Partial<Pick<WorldDefinition, "worldbooks" | "variableSets">>,
+  by: string | null | undefined,
+): ReadonlySet<string> | null {
+  if (!by) return null;
+  const named = (world.worldbooks ?? []).find((book) => book.id === by)?.station?.writes?.variables;
+  if (!Array.isArray(named)) return null;
+  return new Set(expandVariableRefs(world, named));
+}
+
+/**
+ * Whether a write to `variableId` (a path such as `bag.items[0]` counts as its
+ * root) is inside what the AI named. No list, or a name that is no variable of
+ * this card, passes: the first is "not narrowed", the second is the unknown-id
+ * guard's to refuse, as it always was.
+ */
+export function mayChange(world: Pick<WorldDefinition, "variables">, allowed: ReadonlySet<string> | null, variableId: string): boolean {
+  if (!allowed) return true;
+  const variable = resolveEffectVariable(world, variableId);
+  return !variable || allowed.has(variable.id);
 }
 
 /**
@@ -208,14 +251,20 @@ export function filterAiEffects(
      *  directive the model wrote anyway is kept rather than lost, so a slow
      *  judge never freezes a variable. Omitted = the judge owns them. */
     judgeRan?: boolean;
+    /** The AI whose reply this is, by its module id, when it is one of the
+     *  card's declared AIs (a scenario's own narrator, a voice). If it names
+     *  what it may change (`station.writes.variables`) the rest is dropped too.
+     *  Omitted, or an AI that names nothing = not narrowed. */
+    by?: string | null;
   },
 ): { kept: Effect[]; dropped: Effect[] } {
   const judgeOwns = opts?.judgeRan !== false;
+  const named = writesOf(world, opts?.by);
   const kept: Effect[] = [];
   const dropped: Effect[] = [];
   for (const effect of effects) {
     const variable = resolveEffectVariable(world, effect.variableId);
-    if (!variable || (isAiWritable(variable, state, world.worldbooks) && !(judgeOwns && isContinuityOwned(world, variable)))) {
+    if (!variable || (isAiWritable(variable, state, world.worldbooks) && !(judgeOwns && isContinuityOwned(world, variable)) && (!named || named.has(variable.id)))) {
       kept.push(effect);
     } else {
       dropped.push(effect);

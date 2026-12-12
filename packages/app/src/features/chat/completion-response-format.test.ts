@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { buildAPI, receiveStreamChunk } from '../../../sandbox/sandbox-context';
 import type { SandboxState } from '../../../sandbox/protocol';
-import { createSideCallStreamReader } from './side-call-stream';
+import { runSideCall } from './side-call-retry';
 import { buildSideCompletionRequest } from './side-completion-request';
 
 const format = { type: 'json_schema', json_schema: { name: 'decision_v1', strict: true, schema: {
@@ -43,9 +43,10 @@ test('execute the real host streaming callback: format survives the HTTP JSON bo
   };
   visit(file); assert.ok(callback);
   const output = ts.transpileModule(`const callback = ${callback.getText(file)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-  // The callback builds its body through the real allowlisted request builder, reading the player's settings at call time.
-  const handle = new Function('mode', 'sessionIdRef', 'createSideCallStreamReader', 'buildSideCompletionRequest', 'useConfigStore', `${output}\nreturn callback;`)(
-    'session', { current: 'session-test' }, createSideCallStreamReader, buildSideCompletionRequest, { getState: () => ({}) });
+  // The callback builds its body through the real allowlisted request builder, reading the player's settings at call time,
+  // and streams it through the real retry wrapper (which reads the SSE with the real stream reader).
+  const handle = new Function('mode', 'sessionIdRef', 'runSideCall', 'buildSideCompletionRequest', 'useConfigStore', `${output}\nreturn callback;`)(
+    'session', { current: 'session-test' }, runSideCall, buildSideCompletionRequest, { getState: () => ({}) });
   const requests: any[] = [];
   t.mock.method(globalThis, 'fetch', async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     assert.equal(url, '/api/sessions/session-test/completions');

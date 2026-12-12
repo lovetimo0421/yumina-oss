@@ -5,6 +5,7 @@ import {
   directConversations,
   directMessageReadCursors,
   directMessages,
+  user,
 } from "../db/schema.js";
 import { getBlockStatus } from "./blocks.js";
 import { resolveImageCdn } from "./cdn-url.js";
@@ -87,7 +88,39 @@ export async function postInviteMessage(input: InviteMessageInput): Promise<Invi
   };
   // What a client that does not know the card yet (or a reply quote) falls back to.
   const content = sanitizeContent((invite.worldName ?? "").trim()) || "Invite";
+  // One message per invite, even if the caller is retried.
+  return writeFromSender(from, toUserId, { content, contentType: DM_INVITE_CONTENT_TYPE, metadata, clientId: `invite:${invite.id}` });
+}
 
+/**
+ * A club's welcome (lib/club.ts afterJoin): the words the creator wrote for new members, sent as an ordinary text
+ * message from them, so the member can answer it like anything else they say. Joining is asking to hear from the
+ * creator, so "Allow DMs" does not stop it; a block in either direction does. `key` makes one join send it once.
+ */
+export async function postClubWelcome(input: { fromUserId: string; toUserId: string; text: string; key: string }): Promise<InviteMessageResult | null> {
+  const { fromUserId, toUserId, key } = input;
+  if (fromUserId === toUserId) return null;
+  const content = sanitizeContent(input.text.trim());
+  if (!content) return null;
+  if ((await getBlockStatus(fromUserId, toUserId)).blocked) return null;
+  const [sent] = await db.select({ id: directMessages.id }).from(directMessages).where(eq(directMessages.clientId, key)).limit(1);
+  if (sent) return null;
+  const [from] = await db.select({ id: user.id, name: user.name, image: user.image }).from(user).where(eq(user.id, fromUserId)).limit(1);
+  if (!from) return null;
+  return writeFromSender(from, toUserId, { content, contentType: "text", metadata: null, clientId: key });
+}
+
+/**
+ * Writes a message from `from` into the pair's conversation (opening one if they have none) and pushes it to an
+ * open thread. Reads and writes the primary: the row must be there for the recipient's very next list or
+ * unread-count read.
+ */
+async function writeFromSender(
+  from: { id: string; name: string | null; image?: string | null },
+  toUserId: string,
+  written: { content: string; contentType: string; metadata: Record<string, unknown> | null; clientId: string },
+): Promise<InviteMessageResult> {
+  const { content, contentType, metadata, clientId } = written;
   const existingId = await findDirectConversation(from.id, toUserId);
   const result = await db.transaction(async (tx) => {
     let conversationId = existingId;
@@ -114,10 +147,9 @@ export async function postInviteMessage(input: InviteMessageInput): Promise<Invi
         conversationId,
         senderId: from.id,
         content,
-        contentType: DM_INVITE_CONTENT_TYPE,
+        contentType,
         metadata,
-        // One message per invite, even if the caller is retried.
-        clientId: `invite:${invite.id}`,
+        clientId,
       })
       .returning();
 
@@ -162,7 +194,7 @@ export async function postInviteMessage(input: InviteMessageInput): Promise<Invi
     editedAt: null,
     createdAt: message.createdAt instanceof Date ? message.createdAt.toISOString() : message.createdAt,
     // To both sides: the sender's own open thread did not post this itself
-    // (the invite route did), so nothing else would put the card there.
+    // (the server did), so nothing else would put it there.
   }).catch(() => {});
   flagWrite(from.id);
 

@@ -65,6 +65,10 @@ test("a delivered reply becomes the game's turn and is kept in the save's memory
   assert.deepEqual(settled, [{ kind: "turn" }]);
   assert.deepEqual(turn.yumina, { cost: 0, balance: null, modelName: "Test model", ownKey: true });
   assert.equal(turn.memory.head, turn.id);
+  // Compatibility: every field a v1 game reads from a turn is still there (see contract.test.ts).
+  for (const key of ["id", "character", "conversation", "text", "choices", "outputs", "action", "memory", "model", "yumina"]) assert.ok(key in turn, `a turn lost "${key}"`);
+  for (const key of ["cost", "balance", "modelName", "ownKey"]) assert.ok(key in turn.yumina, `turn.yumina lost "${key}"`);
+  for (const key of ["id", "params", "status"]) assert.ok(key in turn.action!, `an action lost "${key}"`);
 
   const kept = await memoryList(userId, "valley", "abigail", turn.memory.head, 10);
   assert.equal(kept.data.length, 1);

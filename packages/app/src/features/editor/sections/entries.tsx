@@ -1,5 +1,5 @@
 import { useTokenizerReady } from "@/hooks/use-tokenizer-ready";
-import { Fragment, useState, useRef, useMemo, useCallback, useEffect, memo } from "react";
+import { Fragment, createContext, useContext, useState, useRef, useMemo, useCallback, useEffect, memo } from "react";
 import { useEditorFocus } from "@/features/studio/lib/use-editor-focus";
 import { CardContextForm } from "@/features/studio/panels/blueprint/context-forms";
 import { useTranslation } from "react-i18next";
@@ -27,6 +27,8 @@ import {
   LayoutGrid,
   List,
   UserRound,
+  ListChecks,
+  X,
 } from "lucide-react";
 import { EntriesTriggerBoard } from "../components/entries-trigger-board";
 import { TagManagerDialog } from "../components/tag-manager-dialog";
@@ -39,6 +41,7 @@ import { DebouncedInput, DebouncedTextarea } from "../components/debounced-field
 import { cn } from "@/lib/utils";
 import { PhoneActionSheet, PhoneDeleteAction, PhoneDetailHead, PhonePrimary } from "../components/phone-chrome";
 import { TwoTapDeleteButton } from "@/components/ui/two-tap-delete-button";
+import { feedback } from "@/lib/feedback";
 import { DOCS_URLS } from "@/lib/docs-urls";
 import {
   SECONDARY_LOGIC_OPTIONS,
@@ -282,6 +285,38 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
     removeEntry(id);
     if (selectedIdRef.current === id) selectEntry(null);
   }, [removeEntry, selectEntry]);
+
+  // 选择: tick several rows and delete them in one go, the canvas's batch
+  // delete for the list, where a phone can actually reach it (czh123, 12/05).
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const togglePicked = useCallback((id: string) => {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const startPicking = useCallback(() => {
+    selectEntry(null);
+    setPicked(new Set());
+    setPicking(true);
+  }, [selectEntry]);
+  const stopPicking = useCallback(() => {
+    setPicking(false);
+    setPicked(new Set());
+  }, []);
+  const pickValue = useMemo<EntryPick | null>(
+    () => (picking ? { picked, toggle: togglePicked } : null),
+    [picking, picked, togglePicked],
+  );
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") stopPicking(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking, stopPicking]);
   const handleRenameEntry = useCallback(
     (id: string, name: string) => updateEntry(id, { name }),
     [updateEntry],
@@ -750,6 +785,76 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
     return ids;
   }, [SECTION_META, sectionEntries, sectionFolders, collapsedFolders, scaffoldingIds, openScaffoldingSections]);
 
+  /** What 全选 takes: the rows on screen, not ones folded away or in a closed group. */
+  const pickableIds = useMemo(() => {
+    const hidden = new Set<string>();
+    for (const section of collapsedSections) for (const e of sectionEntries[section] ?? []) hidden.add(e.id);
+    return allSortableIds
+      .filter((sid) => sid.startsWith("entry:"))
+      .map((sid) => sid.slice("entry:".length))
+      .filter((id) => !hidden.has(id));
+  }, [allSortableIds, collapsedSections, sectionEntries]);
+  // Picked rows still in the card: one deleted elsewhere meanwhile is not counted.
+  const pickedIds = useMemo(
+    () => (picking ? worldDraft.entries.filter((e) => picked.has(e.id)).map((e) => e.id) : []),
+    [picking, picked, worldDraft.entries],
+  );
+  const allPicked = pickableIds.length > 0 && pickableIds.every((id) => picked.has(id));
+  const deletePicked = () => {
+    if (pickedIds.length === 0) return;
+    // One delete, one undo step, however many rows it took.
+    const store = useEditorStore.getState();
+    store.beginBatch();
+    try {
+      for (const id of pickedIds) removeEntry(id);
+    } finally {
+      store.commitBatch();
+    }
+    stopPicking();
+    // The phone list has no undo button: the pill is how a wrong delete comes back.
+    // It only undoes while nothing else has changed the card since.
+    const after = useEditorStore.getState().worldDraft;
+    feedback.undo(t("entries.deletedCount", { count: pickedIds.length }), () => {
+      if (useEditorStore.getState().worldDraft === after) useEditorStore.getState().undo();
+    });
+  };
+  const canPick = !readOnly && worldDraft.entries.length > 0;
+  const pickBar = picking && (
+    <div className="studio-phone-list-only shrink-0 flex items-center gap-1.5 border-b border-border px-3 py-2 @[520px]:px-4 max-md:gap-2 max-md:pb-2">
+      <button
+        type="button"
+        onClick={stopPicking}
+        title={t("blueprint.batch.clear")}
+        aria-label={t("blueprint.batch.clear")}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-md:h-11 max-md:w-11 max-md:rounded-full"
+      >
+        <X className="h-4 w-4 max-md:h-5 max-md:w-5" />
+      </button>
+      <span className="min-w-0 truncate text-xs font-semibold tabular-nums text-foreground max-md:text-[15px] max-md:font-medium" aria-live="polite">
+        {t("blueprint.batch.selected", { count: pickedIds.length })}
+      </span>
+      <button
+        type="button"
+        onClick={() => setPicked(allPicked ? new Set() : new Set([...picked, ...pickableIds]))}
+        disabled={pickableIds.length === 0}
+        className="ml-auto flex h-7 shrink-0 items-center rounded-lg border border-border/70 bg-card px-2.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent disabled:opacity-40 max-md:min-h-[44px] max-md:rounded-full max-md:border-0 max-md:bg-white/[0.06] max-md:px-4 max-md:text-[15px] max-md:font-medium"
+      >
+        {allPicked ? t("entries.unpickAll") : t("entries.pickAll")}
+      </button>
+      <TwoTapDeleteButton
+        onConfirm={deletePicked}
+        disabled={pickedIds.length === 0}
+        title={t("blueprint.batch.delete")}
+        armedTitle={t("twoTapConfirm")}
+        armedChildren={<><Trash2 className="h-3.5 w-3.5 max-md:h-4 max-md:w-4" />{t("twoTapConfirm")}</>}
+        className="flex h-7 shrink-0 items-center gap-1 rounded-lg bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40 max-md:min-h-[44px] max-md:rounded-full max-md:px-4 max-md:text-[15px] max-md:font-medium"
+      >
+        <Trash2 className="h-3.5 w-3.5 max-md:h-4 max-md:w-4" />
+        {t("blueprint.batch.delete")}
+      </TwoTapDeleteButton>
+    </div>
+  );
+
   return (
     <div ref={rootRef} className={cn("entries-section-root @container flex min-h-0 flex-1 flex-col", mobileListMode && "studio-mobile-list-mode")}>
       {/* Header (full editor only) */}
@@ -877,6 +982,16 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                   <span>{t("entries.entrySettings")}</span>
                 </button>
               )}
+              {canPick && viewMode === "classic" && !picking && (
+                <button
+                  type="button"
+                  onClick={startPicking}
+                  className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  <ListChecks className="h-3.5 w-3.5 text-muted-foreground" />
+                  {t("entries.pick")}
+                </button>
+              )}
               <button
                 onClick={() => setShowTagManager(true)}
                 title={t("entries.manageTags")}
@@ -900,7 +1015,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
       )}
 
       {/* Compact filter strip (studio only) */}
-      {compact && (
+      {compact && !picking && (
         <div className="studio-phone-list-only studio-phone-toolbar shrink-0 flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 @[520px]:px-4">
           {!readOnly && (
             <PhonePrimary>
@@ -926,6 +1041,12 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
             <span>{t("entries.filter")}</span>
             {activeTagFilters.size > 0 && <span className="studio-phone-tools-count">{activeTagFilters.size}</span>}
           </button>
+          {canPick && viewMode === "classic" && (
+            <button type="button" onClick={startPicking} className="studio-phone-tools md:hidden">
+              <ListChecks className="h-4 w-4" />
+              <span>{t("entries.pick")}</span>
+            </button>
+          )}
           <PhoneActionSheet name="entries-tools" open={phoneTools} onClose={closePhoneTools}>
             <div className="studio-phone-actions-group">{t("entries.filter")}</div>
             <button type="button" onClick={() => setActiveTagFilters(new Set())} aria-pressed={activeTagFilters.size === 0}>
@@ -1008,6 +1129,17 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {canPick && viewMode === "classic" && (
+            <button
+              type="button"
+              onClick={startPicking}
+              className="flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent max-md:hidden"
+            >
+              <ListChecks className="h-3 w-3 text-muted-foreground" />
+              <span>{t("entries.pick")}</span>
+            </button>
+          )}
+
           {/* View mode toggle (compact) */}
           <div className="ml-auto flex h-7 shrink-0 items-center rounded-lg border border-border/70 bg-card p-0.5 max-md:hidden">
             <button
@@ -1064,6 +1196,8 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
           </button>
         </div>
       )}
+
+      {pickBar}
 
       {compact && showSettings && (
         <div className="studio-phone-list-only shrink-0 grid grid-cols-2 gap-2 border-b border-border bg-sidebar/70 px-3 py-2">
@@ -1246,6 +1380,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
             )}
 
             {/* Sections with DnD */}
+            <EntryPickContext.Provider value={pickValue}>
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
@@ -1435,6 +1570,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                 )}
               </DragOverlay>
             </DndContext>
+            </EntryPickContext.Provider>
 
             {/* Empty state */}
             {/* Keyed on what this list can actually show: a new card holding
@@ -2140,7 +2276,7 @@ export function EntriesSection({ compact, mobileListMode, scopeWorldbookId }: { 
                           >
                             {SECONDARY_LOGIC_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
-                                {opt.label} · {opt.hint}
+                                {t(`entries.secondaryLogic.${opt.value}`, { defaultValue: opt.hint })}
                               </option>
                             ))}
                           </select>
@@ -2373,6 +2509,11 @@ function DroppableSectionHeader({
 // preserved for unchanged entries by updateEntry; the on* handlers are id-keyed
 // useCallbacks), so memo's shallow compare skips every row except the one that
 // actually changed (plus the two whose isActive flips on selection).
+/** Rows picked to be deleted together (the list's 选择): which, and the toggle.
+ *  Through context so the folder rows reach their entries without new props. */
+type EntryPick = { picked: ReadonlySet<string>; toggle: (id: string) => void };
+const EntryPickContext = createContext<EntryPick | null>(null);
+
 const SortableEntryCard = memo(function SortableEntryCard({
   entry,
   sortableId,
@@ -2404,6 +2545,23 @@ const SortableEntryCard = memo(function SortableEntryCard({
   const inputRef = useRef<HTMLInputElement>(null);
   const { t } = useTranslation("editor");
   const readOnly = useEditorStore(s => s.readOnlyInspect);
+  const pick = useContext(EntryPickContext);
+  const isPicked = !!pick?.picked.has(entry.id);
+  // While picking, the grip's place holds the row's checkbox and a tap picks.
+  const pickBox = pick && (
+    <label
+      className="flex h-9 w-9 -m-1.5 shrink-0 cursor-pointer items-center justify-center max-md:h-11 max-md:w-11"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <input
+        type="checkbox"
+        checked={isPicked}
+        onChange={() => pick.toggle(entry.id)}
+        aria-label={entry.sealed ? t("blueprint.sealed.entry") : (entry.name || t("entries.unnamed"))}
+        className="h-4 w-4 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      />
+    </label>
+  );
 
   // Mount-only: a freshly duplicated row starts in rename mode with the name
   // selected, so the creator can type straight over "… (copy)".
@@ -2465,6 +2623,7 @@ const SortableEntryCard = memo(function SortableEntryCard({
   if (entry.sealed) {
     return (
       <div ref={setNodeRef} style={style} className="group/entry flex items-center">
+        {pickBox || (
         <button
           {...attributes}
           {...listeners}
@@ -2472,10 +2631,18 @@ const SortableEntryCard = memo(function SortableEntryCard({
         >
           <GripVertical className="h-4 w-4" />
         </button>
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed border-border/60 px-2 py-2 text-sm text-muted-foreground/70">
+        )}
+        <div
+          onClick={pick ? () => pick.toggle(entry.id) : undefined}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed px-2 py-2 text-sm text-muted-foreground/70",
+            isPicked ? "border-primary/40 bg-primary/[0.06]" : "border-border/60",
+            pick && "cursor-pointer",
+          )}
+        >
           <Lock className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{t("blueprint.sealed.entry")}</span>
-          <button
+          {!pick && <button
             type="button"
             onClick={() => onDelete(entry.id)}
             aria-label={t("blueprint.sealed.remove")}
@@ -2483,7 +2650,7 @@ const SortableEntryCard = memo(function SortableEntryCard({
             className="shrink-0 rounded p-1 text-muted-foreground/50 opacity-0 hover:text-destructive group-hover/entry:opacity-100 focus-visible:opacity-100"
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
     );
@@ -2491,6 +2658,7 @@ const SortableEntryCard = memo(function SortableEntryCard({
 
   return (
     <div ref={setNodeRef} style={style} className="group/entry flex items-center">
+      {pickBox || (
       <button
         {...attributes}
         {...listeners}
@@ -2498,12 +2666,13 @@ const SortableEntryCard = memo(function SortableEntryCard({
       >
         <GripVertical className="h-4 w-4" />
       </button>
+      )}
       <div
-        onClick={() => onSelect(entry.id)}
-        data-selected={isActive}
+        onClick={() => (pick ? pick.toggle(entry.id) : onSelect(entry.id))}
+        data-selected={pick ? isPicked : isActive}
         className={cn(
           "studio-sec-row flex flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left transition-all min-w-0 cursor-pointer",
-          isActive
+          (pick ? isPicked : isActive)
             ? "border border-primary/30 bg-primary/[0.06] shadow-[0_0_10px_hsl(var(--primary)/0.06)]"
             : "border border-transparent hover:bg-accent",
           entry.presetId && !isActive && "border-l-2 border-l-indigo-500/40",
@@ -2546,7 +2715,7 @@ const SortableEntryCard = memo(function SortableEntryCard({
                 isActive ? "text-primary" : "text-foreground",
                 !entry.enabled && !isVariableBoundEntry(entry) && "opacity-40",
               )}
-              onDoubleClick={handleStartEdit}
+              onDoubleClick={pick ? undefined : handleStartEdit}
             >
               {entry.name || t("entries.unnamed")}
             </span>
@@ -2626,7 +2795,7 @@ const SortableEntryCard = memo(function SortableEntryCard({
             unlike delete it needs no two-tap confirm. On a phone the row is one
             target: its form's Name field renames it, and Duplicate and Delete are
             behind the form's ⋯ (PhoneDetailHead). */}
-        {!isEditing && !readOnly && (
+        {!isEditing && !readOnly && !pick && (
           <div className="touch-reveal shrink-0 flex items-center gap-0.5 opacity-0 group-hover/entry:opacity-100 transition-opacity max-md:hidden">
             <button
               onClick={handleStartEdit}

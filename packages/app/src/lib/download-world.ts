@@ -29,15 +29,19 @@ interface WorldDownloadPayload {
   thumbnailUrl?: string | null;
 }
 
-async function fetchWorldPayload(worldId: string): Promise<WorldDownloadPayload | null> {
+async function fetchWorldPayload(worldId: string, asAdmin = false): Promise<WorldDownloadPayload | null> {
   try {
     // forEdit=1: the owner of a published card downloads what their editor
     // shows (the held working copy), not the last-approved live version.
     // Anyone else gets the live card, and only if its creator allows remixing.
-    const res = await fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1`, { credentials: "include" });
+    // asAdmin: the admin read (inspect=1), which serves a card in any state, as the inspect page does.
+    const res = await fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1${asAdmin ? "&inspect=1" : ""}`, { credentials: "include" });
     if (!res.ok) return null;
     const { data } = await res.json();
-    const schema = data?.schema && typeof data.schema === "object" ? data.schema : {};
+    // A taken-down card answers with its name and cover alone when it cannot be downloaded. Writing that out
+    // made a file with no card in it, which then failed to import.
+    if (!data?.schema || typeof data.schema !== "object") return null;
+    const schema = data.schema;
     return {
       // Stamp which project the file came from, so importing it back offers to
       // update that same card instead of making another copy. Stripped again
@@ -147,9 +151,9 @@ function sanitizeFilename(name: string): string {
 }
 
 /** Download a world's schema as a JSON file (no cover). */
-export async function downloadWorldJSON(worldId: string, filename?: string): Promise<void> {
+export async function downloadWorldJSON(worldId: string, filename?: string, asAdmin = false): Promise<void> {
   const run = async () => {
-    const payload = await fetchWorldPayload(worldId);
+    const payload = await fetchWorldPayload(worldId, asAdmin);
     if (!payload) throw new Error("Failed to download world payload");
     const name = sanitizeFilename(filename || payload.name || "world");
     const blob = new Blob([JSON.stringify(payload.schema, null, 2)], { type: "application/json" });
@@ -169,9 +173,9 @@ export async function downloadWorldJSON(worldId: string, filename?: string): Pro
  * a generated placeholder image if the world has no cover or the cover fails
  * to load. The resulting PNG can be re-imported via the same parseImportedFile.
  */
-export async function downloadWorldPNG(worldId: string, filename?: string): Promise<void> {
+export async function downloadWorldPNG(worldId: string, filename?: string, asAdmin = false): Promise<void> {
   const run = async () => {
-    const payload = await fetchWorldPayload(worldId);
+    const payload = await fetchWorldPayload(worldId, asAdmin);
     if (!payload) throw new Error("Failed to download world payload");
     const name = sanitizeFilename(filename || payload.name || "world");
     const coverPng = await fetchCoverAsPng(payload.thumbnailUrl, payload.name || name);

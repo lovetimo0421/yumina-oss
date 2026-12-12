@@ -137,6 +137,9 @@ export interface Reaction {
    *  re-checked per hop so a module activated mid-chain joins later hops.
    *  Unknown ids fail open (mirrors WorldEntry.worldbookId). */
   worldbookId?: string;
+  /** Kept by the author of the card this one was copied from: a copy's editor
+   *  sees only that it is there. See WorldEntry.sealed. */
+  sealed?: import("../types/index.js").SealedMark;
 }
 
 // ── Event handler types ──

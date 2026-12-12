@@ -1,6 +1,7 @@
 import { checkConditions } from "../state/condition-evaluator.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { isAnyModule, resolveStation, workerModules } from "../lorebook/station.js";
+import { loreFor } from "../lorebook/lore-for.js";
 import type { ChatMessage } from "../prompts/prompt-builder.js";
 import type { GameState, WorldDefinition, Worldbook } from "../types/index.js";
 import type { RunRecord } from "./run-scopes.js";
@@ -111,6 +112,8 @@ export function buildWorkerPrompt(args: {
   worldName: string | null | undefined;
   book: Worldbook;
   persona: string;
+  /** The lorebooks it was given by name (`workerLore`). Absent or empty: none, as a worker always had. */
+  lore?: string;
   task: string;
   context: string;
   languageInstruction: string;
@@ -122,6 +125,7 @@ export function buildWorkerPrompt(args: {
         `You are a background module of an interactive-fiction card. You never address the player.`,
         `Your output is written into ANOTHER module's context, so write only what that module should know.`,
         args.persona ? `Who you are:\n${args.persona}` : "",
+        args.lore ? `The story:\n${args.lore}` : "",
         `Your task: ${args.task}`,
         "Write plain prose. No headings, no lists, no JSON, no meta-commentary about being an AI.",
         "Do not invent events that are not in the material below.",
@@ -140,10 +144,10 @@ export function buildWorkerPrompt(args: {
 
 /** A worker's own entries, joined: who it is. */
 export function workerPersona(world: Pick<WorldDefinition, "entries">, bookId: string): string {
-  return (world.entries ?? [])
-    .filter((e) => e.worldbookId === bookId && e.enabled !== false && e.role !== "greeting")
-    .map((e) => e.content)
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 8000);
+  return loreFor(world, null, { kind: "worker", bookId }).own;
+}
+
+/** The lorebooks a worker was given by name (`station.sees.lore`), joined. Empty when it names none. */
+export function workerLore(world: Pick<WorldDefinition, "entries"> & Partial<Pick<WorldDefinition, "worldbooks" | "loreUiBindings">>, state: GameState | null, bookId: string): string {
+  return loreFor(world, state, { kind: "worker", bookId }).card;
 }

@@ -39,7 +39,7 @@ export function PlaySettingsHost({ children }: { children: ReactNode }) {
   useEffect(() => api.realtimeVideo.onEvent(event => {
     if (event.type === "state") setFilm(event.state);
   }), [api.realtimeVideo]);
-  const live = !api.readOnly && api.capabilities.canUseSessionApis && !!api.sessionId;
+  const live = !api.__readOnly && api.capabilities.canUseSessionApis && !!api.sessionId;
   const entry = (id: CoreSettingId, control: Omit<Setting, "id" | "label">): Setting => ({ id, label: playSettingLabel(id, api.language), ...control });
   const settings: Setting[] = live ? [
     entry("model", { action: () => api.openModelPicker() }),

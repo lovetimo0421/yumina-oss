@@ -1,6 +1,6 @@
 ---
 title: "Player interface"
-description: "The player interface is the screen players see. Start from ready-made templates for title screens, status panels, inventories and maps, and wire up buttons, no code needed."
+description: "The player interface is the screen players see. Start from ready-made templates for title screens, status panels, inventories and maps, wire up buttons, and show the AI's choices as buttons, no code needed."
 ---
 
 # Player Interface
@@ -53,6 +53,22 @@ Select a part and its settings open on the right. Text can **Insert a variable's
 
 You can't delete the **Conversation** block in the middle or the input box below it, but you can change how they look. Select it, and **Message look** offers Platform, Bubbles, Novel, Letter and Terminal. Further down, **Fine-tune text, bubbles and special formats** lets you change the font and bubble colours separately, and even style special formats (like *italic* action lines).
 
+### Choice buttons under the reply
+
+The AI can offer the player a few next moves as buttons. Select the **Conversation** block (on a card that uses the platform chat without a Conversation block of its own, select nothing and its settings show on the right), open **Fine-tune text, bubbles and special formats**, and under **Special writing** click **Add a convention**. Two presets make buttons:
+
+- **Choice buttons**: every line that starts with `※` becomes a button.
+- **Choices block (title|action)**: the AI ends each reply with a `<choices>` block, one option per line.
+
+```text
+<choices>
+🛡️ Shield her|I step in front of her and say quietly, "Stay behind me."
+💬 Ask first|I put a hand on her shoulder. "Tell me what happened."
+</choices>
+```
+
+An option written `title|text` shows the title on the button and sends the text, as if the player had typed it (`｜` works too). With **Tell the AI to write it** on, the format goes into the "Interface conventions" lore entry, so the AI knows to write it. The buttons sit under the newest finished reply, outside its bubble; once the player presses one, the others switch off. Copying a reply leaves the choices out.
+
 ## What buttons can do
 
 Select a button, and under **When pressed, do in order** you can line up several steps:
@@ -73,7 +89,7 @@ Select a button, and under **When pressed, do in order** you can line up several
 
 ## Writing your own interface code
 
-When templates and parts aren't enough, you can build it all yourself. Interface code lives in **Panels → Interface code**. Write it by hand, or have the Creation assistant write and edit it for you. Details in the [Custom UI guide](/creator/advanced/custom-ui-deep).
+When templates and parts aren't enough, you can build it all yourself. Once the card has interface code, **Code** on the Player interface block opens it. Write it by hand, or have the Creation assistant write and edit it for you. Details in the [Custom UI guide](/creator/advanced/custom-ui-deep).
 
 ## Play settings in a custom card
 
@@ -143,7 +159,7 @@ For cards where the player's own wording is the game (riddles, passwords), click
 
 **How do I change the theme (colours, fonts)?** Each layout in **Switch interface** comes with its own colours. To change them, click **Edit** on the Player interface block, select a part, and set its colour, font and corners. You can also tell the Creation assistant, for example "make the accent dark red and use a serif font".
 
-**Where is the code?** Click **Code** on the Player interface block (it shows when the card has interface code), or open **Panels → Interface code**. Typing "code" or "theme" in the canvas search box also takes you there.
+**Where is the code?** Click **Code** on the Player interface block (it shows when the card has interface code). Typing "code" or "theme" in the canvas search box also takes you there.
 
 **Can I save my own setup as a template?** Yes. Open **⋮ → Save as template or pack**, choose **Template**, tick what to include and save it to your library. Use it again from **Resource market → My Library**, on this card or a new one.
 

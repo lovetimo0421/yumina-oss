@@ -22,7 +22,7 @@ const write = (raw: unknown, patch: Partial<MultiplayerForm>) => multiplayerSett
 
 test("a card that never touched it is off, with the defaults", () => {
   const form = multiplayerForm(undefined);
-  assert.deepEqual(form, { enabled: false, mode: "story", minSeats: 2, maxSeats: 6, roles: [], rolesRequired: false, rulesFile: null, aiNames: [], aiModel: null });
+  assert.deepEqual(form, { enabled: false, mode: "story", minSeats: 2, maxSeats: 6, roles: [], rolesRequired: false, rulesFile: null, realtimeFile: null, aiNames: [], aiModel: null });
   assert.equal(multiplayerSetting(form), undefined, "off and untouched writes nothing");
 });
 

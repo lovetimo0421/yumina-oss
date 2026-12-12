@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Context, Next } from "hono";
 import { z } from "zod";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { MemoryOverview, SessionMemoryPayload, SessionMemoryUsageSummary, SessionSummaryCompactionPayload, SessionSummaryMode, SessionSummaryPayload } from "@yumina/shared";
 import { db } from "../db/index.js";
 import { messages, playSessions, summaryceptionSnippets, usageLogs } from "../db/schema.js";
@@ -66,6 +66,7 @@ import {
   type StoryMessageSizing,
 } from "../lib/session-compaction-core.js";
 import { chatModelPick, chatRunModel } from "../lib/role-model.js";
+import { roomPinnedNotesAccess } from "../lib/story-room-pinned.js";
 
 export const sessionMemoryRoutes = new Hono<AppEnv>();
 
@@ -246,7 +247,7 @@ async function loadMemoryUsage(
   };
 }
 
-async function toPayload(row: typeof playSessions.$inferSelect): Promise<SessionMemoryPayload> {
+async function toPayload(row: MemoryRow): Promise<SessionMemoryPayload> {
   const memory = normalizeSessionMemory(row.sessionMemory);
   return {
     memory,
@@ -318,7 +319,7 @@ async function loadUncompactedStorySizing(sessionId: string): Promise<StoryMessa
   }));
 }
 
-async function toSummaryPayload(row: typeof playSessions.$inferSelect): Promise<SessionSummaryPayload> {
+async function toSummaryPayload(row: MemoryRow): Promise<SessionSummaryPayload> {
   const storedJob = await summaryJobs.read(summaryJobKey(row.userId, row.id)).catch(() => null);
   // An incremental compaction may have superseded an older failed regeneration.
   const job = storedJob && !isActiveSummaryJob(storedJob) && row.summaryUpdatedAt
@@ -373,9 +374,14 @@ async function toSummaryPayload(row: typeof playSessions.$inferSelect): Promise<
   };
 }
 
-async function loadOwnedSession(sessionId: string, userId: string) {
+// Everything on the session row except the game state and the run ledger: no memory route reads them, and the
+// state alone can be megabytes the memory panel polled every few seconds (2026-12-04 stall profiles).
+const { state: _state, runMemories: _runMemories, ...memoryRowColumns } = getTableColumns(playSessions);
+type MemoryRow = Omit<typeof playSessions.$inferSelect, "state" | "runMemories">;
+
+async function loadOwnedSession(sessionId: string, userId: string): Promise<MemoryRow | null> {
   const [row] = await db
-    .select()
+    .select(memoryRowColumns)
     .from(playSessions)
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId)))
     .limit(1);
@@ -878,7 +884,27 @@ sessionMemoryRoutes.patch("/:sessionId/memory/pinned", async (c) => {
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
     .returning();
 
-  if (!updated) return c.json({ error: "Session not found" }, 404);
+  if (!updated) {
+    // A friend in a story room on this session shares the notes; they get the notes back, not the host's memory.
+    const guest = await saveRoomGuestPinned(sessionId, currentUser.id, parsed.data.pinned);
+    if (guest === "read-only") return c.json(ROOM_PINNED_READ_ONLY, 403);
+    if (!guest) return c.json({ error: "Session not found" }, 404);
+    return c.json({ data: {
+      memory: emptySessionMemory(),
+      hasMemory: false,
+      pinned: guest.pinned,
+      model: DEFAULT_SESSION_MEMORY_MODEL,
+      included: true,
+      language: normalizeSessionSummaryLanguage(null),
+      status: "idle",
+      error: null,
+      updatedAt: null,
+      lastSourceHash: null,
+      lastProcessedMessageId: null,
+      usage: { requestCount: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, estimatedMushies: 0, last: null },
+      room: { canEditPinned: true },
+    } satisfies SessionMemoryPayload });
+  }
   return c.json({ data: await toPayload(updated) });
 });
 
@@ -1047,7 +1073,7 @@ function overviewSettings(c: Context<AppEnv>, input: { storyMemory?: unknown; re
  * choice in AI settings, else on (an explicit uninstall of the memory feature
  * opts out); a session's own recap switch in the memory panel.
  */
-async function sessionRecap(userId: string, row: typeof playSessions.$inferSelect, settings: ReturnType<typeof overviewSettings>) {
+async function sessionRecap(userId: string, row: MemoryRow, settings: ReturnType<typeof overviewSettings>) {
   const authorRequired = env.STORY_SUMMARY_DEFAULT_ON || await sessionWorldRequiresStorySummary(row.id, userId);
   const installed = await isExtensionInstalled(userId, SESSION_MEMORY_EXTENSION_KEY);
   const share = resolveRecapShare({ chosen: settings.chosenShare });
@@ -1070,7 +1096,7 @@ async function sessionRecap(userId: string, row: typeof playSessions.$inferSelec
 
 async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { storyMemory?: unknown; recapShare?: unknown }): Promise<MemoryOverview | null> {
   const currentUser = c.get("user");
-  const [row] = await db.select().from(playSessions)
+  const [row] = await db.select(memoryRowColumns).from(playSessions)
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id))).limit(1);
   if (!row) return null;
 
@@ -1098,20 +1124,41 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
 
   // The recent window, the way a turn builds it: newest first, until story
   // memory is full or the history reaches what the recap already holds.
-  const newest = await db.select({
-    content: messages.content,
-    layered: messages.summaryceptionCompacted,
-    images: sql<number>`COALESCE(jsonb_array_length(${messages.attachments}), 0)`,
-  }).from(messages).where(notFailed)
-    .orderBy(desc(messages.createdAt), desc(messages.id)).limit(OVERVIEW_MAX_ROWS);
+  // Read the newest 100 first and the rest (up to OVERVIEW_MAX_ROWS) only when the window runs past them: the
+  // window is usually tens of messages, and reading all 2000 bodies up front moved megabytes per call (the
+  // "select content, summaryception_compacted" slow-log line). Same rows, same order, at most two queries.
+  // The cursor carries the last row's own values (time as text keeps Postgres' microseconds) and follows
+  // ORDER BY created_at DESC, which puts NULL times first.
   let used = 0;
   let recent = 0;
-  for (const message of newest) {
-    if (layeredOn && message.layered) break;
-    const tokens = estimateTextTokens(message.content ?? "") + Number(message.images) * 1600;
-    if (recent > 0 && used + tokens > storyMemoryTokens) break;
-    used += tokens;
-    recent += 1;
+  let cursor: { at: string | null; id: string } | null = null;
+  let read = 0;
+  scan: while (read < OVERVIEW_MAX_ROWS) {
+    const size = read === 0 ? Math.min(100, OVERVIEW_MAX_ROWS) : OVERVIEW_MAX_ROWS - read;
+    const after: SQL | undefined = !cursor ? undefined
+      : cursor.at === null
+        ? sql`((${messages.createdAt} IS NULL AND ${messages.id} < ${cursor.id}) OR ${messages.createdAt} IS NOT NULL)`
+        : sql`(${messages.createdAt} IS NOT NULL AND (${messages.createdAt}, ${messages.id}) < (${cursor.at}::timestamp, ${cursor.id}))`;
+    const page: { id: string; at: string | null; content: string | null; layered: boolean | null; images: number }[] = await db.select({
+      id: messages.id,
+      at: sql<string | null>`${messages.createdAt}::text`,
+      content: messages.content,
+      layered: messages.summaryceptionCompacted,
+      images: sql<number>`COALESCE(jsonb_array_length(${messages.attachments}), 0)`,
+    }).from(messages)
+      .where(after ? and(notFailed, after) : notFailed)
+      .orderBy(desc(messages.createdAt), desc(messages.id)).limit(size);
+    for (const message of page) {
+      if (layeredOn && message.layered) break scan;
+      const tokens = estimateTextTokens(message.content ?? "") + Number(message.images) * 1600;
+      if (recent > 0 && used + tokens > storyMemoryTokens) break scan;
+      used += tokens;
+      recent += 1;
+    }
+    read += page.length;
+    if (page.length < size) break;
+    const last = page[page.length - 1]!;
+    cursor = { at: last.at, id: last.id };
   }
   const total = counts?.total ?? 0;
   const folded = layeredOn ? counts?.folded ?? 0 : 0;
@@ -1161,10 +1208,58 @@ async function memoryOverview(c: Context<AppEnv>, sessionId: string, input?: { s
 }
 
 sessionMemoryRoutes.get("/:sessionId/memory-overview", authMiddleware, async (c) => {
-  const overview = await memoryOverview(c, c.req.param("sessionId"));
+  const sessionId = c.req.param("sessionId");
+  const overview = await memoryOverview(c, sessionId)
+    ?? await roomGuestOverview(sessionId, c.get("user").id);
   if (!overview) return c.json({ error: "Session not found" }, 404);
   return c.json({ data: overview });
 });
+
+// ── Story room guests and the host's pinned notes ───────────────────────
+// A room plays in the host's session, so its pinned notes steer everyone's
+// story. Seated members of the open room read them; in a room that is not
+// public (friends, invite link) they may edit them too. Nothing else of the
+// host's memory is theirs: the guest overview carries the notes alone.
+
+const ROOM_PINNED_READ_ONLY = { error: "Only the host can edit the pinned notes in a public room.", code: "ROOM_PINNED_READ_ONLY" } as const;
+
+async function roomGuestOverview(sessionId: string, userId: string): Promise<MemoryOverview | null> {
+  const access = await roomPinnedNotesAccess(sessionId, userId);
+  if (!access) return null;
+  const [row] = await db.select({ pinned: playSessions.sessionMemoryPinned }).from(playSessions)
+    .where(eq(playSessions.id, sessionId)).limit(1);
+  if (!row) return null;
+  return {
+    totalMessages: 0,
+    storyMemoryTokens: 0,
+    recentMessages: 0,
+    summarizedMessages: 0,
+    layeredMessages: 0,
+    unseenMessages: 0,
+    skippedMessages: 0,
+    avgMessageTokens: 0,
+    pinned: normalizePinnedMemory(row.pinned),
+    pinnedMaxChars: MAX_PINNED_MEMORY_CHARS,
+    extensionActive: false,
+    summaryOn: false,
+    layeredOn: false,
+    autoMemoryOn: false,
+    recap: { share: resolveRecapShare({ chosen: undefined }), budgetTokens: 0, model: null, tokens: 0, status: "idle", error: null, backfill: null },
+    room: { canEditPinned: access.canEdit },
+  };
+}
+
+/** A guest's save of the host's pinned notes. null = no access; "read-only" = a public room. */
+async function saveRoomGuestPinned(sessionId: string, userId: string, pinned: string | null): Promise<{ pinned: string | null } | "read-only" | null> {
+  const access = await roomPinnedNotesAccess(sessionId, userId);
+  if (!access) return null;
+  if (!access.canEdit) return "read-only";
+  const [updated] = await db.update(playSessions)
+    .set({ sessionMemoryPinned: normalizePinnedMemory(pinned), updatedAt: new Date() })
+    .where(eq(playSessions.id, sessionId))
+    .returning();
+  return updated ? { pinned: normalizePinnedMemory(updated.sessionMemoryPinned) } : null;
+}
 
 const recapBackfillSchema = z.object({
   mode: z.enum(["all", "skip"]),
@@ -1254,7 +1349,12 @@ sessionMemoryRoutes.patch("/:sessionId/pinned-notes", authMiddleware, async (c) 
     .set({ sessionMemoryPinned: normalizePinnedMemory(parsed.data.pinned), updatedAt: new Date() })
     .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
     .returning();
-  if (!updated) return c.json({ error: "Session not found" }, 404);
+  if (!updated) {
+    const guest = await saveRoomGuestPinned(sessionId, currentUser.id, parsed.data.pinned);
+    if (guest === "read-only") return c.json(ROOM_PINNED_READ_ONLY, 403);
+    if (!guest) return c.json({ error: "Session not found" }, 404);
+    return c.json({ data: await roomGuestOverview(sessionId, currentUser.id) });
+  }
   const overview = await memoryOverview(c, sessionId);
   return c.json({ data: overview });
 });

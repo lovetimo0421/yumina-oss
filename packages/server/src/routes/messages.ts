@@ -1,4 +1,6 @@
+import { cacheLiveWorldDef, cachePendingWorldDef, liveWorldDefCache, pendingWorldDefCache } from "../lib/world-def-cache.js";
 import { activeWorldTesterSql, testerPlayGateSql } from "../lib/world-testers.js";
+import { worldLive } from "../lib/world-trash.js";
 import { followerWorldAudienceSql } from "../lib/world-follower-access.js";
 import { liveFacesFor } from "../lib/rig/faces.js";
 import { refreshSessionGreeting } from "../lib/refresh-session-greeting.js";
@@ -20,7 +22,7 @@ import { guardPrompt, TurnOutputAttempt, appendTurnStateChanges } from "../lib/t
 import type { StateValidationAudit } from "@yumina/shared";
 import { setImmediate as yieldForIO } from "node:timers/promises";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import { eq, and, or, desc, gt, lt, sql } from "drizzle-orm";
+import { eq, and, or, desc, gt, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, readOwn } from "../db/index.js";
 import {
@@ -30,7 +32,10 @@ import {
   worldPendingEdits,
   apiKeys,
   creditWallets,
+  generationModels,
+  user,
 } from "../db/schema.js";
+import { snapshotForeignTriggers } from "../lib/generation/lora-square.js";
 import { recordUsageLog } from "../lib/usage-log.js";
 import { settleStoppedGeneration } from "../lib/stopped-generation.js";
 import { recordWallHit } from "../lib/wall-events.js";
@@ -68,7 +73,6 @@ import { CARE_HINT_MESSAGE, countHotlinesOpened, muteCare, persistCareOnReply, s
 import { addThought, loadReasoning, saveReasoning } from "../lib/message-reasoning.js";
 import { replyCutOf, type ReplyCut } from "../lib/llm/stop-reason.js";
 import { getUserApiKey, resolveOpenRouterKeyForUser, resolveProviderForModel } from "../lib/resolve-provider.js";
-import { isForkOrphaned } from "../lib/fork-orphan.js";
 import {
   GameStateManager,
   matchWorldbookSwitches,
@@ -99,8 +103,8 @@ import {
   hasImageVariable,
   CARD_AI,
 } from "@yumina/engine";
-import type { WorldDefinition, UserPrompt, GameEvent, Effect, Variable } from "@yumina/engine";
-import { applyReplyRules } from "@yumina/engine";
+import type { WorldDefinition, UserPrompt, GameEvent, Effect, Variable, GameState } from "@yumina/engine";
+import { applyReplyRules, stripClosingFenceLoose } from "@yumina/engine";
 import { applyJudgeSceneImages, continuityGloballyEnabled, runContinuityTurn } from "../lib/continuity/run.js";
 import { guardRebuiltBatch, repairMissedUpdates } from "../lib/continuity/missed-updates.js";
 import { buildChangeTrace, describeDroppedAiWrites } from "../lib/change-trace.js";
@@ -136,17 +140,21 @@ import { entryLinkTraceField, retrieveLorebookEntries } from "../lib/lorebook-re
 import { applyPersonaMetadata } from "../lib/persona-metadata.js";
 import { loadUserPrompts } from "../lib/user-prompts.js";
 import { appendPersonaSystemMessage, buildPersonaSystemMessage } from "../lib/persona-prompt.js";
-import { resolvePersonaForSession } from "../lib/resolve-persona.js";
+import { resolvePersonaForSession, resolvePersonaForWorld } from "../lib/resolve-persona.js";
 import { checkRateLimit, acquireConcurrency, releaseConcurrency, checkTurnImageRate, claimTurnImageDaily, claimCardImageSessionDaily } from "../middleware/rate-limit.js";
 import { animaDetailedAvailable, fineAvailable, illustrateTurn, stripTurnImages, vividAvailable } from "../lib/per-turn-image/illustrate.js";
 import { OWN_PROMPT_MAX, PASSAGE_MAX, passageIn, tidyPassage } from "../lib/per-turn-image/passage.js";
+import { readCardImageOptions, resolveCardImageReference } from "../lib/per-turn-image/card-image-options.js";
 import { stripTurnVideos } from "../lib/realtime-video/turn-clip.js";
-import { allowCardImages, cardImagesAllowed, perTurnImagesEnabled, readTurnImagePrefs, TURN_IMAGE_STYLES, turnImagePrefs, userPreferences } from "../lib/per-turn-image/availability.js";
+import { allowCardImages, cardImagesAllowed, perTurnImagesEnabled, playerStyleLoraFor, readTurnImagePrefs, TURN_IMAGE_STYLES, turnImagePrefs, userPreferences } from "../lib/per-turn-image/availability.js";
 import { withDrawnTurnImage, withTurnImageVersion } from "../lib/per-turn-image/embeds.js";
-import { loraSource, personaLoraFor, turnImageLorasEnabled } from "../lib/per-turn-image/loras.js";
+import { loraSource, personaLoraFor, readBinding, resolveTurnImageLoras, turnImageLorasEnabled, usableLora } from "../lib/per-turn-image/loras.js";
+import { modelLockFor } from "../lib/club-models.js";
+import { baseKeyOfStyle, chooseBase, describeModelBases, illustrationBases, isModelBaseKey, loadDrawBases, mayChooseModelBase, readBaseKey, type BaseFamily } from "../lib/per-turn-image/bases.js";
 import { turnImageQuote } from "../lib/per-turn-image/billing.js";
 import { cancelTurnImageTask, deliverTurnImageTask, failTurnImageTask, recoverExpiredTurnImages, startTurnImageTask, watchTurnImageTask } from "../lib/per-turn-image/tasks.js";
 import { redis } from "../lib/redis.js";
+import { readTurnPartial, TurnPartialMirror } from "../lib/turn-partial.js";
 import { checkBalance, validateModelAccess, calculateCost, deductCreditsUpToBalance, getModelCostRates, estimateTokensFromChars } from "../lib/credit-service.js";
 import { estimateTurnCredits } from "../lib/credit-estimate.js";
 import { insertHashedTransaction } from "../lib/transaction-hash.js";
@@ -158,7 +166,7 @@ import { getAllModelPrices, isRetiredModel } from "../lib/model-price-cache.js";
 import { getModelPopularity } from "../lib/model-popularity.js";
 import { getModelCostStats } from "../lib/model-cost-stats.js";
 import type { ModelCostStats } from "@yumina/shared";
-import { DEFAULT_MODEL, MAX_USER_MESSAGE_CHARS, PLAY_MODELS, PLAY_MODEL_IDS, RETIRED_PLAY_MODEL_IDS, resolveStoryMemory, resolveLorebookBudget, type StoryMemoryResolution } from "@yumina/shared";
+import { DEFAULT_MODEL, MAX_USER_MESSAGE_CHARS, PLAY_MODELS, PLAY_MODEL_IDS, RETIRED_PLAY_MODEL_IDS, resolveStoryMemory, resolveLorebookBudget, stateGuardLooksStuck, type StoryMemoryResolution } from "@yumina/shared";
 import { env } from "../lib/env.js";
 import {
   compactTurnOverflowIfNeeded,
@@ -177,11 +185,12 @@ import {
 } from "../lib/extension-hooks.js";
 
 import { generationBaseline, messageGenerationState, regenerationState, reconcileRegenerationState } from "../lib/regeneration-state.js";
-import { normalizeGameState, reconcileTurnState } from "../lib/game-state.js";
+import { normalizeGameState, reconcileTurnState, withPlayerValues } from "../lib/game-state.js";
+import { playerValuesForRewind } from "../lib/player-state.js";
 import { thinSnapshotForStorage, pruneSessionSnapshots } from "../lib/snapshot.js";
 import { messageContentUpdate, messageEditWhere } from "../lib/message-edit.js";
 import { draftAccessEnded, viewerCanEditSql, viewerSeesWorkingCopy } from "../lib/working-copy.js";
-import { resolveSessionVariables } from "../lib/pending-edit.js";
+import { resolveSessionVariables, resolveSessionWorldSchema } from "../lib/pending-edit.js";
 import {
   diffStateVariables,
   resolveCharacterCreationTurn,
@@ -302,29 +311,37 @@ async function persistSwipeCredits(
   balanceAfter: number | undefined,
   mode: "set" | "add" = "set",
 ): Promise<void> {
-  const rows = await db
-    .select({ swipes: messages.swipes })
-    .from(messages)
-    .where(eq(messages.id, messageId))
-    .limit(1);
-  const swipes = (rows[0]?.swipes ?? []) as SwipeWithUsage[];
-  if (swipeIndex < 0 || swipeIndex >= swipes.length) return;
-
-  const updated = swipes.map((swipe, index) => {
-    if (index !== swipeIndex) return swipe;
-    const nextCost =
-      mode === "add" ? (Number(swipe.creditCost ?? 0) + cost) : cost;
-    return {
-      ...swipe,
-      creditCost: nextCost,
-      ...(balanceAfter !== undefined ? { creditBalanceAfter: balanceAfter } : {}),
-    };
-  });
-
+  const swipes = messages.swipes;
+  // Two numbers set in place. Reading and rewriting the whole swipes array
+  // moved every swipe's two full state copies through Node for this (the
+  // "update messages set swipes" and "select swipes" slow-log lines), and a
+  // concurrent writer could lose its change in between.
+  if (!Number.isInteger(swipeIndex) || swipeIndex < 0) return;
+  const index = sql.raw(String(swipeIndex)); // a checked integer, written as a literal
+  const at = sql`${swipes}->${index}`;
+  // As the JS version did: a stored number or numeric string adds (Number()), a missing cost counts as 0, and a
+  // value that is not a finite number is written as JSON null (what JSON.stringify made of NaN).
+  const stored = sql`${at}->>'creditCost'`;
+  const prior = sql`(CASE WHEN ${at}->'creditCost' IS NULL OR jsonb_typeof(${at}->'creditCost') = 'null' THEN 0::float8
+    WHEN jsonb_typeof(${at}->'creditCost') = 'boolean' THEN (CASE WHEN ${stored} = 'true' THEN 1 ELSE 0 END)::float8
+    WHEN jsonb_typeof(${at}->'creditCost') IN ('number', 'string') AND btrim(${stored}) ~ '^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$' THEN btrim(${stored})::float8
+    WHEN jsonb_typeof(${at}->'creditCost') = 'string' AND btrim(${stored}) = '' THEN 0::float8
+    ELSE NULL END)`;
+  const finite = (value: number) => Number.isFinite(value) ? sql`${value}::float8` : sql`NULL::float8`;
+  const nextCost = mode === "add" ? sql`${prior} + ${finite(cost)}` : finite(cost);
+  const asJson = (value: SQL) => sql`COALESCE(to_jsonb(${value}), 'null'::jsonb)`;
+  let next = sql`jsonb_set(${swipes}, ARRAY['${index}', 'creditCost'], ${asJson(nextCost)})`;
+  if (balanceAfter !== undefined) {
+    next = sql`jsonb_set(${next}, ARRAY['${index}', 'creditBalanceAfter'], ${asJson(finite(balanceAfter))})`;
+  }
   await db
     .update(messages)
-    .set({ swipes: updated })
-    .where(eq(messages.id, messageId));
+    .set({ swipes: next as unknown as SwipeWithUsage[] })
+    .where(and(
+      eq(messages.id, messageId),
+      sql`jsonb_typeof(${swipes}) = 'array'`,
+      sql`jsonb_typeof(${at}) = 'object'`,
+    ));
 }
 
 function creditsPayload(cost: number | undefined, balance: number | undefined) {
@@ -491,7 +508,9 @@ function limitHistoryToCurrentRun<T extends { role: string; content: string }>(
 // Single JOIN query: playSessions → worlds → LEFT JOIN sourceWorld
 const sourceWorld = alias(worlds, "source_world");
 
-// In-memory cache for migrated WorldDefinition objects.
+// Migrated WorldDefinition objects come from the process-wide caches in
+// lib/world-def-cache.ts (shared with the session write paths and the card's
+// side AI calls, true LRU).
 //
 // Why a cache: world schemas are multi-MB JSONB; re-running
 // migrateWorldDefinition() on every chat turn was a measurable source of
@@ -506,51 +525,15 @@ const sourceWorld = alias(worlds, "source_world");
 // per-write-site invalidation needed.
 //
 // DO NOT reintroduce a TTL fallback: it would mask the same staleness bug.
-const WORLD_DEF_CACHE_MAX = 200;
-const worldDefCache = new Map<string, { worldDef: WorldDefinition; updatedAt: number }>();
-
-// Separate, viewer-scoped cache for the CREATOR's held working copy of a
-// published world. Principle: the author's own edits take effect immediately
-// for the author (preview AND play/prompt), while everyone else keeps getting
-// the approved live schema until an admin approves. This MUST stay distinct
-// from worldDefCache so the author's unapproved pending def never leaks into
-// the shared live cache that serves other players. Keyed by the pending row's
-// updatedAt — same version-stamp self-healing as the live cache (no TTL).
-const pendingDefCache = new Map<string, { worldDef: WorldDefinition; updatedAt: number }>();
-
-function getCachedPendingDef(worldId: string, updatedAt: Date | null): WorldDefinition | null {
-  if (!updatedAt) return null;
-  const entry = pendingDefCache.get(worldId);
-  if (!entry || entry.updatedAt !== updatedAt.getTime()) return null;
-  return entry.worldDef;
-}
-
-function setCachedPendingDef(worldId: string, updatedAt: Date | null, worldDef: WorldDefinition): void {
-  if (!updatedAt) return;
-  if (pendingDefCache.size >= WORLD_DEF_CACHE_MAX && !pendingDefCache.has(worldId)) {
-    const oldest = pendingDefCache.keys().next().value!;
-    pendingDefCache.delete(oldest);
-  }
-  pendingDefCache.set(worldId, { worldDef, updatedAt: updatedAt.getTime() });
-}
-
-// updatedAt is `Date | null` in the schema (defaultNow but not notNull).
-// Treat null as "never cache" — forces a re-parse, which is the safe choice.
-function getCachedWorldDef(worldId: string, updatedAt: Date | null): WorldDefinition | null {
-  if (!updatedAt) return null;
-  const entry = worldDefCache.get(worldId);
-  if (!entry || entry.updatedAt !== updatedAt.getTime()) return null;
-  return entry.worldDef;
-}
-
-function setCachedWorldDef(worldId: string, updatedAt: Date | null, worldDef: WorldDefinition): void {
-  if (!updatedAt) return;
-  if (worldDefCache.size >= WORLD_DEF_CACHE_MAX && !worldDefCache.has(worldId)) {
-    const oldest = worldDefCache.keys().next().value!;
-    worldDefCache.delete(oldest);
-  }
-  worldDefCache.set(worldId, { worldDef, updatedAt: updatedAt.getTime() });
-}
+//
+// The CREATOR's held working copy of a published world has its own,
+// viewer-scoped cache (pendingWorldDefCache). Principle: the author's own edits
+// take effect immediately for the author (preview AND play/prompt), while
+// everyone else keeps getting the approved live schema until an admin
+// approves. It MUST stay distinct from liveWorldDefCache so the author's
+// unapproved pending def never leaks into the shared live cache that serves
+// other players. Keyed by the pending row's updatedAt — same version-stamp
+// self-healing as the live cache (no TTL).
 
 /**
  * `closeWhenCreatorBlocked`: generation routes pass it so a block in either
@@ -586,9 +569,6 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
       // Creator or accepted editor collaborator: one indexed EXISTS in this
       // same round trip, so a turn pays no extra query for it.
       viewerCanEdit: viewerCanEditSql(userId),
-      sourceWorldStatus: sourceWorld.status,
-      sourceWorldIsPublished: sourceWorld.isPublished,
-      sourceWorldPublishedAt: sourceWorld.publishedAt,
       sourceWorldCreatorId: sourceWorld.creatorId,
       // Folded into this query so generation pays no extra round trip; each
       // direction is a user_blocks_pair_uniq index probe. Other callers skip it.
@@ -598,7 +578,8 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
     .innerJoin(worlds, eq(playSessions.worldId, worlds.id))
     .leftJoin(sourceWorld, eq(worlds.sourceWorldId, sourceWorld.id))
     .where(
-      and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId))
+      // No turn is taken on a card its creator deleted (lib/world-trash.ts): the save is as gone as the card.
+      and(eq(playSessions.id, sessionId), eq(playSessions.userId, userId), worldLive)
     );
 
   if (rows.length === 0) return null;
@@ -609,27 +590,17 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
   if ((!row.viewerCanReadFollowers && !team) || (opts.closeWhenCreatorBlocked && row.creatorBlocked)) return null;
   const draftGateFailed = !row.viewerPassesTesterGate && !team;
   if (draftGateFailed && !opts.deferDraftGate) return null;
-  const sourceWorldTakenDown = isForkOrphaned({
-    sourceWorldId: row.worldSourceWorldId,
-    sourceStatus: row.sourceWorldStatus,
-    sourceIsPublished: row.sourceWorldIsPublished,
-    sourcePublishedAt: row.sourceWorldPublishedAt,
-    sourceCreatorId: row.sourceWorldCreatorId,
-    worldCreatorId: row.worldCreatorId,
-  });
 
-  let worldDef = getCachedWorldDef(row.worldId, row.worldUpdatedAt);
+  let worldDef = liveWorldDefCache.get(row.worldId, row.worldUpdatedAt);
   if (!worldDef) {
     // Cache miss (first load, or schema edited since last cache write).
-    // Fetch schema and re-parse.
+    // Fetch schema and re-parse; cached under the stamp read with it.
     const schemaRows = await db
-      .select({ schema: worlds.schema })
+      .select({ schema: worlds.schema, updatedAt: worlds.updatedAt })
       .from(worlds)
       .where(eq(worlds.id, row.worldId));
     if (schemaRows.length === 0) return null;
-    const rawWorldDef = schemaRows[0]!.schema as unknown as WorldDefinition;
-    worldDef = migrateWorldDefinition(rawWorldDef);
-    setCachedWorldDef(row.worldId, row.worldUpdatedAt, worldDef);
+    worldDef = cacheLiveWorldDef(row.worldId, schemaRows[0]!);
   }
 
   // Creator/editor overlay: when the author (or an editor collaborator) plays/
@@ -649,16 +620,15 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
       .limit(1);
     if (pendMeta) {
       pendingVersion = pendMeta.updatedAt?.toISOString() ?? null;
-      let pendingDef = getCachedPendingDef(row.worldId, pendMeta.updatedAt);
+      let pendingDef = pendingWorldDefCache.get(row.worldId, pendMeta.updatedAt);
       if (!pendingDef) {
         const [pendFull] = await db
-          .select({ schema: worldPendingEdits.schema })
+          .select({ schema: worldPendingEdits.schema, updatedAt: worldPendingEdits.updatedAt })
           .from(worldPendingEdits)
           .where(eq(worldPendingEdits.worldId, row.worldId))
           .limit(1);
         if (pendFull?.schema) {
-          pendingDef = migrateWorldDefinition(pendFull.schema as unknown as WorldDefinition);
-          setCachedPendingDef(row.worldId, pendMeta.updatedAt, pendingDef);
+          pendingDef = cachePendingWorldDef(row.worldId, pendFull);
         }
       }
       if (pendingDef) worldDef = pendingDef;
@@ -694,7 +664,6 @@ async function loadSessionContext(sessionId: string, userId: string, opts: { clo
     viewerIsTester: row.viewerIsTester === true,
     /** Failed the pre-release tester gate (only reachable with deferDraftGate). */
     draftGateFailed,
-    sourceWorldTakenDown,
     worldVersion: row.worldUpdatedAt?.toISOString() ?? null,
     pendingVersion,
   };
@@ -749,7 +718,7 @@ messageRoutes.get("/sessions/:sessionId/messages", async (c) => {
   // A dead process cannot leave a permanent validation spinner on reload.
   for (const message of result) {
     const audit = message.stateValidation;
-    if (audit && ["validating", "repairing"].includes(audit.outcome) && Date.now() - Date.parse(audit.startedAt) > 180_000) {
+    if (audit && stateGuardLooksStuck(audit)) {
       message.stateValidation = { ...audit, outcome: "stale", diagnostics: [...audit.diagnostics, "interrupted"].slice(-32) };
     }
   }
@@ -836,6 +805,23 @@ messageRoutes.post("/sessions/:sessionId/messages/stop", async (c) => {
   // The generation may be streaming on the other replica; this stops it there too.
   const { stopped, relayed } = await stopSessionStreamEverywhere(sessionId);
   return c.json({ data: { stopped, relayed } });
+});
+
+// GET /api/sessions/:sessionId/messages/in-flight — the reply still being
+// written after this page's connection dropped (the host cuts a response at
+// 15 minutes; a local model can write for longer). null once it is saved,
+// failed or stopped, and while the connection is still up.
+messageRoutes.get("/sessions/:sessionId/messages/in-flight", async (c) => {
+  const currentUser = c.get("user");
+  const sessionId = c.req.param("sessionId");
+  const rd = await readOwn(currentUser.id);
+  const [owned] = await rd
+    .select({ id: playSessions.id })
+    .from(playSessions)
+    .where(and(eq(playSessions.id, sessionId), eq(playSessions.userId, currentUser.id)))
+    .limit(1);
+  if (!owned) return c.json({ error: "Session not found" }, 404);
+  return c.json({ data: await readTurnPartial(sessionId) });
 });
 
 // ── Self-harm care card (lib/care-check.ts) ──
@@ -963,15 +949,6 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   // A never-published card stops playing for someone no longer working on it.
   if (context.draftGateFailed || draftAccessEnded({ status: context.worldStatus, creatorId: context.worldCreatorId }, currentUser, context.viewerCanEdit || context.viewerIsTester)) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
-  }
-
-  // A fork goes dark once its source card was pulled after being live (see
-  // lib/fork-orphan.ts). A never-published source — a DM-shared draft — does not.
-  if (context.sourceWorldTakenDown) {
-    return c.json(
-      { error: "The original world has been unpublished by its creator. This fork is no longer accessible." },
-      403
-    );
   }
 
   let { worldDef } = context;
@@ -1102,6 +1079,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
     clamp(body.overrides?.maxTokens ?? worldDef.settings?.maxTokens ?? 4096, 256, 32768),
     body.overrides?.reasoningEffort,
     await resolved.provider.getContextWindow?.(model),
+    await resolved.provider.getOutputCap?.(model),
   );
   const storyMemory = turnStoryMemory({
     override: body.overrides?.storyMemory,
@@ -1586,7 +1564,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
   // Registered for the SIGTERM drain — deploys wait for this generation (up
   // to ~50s) instead of killing it mid-stream. See lib/stream-registry.ts.
   // Session-keyed so POST /sessions/:sessionId/messages/stop can abort it.
-  const unregisterStream = registerStream(abortController, sessionId);
+  const unregisterStream = registerStream(abortController, sessionId, { slowDrain: resolved.providerName === "local" });
   const outputAttempt = new TurnOutputAttempt({ dispatch: turnMemory.dispatch, userId: currentUser.id, sessionId: sessionId, targetId: userMsg?.id ?? historyRows.at(-1)?.id ?? "", path: "send", world: worldDef, baseline: effectiveGameState, model, apiKeyTier: resolved.apiKeyTier, startedAt: startTime, worldVersion: context.worldVersion, pendingVersion: context.pendingVersion, signal: abortController.signal, worldId: context.session.worldId, checkPending: viewerSeesWorkingCopy(context.worldStatus, context.worldCreatorId, currentUser.id, context.viewerCanEdit) });
 
   // Signal to reverse proxies that this is a long-lived LLM stream
@@ -1604,9 +1582,12 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
     // After a disconnect every write would reject and bounce the handler into
     // the catch block — which must stay reserved for real generation failures,
     // or the finished reply never persists. Funnel all writes through here.
+    // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
+    const partial = new TurnPartialMirror(sessionId, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
+      partial.forward(message);
       if (clientGone) return;
       try {
         await stream.writeSSE(message);
@@ -1909,7 +1890,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
           if (!outputAttempt.guarding && effects.length === 0 && fullContent.includes('"segments"')) {
             console.warn("[Messages] No effects from parser — attempting fallback segment extraction");
             const fallbackExtractor = new IncrementalSegmentExtractor();
-            const stripped = fullContent.replace(/^```(?:json|JSON)?\s*\n?/, "").replace(/\n?\s*```\s*$/, "");
+            const stripped = stripClosingFenceLoose(fullContent.replace(/^```(?:json|JSON)?\s*\n?/, ""));
             const result = fallbackExtractor.extract(stripped);
             if (result.newSegments.length > 0) {
               effects.push({ variableId: "segments", operation: "set" as const, value: result.newSegments as Effect["value"] });
@@ -1967,7 +1948,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
           // variable. A "fields" route lets the block name the variable, so
           // those stay under the AI's limits.
           const ruleWrites = effects.filter((e) => replyRules.authorWrites.includes(e));
-          const aiWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !ruleWrites.includes(e)), { judgeRan: continuity.ran });
+          const aiWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !ruleWrites.includes(e)), { judgeRan: continuity.ran, by: narratorStation?.id });
           if (aiWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${aiWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${aiWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
@@ -2222,7 +2203,10 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
               turnState as unknown as Record<string, unknown>,
             );
 
-            const assistantMsgResult = await tx
+            const swipeCreatedAt = new Date().toISOString();
+            // (Typed by hand below: the pg/PGlite transaction union hides the
+            // column-picking .returning() overload both drivers support.)
+            const assistantMsgResult = await (tx
               .insert(messages)
               .values({
                 sessionId,
@@ -2257,7 +2241,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
                         ...blockedRuleWrites.map(b => ({ ...b, phase: "rule" as const })),
                       ],
                     })),
-                    createdAt: new Date().toISOString(),
+                    createdAt: swipeCreatedAt,
                     modelFallback: parseModelFallbackRecord(body.modelFallback, model),
                     model: actualModel,
                     tokenCount: chunk.usage?.totalTokens,
@@ -2268,8 +2252,10 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
                   },
                 ] satisfies SwipeWithUsage[],
                 activeSwipeIndex: 0,
-              })
-              .returning();
+              // Only what the turn reads back: the full row would bring the
+              // snapshot and the swipe's two state copies just written.
+              }) as unknown as { returning(fields: object): Promise<{ id: string; createdAt: Date | null }[]> })
+              .returning({ id: messages.id, createdAt: messages.createdAt });
 
             const applied = advanceRunMemories(lockedSessionRow.run_memories, worldDef.worldbooks,
               normalizeGameState(worldDef, lockedSessionRow.state), snapshot, turnState,
@@ -2285,7 +2271,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
               .where(eq(playSessions.id, sessionId));
 
             return {
-              assistantMsg: assistantMsgResult[0]!,
+              assistantMsg: { ...assistantMsgResult[0]!, swipeCreatedAt },
               closedRunRecords: applied.closedRecords,
               persistedState: turnState,
               runGeneration: applied.memories.generation,
@@ -2368,7 +2354,10 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             promptTokens: pTokens,
             completionTokens: cTokens,
             totalTokens: chunk.usage?.totalTokens ?? 0,
-            endpoint: hasVisibleContent ? "send" : "send_empty",
+            // 「继续」 is logged as itself so the turn quests can count it
+            // (lib/quests.ts turnsPerWorld). A continue that carries a note is
+            // already counted from its reply row, so it stays "send".
+            endpoint: !hasVisibleContent ? "send_empty" : isContinueMode && !playerNote ? "continue" : "send",
             apiKeyTier: resolved.apiKeyTier,
             generationTimeMs,
           });
@@ -2473,7 +2462,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
             contextTokenLimit: maxContext,
           });
 
-          await saveReasoning(assistantMsg.id, ((assistantMsg.swipes ?? []) as SwipeWithUsage[])[0]?.createdAt ?? "", thoughtText);
+          await saveReasoning(assistantMsg.id, assistantMsg.swipeCreatedAt, thoughtText);
           await sse({
             event: "done",
             data: JSON.stringify({
@@ -2523,6 +2512,10 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
           }
         }
       }
+      // A provider stopped by the shutdown abort ends its stream quietly (no
+      // done, no error), which left the turn neither saved nor failed and the
+      // player waiting out the reconnect poll for "connection lost".
+      if (!replyPersisted && isShutdownAbort(abortController.signal)) throw new Error("Server is restarting");
     } catch (err) {
       // Mid-stream credit exhaustion is now handled inline above (emits a clean
       // NO_CREDITS error and returns), so it never reaches this catch.
@@ -2593,7 +2586,8 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
           event: "error",
           data: JSON.stringify({
             error: catchFailure.message,
-            code: catchFailure.code ?? undefined,
+            // INTERRUPTED stays on the stored turn; the live message names the restart, as regenerate and continue do.
+            code: isShutdown ? "SERVER_RESTART" : catchFailure.code ?? undefined,
             userMessageId: userMsg?.id ?? null,
           }),
         });
@@ -2603,6 +2597,7 @@ messageRoutes.post("/sessions/:sessionId/messages", bodyLimit({ maxSize: 24 * 10
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
       if (!replyPersisted) await refundTrialIfClaimed();
       unregisterStream();
+      await partial.end();
       stopKeepalive();
       if (useProtections) await releaseConcurrency(currentUser.id);
       if (pendingFallbackError) {
@@ -2694,23 +2689,164 @@ messageRoutes.patch("/messages/:id", async (c) => {
   return c.json({ data: updatedMessage });
 });
 
-// GET /api/messages/turn-images/settings — can this player use per-turn
-// pictures (server flag AND their experimental opt-in), and is auto on.
+// GET /api/messages/turn-images/settings[?worldId=] — can this player use per-turn
+// pictures (server flag AND their experimental opt-in), and is auto on. With a
+// card: the bases offered, what the card sets, what this player picked for it,
+// and what its pictures are actually drawn on (and why, when that differs).
 messageRoutes.get("/messages/turn-images/settings", async (c) => {
   const currentUser = c.get("user");
   const prefs = await turnImagePrefs(currentUser.id);
   const available = perTurnImagesEnabled() && prefs.optedIn;
   await recoverExpiredTurnImages(currentUser.id);
   const quote = available ? await turnImageQuote(currentUser.id) : null;
+  const worldId = c.req.query("worldId");
+  const card = available && worldId && /^[\w-]{1,80}$/.test(worldId) ? await cardTurnImageState(currentUser.id, worldId, prefs).catch((error) => {
+    console.warn("[PerTurnImage] card settings unreadable:", error instanceof Error ? error.message : error);
+    return null;
+  }) : null;
   return c.json({ data: {
     available,
     auto: available && prefs.auto,
     fine: available && fineAvailable(),
-    // The player's picked style; the picker shows only where there is a choice.
+    // The player's own default ("default": follow the card); the picker shows only where there is a choice.
     style: prefs.style,
     styles: available ? TURN_IMAGE_STYLES.filter((s) => s === "default" || (s === "detailed" ? animaDetailedAvailable() : vividAvailable())) : ["default"],
+    bases: available ? illustrationBases() : [],
+    // Creators' base models named here (the player's default, this card's, what it draws on): name and cover.
+    ownBases: available ? await describeModelBases([prefs.style, card?.base, card?.pick, card?.effective], currentUser.id).catch(() => []) : [],
+    // Players may bind their own art-style LoRA to a card, and keep a default for every card.
+    lorasOffered: available && turnImageLorasEnabled(),
+    myStyleLora: available ? await describeLora(readBinding(prefs.styleLora)?.modelId) : null,
+    ...(card ? { card } : {}),
     ...(quote ? { price: quote.listPrice, freeLeft: quote.freeLeft, unlimited: quote.unlimited } : {}),
   } });
+});
+
+/** A LoRA's name and family for a picker, or null. */
+async function describeLora(modelId: string | undefined): Promise<{ modelId: string; name: string; family: string | null } | null> {
+  if (!modelId) return null;
+  const [m] = await db.select({ name: generationModels.name, baseFamily: generationModels.baseFamily }).from(generationModels)
+    .where(eq(generationModels.id, modelId)).limit(1).catch(() => []);
+  return m ? { modelId, name: m.name, family: m.baseFamily } : null;
+}
+
+/** One card's illustration state for this player (the settings route above). */
+async function cardTurnImageState(userId: string, worldId: string, prefs: Awaited<ReturnType<typeof turnImagePrefs>>) {
+  // The multi-MB schema only when the cache doesn't have this version.
+  const [row] = await db.select({ updatedAt: worlds.updatedAt, creatorId: worlds.creatorId, sourceWorldId: worlds.sourceWorldId })
+    .from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  if (!row) return null;
+  let world = liveWorldDefCache.get(worldId, row.updatedAt);
+  if (!world) {
+    const [full] = await db.select({ schema: worlds.schema, updatedAt: worlds.updatedAt }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+    if (!full?.schema) return null;
+    world = cacheLiveWorldDef(worldId, full);
+  }
+  const [source] = row.sourceWorldId ? await db.select({ creatorId: worlds.creatorId }).from(worlds).where(eq(worlds.id, row.sourceWorldId)).limit(1) : [];
+  const pick = readBaseKey(prefs.cards[worldId]);
+  const cardBase = readBaseKey(world.settings?.illustrationBase);
+  const mine = baseKeyOfStyle(prefs.style);
+  const playerStyle = readBinding(playerStyleLoraFor(prefs, worldId));
+  const ownStyle = prefs.cardStyleLoras[worldId];
+  // This card's LoRA choice: its own, none here (off), or the player's default (follow).
+  const styleLoraMode = !ownStyle ? "follow" : (ownStyle as { off?: unknown }).off === true ? "off" : "own";
+  const loaded = await loadDrawBases({ pick, mine, userId }, cardBase).catch(() => []);
+  const choose = (cardLoraFamilies: BaseFamily[]) => chooseBase({ pick, mine, card: cardBase, cardLoraFamilies, loaded });
+  let families: BaseFamily[] = [];
+  const resolved = turnImageLorasEnabled()
+    ? await resolveTurnImageLoras(world, { card: row.creatorId, source: await loraSource(row.sourceWorldId, source?.creatorId, row.creatorId), player: userId }, null,
+      { playerStyle, choose: (f) => { families = f; return choose(f); } })
+    : null;
+  const choice = resolved?.choice ?? choose([]);
+  let styleLora: { modelId: string; name: string; family: string | null; used: boolean } | null = null;
+  if (playerStyle) {
+    const [m] = await db.select({ name: generationModels.name, baseFamily: generationModels.baseFamily }).from(generationModels)
+      .where(eq(generationModels.id, playerStyle.modelId)).limit(1);
+    if (m) styleLora = { modelId: playerStyle.modelId, name: m.name, family: m.baseFamily, used: resolved?.style?.modelId === playerStyle.modelId };
+  }
+  return {
+    worldId, base: cardBase ?? null, pick: pick ?? null, effective: choice.base.key, why: choice.why ?? null,
+    // The families of the card's own LoRAs: a base of another family draws without them.
+    loraFamilies: families, styleLora, styleLoraMode,
+  };
+}
+
+// PUT /api/messages/turn-images/card — this player's base and art-style LoRA
+// for one card. base null: follow (their default, else the card's).
+// styleLora null: none (the card's own style LoRA, if any).
+messageRoutes.put("/messages/turn-images/card", async (c) => {
+  const currentUser = c.get("user");
+  const body = await c.req.json<{ worldId?: unknown; base?: unknown; styleLora?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const worldId = typeof body.worldId === "string" && /^[\w-]{1,80}$/.test(body.worldId) ? body.worldId : null;
+  if (!worldId) return c.json({ error: "Invalid world id" }, 400);
+  const [world] = await db.select({ id: worlds.id }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+  if (!world) return c.json({ error: "World not found" }, 404);
+  if ("base" in body) {
+    const key = body.base === null ? null : readBaseKey(body.base);
+    if (body.base !== null && !key) return c.json({ error: "Unknown base", code: "UNKNOWN_BASE" }, 400);
+    // A creator's base model: the player's own, or one shared on the square.
+    if (key && isModelBaseKey(key) && !(await mayChooseModelBase(key, currentUser.id))) return c.json({ error: "That base model can't be used", code: "BASE_UNUSABLE" }, 400);
+    await db.update(user).set({ preferences: key
+      ? sql`jsonb_set(coalesce(${user.preferences}, '{}'::jsonb), '{cardTurnImageStyles}', CASE WHEN jsonb_typeof(${user.preferences}->'cardTurnImageStyles') = 'object' THEN ${user.preferences}->'cardTurnImageStyles' ELSE '{}'::jsonb END || jsonb_build_object(${worldId}::text, ${key}::text))`
+      : sql`coalesce(${user.preferences}, '{}'::jsonb) #- ARRAY['cardTurnImageStyles', ${worldId}::text]` }).where(eq(user.id, currentUser.id));
+  }
+  if (body.styleLora === "off") {
+    // None on this card, whatever the player's default.
+    await db.update(user).set({ preferences: sql`jsonb_set(coalesce(${user.preferences}, '{}'::jsonb), '{cardStyleLoras}', CASE WHEN jsonb_typeof(${user.preferences}->'cardStyleLoras') = 'object' THEN ${user.preferences}->'cardStyleLoras' ELSE '{}'::jsonb END || jsonb_build_object(${worldId}::text, '{"off":true}'::jsonb))` })
+      .where(eq(user.id, currentUser.id));
+  } else if ("styleLora" in body) {
+    const binding = body.styleLora === null ? null : readBinding(body.styleLora);
+    if (body.styleLora !== null && !binding) return c.json({ error: "Invalid LoRA", code: "INVALID_LORA" }, 400);
+    if (binding) {
+      // The player's own LoRA, or a public one.
+      const [m] = await db.select({ id: generationModels.id, userId: generationModels.userId, kind: generationModels.kind, status: generationModels.status,
+        baseFamily: generationModels.baseFamily, takedownReason: generationModels.takedownReason, isPublic: generationModels.isPublic,
+        filename: generationModels.filename, syncedRegions: generationModels.syncedRegions, triggerWords: generationModels.triggerWords })
+        .from(generationModels).where(eq(generationModels.id, binding.modelId)).limit(1);
+      if (!usableLora(m, [currentUser.id], "any")) return c.json({ error: "That LoRA can't be used", code: "LORA_UNUSABLE" }, 400);
+      // A club's LoRA is its members' to draw with.
+      if (m.userId !== currentUser.id && await modelLockFor(currentUser.id, m.id)) return c.json({ error: "That LoRA can't be used", code: "LORA_UNUSABLE" }, 400);
+      await snapshotForeignTriggers([{ binding }], currentUser.id);
+    }
+    await db.update(user).set({ preferences: binding
+      ? sql`jsonb_set(coalesce(${user.preferences}, '{}'::jsonb), '{cardStyleLoras}', CASE WHEN jsonb_typeof(${user.preferences}->'cardStyleLoras') = 'object' THEN ${user.preferences}->'cardStyleLoras' ELSE '{}'::jsonb END || jsonb_build_object(${worldId}::text, ${JSON.stringify(binding)}::jsonb))`
+      : sql`coalesce(${user.preferences}, '{}'::jsonb) #- ARRAY['cardStyleLoras', ${worldId}::text]` }).where(eq(user.id, currentUser.id));
+  }
+  return c.json({ data: { ok: true } });
+});
+
+// PUT /api/messages/turn-images/default — the player's own default base and art-style LoRA,
+// for every card (Settings). base "default": follow each card. styleLora null: none.
+messageRoutes.put("/messages/turn-images/default", async (c) => {
+  const currentUser = c.get("user");
+  const body = await c.req.json<{ base?: unknown; styleLora?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const patch: Record<string, unknown> = {};
+  if ("base" in body) {
+    const key = body.base === "default" || body.base === null ? "default" : readBaseKey(body.base);
+    if (!key) return c.json({ error: "Unknown base", code: "UNKNOWN_BASE" }, 400);
+    if (isModelBaseKey(key) && !(await mayChooseModelBase(key, currentUser.id))) return c.json({ error: "That base model can't be used", code: "BASE_UNUSABLE" }, 400);
+    patch.turnImageStyle = key;
+  }
+  let dropLora = false;
+  if ("styleLora" in body) {
+    const binding = body.styleLora === null ? null : readBinding(body.styleLora);
+    if (body.styleLora !== null && !binding) return c.json({ error: "Invalid LoRA", code: "INVALID_LORA" }, 400);
+    if (binding) {
+      const [m] = await db.select({ id: generationModels.id, userId: generationModels.userId, kind: generationModels.kind, status: generationModels.status,
+        baseFamily: generationModels.baseFamily, takedownReason: generationModels.takedownReason, isPublic: generationModels.isPublic,
+        filename: generationModels.filename, syncedRegions: generationModels.syncedRegions, triggerWords: generationModels.triggerWords })
+        .from(generationModels).where(eq(generationModels.id, binding.modelId)).limit(1);
+      if (!usableLora(m, [currentUser.id], "any")) return c.json({ error: "That LoRA can't be used", code: "LORA_UNUSABLE" }, 400);
+      // A club's LoRA is its members' to draw with.
+      if (m.userId !== currentUser.id && await modelLockFor(currentUser.id, m.id)) return c.json({ error: "That LoRA can't be used", code: "LORA_UNUSABLE" }, 400);
+      await snapshotForeignTriggers([{ binding }], currentUser.id);
+      patch.turnImageStyleLora = binding;
+    } else dropLora = true;
+  }
+  await db.update(user).set({ preferences: dropLora
+    ? sql`(coalesce(${user.preferences}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb) - 'turnImageStyleLora'`
+    : sql`coalesce(${user.preferences}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb` }).where(eq(user.id, currentUser.id));
+  return c.json({ data: { ok: true } });
 });
 
 const turnImageDrawId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -2837,7 +2973,7 @@ messageRoutes.post("/messages/:id/illustrate", async (c) => {
         signal: task.signal,
         world: ctx.worldDef, sessionId: msg.sessionId,
         playerText: prevUser?.content ?? "", replyText, ...(note ? { note } : {}), ...(focus ? { focus } : {}), ...(ownPrompt ? { prompt: ownPrompt } : {}),
-        ...(body.fine === true ? { fine: true } : {}), userId: currentUser.id, auto: false,
+        ...(body.fine === true ? { fine: true } : {}), userId: currentUser.id, auto: false, worldId: ctx.session.worldId,
         messageId, automatic: body.auto === true,
         playerKey: await illustrationPlayerKey(currentUser.id, msg.model),
         playerPersona: buildPersonaSystemMessage(persona),
@@ -2885,24 +3021,65 @@ messageRoutes.post("/messages/:id/illustrate", async (c) => {
 // now on). A save's card gets CARD_IMAGE_SESSION_DAILY_CAP pictures a day.
 // The task row's message id is "card:<sessionId>"; the picture's turn_images
 // row carries the same, so card pictures are counted apart from reply pictures.
+//
+// The Studio preview has no session: it sends {worldId} instead. Only someone
+// who may edit the card (its creator or an editor collaborator) gets a picture,
+// drawn from the card as they see it in Studio (the held working copy of a
+// published card). The person previewing pays, with the same ask; the allowance
+// is per person per card a day, and the picture's session is "studio:<worldId>".
 const cardImageText = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+async function loadStudioImageContext(worldId: string, userId: string) {
+  const [row] = await db.select({
+    status: worlds.status, creatorId: worlds.creatorId, schema: worlds.schema, sourceWorldId: worlds.sourceWorldId,
+    sourceWorldCreatorId: sourceWorld.creatorId, canEdit: viewerCanEditSql(userId),
+  }).from(worlds).leftJoin(sourceWorld, eq(worlds.sourceWorldId, sourceWorld.id)).where(eq(worlds.id, worldId)).limit(1);
+  if (!row) return { error: 404 as const };
+  if (row.canEdit !== true && row.creatorId !== userId) return { error: 403 as const };
+  const worldDef = migrateWorldDefinition(await resolveSessionWorldSchema({ id: worldId, status: row.status, creatorId: row.creatorId, schema: row.schema }, row.creatorId) as unknown as WorldDefinition);
+  return { worldDef, worldId, worldCreatorId: row.creatorId, sourceWorldId: row.sourceWorldId, sourceWorldCreatorId: row.sourceWorldCreatorId };
+}
 
 messageRoutes.post("/card-images", async (c) => {
   const currentUser = c.get("user");
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
-  const sessionId = cardImageText(body.sessionId, 80);
+  const playSessionId = cardImageText(body.sessionId, 80);
+  const studioWorldId = playSessionId ? "" : cardImageText(body.worldId, 80);
   const subject = cardImageText(body.subject, 60);
   const look = cardImageText(body.look, 300);
   const scene = cardImageText(body.scene, 600);
-  if (!sessionId || (!scene && !subject)) return c.json({ error: "Say who or what to draw (subject or scene)" }, 400);
+  if ((!playSessionId && !studioWorldId) || (!scene && !subject)) return c.json({ error: "Say who or what to draw (subject or scene)" }, 400);
   if (body.drawId !== undefined && !turnImageDrawId(body.drawId)) return c.json({ error: "Invalid draw id" }, 400);
+  // style / shot / background / reference: checked before anything is asked or charged.
+  const read = readCardImageOptions(body);
+  if (!read.ok) return c.json({ error: read.error }, 400);
+  const options = read.options;
   const drawId = (body.drawId as string | undefined) ?? crypto.randomUUID();
   if (!perTurnImagesEnabled()) return c.json({ data: { ok: false, reason: "unavailable" } });
   const preferences = await userPreferences(currentUser.id);
   if (!readTurnImagePrefs(preferences).optedIn) return c.json({ data: { ok: false, reason: "off" } });
-  const ctx = await loadSessionContext(sessionId, currentUser.id);
-  if (!ctx?.worldDef) return c.json({ error: "Session not found" }, 404);
-  const worldId = ctx.session.worldId;
+  let ctx: { worldDef: WorldDefinition; worldId: string; worldCreatorId: string; sourceWorldId: string | null; sourceWorldCreatorId: string | null };
+  let loadPersona: () => ReturnType<typeof resolvePersonaForSession>;
+  if (playSessionId) {
+    const loaded = await loadSessionContext(playSessionId, currentUser.id);
+    if (!loaded?.worldDef) return c.json({ error: "Session not found" }, 404);
+    ctx = { ...loaded, worldId: loaded.session.worldId };
+    loadPersona = () => resolvePersonaForSession(loaded.session);
+  } else {
+    const loaded = await loadStudioImageContext(studioWorldId, currentUser.id);
+    if ("error" in loaded) return c.json({ error: loaded.error === 404 ? "World not found" : "Only the card's creator and editors can draw in its preview" }, loaded.error);
+    ctx = loaded;
+    loadPersona = () => resolvePersonaForWorld(currentUser.id, studioWorldId);
+  }
+  const worldId = ctx.worldId;
+  // A reference is this player's own picture or the card's own asset, nothing else.
+  const reference = options.reference ? await resolveCardImageReference(options.reference, {
+    userId: currentUser.id, worldId, sourceWorldId: ctx.sourceWorldId, worldCreatorId: ctx.worldCreatorId,
+    cardText: () => JSON.stringify(ctx.worldDef),
+  }) : undefined;
+  if (reference === null) return c.json({ error: "reference must be a picture you drew (the url images.generate returned) or one of this card's own @asset: pictures" }, 400);
+  // The picture's session: the save, or "studio:<worldId>" for a Studio preview.
+  const sessionId = playSessionId || `studio:${worldId}`;
   const quote = await turnImageQuote(currentUser.id);
   const allowed = cardImagesAllowed(preferences, worldId);
   const paidAllowed = allowed || body.confirmed === true;
@@ -2918,7 +3095,9 @@ messageRoutes.post("/card-images", async (c) => {
   try {
     // Past the save's daily allowance a picture needs the player's own "keep
     // drawing" in the host dialog (continueAfterLimit); a looping card stops here.
-    const daily = await claimCardImageSessionDaily(sessionId, env.CARD_IMAGE_SESSION_DAILY_CAP, { extend: body.continueAfterLimit === true });
+    // A preview's allowance is the previewer's own on this card: collaborators don't share one.
+    const dailyKey = playSessionId || `studio:${worldId}:${currentUser.id}`;
+    const daily = await claimCardImageSessionDaily(dailyKey, env.CARD_IMAGE_SESSION_DAILY_CAP, { extend: body.continueAfterLimit === true });
     if (!daily.ok) return c.json({ data: { ok: false, reason: "limit", drawnToday: daily.used } });
     if (!(await claimTurnImageDaily(env.PER_TURN_IMAGE_DAILY_CAP))) return c.json({ data: { ok: false, reason: "unavailable" } });
     const taskKey = `card:${sessionId}`;
@@ -2933,14 +3112,20 @@ messageRoutes.post("/card-images", async (c) => {
     }
     const task = watchTurnImageTask(drawId);
     try {
-      const persona = await resolvePersonaForSession(ctx.session).catch(() => null);
+      const persona = await loadPersona().catch(() => null);
       // The card's words stand in for a reply: the tagger picks who is in it and
       // how they look from the card's cast, as for any reply.
       const replyText = [subject ? `${subject}${look ? ` (${look})` : ""}.` : "", scene].filter(Boolean).join(" ");
       const result = await illustrateTurn({
         signal: task.signal, world: ctx.worldDef, sessionId,
         playerText: "", replyText, ...(look ? { note: `${subject || "The character"} looks like this: ${look}`.slice(0, 200) } : {}),
-        userId: currentUser.id, auto: false, messageId: taskKey, automatic: false,
+        userId: currentUser.id, auto: false, worldId, messageId: taskKey, automatic: false,
+        // For this picture only: the player's saved style is never changed.
+        ...(options.style ? { base: options.style } : {}),
+        ...(options.shot || options.background || reference ? { card: {
+          ...(options.shot ? { shot: options.shot } : {}), ...(options.background ? { background: options.background } : {}),
+          ...(reference ? { reference, ...(subject ? { subject } : {}) } : {}),
+        } } : {}),
         playerKey: await illustrationPlayerKey(currentUser.id, null),
         playerPersona: buildPersonaSystemMessage(persona),
         ...(turnImageLorasEnabled() ? {
@@ -2966,9 +3151,12 @@ messageRoutes.post("/card-images", async (c) => {
 
 messageRoutes.post("/card-images/cancel", async (c) => {
   const currentUser = c.get("user");
-  const body = await c.req.json<{ drawId?: unknown; sessionId?: unknown }>().catch(() => ({} as { drawId?: unknown; sessionId?: unknown }));
-  if (!turnImageDrawId(body.drawId) || typeof body.sessionId !== "string") return c.json({ error: "Invalid draw id" }, 400);
-  const status = await cancelTurnImageTask(body.drawId, currentUser.id, `card:${body.sessionId}`);
+  const body = await c.req.json<{ drawId?: unknown; sessionId?: unknown; worldId?: unknown }>().catch(() => ({} as { drawId?: unknown; sessionId?: unknown; worldId?: unknown }));
+  // A Studio preview's draw is "card:studio:<worldId>" (see /card-images).
+  const sessionId = typeof body.sessionId === "string" && body.sessionId ? body.sessionId
+    : typeof body.worldId === "string" && body.worldId ? `studio:${body.worldId}` : null;
+  if (!turnImageDrawId(body.drawId) || !sessionId) return c.json({ error: "Invalid draw id" }, 400);
+  const status = await cancelTurnImageTask(body.drawId, currentUser.id, `card:${sessionId}`);
   if (status === "invalid") return c.json({ error: "Not found" }, 404);
   return c.json({ data: { status } });
 });
@@ -3025,6 +3213,8 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
     scene?: unknown;
     /** 给 AI 的话 open in the composer now: replaces the turn's own (lib/player-note.ts). */
     note?: unknown;
+    /** persist:"player" values the open game sent along (lib/player-state.ts playerValuesForRewind). */
+    playerValues?: unknown;
     overrides?: {
       maxTokens?: number;
       maxContext?: number;
@@ -3100,15 +3290,6 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
   // A never-published card stops playing for someone no longer working on it.
   if (context.draftGateFailed || draftAccessEnded({ status: context.worldStatus, creatorId: context.worldCreatorId }, currentUser, context.viewerCanEdit || context.viewerIsTester)) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
-  }
-
-  // A fork goes dark once its source card was pulled after being live (see
-  // lib/fork-orphan.ts). A never-published source — a DM-shared draft — does not.
-  if (context.sourceWorldTakenDown) {
-    return c.json(
-      { error: "The original world has been unpublished by its creator. This fork is no longer accessible." },
-      403
-    );
   }
 
   let { worldDef } = context;
@@ -3204,11 +3385,25 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
       .where(and(eq(messages.sessionId, msg.sessionId), eq(messages.role, "assistant"), lt(messages.createdAt, msg.createdAt)))
       .orderBy(desc(messages.createdAt)).limit(1)
     : [];
-  const regenBase = regenerationState(worldDef, gameState, {
+  // 跨存档保留: the reply is re-run from its starting state, but variables that
+  // persist for the player keep their current values.
+  let regenBase = withPlayerValues(worldDef, regenerationState(worldDef, gameState, {
     generationState: messageBaseline,
     stateSnapshot: activeSwipe?.stateSnapshot ?? msg.stateSnapshot,
     stateChanges: activeSwipe?.stateChanges ?? msg.stateChanges,
-  }, previousRows[0]?.stateSnapshot);
+  }, previousRows[0]?.stateSnapshot), await playerValuesForRewind(currentUser.id, context.session.worldId, worldDef, body.playerValues));
+  // The opening's starting state is the world's defaults, from before the
+  // card's setup screen ran. Re-running it kept none of the player's setup
+  // choices: 极乐教育 (2026-12-10) showed its profile form again, empty, after
+  // the player rerolled a refused opening. Same rule as switching openings.
+  if (msg.createdAt && worldDef.variables.some((v) => v.scope === "setup")) {
+    const earlier = await db.select({ id: messages.id }).from(messages)
+      .where(and(eq(messages.sessionId, msg.sessionId), lt(messages.createdAt, msg.createdAt))).limit(1);
+    if (earlier.length === 0) {
+      regenBase = preserveSetupScopedVariables(worldDef.variables, gameState as unknown as { variables?: Record<string, unknown> },
+        regenBase as unknown as { variables?: Record<string, unknown> }) as unknown as typeof regenBase;
+    }
+  }
   const stateManager = new GameStateManager(worldDef, regenBase);
   // Same expiry as the send that started this turn. A reply stored without a
   // generation baseline borrows the previous reply's rule state, taken before
@@ -3275,6 +3470,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
     regenClamp(body.overrides?.maxTokens ?? worldDef.settings?.maxTokens ?? 4096, 256, 32768),
     body.overrides?.reasoningEffort,
     await resolved.provider.getContextWindow?.(model),
+    await resolved.provider.getOutputCap?.(model),
   );
   const regenStoryMemory = turnStoryMemory({
     override: body.overrides?.storyMemory,
@@ -3519,7 +3715,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
   // Registered for the SIGTERM drain — deploys wait for this generation (up
   // to ~50s) instead of killing it mid-stream. See lib/stream-registry.ts.
   // Session-keyed so the stop endpoint can abort it.
-  const unregisterStream = registerStream(abortController, msg.sessionId);
+  const unregisterStream = registerStream(abortController, msg.sessionId, { slowDrain: resolved.providerName === "local" });
   const outputAttempt = new TurnOutputAttempt({ dispatch: regenTurnMemory.dispatch, userId: currentUser.id, sessionId: msg.sessionId, targetId: msg.id, path: "regenerate", world: worldDef, baseline: gameState, model, apiKeyTier: resolved.apiKeyTier, startedAt: startTime, worldVersion: context.worldVersion, pendingVersion: context.pendingVersion, signal: abortController.signal, worldId: context.session.worldId, checkPending: viewerSeesWorkingCopy(context.worldStatus, context.worldCreatorId, currentUser.id, context.viewerCanEdit) });
 
   // Mid-stream credit tracking for regenerate (mirrors send path)
@@ -3542,9 +3738,12 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
     // arrive via the stop endpoint (USER_STOP_ABORT_REASON).
     let clientGone = false;
     stream.onAbort(() => { clientGone = true; });
+    // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
+    const partial = new TurnPartialMirror(context.session.id, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
+      partial.forward(message);
       if (clientGone) return;
       try {
         await stream.writeSSE(message);
@@ -3790,7 +3989,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
 
           // See main send path: AI directives only touch AI-writable vars.
           const regenRuleWrites = effects.filter((e) => regenReplyRules.authorWrites.includes(e));
-          const regenWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !regenRuleWrites.includes(e)), { judgeRan: regenContinuity.ran });
+          const regenWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !regenRuleWrites.includes(e)), { judgeRan: regenContinuity.ran, by: narratorStation?.id });
           if (regenWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${regenWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${regenWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
@@ -4151,6 +4350,10 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
           });
         }
       }
+      // A provider stopped by the shutdown abort ends its stream quietly (no
+      // done, no error), which left the turn neither saved nor failed and the
+      // player waiting out the reconnect poll for "connection lost".
+      if (!replyPersisted && isShutdownAbort(abortController.signal)) throw new Error("Server is restarting");
     } catch (err) {
       // Mid-stream credit exhaustion is handled inline above (clean NO_CREDITS
       // + return), so it never reaches this catch.
@@ -4201,6 +4404,7 @@ messageRoutes.post("/messages/:id/regenerate", async (c) => {
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
       if (!replyPersisted) await refundTrialIfClaimed();
       unregisterStream();
+      await partial.end();
       stopKeepalive();
       if (useProtections) await releaseConcurrency(currentUser.id);
       if (pendingFallbackError) {
@@ -4257,15 +4461,6 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
   // A never-published card stops playing for someone no longer working on it.
   if (context.draftGateFailed || draftAccessEnded({ status: context.worldStatus, creatorId: context.worldCreatorId }, currentUser, context.viewerCanEdit || context.viewerIsTester)) {
     return c.json({ error: "You no longer have access to this card.", code: "WORLD_ACCESS_ENDED" }, 403);
-  }
-
-  // A fork goes dark once its source card was pulled after being live (see
-  // lib/fork-orphan.ts). A never-published source — a DM-shared draft — does not.
-  if (context.sourceWorldTakenDown) {
-    return c.json(
-      { error: "The original world has been unpublished by its creator. This fork is no longer accessible." },
-      403
-    );
   }
 
   let { worldDef } = context;
@@ -4337,6 +4532,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
     contClamp(body.overrides?.maxTokens ?? worldDef.settings?.maxTokens ?? 4096, 256, 32768),
     body.overrides?.reasoningEffort,
     await resolved.provider.getContextWindow?.(model),
+    await resolved.provider.getOutputCap?.(model),
   );
   const storyMemory = turnStoryMemory({
     override: body.overrides?.storyMemory,
@@ -4650,7 +4846,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
   // Registered for the SIGTERM drain — deploys wait for this generation (up
   // to ~50s) instead of killing it mid-stream. See lib/stream-registry.ts.
   // Session-keyed so the stop endpoint can abort it.
-  const unregisterStream = registerStream(abortController, sessionId);
+  const unregisterStream = registerStream(abortController, sessionId, { slowDrain: resolved.providerName === "local" });
   const outputAttempt = new TurnOutputAttempt({ dispatch: contTurnMemory.dispatch, userId: currentUser.id, sessionId: sessionId, targetId: lastAssistantMsg.id, path: "continue", world: worldDef, baseline: gameState, model, apiKeyTier: resolved.apiKeyTier, startedAt: startTime, worldVersion: context.worldVersion, pendingVersion: context.pendingVersion, signal: abortController.signal, worldId: context.session.worldId, checkPending: viewerSeesWorkingCopy(context.worldStatus, context.worldCreatorId, currentUser.id, context.viewerCanEdit) });
 
   // Mid-stream credit tracking for continue (mirrors send path)
@@ -4673,9 +4869,12 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
     // arrive via the stop endpoint (USER_STOP_ABORT_REASON).
     let clientGone = false;
     stream.onAbort(() => { clientGone = true; });
+    // Past a dropped connection the page fetches the reply so far from here (lib/turn-partial.ts).
+    const partial = new TurnPartialMirror(context.session.id, () => clientGone);
     const sse = async (message: Parameters<SSEStreamingApi["writeSSE"]>[0]): Promise<void> => {
       // Story room members follow the reply even after the host's tab drops.
       roomTee?.forward(message);
+      partial.forward(message);
       if (clientGone) return;
       try {
         await stream.writeSSE(message);
@@ -4905,7 +5104,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
 
           // See main send path: AI directives only touch AI-writable vars.
           const contRuleWrites = effects.filter((e) => contReplyRules.authorWrites.includes(e));
-          const contWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !contRuleWrites.includes(e)), { judgeRan: contContinuity.ran });
+          const contWriteFilter = filterAiEffects(worldDef, stateManager.getSnapshot(), effects.filter((e) => !contRuleWrites.includes(e)), { judgeRan: contContinuity.ran, by: narratorStation?.id });
           if (contWriteFilter.dropped.length > 0) {
             console.log(`[Messages] Dropped ${contWriteFilter.dropped.length} AI directive(s) to non-AI-writable vars: ${contWriteFilter.dropped.map((e) => e.variableId).join(", ")}`);
           }
@@ -5283,6 +5482,10 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
           });
         }
       }
+      // A provider stopped by the shutdown abort ends its stream quietly (no
+      // done, no error), which left the turn neither saved nor failed and the
+      // player waiting out the reconnect poll for "connection lost".
+      if (!replyPersisted && isShutdownAbort(abortController.signal)) throw new Error("Server is restarting");
     } catch (err) {
       // Mid-stream credit exhaustion is handled inline above (clean NO_CREDITS
       // + return), so it never reaches this catch.
@@ -5333,6 +5536,7 @@ messageRoutes.post("/sessions/:sessionId/continue", async (c) => {
       if (outputAttempt.started) await sse({ event: "state-validation", data: JSON.stringify(outputAttempt.audit) });
       if (!replyPersisted) await refundTrialIfClaimed();
       unregisterStream();
+      await partial.end();
       stopKeepalive();
       if (useProtections) await releaseConcurrency(currentUser.id);
       if (pendingFallbackError) {
@@ -5372,7 +5576,7 @@ messageRoutes.get("/messages/:id/reasoning", async (c) => {
 messageRoutes.post("/messages/:id/swipe", async (c) => {
   const currentUser = c.get("user");
   const messageId = c.req.param("id");
-  const body = await c.req.json<{ direction?: "left" | "right"; index?: number }>();
+  const body = await c.req.json<{ direction?: "left" | "right"; index?: number; playerValues?: unknown }>();
 
   const msgRows = await db
     .select()
@@ -5401,6 +5605,10 @@ messageRoutes.post("/messages/:id/swipe", async (c) => {
   type StoredSwipe = { stateValidation?: StateValidationAudit; content: string; stateChanges?: Record<string, unknown>; stateSnapshot?: Record<string, unknown>; model?: string; tokenCount?: number };
   const writeSwipe = async (index: number, swipe: StoredSwipe, adoptGreeting = false) => {
     const worldDef = (await loadSessionContext(msg.sessionId, currentUser.id))?.worldDef;
+    // 跨存档保留: a swipe's stored state must not roll back what the player keeps.
+    const keptPlayerValues = swipe.stateSnapshot && worldDef
+      ? await playerValuesForRewind(currentUser.id, sessionRows[0]!.worldId, worldDef, body.playerValues)
+      : {};
     const worldVariables = adoptGreeting && swipe.stateSnapshot
       ? worldDef?.variables ?? await resolveSessionVariables(sessionRows[0]!.worldId, currentUser.id)
       : [];
@@ -5419,6 +5627,9 @@ messageRoutes.post("/messages/:id/swipe", async (c) => {
             effectiveState = preserveSetupScopedVariables(worldVariables as Variable[],
               lockedSession.state as { variables?: Record<string, unknown> }, restoredState);
           }
+        }
+        if (restoredState && worldDef && Object.keys(keptPlayerValues).length > 0) {
+          effectiveState = withPlayerValues(worldDef, effectiveState as unknown as GameState, keptPlayerValues) as unknown as Record<string, unknown>;
         }
         const [updatedMessage] = await tx.update(messages).set({
           content: swipe.content, activeSwipeIndex: index,

@@ -141,6 +141,8 @@ import { PhoneAddSheet } from "./phone-add-sheet";
 import type { PhoneBoardTools } from "./phone-board-tools";
 import { TemplateBlanksChip } from "./components/template-blanks-chip";
 import { ConnectAiDialog } from "./components/connect-ai-dialog";
+import { SelfTestHost } from "./self-test-view";
+import { setPendingCodeJump } from "@/lib/code-jump";
 import { useBodyClass } from "./lib/body-class";
 import { useStudioDialogTags } from "./lib/dialog-scope";
 
@@ -626,6 +628,19 @@ export function MobileStudioShell({ guest, onOpenCanvas }: { guest?: GuestStudio
     setActivePanel(panelId);
     setMode("edit");
   }, [setMode, guest, requireAuth, setMoreOpen]);
+
+  // "Open the code at this line" (自己写 in the 联机 settings, the inspector):
+  // the line is parked for the code page to claim once it mounts.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ file?: string; line?: number }>).detail;
+      if (!detail?.file) return;
+      setPendingCodeJump(detail.file, detail.line ?? 1);
+      showPanel("code-view");
+    };
+    window.addEventListener("yumina:studio-open-code", handler);
+    return () => window.removeEventListener("yumina:studio-open-code", handler);
+  }, [showPanel]);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -1185,6 +1200,7 @@ export function MobileStudioShell({ guest, onOpenCanvas }: { guest?: GuestStudio
       {serverWorldId && ownsCard && !readOnlyInspect && (
         <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
       )}
+      <SelfTestHost />
     </div>
   );
 }

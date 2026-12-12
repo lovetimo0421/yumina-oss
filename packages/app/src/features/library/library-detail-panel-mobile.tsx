@@ -75,7 +75,7 @@ import { SharePlaythroughModal } from "@/features/chat/share-playthrough-modal";
 import { SharePlaythroughPicker } from "./share-playthrough-picker";
 import { SupportBadge, WorldTestersDialog } from "@/edition/slots";
 import { WorldReviewsSection, WorldPlaythroughsSection, LiveSeaBadge } from "@/edition/slots";
-import { FriendRoomsBar, MultiplayerBadge, PlayWithFriendsButton, useCardMultiplayer } from "@/features/story-room/card-entry";
+import { FriendRoomsBar, MultiplayerStat, useCardMultiplayer } from "@/features/story-room/card-entry";
 import { GalleryStrip } from "@/components/world-gallery";
 import { formatTokenCount, galleryImageList, withWorldDetail } from "@/lib/world-detail-info";
 import { LibraryDetailActivityCard } from "./library-detail-activity-card";
@@ -172,11 +172,15 @@ export function LibraryDetailPanelMobile({
     if (!(await setShelf(libraryRow.worldId, hide ? "hidden" : null))) feedback.error(t("collections.error.failed"));
   };
 
-  const isOrphanedFork = !!selectedItem.sourceWorldId && selectedItem.sourceWorldTakenDown === true;
   // Ownership, never the tab: `isProject` follows the URL and can disagree with
   // the item on screen, which once opened another creator's card for editing.
   const isOwner = !!userId && selectedItem.creatorId === userId;
-  const canEditDirectly = !isOrphanedFork && isOwner;
+  const canEditDirectly = isOwner;
+  // A card someone shared with this person: Edit opens it in Studio with the others, never a copy.
+  const sharedRole = isOwner ? undefined : selectedItem.collabRole;
+  const opensForEdit = canEditDirectly || !!sharedRole;
+  // Only its team plays a card that is not out yet; someone who can view reads it in Studio.
+  const playBlocked = sharedRole === "viewer" && selectedItem.status !== "published";
   const canDelete = isOwner;
   const isAdmin = useUserProfileStore((s) => !!userId && s.profile?.id === userId && s.profile.role === "admin");
   const canViewCreatorAnalytics = isOwner || isAdmin;
@@ -190,7 +194,7 @@ export function LibraryDetailPanelMobile({
         ? t("dialog.deleteIrreversible")
         : t("games.removeConfirm", { name: escapeHtml(selectedItem.name) })}
       confirmLabel={isProject
-        ? t(selectedItem.isPublished ? "dialog.deletePermanently" : "dialog.deleteAction")
+        ? t("dialog.deleteAction")
         : t("games.removeAction")}
       cancelLabel={t("dialog.cancel")}
       onConfirm={handleDelete}
@@ -207,7 +211,7 @@ export function LibraryDetailPanelMobile({
   const isDraft = isProject && !selectedItem.isPublished;
   const { activityStats, reconcileFavoriteCount, detail } = useActivityStats({
     apiBase,
-    enabled: !isDraft && !isOrphanedFork,
+    enabled: !isDraft,
     creatorAnalyticsEnabled: canViewCreatorAnalytics,
     worldId: selectedItem.id,
     downloadCount: selectedItem.downloadCount,
@@ -372,6 +376,10 @@ export function LibraryDetailPanelMobile({
   }
 
   function handleEdit(worldId?: string) {
+    if (sharedRole) {
+      void navigate({ to: "/app/studio/$worldId", params: { worldId: selectedItem.id } });
+      return;
+    }
     navigate({ to: "/app/worlds/$worldId/edit", params: { worldId: worldId ?? selectedItem.id } });
   }
 
@@ -411,7 +419,7 @@ export function LibraryDetailPanelMobile({
 
   const tags = selectedItem.tags ?? (selectedItem.schema as Record<string, unknown>)?.tags as string[] | undefined;
   const lastActivityAt = !isProject ? libraryLastPlayedAt ?? selectedItem.updatedAt : selectedItem.updatedAt;
-  const canDownload = canEditDirectly || selectedItem.allowEdit !== false;
+  const canDownload = canEditDirectly || (!sharedRole && selectedItem.allowEdit !== false);
   // File-system control characters are invalid in download names.
   // eslint-disable-next-line no-control-regex
   const safeDownloadWorldName = selectedItem.name?.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
@@ -421,12 +429,12 @@ export function LibraryDetailPanelMobile({
     setFailedHero(null);
   }, [selectedItem.id]);
 
-  const secondaryActionLabel = canEditDirectly
+  const secondaryActionLabel = opensForEdit
     ? t("detail.edit")
     : selectedItem.allowEdit !== false
       ? t("dialog.createCopy")
       : t("dialog.authorDoesNotAllowEditing");
-  const SecondaryActionIcon = canEditDirectly
+  const SecondaryActionIcon = opensForEdit
     ? Pencil
     : selectedItem.allowEdit !== false
       ? GitFork
@@ -435,10 +443,10 @@ export function LibraryDetailPanelMobile({
   // The blocked case is already spelled out on the control itself — a Lock icon
   // and the label "The author doesn't allow editing" — and the button below is
   // disabled, so there is nothing left for a pill to say.
-  const secondaryActionBlocked = !canEditDirectly && selectedItem.allowEdit === false;
+  const secondaryActionBlocked = !opensForEdit && selectedItem.allowEdit === false;
 
   function handleSecondaryAction() {
-    if (canEditDirectly) handleEdit();
+    if (opensForEdit) handleEdit();
     else if (!secondaryActionBlocked) void handleEditClick();
   }
 
@@ -447,20 +455,11 @@ export function LibraryDetailPanelMobile({
   function renderMobilePrimaryActions() {
     return (
       <div className="grid w-full grid-cols-2 gap-2">
-        {multiplayer && (
-          <PlayWithFriendsButton
-            mp={multiplayer}
-            worldId={selectedItem.id}
-            onPlay={handlePlay}
-            loading={playLoading}
-            className="col-span-2 min-h-12 order-last"
-          />
-        )}
-        <FriendRoomsBar worldId={selectedItem.id} mp={multiplayer} className="col-span-2 order-last" />
+        <FriendRoomsBar worldId={selectedItem.id} mp={multiplayer} onPlay={handlePlay} loading={playLoading} className="col-span-2 order-last" />
         <button
           type="button"
           onClick={() => void handlePlay()}
-          disabled={playLoading}
+          disabled={playLoading || playBlocked}
           aria-busy={playLoading}
           className="inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold leading-tight text-primary-foreground shadow-[0_8px_24px_rgba(201,162,94,0.2)] transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-65 motion-reduce:transition-none md:min-w-44"
         >
@@ -480,96 +479,6 @@ export function LibraryDetailPanelMobile({
           <SecondaryActionIcon className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
           <span>{secondaryActionLabel}</span>
         </button>
-      </div>
-    );
-  }
-
-  // Orphaned fork — source world was unpublished
-  if (isOrphanedFork) {
-    return (
-      <div
-        ref={rootRef}
-        data-scroll-restoration-id="library-detail"
-        className="library-detail-root relative flex h-full w-full min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden text-foreground"
-      >
-          <div>
-          <div className="relative aspect-video w-full shrink-0 overflow-hidden bg-muted">
-          {artworkSrc && !heroImageFailed ? (
-            <CroppedImage
-              src={artworkSrc!}
-            crop={previewArtwork.crop}
-            frameAspect={DISCOVER_COVER_ASPECTS.gallery}
-              alt={selectedItem.name}
-              width={1280}
-              placeholder
-              loading="eager"
-              fetchPriority="high"
-              onError={() => setFailedHero(artworkSrc)}
-              className="absolute inset-0 h-full w-full opacity-35 grayscale"
-              imgClassName="object-cover"
-            />
-          ) : (
-            <div className="absolute inset-0 bg-muted" />
-          )}
-          <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-            <Lock className="h-12 w-12 text-white/45" aria-hidden="true" />
-          </div>
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label={tCommon("action.back")}
-            title={tCommon("action.back")}
-            className="absolute left-4 top-4 z-20 inline-flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white shadow-lg transition-colors hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          </div>
-
-          <div className="mx-auto w-full px-4 py-6">
-            <h1 className="break-words text-[28px] font-black leading-[1.16] tracking-[-0.02em] text-foreground/65 line-through">
-              {selectedItem.name}
-            </h1>
-            <p className="mt-3 max-w-3xl text-base leading-[1.6] text-muted-foreground">
-              {t("detail.orphanedMessage")}
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => void handleDownloadJSON()}
-                disabled={downloadPreparing}
-                aria-busy={downloadPreparing}
-                className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/16 bg-white/[0.035] px-5 text-sm font-semibold text-foreground transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none"
-              >
-                {downloadPreparing ? (
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : (
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                )}
-                {t("detail.export")}
-              </button>
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-red-400/20 bg-red-500/8 px-5 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 motion-reduce:transition-none"
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  {t("detail.delete")}
-                </button>
-              )}
-            </div>
-          </div>
-          </div>
-
-        <VariantDownloadPicker
-          open={downloadPickerOpen}
-          onClose={() => setDownloadPickerOpen(false)}
-          worldId={selectedItem.id}
-          variants={downloadVariants}
-          worldName={safeDownloadWorldName}
-        />
-
-        {deleteDialog}
       </div>
     );
   }
@@ -645,7 +554,7 @@ export function LibraryDetailPanelMobile({
               )}
               {/* Live multiplayer presence (renders nothing for normal worlds). */}
               {features.hub && selectedItem.isPublished && <LiveSeaBadge worldId={selectedItem.id} />}
-              <MultiplayerBadge mp={multiplayer} className="mb-2" />
+              <MultiplayerStat mp={multiplayer} worldId={selectedItem.id} className="mb-2 text-xs text-muted-foreground" />
               <div className="flex min-w-0 items-start gap-3">
                 <h1 id="library-detail-title" className="min-w-0 flex-1 break-words text-[28px] font-black leading-[1.16] tracking-[-0.02em] text-foreground md:text-4xl">
                   {selectedItem.name}

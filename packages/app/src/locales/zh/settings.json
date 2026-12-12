@@ -312,7 +312,7 @@
       "community": "社区",
       "communityDesc": "你的论坛帖子的回复、点赞和奖励。",
       "games": "联机对局",
-      "gamesDesc": "你不在桌前时轮到你了，或游戏里提到了你。"
+      "gamesDesc": "你不在房间里时轮到你了，或游戏里提到了你。"
     }
   },
   "display": {
@@ -363,6 +363,7 @@
       "title": "语音朗读",
       "description": "用富有表现力的 AI 语音朗读回复。点击消息旁的小喇叭即可朗读，也可以打开下方的自动朗读。",
       "offDescription": "默认关闭。打开后可以让回复念出声，朗读会消耗蘑菇币。",
+      "onForGame": "语音朗读已打开，可以回到游戏了。",
       "autoPlay": {
         "title": "自动朗读",
         "description": "回复还在生成时就开始出声，边写边念。每条新回复的合成都会消耗 mushies。"
@@ -482,6 +483,11 @@
       "ariaLabel": "模糊玻璃强度"
     },
     "autoSaves": "更改会自动保存",
+    "communityTheme": {
+      "title": "社区",
+      "light": "浅色",
+      "dark": "深色"
+    },
     "library": {
       "title": "壁纸库",
       "description": "点击壁纸即可选择哪个页面使用它。"
@@ -508,7 +514,7 @@
       },
       "library": {
         "label": "库",
-        "description": "库和创建选择页面"
+        "description": "库、社区和创建选择页面"
       }
     },
     "unused": "未使用",

@@ -47,6 +47,8 @@ export const IMAGE_MODEL_CAPABILITIES: Readonly<Record<string, boolean>> = {
   "google/gemini-4-carbon": true,
   "google/gemini-4-hydrogen": true,
   "google/gemini-4-neon": true,
+  "z-ai/glm-5.4": true,
+  "qwen/qwen4-35b-a3b": true,
   "anthropic/claude-opus-4.6": true,
   "anthropic/claude-opus-5.5": true,
   "anthropic/claude-sonnet-4.5": true,

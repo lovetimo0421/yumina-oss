@@ -9,7 +9,7 @@
  * Reports pull a post back into review. Deleting the picture deletes the post.
  */
 import { Hono, type MiddlewareHandler } from "hono";
-import { and, desc, eq, gt, inArray, notInArray, or, sql, isNull, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, notInArray, or, sql, isNull, isNotNull, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import sharp from "sharp";
 import {
@@ -31,6 +31,8 @@ import { resolveImageCdn } from "../lib/cdn-url.js";
 import { getObjectBuffer } from "../lib/s3.js";
 import { notify } from "../lib/notify.js";
 import { liveCharactersFor } from "../lib/rig/jobs.js";
+import { clubLockedSql, lockedItems } from "../lib/club-items.js";
+import { shareForClub, veiled } from "../lib/club-works.js";
 import type { AppEnv } from "../lib/types.js";
 
 export const imagePostRoutes = new Hono<AppEnv>();
@@ -159,6 +161,8 @@ imagePostRoutes.get("/image-posts", async (c) => {
     eq(user.isBanned, false),
     ...zoneFilter(plazaZone(c.req.query("zone"), level)),
     ...(hidden.length ? [notInArray(imagePosts.userId, hidden)] : []),
+    // a club's work joins the gallery when it opens to everyone (lib/club-works.ts)
+    ...(await notClubOnly()),
   ];
   // A guest's browse is public and stale-tolerant: the replica. A player's stays on the primary (their likes).
   const rows = await (viewer ? db : readPublic()).select(postColumns(viewerId)).from(imagePosts)
@@ -180,6 +184,23 @@ imagePostRoutes.get("/image-posts/mine/assets", async (c) => {
     .from(imagePosts).where(and(eq(imagePosts.userId, viewer.id), eq(imagePosts.source, "generation")));
   return c.json({ posts: rows });
 });
+
+/**
+ * A share that is for the creator's club (its body carries `club`): the work's club row, written before its review can
+ * approve it. When the club cannot take it the post is taken back and the refusal is the answer.
+ */
+export async function clubShare(userId: string, postId: string, body: unknown): Promise<{ body: { error: string; code: string }; status: 400 | 403 | 404 | 409 } | null> {
+  const refused = await shareForClub(userId, postId, body);
+  if (!refused) return null;
+  await db.delete(imagePosts).where(and(eq(imagePosts.id, postId), eq(imagePosts.userId, userId)));
+  return { body: { error: refused.message, code: refused.code }, status: refused.status };
+}
+
+/** The image_posts condition that leaves a club's works out of a list everyone browses, until they open (lib/club-works.ts). */
+export async function notClubOnly(): Promise<SQL[]> {
+  const clubOnly = await clubLockedSql(db, "work", sql`${imagePosts.id}`, new Date());
+  return clubOnly ? [sql`NOT ${clubOnly}`] : [];
+}
 
 /** The image_posts condition for a zone (plazaZone). */
 export function zoneFilter(zone: "limited" | "limitless" | null) {
@@ -216,7 +237,10 @@ imagePostRoutes.get("/image-posts/:id", async (c) => {
   if (!row) return c.json({ error: "Not found" }, 404);
   if (!await visibleToViewer(row.post, viewerId)) return c.json({ error: "Not found" }, 404);
   if (row.post.mediaKind === "live" && !liveCharactersFor(viewerAccount)) return c.json({ error: "Not found" }, 404);
-  return c.json({ post: toItem(row, viewerId) });
+  const item = toItem(row, viewerId);
+  // a club's work: named and blurred for those it is locked to
+  const clubLocked = row.post.userId !== viewerId && (await lockedItems(viewerId || null, "work", [row.post.id])).has(row.post.id);
+  return c.json({ post: clubLocked ? veiled(item) : item });
 });
 
 const publishSchema = z.object({
@@ -224,6 +248,8 @@ const publishSchema = z.object({
   assetId: z.string().min(1).max(100),
   title: z.string().max(IMAGE_POST_TITLE_MAX).optional(),
   sensitive: z.boolean().optional(),
+  /** Shared for my club from the start: the lowest tier that gets it, and when it opens to everyone (lib/club-works.ts). */
+  club: z.object({ rankId: z.string().min(1).max(100), opensInDays: z.union([z.literal(7), z.literal(30), z.null()]).optional() }).optional(),
 });
 
 /** "3:4" → [3, 4]. */
@@ -281,6 +307,8 @@ imagePostRoutes.post("/image-posts", rateLimitMiddleware("content-creation"), as
     recipe, width, height, isSensitive: parsed.data.sensitive === true,
   }).onConflictDoNothing().returning();
   if (!post) return c.json({ error: "Already posted", code: "ALREADY_POSTED" }, 409);
+  const refused = await clubShare(viewer.id, post.id, parsed.data);
+  if (refused) return c.json(refused.body, refused.status);
   startAiReview(post.id);
   return c.json({ post: { id: post.id, status: post.status } }, 201);
 });
@@ -290,6 +318,8 @@ const storySchema = z.object({
   imageUrl: z.string().min(1).max(600),
   title: z.string().max(IMAGE_POST_TITLE_MAX).optional(),
   sensitive: z.boolean().optional(),
+  /** Shared for my club from the start: the lowest tier that gets it, and when it opens to everyone (lib/club-works.ts). */
+  club: z.object({ rankId: z.string().min(1).max(100), opensInDays: z.union([z.literal(7), z.literal(30), z.null()]).optional() }).optional(),
 });
 
 /** `/cdn/key/<base64url key>` → the key, only for this player's own story illustrations. */
@@ -301,20 +331,31 @@ export function ownTurnImageKey(imageUrl: string, userId: string): string | null
   return key.startsWith(`users/${userId}/turn-images/`) ? key : null;
 }
 
-/** A story illustration's recipe: the tags it was drawn from, on the image
- *  page's anime template. Older pictures predate saved recipes: empty prompt. */
-function storyRecipe(saved: { prompt: string; negative: string; nsfw: boolean } | undefined): ImagePostRecipe {
+/** A story illustration's recipe: the tags it was drawn from, on the image page's anime template, with
+ *  what really drew it (turn_images: its base and LoRAs), so the plaza can file it under those models.
+ *  Older pictures predate saved recipes: empty prompt. Someone's private LoRA is counted, not named. */
+async function storyRecipe(saved: { prompt: string; negative: string; nsfw: boolean; style: string | null; loraIds: string[] | null } | undefined): Promise<ImagePostRecipe> {
+  const base = saved?.style ?? "";
+  const own = base.startsWith("model:") ? base.slice(6) : null;
+  const ids = [...new Set([...(saved?.loraIds ?? []), ...(own ? [own] : [])])];
+  const rows = ids.length ? await db.select({ id: generationModels.id, name: generationModels.name, kind: generationModels.kind, isPublic: generationModels.isPublic })
+    .from(generationModels).where(inArray(generationModels.id, ids)) : [];
+  const shown = rows.filter((r) => r.isPublic);
+  const loras = (saved?.loraIds ?? []).filter((id) => shown.some((r) => r.id === id && r.kind === "lora"));
+  const style = base.startsWith("plat:") ? base.slice(5) : own ? null : saved?.nsfw ? "nsfw-anima" : "anime-anima";
   return {
     templateId: "image-anime",
     prompt: saved?.prompt ?? "",
-    style: saved?.nsfw ? "nsfw-anima" : "anime-anima",
+    style,
     quality: null,
     aspectId: null,
     seed: null,
     cloud: null,
-    advanced: saved?.negative ? { negativePrompt: saved.negative, loras: [], checkpointModelId: null } : null,
-    models: [],
-    omittedModels: 0,
+    advanced: saved?.negative || loras.length || (own && shown.some((r) => r.id === own))
+      ? { ...(saved?.negative ? { negativePrompt: saved.negative } : {}), loras: loras.map((modelId) => ({ modelId, weight: 0.8 })), checkpointModelId: own && shown.some((r) => r.id === own) ? own : null }
+      : null,
+    models: shown.map((r) => ({ id: r.id, name: r.name, kind: r.kind as "lora" | "checkpoint" })),
+    omittedModels: rows.length - shown.length,
   };
 }
 
@@ -342,7 +383,7 @@ imagePostRoutes.post("/image-posts/story", rateLimitMiddleware("content-creation
   const blocked = await publishBlocked(viewer);
   if (blocked) return c.json({ error: blocked.error, code: blocked.code }, blocked.status);
 
-  const [saved] = await db.select({ prompt: turnImages.prompt, negative: turnImages.negative, nsfw: turnImages.nsfw })
+  const [saved] = await db.select({ prompt: turnImages.prompt, negative: turnImages.negative, nsfw: turnImages.nsfw, style: turnImages.style, loraIds: turnImages.loraIds })
     .from(turnImages).where(and(eq(turnImages.imageKey, key), eq(turnImages.userId, viewer.id))).limit(1);
   // The size lays out the gallery; without it the card just uses a default shape.
   let width: number | null = null, height: number | null = null;
@@ -356,11 +397,13 @@ imagePostRoutes.post("/image-posts/story", rateLimitMiddleware("content-creation
   const [post] = await db.insert(imagePosts).values({
     userId: viewer.id, source: "story", imageKey: key, worldId: message.worldId,
     title: (parsed.data.title ?? "").trim().slice(0, IMAGE_POST_TITLE_MAX),
-    recipe: storyRecipe(saved), width, height,
+    recipe: await storyRecipe(saved), width, height,
     // A picture drawn as explicit starts out marked; the author can't unmark it.
     isSensitive: parsed.data.sensitive === true || saved?.nsfw === true,
   }).onConflictDoNothing().returning();
   if (!post) return c.json({ error: "Already posted", code: "ALREADY_POSTED" }, 409);
+  const refused = await clubShare(viewer.id, post.id, parsed.data);
+  if (refused) return c.json(refused.body, refused.status);
   startAiReview(post.id);
   return c.json({ post: { id: post.id, status: post.status } }, 201);
 });

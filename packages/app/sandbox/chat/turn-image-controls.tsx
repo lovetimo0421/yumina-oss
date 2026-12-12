@@ -1,12 +1,23 @@
-import { Image as ImageIcon } from "lucide-react";
+import { Image as ImageIcon, Palette, ChevronRight } from "lucide-react";
 import { useYumina } from "../sandbox-context";
 import { makeChatT } from "./i18n";
-import type { useTurnImageSettings } from "./turn-images";
+import { turnImageBaseLabel, type useTurnImageSettings } from "./turn-images";
 
-export function TurnImageControls({ settings: turnImages, setAuto: setAutoTurnImages, setStyle: setTurnImageStyle }: ReturnType<typeof useTurnImageSettings>) {
+export function TurnImageControls({ settings: turnImages, setAuto: setAutoTurnImages, pickLora }: ReturnType<typeof useTurnImageSettings>) {
   const api = useYumina();
   const t = makeChatT(api.language);
   if (!turnImages?.available) return null;
+  const label = (key: string) => turnImageBaseLabel(turnImages, t, key);
+  const bases = turnImages.bases ?? [];
+  const card = turnImages.card;
+  const familyOf = (key: string | null | undefined) => key?.startsWith("model:") ? "sdxl" : bases.find((b) => b.key === key)?.family;
+  const pickFamily = familyOf(card?.pick);
+  // The player picked a base the card's own LoRAs can't load on.
+  const warn = !!card?.pick && !!pickFamily && card.loraFamilies.length > 0 && !card.loraFamilies.includes(pickFamily);
+  // 插图画风 for this card (the player's): one row, the 画风 window behind it.
+  const why = card?.why === "card-lora"
+    ? t("illustrateBaseWhy", { family: familyOf(card.effective) === "sdxl" ? "SDXL" : "Anima", base: label(card.effective) })
+    : "";
   return (
     <>
       <div className="my-1 h-px bg-border" />
@@ -36,28 +47,26 @@ export function TurnImageControls({ settings: turnImages, setAuto: setAutoTurnIm
           <span className={`absolute h-[0.85em] w-[0.85em] rounded-full bg-background shadow transition-all ${turnImages.auto ? "left-[1.1em]" : "left-[0.15em]"}`} />
         </span>
       </button>
-      {(turnImages.styles?.length ?? 0) > 1 && (
-        <div role="radiogroup" aria-label={t("autoIllustrate")} className="flex gap-1.5 px-3.5 pb-1.5 pl-[2.9em]">
-          {(["default", "detailed", "vivid"] as const).filter((style) => turnImages.styles?.includes(style)).map((style) => {
-            const active = (turnImages.style ?? "default") === style;
-            return (
-              <button
-                key={style}
-                role="radio"
-                aria-checked={active}
-                onClick={() => {
-                  if (active) return;
-                  void setTurnImageStyle(style).then((ok) => { if (!ok) api.showToast(t("illustrateFailed"), "error"); });
-                }}
-                className={`rounded-full px-2.5 py-[0.2em] text-xs transition-colors ${active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
-              >
-                {t(style === "default" ? "illustrateStyleDefault" : style === "detailed" ? "illustrateStyleDetailed" : "illustrateStyleVivid")}
-                {/* 亮彩 draws one-person pictures without a portrait; the rest stay on the default. */}
-                {style === "vivid" && <span className="-mt-1 text-[0.7em] leading-none opacity-60" data-illustrate-vivid-tag>{t("illustrateStyleVividTag")}</span>}
-              </button>
-            );
-          })}
-        </div>
+      {card && (bases.length > 1 || turnImages.lorasOffered) && (
+        <button
+          onClick={() => { void pickLora(); }}
+          data-illustrate-style
+          className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.5em] pl-[2.9em] text-sm text-foreground/80 transition-colors hover:bg-accent"
+        >
+          <Palette className="h-[1em] w-[1em] shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 flex-col text-left">
+            <span className="truncate">
+              {t("illustrateStyleRow")}{/^(zh|ja)/.test(api.language ?? "") ? "：" : ": "}
+              <span data-illustrate-style-value>{card.pick ? label(card.pick) : `${t("illustrateBaseFollow")} · ${label(card.effective)}`}{card.styleLora ? ` · ${card.styleLora.name}` : ""}</span>
+            </span>
+            {(warn || why || (card.styleLora && !card.styleLora.used)) && (
+              <span className={`truncate text-[11px] leading-snug ${warn || card.styleLora ? "text-amber-500" : "text-muted-foreground"}`} data-illustrate-base-note>
+                {warn ? t("illustrateBaseWarn") : card.styleLora && !card.styleLora.used ? t("illustrateMyLoraUnused") : why}
+              </span>
+            )}
+          </span>
+          <ChevronRight className="h-[1em] w-[1em] shrink-0 text-muted-foreground" />
+        </button>
       )}
     </>
   );

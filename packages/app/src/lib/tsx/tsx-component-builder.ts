@@ -16,6 +16,10 @@ import React from "react";
 import { LucideScope } from "./lucide-scope";
 import { loadThree } from "./load-three";
 import { loadWorld } from "./load-world";
+import { cardCodeBody } from "@yumina/shared";
+// Moved to @yumina/shared so the server can shape a card's code exactly as
+// it runs here (a kept interface is minified there).
+export { stripModuleSyntax } from "@yumina/shared";
 import { createCodeDiagnostic, type CodeDiagnostic } from "./diagnostics";
 
 export interface CompileResult {
@@ -50,50 +54,7 @@ export function buildComponent(
   runtimeScope: CompileRuntimeScope = {},
   context?: { files: Record<string, string> },
 ): CompileResult {
-  // Strip ES module syntax (not supported by new Function())
-  let strippedCode = transformedCode;
-
-  // 0. Strip import statements (multi-file root components have inter-file imports)
-  strippedCode = strippedCode.replace(/import\s+.*?\s+from\s+['"][^'"]+['"]\s*;?/g, "");
-  strippedCode = strippedCode.replace(/import\s+['"][^'"]+['"]\s*;?/g, "");
-
-  // 1. Named function export: export default function Foo(...) → capture name
-  let defaultExportName: string | null = null;
-  strippedCode = strippedCode.replace(
-    /export\s+default\s+function\s+(\w+)/,
-    (_, name) => {
-      defaultExportName = name;
-      return `function ${name}`;
-    }
-  );
-
-  // 2. Any remaining export default <expr> → assign to temp var
-  if (!defaultExportName) {
-    strippedCode = strippedCode.replace(
-      /export\s+default\s+/,
-      "var __yumina_default__ = "
-    );
-  }
-
-  // 3. Strip named exports: export { Foo, Bar }
-  strippedCode = strippedCode.replace(/export\s*\{[^}]*\}\s*;?/g, "");
-
-  // 4. Strip named function/const/let/var exports: export function X → function X
-  strippedCode = strippedCode.replace(/export\s+function\s+/g, "function ");
-  strippedCode = strippedCode.replace(/export\s+(const|let|var)\s+/g, "$1 ");
-
-  const fallback = defaultExportName
-    ? defaultExportName
-    : "typeof __yumina_default__ !== 'undefined' ? __yumina_default__ : null";
-
-  const wrappedCode = `
-    ${strippedCode}
-    return typeof exports !== 'undefined' && exports.default
-      ? exports.default
-      : typeof module !== 'undefined' && module.exports && module.exports.default
-        ? module.exports.default
-        : ${fallback};
-  `;
+  const wrappedCode = cardCodeBody(transformedCode);
 
   const safeHook =
     useYuminaHook ??

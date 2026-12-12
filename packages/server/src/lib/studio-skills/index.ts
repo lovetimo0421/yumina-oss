@@ -20,16 +20,6 @@ interface SkillEntry {
 }
 
 const skillCache = new Map<string, SkillEntry>();
-let templateCatalog: TemplateCatalogEntry[] = [];
-
-interface TemplateCatalogEntry {
-  id: string;
-  path: string;
-  type: "renderer" | "component" | "world" | "pattern";
-  name: string;
-  description: string;
-  tags: string[];
-}
 
 /**
  * Parse YAML frontmatter from a skill file.
@@ -72,7 +62,6 @@ function parseFrontmatter(raw: string, fallbackName: string): SkillEntry {
  *   - Flat fallback:   skills/<name>.md         (legacy compat)
  *
  * Parses YAML frontmatter for metadata (name, description).
- * Also loads _catalog.json if present (template index).
  */
 function loadSkills() {
   try {
@@ -84,7 +73,7 @@ function loadSkills() {
           const raw = fs.readFileSync(skillFile, "utf-8");
           skillCache.set(entry.name, parseFrontmatter(raw, entry.name));
         }
-      } else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "GUIDELINES.md") {
+      } else if (entry.isFile() && entry.name.endsWith(".md")) {
         // Flat fallback: read <name>.md (only if no directory version exists)
         const name = entry.name.replace(".md", "");
         if (!skillCache.has(name)) {
@@ -94,13 +83,6 @@ function loadSkills() {
       }
     }
 
-    // Load template catalog
-    const catalogPath = path.join(SKILLS_DIR, "_catalog.json");
-    if (fs.existsSync(catalogPath)) {
-      const raw = fs.readFileSync(catalogPath, "utf-8");
-      const parsed = JSON.parse(raw);
-      templateCatalog = parsed.templates ?? [];
-    }
   } catch {
     console.warn("Studio skills directory not found at", SKILLS_DIR);
   }
@@ -145,14 +127,11 @@ export function getAllSkillContent(): string {
 
 // ── Hybrid Skill Loading (V2) ──
 
-/** Skills always loaded in the system prompt (used in 90%+ of requests).
- *  world-design holds compositional patterns (stat system, relationships, combat, choice branching,
- *  inventory, time cycles) that the agent reaches for whenever a request spans multiple entities —
- *  keep it in the cached prefix so pattern lookup costs nothing per iteration.
- *  rules is here because behaviors are the single most common write operation a non-trivial world
- *  needs; paying ~2.5K cached tokens is cheaper than an extra load_skill round-trip on every
- *  behavior-building conversation. */
-const ALWAYS_LOAD_SKILLS = new Set(["entries", "variables", "tsx", "front-ui", "world-design", "rules"]);
+/** Skills in every Studio request: what nearly every edit touches. The rest
+ *  (world-design, tsx-3d, tsx-voice, tsx-social, lore, audio, ui-doc,
+ *  multiplayer, play-settings, slim) load with load_skill when the work needs
+ *  them; their descriptions are listed in the prompt. */
+const ALWAYS_LOAD_SKILLS = new Set(["entries", "variables", "rules", "tsx", "front-ui"]);
 
 /**
  * Get core skills (entries + variables) that are always in the system prompt,
@@ -229,51 +208,6 @@ export function selectSkills(panel?: string, userMessage?: string): string[] {
   }
 
   return selected;
-}
-
-// ── Template Catalog ──
-
-/** Get the template catalog summary for the system prompt. */
-export function getTemplateCatalogSummary(): string {
-  if (templateCatalog.length === 0) return "";
-
-  const lines = templateCatalog.map(
-    (t) => `  - ${t.id} (${t.type}): ${t.name} — ${t.description} [${t.tags.join(", ")}]`
-  );
-  return `\n## Available Templates (${templateCatalog.length})\n${lines.join("\n")}\nUse these as starting points. Use list_templates to explore before installing.`;
-}
-
-/** Read a template file by catalog ID. Returns the file content or null. */
-export function readTemplateContent(templateId: string): string | null {
-  const entry = templateCatalog.find((t) => t.id === templateId);
-  if (!entry) return null;
-
-  const templateDir = path.join(SKILLS_DIR, entry.path);
-
-  // Try reading the main artifact
-  for (const filename of ["renderer.tsx", "component.tsx", "template.json"]) {
-    const filePath = path.join(templateDir, filename);
-    if (fs.existsSync(filePath)) {
-      return fs.readFileSync(filePath, "utf-8");
-    }
-  }
-
-  return null;
-}
-
-/** Read template metadata by catalog ID. */
-export function readTemplateMeta(templateId: string): Record<string, unknown> | null {
-  const entry = templateCatalog.find((t) => t.id === templateId);
-  if (!entry) return null;
-
-  const metaPath = path.join(SKILLS_DIR, entry.path, "meta.json");
-  if (!fs.existsSync(metaPath)) return null;
-
-  try {
-    return JSON.parse(fs.readFileSync(metaPath, "utf-8"));
-  } catch {
-    return null;
-  }
 }
 
 // ── Skill Content Access ──

@@ -18,11 +18,11 @@ Custom UI runs in a sandboxed iframe with its own Content Security Policy. The p
 | You write | What happens |
 |---|---|
 | `<img src="/cdn/…">`, CSS `background-image`, `<video>`, `<audio>`, web fonts | **Works.** Images, media and fonts have a privileged loading path |
-| `THREE.TextureLoader().load(url)` | **Works** — it loads through an `<img>` under the hood |
+| `THREE.TextureLoader().load(url)` | **Works**: it loads through an `<img>` under the hood |
 | `fetch(...)`, `XMLHttpRequest`, `WebSocket`, `EventSource` | **Blocked outright.** The policy is `connect-src 'none'` |
-| `GLTFLoader().load(url)`, `.bin`, `.ply`, a big `.json` table | **Blocked** — these load through `fetch`, not `<img>` |
+| `GLTFLoader().load(url)`, `.bin`, `.ply`, a big `.json` table | **Blocked**: these load through `fetch`, not `<img>` |
 | `new Worker(URL.createObjectURL(blob))` | **Blocked.** Assume no workers |
-| `SharedArrayBuffer`, multi-threaded WASM | **Unavailable** — the page is not cross-origin isolated |
+| `SharedArrayBuffer`, multi-threaded WASM | **Unavailable**: the page is not cross-origin isolated |
 | `api.fetchAsset("<asset-id>")` | **The way in for bytes.** The platform fetches the asset and hands your code an `ArrayBuffer` |
 
 ::: warning The trap
@@ -31,7 +31,7 @@ Custom UI runs in a sandboxed iframe with its own Content Security Policy. The p
 
 ### Two ways to reference your own assets
 
-Upload art in **My Library → Assets** (or **Panels → Assets** in the editor), then use the asset's id:
+Upload art in **My Library → Assets** (in the Studio: click the cover on the card's block, then **Asset library**), or turn one picture into a `.glb` with **Atelier → 3D model**. Then use the asset's id:
 
 ```tsx
 var api = useYumina()
@@ -63,7 +63,7 @@ The cheapest convincing 3D world on Yumina is one where the camera **never walks
 
 Each place is a 360° equirectangular panorama mapped onto the inside of a sphere with the camera at the centre. Teleporting swaps the texture on that same sphere: one renderer, one sphere, one draw call, for a world of any size.
 
-### Step 1 — the current place is a variable, not React state
+### Step 1: the current place is a variable, not React state
 
 Game variables are sent to the model every turn, so if the current place lives in a variable, **the AI always knows where the player is standing**, and it can move them itself.
 
@@ -100,11 +100,11 @@ export default function World() {
 
 Use `api.sendMessage` when you want the AI to react to the move immediately, or `api.setComposerDraft` when you would rather the player write their own entrance line first.
 
-### Step 2 — one lorebook entry per place
+### Step 2: one lorebook entry per place
 
 Give every place an entry that's only sent while `location` is that place: on the canvas, drag `location` onto the entry and set the condition (**Conditional lore**). Now only the room the player is standing in spends context, and the AI describes the greenhouse's cracked glass because the greenhouse entry is in front of it, instead of guessing.
 
-### Step 3 — let the AI teleport the player
+### Step 3: let the AI teleport the player
 
 Because `location` is an ordinary variable, the model can write it:
 
@@ -116,7 +116,7 @@ Your UI is already watching `api.variables.location`, so the scene changes when 
 
 If you give `location` **Allowed values** (one per place), Precise tracking can move the player instead: after each reply it picks the place the story has reached, and directives for `location` are ignored.
 
-### Step 4 — the sphere
+### Step 4: the sphere
 
 ```js
 // stage.js — one scene, one sphere, swap the texture to teleport.
@@ -227,7 +227,7 @@ The rest of this section is for bringing in a library other than three.js.
 
 ## Bringing three.js (or any library) into a card
 
-There is no npm inside a card and no CDN script tag. Bundle the library yourself, once, and add the result as a card file in **Panels → Interface code**:
+There is no npm inside a card and no CDN script tag. Bundle the library yourself, once, and add the result as a card file in the interface code (**Code** on the Player interface block):
 
 ```bash
 # three-entry.js — re-export only what you actually use, so tree-shaking can work
@@ -302,15 +302,15 @@ Many players are on phones. A 3D card that overheats a phone just gets closed, a
 
 | Symptom | Cause |
 |---|---|
-| Model never appears, no error | `loader.load(url)` — use `fetchAsset` + `parse` |
-| Model appears pure white | Embedded textures didn't decode — load the model with `parseGLB` from `loadThree()` |
+| Model never appears, no error | `loader.load(url)`; use `fetchAsset` + `parse` |
+| Model appears pure white | Embedded textures didn't decode; load the model with `parseGLB` from `loadThree()` |
 | `THREE is not defined` | Side-effect-only import; give it a binding |
 | `THREE.X is not a constructor` | Symbol missing from your tree-shaken build |
 | Card white-screens: `Unexpected token 'export'` | `export * from "./x"` in a card file |
 | Card white-screens: `Cannot use import statement outside a module` | A multi-line `import` |
 | "This device doesn't support 3D" on a good device | A real error swallowed by the WebGL fallback branch |
-| Teleports stutter the second time | Textures were garbage-collected — hold references |
-| World won't save | The card's own files exceed the 10 MB world body — move data into assets |
+| Teleports stutter the second time | Textures were garbage-collected; hold references |
+| World won't save | The card's own files exceed the 10 MB world body; move data into assets |
 
 ---
 

@@ -28,6 +28,7 @@
     "alphabetical": "Alfabético",
     "recent": "Reciente",
     "added": "Añadido",
+    "lastUpdated": "Última actualización",
     "releaseDate": "Fecha de lanzamiento"
   },
   "games": {
@@ -39,7 +40,7 @@
     "emptyCta": "Explorar Descubrir",
     "loadMore": "Cargar más",
     "removeFromLibrary": "Quitar de la biblioteca",
-    "removeConfirm": "Quitar <strong>{{name}}</strong> de tu biblioteca eliminará permanentemente todas tus sesiones guardadas y el historial de partidas de este juego.",
+    "removeConfirm": "Quitar <strong>{{name}}</strong> de tu biblioteca también borra todas sus partidas. Durante 48 horas puedes recuperarlas en Eliminado recientemente, al final de tu biblioteca.",
     "removeAction": "Quitar",
     "sessionHistorySoon": "Historial de sesiones próximamente",
     "filterEmpty": "Ningún juego coincide con este filtro"
@@ -259,7 +260,6 @@
     "announcement": "Anuncio",
     "about": "Acerca de",
     "noDescriptionAvailable": "No hay descripción disponible.",
-    "orphanedMessage": "El mundo original ha sido despublicado por su creador. Esta bifurcación ya no es accesible.",
     "export": "Exportar",
     "noLongerAvailable": "Ya no está disponible",
     "viewHistory": "Ver historial",
@@ -366,9 +366,9 @@
     "deleteTitle": "¿Eliminar {{count}} elementos?",
     "deleteTitle_other": "¿Eliminar {{count}} elementos?",
     "deleteConfirmGames_one": "¿Quitar <strong>{{count}}</strong> juego de tu biblioteca? Tus sesiones guardadas y el historial de partidas de este juego se eliminarán permanentemente.",
-    "deleteConfirmGames": "¿Quitar <strong>{{count}}</strong> juegos de tu biblioteca? Tus sesiones guardadas y el historial de partidas de estos juegos se eliminarán permanentemente.",
-    "deleteConfirmProjects_one": "¿Eliminar permanentemente <strong>{{count}}</strong> proyecto? Esto no se puede deshacer. Los mundos publicados también se quitarán de la biblioteca de cada jugador.",
-    "deleteConfirmProjects": "¿Eliminar permanentemente <strong>{{count}}</strong> proyectos? Esto no se puede deshacer. Los mundos publicados también se quitarán de la biblioteca de cada jugador.",
+    "deleteConfirmGames": "¿Quitar <strong>{{count}}</strong> juegos de tu biblioteca? Sus partidas también se borran. Durante 48 horas puedes recuperarlas en Eliminado recientemente.",
+    "deleteConfirmProjects_one": "Durante 48 horas puedes recuperarlo en Eliminado recientemente.",
+    "deleteConfirmProjects": "Durante 48 horas puedes recuperarlos en Eliminado recientemente.",
     "deleteConfirmProjectsPublishedBlocked_one": "{{count}} de los proyectos seleccionados está publicado. Por seguridad, elimina los proyectos publicados de uno en uno.",
     "deleteConfirmProjectsPublishedBlocked": "{{count}} de los proyectos seleccionados están publicados. Por seguridad, elimina los proyectos publicados de uno en uno.",
     "deleteConfirmAssets_one": "¿Eliminar permanentemente <strong>{{count}}</strong> recurso? Esto no se puede deshacer.",
@@ -385,15 +385,16 @@
     "editAsMyProject": "Editar como Mi Proyecto",
     "editAsMyProjectDesc": "Este es un juego publicado por {{creator}}. ¿Crear una copia editable de <strong>{{name}}</strong> en tus proyectos? Podrás editarla y personalizarla con libertad.",
     "createCopy": "Crear copia",
+    "savesFollowCopy": "Tus partidas del original pasan a la copia.",
     "cancel": "Cancelar",
     "deleteGame": "Eliminar juego",
     "deleteProject": "Eliminar proyecto",
-    "deleteConfirm": "¿Seguro que quieres eliminar <strong>{{name}}</strong>? Esta acción no se puede deshacer.",
-    "deletePublishedWarning": "Estás a punto de <strong>eliminar permanentemente</strong> tu mundo publicado <strong>{{name}}</strong>. Todos los jugadores que lo tengan en su biblioteca perderán el acceso. Esta acción <strong>no se puede deshacer</strong>.",
+    "deleteConfirm": "¿Eliminar <strong>{{name}}</strong>? Durante 48 horas puedes recuperarlo en Eliminado recientemente.",
+    "deletePublishedWarning": "Estás a punto de eliminar tu mundo publicado <strong>{{name}}</strong>. Todos los jugadores que lo tengan en su biblioteca perderán el acceso. Durante 48 horas puedes recuperarlo en Eliminado recientemente.",
     "deleteTypeConfirm": "Escribe <strong>{{name}}</strong> para confirmar:",
     "deleteAction": "Eliminar",
     "deletePermanently": "Eliminar permanentemente",
-    "deleteIrreversible": "Se borra todo lo que contiene, también lo que creó el asistente de IA y tus chats con él. Esta acción no se puede deshacer.",
+    "deleteIrreversible": "Se borra todo lo que contiene, también lo que creó el asistente de IA y tus chats con él. Durante 48 horas puedes recuperarlo en Eliminado recientemente.",
     "authorDoesNotAllowEditing": "El autor no permite la edición",
     "deleteProjectConsequenceFiles": "El proyecto editable y sus datos locales se eliminarán permanentemente.",
     "deletePublishedConsequence": "Los jugadores que guardaron este mundo publicado perderán el acceso.",
@@ -436,7 +437,6 @@
     "failedToShare": "No se pudo compartir",
     "unpublishedCannotShare": "Las tarjetas sin publicar no se pueden compartir.",
     "failedToDownload": "No se pudo descargar",
-    "failedToExport": "No se pudo exportar",
     "failedToCreateRoom": "No se pudo crear la sala",
     "failedToDownloadWorld": "No se pudo descargar el mundo",
     "createBundleFailed": "No se pudo crear el paquete",
@@ -646,7 +646,7 @@
       "errorQuota": "No hay suficiente espacio en tu plan",
       "errorImport": "Falló la importación",
       "tabMine": "Míos",
-      "tabCommunity": "Comunidad",
+      "tabCommunity": "Plaza",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "Modelo base"
@@ -743,11 +743,11 @@
       "notReady": "Preparando…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "Anime",
+        "name": "Anime clásico",
         "variant": "Clásica"
       },
       "nsfw-anime": {
-        "name": "Anime sin límites",
+        "name": "Vívido",
         "variant": "Clásica"
       },
       "realistic": {
@@ -765,25 +765,30 @@
       "surchargeChip": "+{{count}} mushies",
       "version": "Versión",
       "anime-new": {
-        "name": "Anime · Nueva",
+        "name": "Anime de temporada",
         "variant": "Nueva"
       },
       "anime-story": {
-        "name": "Anime · Historia",
+        "name": "Cine anime",
         "variant": "Historia"
       },
       "anime-anima": {
-        "name": "Anime · Anima",
+        "name": "Detallado",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "Anime sin límites · Anima",
+        "name": "Detallado · sin límites",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "Retrato realista"
       }
     },
     "videoStyleFromReference": "El vídeo conserva el estilo artístico de la imagen de referencia.",
     "makeReference": "Generar una primero",
     "errors": {
+      "CLUB_ONLY": "Este modelo es solo para miembros del club.",
+      "CLUB_CHECK_FAILED": "No se pudo comprobar el club ahora. Inténtalo de nuevo en un momento.",
       "TIMED_OUT": "La generación tardó demasiado y se detuvo. inténtalo de nuevo.",
       "INTERRUPTED": "Una actualización del servidor interrumpió esta generación. No se te cobró. Vuelve a generarla.",
       "NEVER_STARTED": "El trabajo no pudo iniciarse. inténtalo de nuevo.",
@@ -910,7 +915,8 @@
         "seedreamLite": "Rápido",
         "seedreamPro": "Equilibrado",
         "seedream55": "La más nueva · PNG transparente",
-        "nanoBanana21": "La más nueva · buena editando",
+        "nanoBanana3": "La más nueva · edita sin mover nada",
+        "nanoBanana21": "Buena editando",
         "nanoBanana2": "Tiene 512",
         "nanoBananaPro": "Alta calidad",
         "gptImage26Flare": "Pulido · rápido",
@@ -1793,6 +1799,14 @@
           "name": "Nuevo encuadre",
           "hint": "Todo el set cambia de encuadre (por ejemplo, cuerpo entero). Aprox. 6 min"
         }
+      },
+      "motions": {
+        "picked": "Movimientos elegidos",
+        "always": "Siempre incluido",
+        "remove": "Quitar {{name}}",
+        "search": "Buscar un movimiento",
+        "full": "Máximo {{count}}. Quita uno para añadir otro.",
+        "none": "No hay ningún movimiento con ese nombre"
       }
     },
     "quick": {
@@ -2368,9 +2382,9 @@
       "custom": {
         "change": "Cambiar",
         "ownBase": "Mi modelo base",
-        "platform": "Modelos base de la plataforma",
+        "platform": "Recomendados",
         "mine": "Mis modelos base",
-        "community": "Modelos base de la comunidad",
+        "community": "Plaza",
         "videoLora": "LoRA de video",
         "mismatch": "No encaja con este modelo base",
         "mismatchShort": "No encaja",
@@ -2378,18 +2392,19 @@
         "addLora": "Añadir LoRA",
         "tab": {
           "mine": "Míos",
-          "community": "Comunidad",
+          "community": "Plaza",
           "link": "Importar"
         },
-        "noMine": "Aún no hay LoRAs. Elige una de la comunidad o pega el enlace de una LoRA",
-        "noCommunity": "Aún no hay LoRAs en la comunidad",
+        "noMine": "Aún no hay LoRAs. Elige una de la Plaza o pega el enlace de una LoRA",
+        "noCommunity": "Aún no hay LoRAs en la Plaza",
         "linkHint": "Pega el enlace de una LoRA. La descarga y la sincronización tardan unos minutos",
         "size": "Tamaño",
         "advanced": "Avanzado",
-        "weight": "Peso",
+        "weight": "Intensidad",
         "dice": "Semilla aleatoria",
         "upload": "Subir .safetensors",
-        "uploading": "Subiendo {{pct}} %"
+        "uploading": "Subiendo {{pct}} %",
+        "moreBases": "Importar o subir un modelo base…"
       },
       "say": {
         "title": "Haz hablar a {{name}}",
@@ -2743,7 +2758,7 @@
       },
       "source": {
         "cloud": "General",
-        "own": "Estilos"
+        "own": "Base + LoRA"
       },
       "refine": "Retocar",
       "shareUpload": {
@@ -2785,7 +2800,11 @@
         "untitled": {
           "music": "Música sin título",
           "sfx": "Efecto sin título"
-        }
+        },
+        "models": "Modelos usados",
+        "addModel": "Añadir modelo",
+        "prompt": "Prompt",
+        "promptPh": "El prompt que usaste (opcional)"
       },
       "myWork": "Mis creaciones",
       "skillPublish": {
@@ -2848,7 +2867,11 @@
         "promptHidden": "El creador no publicó el prompt",
         "keptMine": "Solo lo ves tú",
         "prev": "Anterior",
-        "next": "Siguiente"
+        "next": "Siguiente",
+        "models": "Modelos usados",
+        "prompt": "Prompt",
+        "settings": "Ajustes",
+        "size": "Tamaño"
       },
       "player": {
         "label": "Reproduciendo",
@@ -2872,9 +2895,9 @@
       },
       "connectAi": "Conectar una IA",
       "lora": {
-        "import": "¿Ya tienes un archivo LoRA? Importar",
-        "square": "Plaza de LoRA",
-        "mine": "Mis LoRA",
+        "import": "¿Ya tienes un archivo de modelo? Importar",
+        "square": "Plaza de modelos",
+        "mine": "Mis modelos",
         "confirmDelete": "¿Eliminar «{{name}}»? Las tarjetas que lo usan dibujarán sin él.",
         "confirmRemove": "¿Quitar «{{name}}» de tus LoRA?",
         "attach": "Usar en un personaje",
@@ -2883,7 +2906,7 @@
         "pickShots": "Imágenes listas para elegir",
         "openTraining": "Abrir",
         "inMine": "En mis LoRA",
-        "addToMine": "Añadir a mis LoRA",
+        "addToMine": "Favorito",
         "attachTitle": "Usar en…",
         "attached": "Listo. Las nuevas ilustraciones lo usarán.",
         "cardStyle": "El estilo de la tarjeta",
@@ -2896,7 +2919,8 @@
         "failed": "No funcionó, inténtalo de nuevo",
         "before": "Sin LoRA",
         "after": "Con LoRA",
-        "emptyLine": "Sin LoRA el mismo personaje sale distinto en cada imagen; con LoRA es la misma persona."
+        "emptyLine": "Sin LoRA el mismo personaje sale distinto en cada imagen; con LoRA es la misma persona.",
+        "attachBase": "Usar en una tarjeta"
       },
       "ask": {
         "placeholder": "Di lo que quieres crear",
@@ -3072,6 +3096,67 @@
           "eye-zoom": "Hacia el ojo",
           "smell-lens": "Hasta la lente"
         }
+      },
+      "assistant": {
+        "free": "Gratis",
+        "usedUp": "Agotado por hoy",
+        "perReply": "~{{low}}–{{high}} / respuesta",
+        "newChat": "Nueva conversación",
+        "view": "Ver en grande",
+        "resume": "Seguir la última conversación",
+        "addMusic": "Añadir música",
+        "reply": "Responder",
+        "slow": "Demasiado rápido. Espera un momento.",
+        "failed": "No pudo responder.",
+        "voice": "Diseño de voz",
+        "line": "Línea de voz",
+        "keep": "Quedarme con esta",
+        "kept": "Guardada",
+        "model": "Modelo de chat",
+        "more": "Más"
+      },
+      "shell": {
+        "chats": "Chats",
+        "closeMenu": "Ocultar barra lateral",
+        "openMenu": "Mostrar barra lateral",
+        "download": "Descargar",
+        "emptyFolder": "Esta carpeta está vacía. Arrastra recursos encima para meterlos.",
+        "emptyLibrary": "Lo que crees aparece aquí.",
+        "everything": "Todo",
+        "folderName": "Nombre de la carpeta",
+        "folders": "Carpetas",
+        "hideLibrary": "Ocultar recursos",
+        "keyMove": "mover",
+        "keyOpen": "abrir",
+        "library": "Recursos",
+        "made": "Creado",
+        "make": "Crear",
+        "more": "Cargar más",
+        "moveTo": "Mover a",
+        "newFolder": "Nueva carpeta",
+        "nothingFound": "No se encontró nada",
+        "openLibrary": "Abrir Mis recursos",
+        "paletteHint": "Busca lo que creaste, chats y herramientas",
+        "pick": "Seleccionar",
+        "picked": "{{count}} seleccionados",
+        "removeChat": "Borrar chat",
+        "removeChatHint": "Borrar este chat (lo que creó sigue en tus recursos)",
+        "saveTo": "Guardar en {{name}}",
+        "saveToHead": "Guardar lo que crees en",
+        "saveToLabel": "Guardar en",
+        "savedIn": "Guardado en «{{name}}»",
+        "savingHere": "Los resultados nuevos se guardan aquí",
+        "savingHereShort": "aquí",
+        "search": "Buscar",
+        "searchAll": "Buscar",
+        "searchFiles": "Buscar por nombre",
+        "showInLibrary": "Ver en recursos",
+        "thisChat": "Este chat",
+        "toChat": "Añadir al chat",
+        "today": "Hoy",
+        "tools": "Herramientas",
+        "unpick": "Cancelar",
+        "yesterday": "Ayer"
       }
     },
     "liveChar": {
@@ -3614,5 +3699,19 @@
   "hidden": {
     "hide": "Ocultar de la biblioteca",
     "show": "Mostrar en la biblioteca"
+  },
+  "recentlyDeleted": {
+    "link": "Eliminado recientemente",
+    "title": "Eliminado recientemente",
+    "description": "Las partidas y los proyectos borrados se quedan aquí 48 horas y después se borran para siempre.",
+    "empty": "No borraste nada en las últimas 48 horas",
+    "saves_one": "{{count}} partida · {{messages}} mensajes",
+    "saves_other": "{{count}} partidas · {{messages}} mensajes",
+    "libraryOnly": "Sin partidas",
+    "hoursLeft_one": "Queda {{count}} hora",
+    "hoursLeft_other": "Quedan {{count}} horas",
+    "restore": "Restaurar",
+    "restored": "Restauraste {{name}}",
+    "project": "Proyecto"
   }
 }

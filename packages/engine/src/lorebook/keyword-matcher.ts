@@ -1,3 +1,5 @@
+import { authorPatternTest } from "../parser/pattern-runner.js";
+
 /** Regex to detect a user-supplied regex pattern like /pattern/flags */
 const USER_REGEX_RE = /^\/(.+)\/([gimsuy]*)$/;
 
@@ -45,11 +47,9 @@ export function keywordMatches(
   // 1. User-supplied regex: /pattern/flags
   if (keyword.startsWith("/")) {
     const re = userRegex(keyword);
-    if (re) {
-      // A cached g/y regex keeps lastIndex between calls; a fresh one started at 0.
-      re.lastIndex = 0;
-      if (re.test(text)) return true;
-    }
+    // The author's pattern: the host may run it under a time limit
+    // (parser/pattern-runner.ts). It starts at lastIndex 0 either way.
+    if (re && authorPatternTest(re, text)) return true;
     // Invalid regex or no match — fall through
   }
 
@@ -61,7 +61,13 @@ export function keywordMatches(
     // text without the literal cannot match it. The literal scan is several
     // times faster than the edge-checking pattern, whose consumed prefix keeps
     // V8 from jumping straight to the keyword (20x slower after 253ecc1e0).
-    return !!patterns && patterns.literal.test(text) && patterns.full.test(text);
+    // The full pattern is only built once the literal has been seen: most
+    // keywords never appear in a given turn.
+    if (!patterns || !patterns.literal.test(text)) return false;
+    if (patterns.full === undefined) {
+      try { patterns.full = wholeWordPattern(lowerKeyword); } catch { patterns.full = null; }
+    }
+    return !!patterns.full && patterns.full.test(text);
   }
 
   // 3. Substring matching (default)
@@ -79,20 +85,30 @@ function lowerOf(text: string): string {
   return lastLower;
 }
 
-const PATTERN_CACHE_MAX = 10_000;
-const wholeWordCache = new Map<string, { literal: RegExp; full: RegExp } | null>();
-function wholeWordPatterns(lowerKeyword: string): { literal: RegExp; full: RegExp } | null {
+// One server serves every live card, so the distinct keywords in play can
+// pass the cap; dropping only the least recently used entries (instead of
+// clearing the whole cache) keeps a busy card's patterns from being rebuilt
+// on every keyword of every turn.
+const PATTERN_CACHE_MAX = 30_000;
+type WholeWord = { literal: RegExp; full?: RegExp | null };
+const wholeWordCache = new Map<string, WholeWord | null>();
+function wholeWordPatterns(lowerKeyword: string): WholeWord | null {
   let hit = wholeWordCache.get(lowerKeyword);
   if (hit === undefined) {
     try {
       const escaped = lowerKeyword.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      hit = { literal: new RegExp(escaped, "isu"), full: wholeWordPattern(lowerKeyword) };
+      hit = { literal: new RegExp(escaped, "isu") };
     } catch {
       hit = null;
     }
-    if (wholeWordCache.size >= PATTERN_CACHE_MAX) wholeWordCache.clear();
-    wholeWordCache.set(lowerKeyword, hit);
+    if (wholeWordCache.size >= PATTERN_CACHE_MAX) {
+      const oldest = wholeWordCache.keys().next().value;
+      if (oldest !== undefined) wholeWordCache.delete(oldest);
+    }
+  } else {
+    wholeWordCache.delete(lowerKeyword);
   }
+  wholeWordCache.set(lowerKeyword, hit);
   return hit;
 }
 

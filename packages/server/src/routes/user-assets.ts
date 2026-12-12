@@ -7,6 +7,7 @@ import { detachGenerationAsset } from "../lib/generation/asset-receipts.js";
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
 import { eq, and, sql, isNull, ilike, desc, inArray } from "drizzle-orm";
+import { worldLive } from "../lib/world-trash.js";
 import { db } from "../db/index.js";
 import { generationJobs, userAssets, assetFolders, user, worldFolderBindings, worlds } from "../db/schema.js";
 import { dropRigKept } from "../lib/rig/keep.js";
@@ -291,7 +292,7 @@ userAssetRoutes.get("/folders", async (c) => {
     })
     .from(worldFolderBindings)
     .innerJoin(worlds, eq(worldFolderBindings.worldId, worlds.id))
-    .where(eq(worlds.creatorId, currentUser.id));
+    .where(and(eq(worlds.creatorId, currentUser.id), worldLive));
 
   const boundByFolder = new Map<string, { worldId: string; worldName: string }[]>();
   for (const b of bindingRows) {

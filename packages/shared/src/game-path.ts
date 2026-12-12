@@ -11,7 +11,7 @@
  * the frame) and the server (which refuses to send such a card to review) both
  * read this one list.
  */
-export const FIRST_PARTY_GAME_ROOTS = ["/pvz", "/krew", "/experiments"] as const;
+export const FIRST_PARTY_GAME_ROOTS = ["/pvz", "/krew", "/experiments", "/senate-hearing"] as const;
 
 export function isFirstPartyGamePath(path: unknown): path is string {
   // A plain absolute path on this origin: "//host" would be another site.

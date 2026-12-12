@@ -42,12 +42,24 @@ const activeStreams = new Set<AbortController>();
 // don't charge).
 const sessionStreams = new Map<string, AbortController>();
 
+/**
+ * Generations a deploy waits longer for: a reply from the player's own local
+ * model. It is written on their computer, often over 10-20 minutes, so the
+ * 50-second drain cut every one a deploy met. The old instance stays up for
+ * them (new requests already go to the new one; the tab's token reports reach
+ * this instance through the bridge's Redis fan-out), bounded by `slowWaitMs`
+ * in drainStreams, which must stay under Railway's drainingSeconds.
+ */
+const slowStreams = new Set<AbortController>();
+
 /** Register a generation's AbortController. Returns the deregister fn — call it in the handler's finally. */
-export function registerStream(ac: AbortController, sessionId?: string): () => void {
+export function registerStream(ac: AbortController, sessionId?: string, opts: { slowDrain?: boolean } = {}): () => void {
   activeStreams.add(ac);
+  if (opts.slowDrain) slowStreams.add(ac);
   if (sessionId) sessionStreams.set(sessionId, ac);
   return () => {
     activeStreams.delete(ac);
+    slowStreams.delete(ac);
     if (sessionId && sessionStreams.get(sessionId) === ac) sessionStreams.delete(sessionId);
   };
 }
@@ -78,26 +90,42 @@ export function isClientAbort(signal: AbortSignal): boolean {
   return signal.aborted && signal.reason !== SHUTDOWN_ABORT_REASON;
 }
 
-/**
- * Shutdown drain: wait up to maxWaitMs for active generations to finish
- * naturally, then abort stragglers with the shutdown reason.
- */
-export async function drainStreams(
-  maxWaitMs: number,
-  cleanupWaitMs = 0,
-): Promise<{ finishedNaturally: boolean; abortedCount: number }> {
-  const deadline = Date.now() + maxWaitMs;
-  while (activeStreams.size > 0 && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  const stragglers = [...activeStreams];
-  for (const ac of stragglers) {
+function abortForShutdown(controllers: AbortController[]): void {
+  for (const ac of controllers) {
     try {
       ac.abort(SHUTDOWN_ABORT_REASON);
     } catch {
       /* an already-aborted controller is fine */
     }
   }
+}
+
+/**
+ * Shutdown drain: wait up to maxWaitMs for active generations to finish
+ * naturally, then abort stragglers with the shutdown reason. Slow-drain
+ * streams (local-model replies) get until slowWaitMs from the start instead,
+ * when that is longer; everything else is cut at maxWaitMs as before.
+ */
+export async function drainStreams(
+  maxWaitMs: number,
+  cleanupWaitMs = 0,
+  slowWaitMs = 0,
+): Promise<{ finishedNaturally: boolean; abortedCount: number }> {
+  const started = Date.now();
+  const deadline = started + maxWaitMs;
+  const slowDeadline = started + Math.max(maxWaitMs, slowWaitMs);
+  const fast = () => [...activeStreams].filter((ac) => !slowStreams.has(ac));
+  while (activeStreams.size > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const stragglers: AbortController[] = fast();
+  abortForShutdown(stragglers);
+  while ([...activeStreams].some((ac) => slowStreams.has(ac)) && Date.now() < slowDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const slowStragglers = [...activeStreams].filter((ac) => !stragglers.includes(ac));
+  abortForShutdown(slowStragglers);
+  stragglers.push(...slowStragglers);
   // abort() only signals the handlers; their DB writes/finally blocks are async.
   // Production must wait for unregister before process.exit, with a bound for
   // unresponsive providers. Keep the default zero for callers aborting themselves.

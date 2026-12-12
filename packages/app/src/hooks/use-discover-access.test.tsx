@@ -31,7 +31,7 @@ async function mount() {
     requests, observations,
     latest: () => observations.at(-1)!,
     switchUser: async (next: string | null) => { user = next; await render(); },
-    resolve: async (index: number, enabled: boolean, status = 200) => { await act(async () => requests[index]!.resolve(Response.json({ data: { enabled, publicEnabled: false } }, { status }))); },
+    resolve: async (index: number, enabled: boolean, status = 200, publicEnabled = false) => { await act(async () => requests[index]!.resolve(Response.json({ data: { enabled, publicEnabled } }, { status }))); },
     focus: async () => { await act(async () => env.dom.window.dispatchEvent(new env.dom.window.Event("focus"))); },
     cleanup: async () => { await act(async () => root.unmount()); env.restore(); },
   };
@@ -53,15 +53,16 @@ test("duplicate consumers share a request; account switching closes preview befo
   } finally { await app.cleanup(); }
 });
 
-test("logout closes an already loaded preview and a failed access refresh fails closed", async () => {
+test("a refresh that gets no answer keeps the page; logout closes an already loaded preview", async () => {
   const app = await mount();
   try {
     await app.resolve(0, true);
     assert.equal(app.latest().enabled, true);
     await app.focus();
     assert.equal(app.requests.length, 2);
-    await app.resolve(1, true, 503);
-    assert.equal(app.latest().enabled, false);
+    await app.resolve(1, false, 503);
+    assert.equal(app.latest().enabled, true, "a 503 is not an answer");
+    assert.ok(app.observations.every(item => item.enabled || item.loading), "the page never flips to the old layout");
     await app.focus();
     await app.resolve(2, true);
     assert.equal(app.latest().enabled, true);
@@ -69,5 +70,28 @@ test("logout closes an already loaded preview and a failed access refresh fails 
     assert.equal(app.latest().enabled, false);
     await app.resolve(3, false);
     assert.ok(app.observations.filter(item => item.owner === null).every(item => !item.enabled));
+  } finally { await app.cleanup(); }
+});
+
+test("a first check with no answer stays closed for an admin-only preview, and open once the public switch was seen", async () => {
+  const app = await mount();
+  try {
+    await app.resolve(0, true, 429);
+    assert.equal(app.latest().loading, false);
+    assert.equal(app.latest().enabled, false, "nothing known yet: an admin-only preview stays closed");
+    await app.focus();
+    await app.resolve(1, true, 200, true);
+    assert.equal(app.latest().enabled, true);
+    await app.switchUser("member");
+    await app.resolve(2, false, 429);
+    assert.equal(app.latest().enabled, true, "the public switch is the same for every account");
+    assert.equal(app.latest().loading, false);
+    // A later real answer that the switch is off wins, and is what is remembered.
+    await app.focus();
+    await app.resolve(3, false);
+    assert.equal(app.latest().enabled, false);
+    await app.switchUser(null);
+    await app.resolve(4, false, 503);
+    assert.equal(app.latest().enabled, false);
   } finally { await app.cleanup(); }
 });

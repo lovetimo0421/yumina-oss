@@ -5,6 +5,7 @@ import { db } from "../db/index.js";
 import { isS3Configured, getObject, getObjectBufferLimited, headObject, putObject, deleteObject } from "../lib/s3.js";
 import { Readable } from "node:stream";
 import { publicAssetCacheControl, publicAssetEdgeCacheControl } from "../lib/public-asset-cache.js";
+import { cacheTagsForKey } from "../lib/edge-purge.js";
 import { isPublicCdnKey, resolvePublicCdnKey } from "../lib/cdn-key-policy.js";
 import { createCoverPreviewService } from "../lib/cover-preview.js";
 import { readObjectBodyLimited } from "../lib/read-object-limited.js";
@@ -159,6 +160,13 @@ cdnRoutes.get("/tts/:hash", async (c) => {
   return streamS3Object(c, `tts/${hash}.mp3`, "CDN TTS proxy error:");
 });
 
+/** RFC 9110 weak comparison of an If-None-Match header against one entity tag. */
+export function etagMatches(header: string, etag: string): boolean {
+  const bare = (tag: string) => tag.trim().replace(/^W\//, "");
+  const target = bare(etag);
+  return header.split(",").some(candidate => candidate.trim() === "*" || bare(candidate) === target);
+}
+
 /**
  * Stream an S3 object through, honoring Range requests (audio/video seeks no
  * longer re-download from byte zero — S3 itself slices and answers 206 with
@@ -173,14 +181,33 @@ export async function streamS3Object(
   options: { preserveBytes?: boolean } = {},
 ): Promise<Response> {
   const range = c.req.header("range");
+  // Cloudflare holds an asset for five minutes and then asks whether its copy is
+  // still good. Answering 304 costs a header; answering 200 re-sent the whole
+  // file through this process every time. Ranged requests keep their own path.
+  const ifNoneMatch = range ? undefined : c.req.header("if-none-match");
+  const notModified = (etag: string) => {
+    applyCdnCors(c);
+    const cacheControl = publicAssetCacheControl(s3Key);
+    c.header("Cache-Control", options.preserveBytes ? `${cacheControl}, no-transform` : cacheControl);
+    c.header("Cloudflare-CDN-Cache-Control", publicAssetEdgeCacheControl(s3Key));
+    c.header("Cache-Tag", cacheTagsForKey(s3Key));
+    c.header("ETag", etag);
+    return new Response(null, { status: 304, headers: c.res.headers });
+  };
   try {
     const { body, contentType, contentLength, contentRange, etag, contentEncoding, decodedLength } = await readObject(
       s3Key,
-      range ? { range } : undefined,
+      range ? { range } : ifNoneMatch ? { ifNoneMatch } : undefined,
     );
 
     if (!body) {
       return c.json({ error: "Asset body empty" }, 502);
+    }
+    // Storage that does not evaluate the condition itself (local disk) still
+    // answers with the tag, so the comparison happens here.
+    if (ifNoneMatch && etag && etagMatches(ifNoneMatch, etag)) {
+      (body as { destroy?: () => void }).destroy?.();
+      return notModified(etag);
     }
 
     applyCdnCors(c);
@@ -206,6 +233,9 @@ export async function streamS3Object(
     c.header("Cache-Control", options.preserveBytes ? `${cacheControl}, no-transform` : cacheControl);
     // The edge's own rule travels apart from the browser's (lib/public-asset-cache.ts).
     c.header("Cloudflare-CDN-Cache-Control", publicAssetEdgeCacheControl(s3Key));
+    // Names this file and its folders to the edge, so a delete can purge it
+    // whatever URL it was fetched by. Cloudflare strips it before the visitor.
+    c.header("Cache-Tag", cacheTagsForKey(s3Key));
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Accept-Ranges", "bytes");
     if (etag) c.header("ETag", etag);
@@ -221,6 +251,7 @@ export async function streamS3Object(
     const stream = body instanceof Readable ? (Readable.toWeb(body) as ReadableStream) : (body as ReadableStream);
     return new Response(stream, { status, headers: c.res.headers });
   } catch (err: any) {
+    if (ifNoneMatch && err?.$metadata?.httpStatusCode === 304) return notModified(ifNoneMatch);
     if (err?.name === "NoSuchKey" || err?.$metadata?.httpStatusCode === 404) {
       return c.json({ error: "Asset file not found in storage" }, 404);
     }

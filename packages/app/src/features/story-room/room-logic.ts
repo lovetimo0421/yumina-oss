@@ -21,7 +21,6 @@ export function normaliseRound(raw: unknown, windowMs = 0): RoundInfo {
     windowMs: typeof raw.windowMs === "number" && raw.windowMs >= 0 ? raw.windowMs : windowMs,
     failedCode: status === "failed" && typeof raw.failedCode === "string" ? raw.failedCode : null,
     need: status === "waiting" ? need : null,
-    ...(status === "counting" && raw.fallback === true ? { fallback: true } : {}),
   };
 }
 
@@ -308,6 +307,77 @@ export function storyRoomSetting(world: Parameters<typeof readMultiplayer>[0]): 
   return mp?.mode === "story" ? mp : null;
 }
 
+type WorldLike = Parameters<typeof readMultiplayer>[0];
+type RootLike = { files?: unknown; compiled?: { code?: unknown } | null } | null | undefined;
+const rootOf = (world: WorldLike): RootLike =>
+  (world as { schema?: { rootComponent?: RootLike } | null } | null | undefined)?.schema?.rootComponent;
+
+/** The card's own code: its source files (not bundled libraries) when it has
+ *  them, they are the truth while it is being made; a player's copy has only
+ *  the compiled interface. */
+function cardSources(world: WorldLike): string[] {
+  const rc = rootOf(world);
+  const sources: string[] = [];
+  if (rc?.files && typeof rc.files === "object") {
+    for (const [path, code] of Object.entries(rc.files as Record<string, unknown>)) if (!path.startsWith("_bundles/") && typeof code === "string") sources.push(code);
+  }
+  if (!sources.length && typeof rc?.compiled?.code === "string") sources.push(rc.compiled.code);
+  return sources;
+}
+
+/** Code that opens a room itself: `api.room.join(` or a room id such as "live:" + code
+ *  (the same look as the Studio's and the assistant's, usesRoomApi). */
+const OPENS_ROOM_RE = /\.room\s*\??\.\s*join\s*(?:\?\.\s*)?\(|["'`](?:live|rules):/;
+
+/** A game the platform runs the room for: the card's 联机 setting names its
+ *  game file and its code opens no room itself. The platform opens and joins
+ *  the room, draws who is in, the AI seats, the start and the end; the card
+ *  draws the game (api.room.realtime for realtime, api.room.onFrame + act for
+ *  turns). */
+export interface PlatformGame {
+  kind: "turns" | "realtime";
+  file: string;
+  minSeats: number;
+  maxSeats: number;
+  aiNames: string[];
+  /** The host can add AI seats: always for turns (the server plays them), for
+   *  realtime when the game exports bot(). */
+  ai: boolean;
+}
+
+export function platformGame(world: WorldLike): PlatformGame | null {
+  const mp = readMultiplayer(world);
+  if (!mp || mp.mode !== "rules") return null;
+  const kind = mp.realtimeFile ? "realtime" : mp.rulesFile ? "turns" : null;
+  const file = mp.realtimeFile ?? mp.rulesFile;
+  if (!kind || !file) return null;
+  const sources = cardSources(world);
+  if (sources.some((code) => OPENS_ROOM_RE.test(code))) return null;
+  const rc = rootOf(world);
+  const own = rc?.files && typeof rc.files === "object" ? (rc.files as Record<string, unknown>)[file] : undefined;
+  // A player's copy has only the compiled code: the game file is bundled in it.
+  const botRe = /export\s+(?:async\s+)?function\s+bot\b|export\s+const\s+bot\b|export\s*\{[^}]*\bbot\b/;
+  const ai = kind === "turns" || (typeof own === "string" ? botRe.test(own) : sources.some((code) => /\bfunction bot\(/.test(code) || botRe.test(code)));
+  return { kind, file, minSeats: mp.minSeats, maxSeats: mp.maxSeats, aiNames: mp.ai.names, ai };
+}
+
+/**
+ * 联机 inside the game comes from the platform when the card draws no lobby
+ * of its own: every 标准 card ("story"), a 自定义 card whose setting names its
+ * game file and whose code opens no room ("game": the platform runs the whole
+ * room, see platformGame), and a 自定义 card whose code joins rooms but never
+ * lists them (`api.room.listTables()`: "card", the room panel lists them). A
+ * player's copy of a card is its compiled code with no source files, so both
+ * are read.
+ */
+export function platformLobby(world: WorldLike): "story" | "game" | "card" | null {
+  const mp = readMultiplayer(world);
+  if (!mp) return null;
+  if (mp.mode === "story") return "story";
+  if (platformGame(world)) return "game";
+  return cardSources(world).some((code) => code.includes("listTables")) ? null : "card";
+}
+
 /** "2–6", or "4" when the card fixes the count. */
 export function seatRange(mp: Pick<MultiplayerSettings, "minSeats" | "maxSeats">): string {
   return mp.minSeats === mp.maxSeats ? String(mp.maxSeats) : `${mp.minSeats}–${mp.maxSeats}`;
@@ -370,11 +440,29 @@ export function roundState(input: {
 // The game server takes 2–10 letters and digits (game-server room-manager CODE_RE).
 const TABLE_CODE = /^[A-Za-z0-9]{2,10}$/;
 
-/** Where a friend lands to sit at a rules table: the card's page carrying the table code. */
+/** Where a friend lands to enter a room of a card's own: the card's page carrying
+ *  the room code and which kind of room it is (a rules table or a live room).
+ *  Links made before `kind` existed carry only the code: the card's code decides. */
 export function tableInvitePath(worldId: string, roomId: string): string | null {
-  const code = roomId.startsWith("rules:") ? roomId.slice("rules:".length) : "";
+  const m = /^(rules|live):(.*)$/.exec(roomId);
+  const code = m?.[2] ?? "";
   if (!worldId || !TABLE_CODE.test(code)) return null;
-  return `/app/hub/${encodeURIComponent(worldId)}?table=${code.toUpperCase()}`;
+  return `/app/hub/${encodeURIComponent(worldId)}?table=${code.toUpperCase()}&kind=${m![1]}`;
+}
+
+/** The room a `tableInvitePath` link names, or null for any other path. */
+export function parseTableInvitePath(path: string): { worldId: string; code: string; kind: "rules" | "live" | null } | null {
+  const m = /^\/app\/hub\/([^/?#]+)\?(.*)$/.exec(path);
+  if (!m) return null;
+  const q = new URLSearchParams(m[2]);
+  const code = parseTableCode(q.get("table"));
+  if (!code) return null;
+  try {
+    const kind = q.get("kind");
+    return { worldId: decodeURIComponent(m[1]!), code, kind: kind === "live" || kind === "rules" ? kind : null };
+  } catch {
+    return null;
+  }
 }
 
 export function parseTableCode(raw: unknown): string | null {
@@ -506,14 +594,17 @@ export type StoryRoomUI = {
   waiting: { have: number; need: number } | null;
   /** Below the minimum, the host may start anyway (人不够也开始). */
   canStartAnyway: boolean;
-  /** `fallback`: an untimed room's dueAt is the safety net, not a countdown. */
-  round: { status: RoundInfo["status"]; dueAt: number | null; windowMs: number; failedCode: string | null; fallback?: boolean };
+  round: { status: RoundInfo["status"]; dueAt: number | null; windowMs: number; failedCode: string | null };
   meReady: boolean;
   /** Online players who acted or said 我好了, out of everyone online. */
   doneCount: number;
   onlineCount: number;
   /** 让 AI 接 is mine to press. */
   canSendNow: boolean;
+  /** Host mode, for the host: every other player online has written or said ready, so it is theirs to send. */
+  allIn: boolean;
+  /** What the others wrote for this round, when the room shows it (oldest first). */
+  drafts: Array<{ id: string; userId: string; name: string; text: string }>;
   /** The round stopped at the host's spending limit and the host can raise it
    *  one step (`to`: the new limit, null = no limit). Null for everyone else. */
   raiseCap: { to: number | null } | null;
@@ -545,7 +636,10 @@ export function storyRoomUI(snap: RoomSnapshot, meId: string, isHost: boolean): 
     return theirs.length > 0 && theirs.every((a) => a.hold);
   });
   const online = members.filter((m) => m.online);
-  const doneCount = online.filter((m) => m.ready || open.some((a) => a.userId === m.userId)).length;
+  const isDone = (m: { userId: string; ready?: boolean }) => m.ready || open.some((a) => a.userId === m.userId);
+  const doneCount = online.filter(isDone).length;
+  // The host sends by pressing, so only the other players are waited for.
+  const othersOnline = online.filter((m) => m.userId !== meId);
   const info = snap.round ?? IDLE_ROUND;
   const writing = info.status === "writing" || round.sending;
   const typingAt = { ...(snap.typing ?? {}) };
@@ -568,13 +662,16 @@ export function storyRoomUI(snap: RoomSnapshot, meId: string, isHost: boolean): 
       dueAt: writing ? null : info.dueAt,
       windowMs: info.windowMs || room.mergeWindowMs,
       failedCode: info.failedCode ?? null,
-      ...(info.fallback && !writing ? { fallback: true } : {}),
     },
     meReady: members.find((m) => m.userId === meId)?.ready ?? false,
     doneCount,
     onlineCount: online.length,
     // At the limit a retry would only stop again: the host raises it instead.
     canSendNow: open.length > 0 && !writing && !waiting && !capped && (room.turnMode === "free" || isHost),
+    allIn: room.turnMode === "host" && isHost && !writing && !waiting && open.length > 0 && othersOnline.length > 0 && othersOnline.every(isDone),
+    drafts: room.actionsVisible === false ? [] : open
+      .filter((a) => a.userId !== meId && a.text.trim())
+      .map((a) => ({ id: a.id, userId: a.userId, name: people[a.userId]?.name ?? a.name, text: a.text })),
     raiseCap: capped && isHost && raiseTo !== undefined ? { to: raiseTo } : null,
     typingAt,
     talk: snap.talk ?? [],

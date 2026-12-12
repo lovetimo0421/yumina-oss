@@ -337,8 +337,8 @@
       "title": "DeepSeek pricing",
       "body": "Yumina now uses DeepSeek's latest pricing rates. These models are automatically settled using the new rates."
     },
-    "costRange": "typically ~{{typical}} · up to ~{{heavy}} mushies/reply",
-    "costForThisChat": "this chat: ~{{typical}} · up to ~{{heavy}} mushies/reply",
+    "costRange": "typically ~{{typical}} · sometimes ~{{heavy}} mushies/reply",
+    "costForThisChat": "this chat: ~{{typical}} · sometimes ~{{heavy}} mushies/reply",
     "costHelpAria": "How the mushie estimate works",
     "costHelpTitle": "How the mushie estimate works",
     "costHelpBody": "Estimates use replies from the last 7 days. The typical cost is the median; 90% of replies cost less than the higher estimate. Longer chats and world descriptions usually cost more. Estimates shown in a chat account for its current size. Cached text and shorter replies can cost less.",
@@ -479,6 +479,7 @@
     "checkpointSaveFailed": "Couldn't save the checkpoint",
     "checkpointRestoreFailed": "Couldn't restore the checkpoint",
     "checkpointDeleteFailed": "Couldn't delete the checkpoint",
+    "checkpointRenameFailed": "Couldn't rename the checkpoint",
     "renameFailed": "Couldn't rename the session",
     "sessionDeleteFailed": "Couldn't delete the session",
     "sessionCreateFailed": "Couldn't create the session"
@@ -524,6 +525,9 @@
       "title": "Turn on voice readout?",
       "body": "This story wants to talk to you out loud. Voice readout reads lines with AI voices and costs mushies per character. You can switch it off any time in Settings › Display / Language.",
       "confirm": "Turn on"
+    },
+    "gameAsks": {
+      "body": "This game wants to talk to you out loud. Voice readout reads lines with AI voices and costs mushies per character. You can switch it off any time in Settings › Display / Language."
     },
     "liveAsk": {
       "title": "Hear {{name}} speak?",
@@ -737,5 +741,12 @@
     "notHere": "Somewhere else?",
     "elsewhere": "Another country",
     "emergency": "If you're in danger right now, call your local emergency number."
+  },
+  "cardSaveFile": {
+    "ask": {
+      "title": "Save a file?",
+      "body": "This story wants to save {{name}} to your device.",
+      "confirm": "Save"
+    }
   }
 }

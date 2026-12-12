@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { SealedNote } from "../components/sealed-note";
 import { useEditorFocus } from "@/features/studio/lib/use-editor-focus";
 import { Plus, Trash2, Hash, ArrowLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -569,21 +570,25 @@ export function VariablesSection({ compact, mobileListMode }: { compact?: boolea
                     {t("variables.behaviorRules")}
                     <InfoTip text={t("variables.behaviorRulesHint")} />
                   </label>
-                  <DebouncedTextarea
-                    value={selected.behaviorRules ?? selected.updateHints ?? ""}
-                    onCommit={(v) =>
-                      updateSelected({
-                        behaviorRules: v || undefined,
-                      })
-                    }
-                    syncKey={selected.id}
-                    // Typed together once the old hint field is gone (the box
-                    // shows that one until rules are written).
-                    sharedKey={selected.updateHints === undefined || selected.behaviorRules !== undefined ? textFieldKey({ kind: "row", key: "variables", id: selected.id, field: "behaviorRules" }) : undefined}
-                    placeholder={t("variables.behaviorRulesPlaceholder")}
-                    rows={3}
-                    className="min-h-[96px] w-full resize-y rounded-xl border border-border bg-card px-4 py-4 text-sm leading-relaxed text-foreground shadow-inner transition-all placeholder:text-muted-foreground/30 focus:border-primary/50 focus:outline-none focus:ring-1 focus:ring-primary/50"
-                  />
+                  {selected.sealed ? (
+                    <SealedNote text={t("blueprint.sealed.variableText")} />
+                  ) : (
+                    <DebouncedTextarea
+                      value={selected.behaviorRules ?? selected.updateHints ?? ""}
+                      onCommit={(v) =>
+                        updateSelected({
+                          behaviorRules: v || undefined,
+                        })
+                      }
+                      syncKey={selected.id}
+                      // Typed together once the old hint field is gone (the box
+                      // shows that one until rules are written).
+                      sharedKey={selected.updateHints === undefined || selected.behaviorRules !== undefined ? textFieldKey({ kind: "row", key: "variables", id: selected.id, field: "behaviorRules" }) : undefined}
+                      placeholder={t("variables.behaviorRulesPlaceholder")}
+                      rows={3}
+                      className="min-h-[96px] w-full resize-y rounded-xl border border-border bg-card px-4 py-4 text-sm leading-relaxed text-foreground shadow-inner transition-all placeholder:text-muted-foreground/30 focus:border-primary/50 focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    />
+                  )}
                 </div>
 
                 {/* Module membership — inactive worldbook gates the variable */}

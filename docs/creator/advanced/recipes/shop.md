@@ -132,7 +132,7 @@ Click **Play** in the top bar.
 
 This version draws the shop in the interface code. It still uses the **Buy** behavior for the gold check, so prices and the "not enough gold" message stay on the canvas, and it adds the item to an `inventory` list itself once the purchase goes through. It assumes a List / table variable named `inventory` starting at `[]`.
 
-**Panels → Interface code** → open `index.tsx` and replace the default `return <Chat />`:
+Click **Code** on the Player interface block, open `index.tsx` and replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -264,7 +264,7 @@ export default function MyWorld() {
 
 If you use this route, change the behavior's **Tell the AI** line to `The player just bought {param.item} for {param.price} gold.` so the AI doesn't also add the item.
 
-The status next to the file in **Panels → Interface code** should read a green **OK**.
+The status next to the file in **Interface code** should read a green **OK**.
 
 ::: tip Don't want to write code yourself?
 Click **Creation assistant** at the top right of the canvas and describe the shop you want.

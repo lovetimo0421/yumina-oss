@@ -198,6 +198,10 @@
     "add": "Add",
     "all": "All",
     "filter": "Filter",
+    "pick": "Select",
+    "pickAll": "Select all",
+    "unpickAll": "Deselect all",
+    "deletedCount": "Deleted {{count}}",
     "editEntry": "Edit Entry",
     "isCharacter": "This is a character",
     "isCharacterHint": "Characters can have a portrait and a voice. The portrait shows beside their lines in chat and is used for story illustrations.",
@@ -348,6 +352,12 @@
     "newEntry": "New Entry",
     "newFolder": "New Folder",
     "secondaryKeywords": "Secondary Keywords",
+    "secondaryLogic": {
+      "AND_ANY": "Keyword + any secondary keyword",
+      "AND_ALL": "Keyword + all secondary keywords",
+      "NOT_ANY": "Keyword, but none of the secondary keywords",
+      "NOT_ALL": "Keyword, but not all secondary keywords"
+    },
     "secondaryKeywordsPlaceholder": "healing, restoration",
     "secondaryLogic": "Secondary Keywords",
     "secondaryLogicLabel": "Secondary Logic",
@@ -845,6 +855,27 @@
     "failed": "Couldn't save the note. Your text is still here.",
     "heldDescription": "Posted when your update is approved.",
     "heldNotify": "Save note for players"
+  },
+  "submitUpdate": {
+    "title": "Update notice",
+    "thisOne": "This update",
+    "titleLabel": "Title",
+    "contentLabel": "Details (optional)",
+    "whoGetsIt": "Once approved, everyone who played or saved this card is notified.",
+    "published": "Published notices",
+    "loadFailed": "Couldn't load past notices.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteAsk": "Delete this notice?",
+    "save": "Save",
+    "saveFailed": "Couldn't save. Try again.",
+    "deleteFailed": "Couldn't delete. Try again.",
+    "cancel": "Cancel",
+    "close": "Close",
+    "skip": "Skip, just submit",
+    "submitWithNotice": "Submit with notice",
+    "submitNow": "Submit now",
+    "withNotice": "Add a notice"
   },
   "versionHistory": {
     "menuItem": "Versions",
@@ -1864,7 +1895,21 @@
       "renameComponent": "Rename File",
       "fileBadExtension": "Use .tsx, .ts, .jsx or .js",
       "fileBadPath": "A file name cannot start with / or contain ..",
-      "fileExists": "File already exists"
+      "fileExists": "File already exists",
+      "files": "Files",
+      "search": "Search (Ctrl+F)",
+      "check": "Check",
+      "import": "Import",
+      "importFolder": "Import folder",
+      "importFiles": "Import files",
+      "export": "Export",
+      "docs": "Code docs",
+      "closeReport": "Close",
+      "importNone": "Nothing to import: only .tsx, .ts, .jsx and .js files",
+      "importSame": "These files are the same as the card's",
+      "importConfirm": "{{added}} new files, {{changed}} files with the same name replaced.",
+      "importTooBig": "Too big, not imported: {{names}}",
+      "imported": "Imported {{count}} files"
     },
     "canvas": {
       "desktop": "Desktop",
@@ -5378,6 +5423,8 @@
     },
     "insp": {
       "persistPlayer": "Kept across playthroughs (for this player)",
+      "perPlayer": "Each player has their own (multiplayer)",
+      "perPlayerHint": "For a character sheet: name, class, health, bag, how much a character likes you. In a multiplayer story every player gets their own value, starting from the initial value. Your interface shows each player theirs, and the AI sees everyone's and changes the right player's. Behaviors that use it run once for each player, on their own value. Variables written into lore read the host's. Not a secret: a card's code can read everyone's. Playing alone, nothing changes.",
       "code": "Code (runs in the card while playing)",
       "elseMessagePlaceholder": "Not enough gold, {param.price} needed",
       "elseMessage": "If the conditions don't hold, say",
@@ -6259,7 +6306,9 @@
       "readByInterface": "Read by interface",
       "readByInterfaceHint": "The card's interface runs by this value: change it and the game changes.",
       "firedByInterface": "Reported by interface",
-      "firedByInterfaceHint": "The interface code sets this off when it happens in the game ({{action}}). What it does is what it says."
+      "firedByInterfaceHint": "The interface code sets this off when it happens in the game ({{action}}). What it does is what it says.",
+      "perPlayer": "Each player's own",
+      "perPlayerHint": "In a multiplayer story every player has their own value. Change it in the variable's settings."
     },
     "sentence": {
       "every": "every",
@@ -6856,7 +6905,13 @@
     "sealed": {
       "entry": "Kept by the original author",
       "folder": "Folder kept by the original author",
-      "remove": "Delete this kept entry"
+      "remove": "Delete this kept entry",
+      "variableText": "The original author kept what this variable tells the AI",
+      "behavior": "Behavior kept by the original author",
+      "removeBehavior": "Delete this kept behavior",
+      "ui": "The original author kept the interface code",
+      "uiHint": "The interface still runs. Its code can't be viewed or changed.",
+      "removeUi": "Remove it and write your own"
     },
     "multiplayer": {
       "title": "Multiplayer",
@@ -6864,7 +6919,7 @@
       "story": "Standard",
       "storySub": "Tell one story together",
       "rules": "Custom",
-      "rulesSub": "The card's code runs the game",
+      "rulesSub": "A game with its own rules",
       "seats": "Players",
       "seatsMin": "Minimum",
       "seatsMax": "Maximum",
@@ -6882,7 +6937,14 @@
       "noGameCode": "The card has no multiplayer game yet",
       "fileMissing": "Can't find {{file}}",
       "askAssistant": "Ask the assistant",
-      "askCustom": "Make this card playable with friends (custom multiplayer, {{min}}–{{max}} players). Look at what kind of game it is first: a rules file for turn-based play, a live room for realtime play. Then set multiplayer to custom.",
+      "askAssistantWrite": "Ask the assistant",
+      "writeMyself": "Write it myself",
+      "replaceIndex": "The card's index.tsx becomes the game's screen; the old one is kept as index-old.tsx.",
+      "askCustom": "Make this card a multiplayer game for {{min}}–{{max}} players. Look at what the card is now, then ask me how I want it to play before you build anything.",
+      "askTurns": "Make this card a turn-based multiplayer game for {{min}}–{{max}} players (everyone takes turns, like cards, chess or werewolf). Look at what the card is now, then ask me how I want it to play before you build anything.",
+      "askRealtime": "Make this card a realtime multiplayer game for {{min}}–{{max}} players (everyone moves at once, like battles, racing or shooters). Look at what the card is now, then ask me how I want it to play before you build anything.",
+      "turnBasedEg": "cards, chess, werewolf",
+      "realtimeEg": "battles, racing, shooters",
       "aiSeats": "AI takes empty seats",
       "aiName": "AI name",
       "aiModelDefault": "Default model",
@@ -7646,8 +7708,13 @@
       "family": "This LoRA doesn't fit this base model",
       "runsUsed": "This LoRA has used its sample runs. You can use your own pictures",
       "cooldown": "Just drawn. Try again in a few minutes",
-      "textRefused": "The name, description or trigger has something that can't be published"
-    }
+      "textRefused": "The name, description or trigger has something that can't be published",
+      "baseNotSdxl": "Only SDXL-family base models for now (Pony, Illustrious and NoobAI work)",
+      "upload": "Upload didn't go through. Try again.",
+      "isBase": "That's a base model, not a LoRA. Bring it in under Picture style › Base model",
+      "hfLora": "For a LoRA from this link, download it and upload the file"
+    },
+    "baseTag": "Base model"
   },
   "translate": {
     "menu": "Translate with AI",
@@ -7792,6 +7859,8 @@
       "line": "{{name}} invites you to work on “{{world}}” together",
       "button": "Join and open",
       "open": "Open the card",
+      "play": "Play",
+      "joinPlay": "Join and play",
       "youAre": "You're already on this card · {{role}}",
       "gone": "This link no longer works. Ask the card's creator for a new one.",
       "blocked": "You can't join this card.",

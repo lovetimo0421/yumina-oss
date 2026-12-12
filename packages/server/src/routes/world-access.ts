@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { and, eq } from "drizzle-orm";
+import { worldLive } from "../lib/world-trash.js";
 import { streamSSE } from "hono/streaming";
 import { readOwn } from "../db/index.js";
 import { worlds } from "../db/schema.js";
@@ -21,7 +22,7 @@ worldAccessRoutes.use("/*", authMiddleware);
 
 async function ownsWorld(userId: string, worldId: string): Promise<boolean> {
   const [row] = await (await readOwn(userId)).select({ id: worlds.id }).from(worlds)
-    .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId))).limit(1);
+    .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, userId), worldLive)).limit(1);
   return !!row;
 }
 

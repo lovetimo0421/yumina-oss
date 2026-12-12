@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { authMiddleware } from "../middleware/auth.js";
 import { listAllUserAccessTokens, revokeAccessToken } from "../lib/access-tokens.js";
 import { disconnectAi, listConnectedAis } from "../lib/connected-ais.js";
-import { appAccessDenial, getOAuthAppClient } from "../lib/oauth-apps.js";
+import { getOAuthAppClient } from "../lib/oauth-apps.js";
+import { appAccessDenialFor } from "../lib/game-card-team.js";
 import type { AppEnv } from "../lib/types.js";
 
 /**
@@ -45,8 +46,8 @@ connectedAppsRoutes.get("/clients/:clientId", async (c) => {
     data: {
       clientId: client.clientId, name: client.name, firstParty: client.firstParty, scopes: client.scopes,
       developerApp: client.developerApp, status: client.status,
-      // A game still in development lets in only its developer and testers: say so before they allow it.
-      denied: appAccessDenial(client, c.get("user").id),
+      // A game still in development lets in only its developer, its testers and the people on its card: say so before they allow it.
+      denied: await appAccessDenialFor(client, c.get("user").id),
     },
   });
 });

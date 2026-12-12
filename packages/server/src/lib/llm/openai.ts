@@ -1,6 +1,6 @@
 import { IMAGE_MODEL_CAPABILITIES } from "@yumina/shared";
 import type { LLMProvider, GenerateParams, StreamChunk, Model, ChatMessage, ToolCall } from "./types.js";
-import { parseUnsupportedParam, stripParamFromBody } from "./param-fallback.js";
+import { parseUnsupportedParams, stripParamsFromBody } from "./param-fallback.js";
 import { toWireContent } from "./wire-content.js";
 import { LLM_CONNECTION_TIMEOUT_MS, LLM_REQUEST_TIMEOUT_MS, LLM_STREAM_INACTIVITY_TIMEOUT_MS } from "./constants.js";
 
@@ -429,12 +429,12 @@ async function postOpenAIWithRetry(
   const errorText = await response.text().catch(() => "");
   const errorShim = () => new Response(errorText, { status: response.status, statusText: response.statusText });
 
-  const offendingParam = parseUnsupportedParam(errorText);
-  if (!offendingParam) return errorShim();
-  const retryBody = stripParamFromBody(body, offendingParam);
+  const offendingParams = parseUnsupportedParams(errorText);
+  if (offendingParams.length === 0) return errorShim();
+  const retryBody = stripParamsFromBody(body, offendingParams);
   if (!retryBody) return errorShim();
 
-  console.warn(`[OpenAI] Upstream rejected param '${offendingParam}'. Retrying once without it. Excerpt: ${errorText.slice(0, 200)}`);
+  console.warn(`[OpenAI] Upstream rejected param '${offendingParams.join("', '")}'. Retrying once without it. Excerpt: ${errorText.slice(0, 200)}`);
   body = retryBody;
   return fetch(url, { method: "POST", headers, signal, body: JSON.stringify(body) });
 }

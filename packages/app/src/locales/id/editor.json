@@ -200,6 +200,10 @@
     "add": "Tambah",
     "all": "Semua",
     "filter": "Filter",
+    "pick": "Pilih",
+    "pickAll": "Pilih semua",
+    "unpickAll": "Batalkan semua",
+    "deletedCount": "{{count}} dihapus",
     "editEntry": "Ubah Entri",
     "isCharacter": "Ini adalah karakter",
     "isCharacterHint": "Karakter bisa punya potret dan suara. Potret tampil di samping dialognya di chat dan dipakai untuk ilustrasi cerita.",
@@ -357,6 +361,12 @@
     "newEntry": "Entri Baru",
     "newFolder": "Folder Baru",
     "secondaryKeywords": "Kata Kunci Sekunder",
+    "secondaryLogic": {
+      "AND_ANY": "Kata kunci + salah satu kata kunci sekunder",
+      "AND_ALL": "Kata kunci + semua kata kunci sekunder",
+      "NOT_ANY": "Kata kunci, tanpa satu pun kata kunci sekunder",
+      "NOT_ALL": "Kata kunci, tapi tidak semua kata kunci sekunder"
+    },
     "secondaryKeywordsPlaceholder": "penyembuhan, pemulihan",
     "secondaryLogic": "Kata Kunci Sekunder",
     "secondaryLogicLabel": "Logika Sekunder",
@@ -865,6 +875,27 @@
     "failed": "Catatan pembaruan gagal disimpan. Teksmu masih ada, coba lagi ya.",
     "heldDescription": "Perubahan ini perlu ditinjau. Tulis catatan untuk pemainmu — catatan akan diposting saat pembaruanmu disetujui dan tayang.",
     "heldNotify": "Simpan catatan untuk pemain"
+  },
+  "submitUpdate": {
+    "title": "Pengumuman pembaruan",
+    "thisOne": "Pengumuman kali ini",
+    "titleLabel": "Judul",
+    "contentLabel": "Detail (opsional)",
+    "whoGetsIt": "Setelah disetujui, semua yang pernah memainkan atau menyimpan kartu ini akan diberi tahu.",
+    "published": "Pengumuman yang sudah terbit",
+    "loadFailed": "Pengumuman sebelumnya gagal dimuat.",
+    "edit": "Edit",
+    "delete": "Hapus",
+    "deleteAsk": "Hapus pengumuman ini?",
+    "save": "Simpan",
+    "saveFailed": "Gagal menyimpan. Coba lagi.",
+    "deleteFailed": "Gagal menghapus. Coba lagi.",
+    "cancel": "Batal",
+    "close": "Tutup",
+    "skip": "Lewati, langsung kirim",
+    "submitWithNotice": "Kirim dengan pengumuman",
+    "submitNow": "Langsung kirim",
+    "withNotice": "Tulis pengumuman"
   },
   "versionHistory": {
     "menuItem": "Versi",
@@ -1890,7 +1921,21 @@
       "renameComponent": "Ganti nama file",
       "fileBadExtension": "Pakai .tsx, .ts, .jsx, atau .js",
       "fileBadPath": "Nama file tidak boleh diawali / atau mengandung ..",
-      "fileExists": "File sudah ada"
+      "fileExists": "File sudah ada",
+      "files": "File",
+      "search": "Cari (Ctrl+F)",
+      "check": "Periksa",
+      "import": "Impor",
+      "importFolder": "Impor folder",
+      "importFiles": "Impor file",
+      "export": "Ekspor",
+      "docs": "Dokumen kode",
+      "closeReport": "Tutup",
+      "importNone": "Tidak ada yang bisa diimpor: hanya file .tsx, .ts, .jsx, dan .js",
+      "importSame": "File ini sama dengan milik kartu",
+      "importConfirm": "{{added}} file baru, {{changed}} file bernama sama diganti.",
+      "importTooBig": "Terlalu besar, tidak diimpor: {{names}}",
+      "imported": "{{count}} file diimpor"
     },
     "canvas": {
       "desktop": "Desktop",
@@ -5395,6 +5440,8 @@
     },
     "insp": {
       "persistPlayer": "Disimpan di semua sesi (untuk pemain ini)",
+      "perPlayer": "Tiap pemain punya sendiri (multiplayer)",
+      "perPlayerHint": "Untuk lembar karakter: nama, kelas, HP, tas, seberapa suka karakter padamu. Dalam cerita multiplayer, tiap pemain punya nilainya sendiri, mulai dari nilai awal. Antarmuka menampilkan milik masing-masing, dan AI melihat milik semua orang lalu mengubah milik pemain yang tepat. Perilaku yang memakainya berjalan sekali untuk tiap pemain, dengan nilai miliknya. Variabel yang ditulis di lore membaca milik host. Bukan rahasia: kode kartu bisa membaca milik semua orang. Kalau main sendiri, tidak ada yang berubah.",
       "code": "Kode (berjalan di dalam kartu saat dimainkan)",
       "elseMessagePlaceholder": "Gold tidak cukup — butuh {param.price}",
       "elseMessage": "Jika kondisi tidak terpenuhi, katakan",
@@ -6276,7 +6323,9 @@
       "readByInterface": "Dibaca oleh antarmuka",
       "readByInterfaceHint": "Antarmuka kartu berjalan berdasarkan nilai ini: ubah nilainya, dan permainan ikut berubah.",
       "firedByInterface": "Dilaporkan oleh antarmuka",
-      "firedByInterfaceHint": "Kode antarmuka memicunya saat hal ini terjadi di dalam game ({{action}}). Apa yang dilakukannya sesuai yang tertulis di bawahnya."
+      "firedByInterfaceHint": "Kode antarmuka memicunya saat hal ini terjadi di dalam game ({{action}}). Apa yang dilakukannya sesuai yang tertulis di bawahnya.",
+      "perPlayer": "Milik tiap pemain",
+      "perPlayerHint": "Dalam cerita multiplayer, tiap pemain punya nilainya sendiri. Ubah di pengaturan variabel."
     },
     "sentence": {
       "every": "setiap",
@@ -6865,7 +6914,13 @@
     "sealed": {
       "entry": "Dipertahankan oleh pembuat asli",
       "folder": "Folder yang dipertahankan oleh pembuat asli",
-      "remove": "Hapus entri yang dipertahankan ini"
+      "remove": "Hapus entri yang dipertahankan ini",
+      "variableText": "Penulis asli menyimpan penjelasan variabel ini untuk AI",
+      "behavior": "Perilaku yang disimpan penulis asli",
+      "removeBehavior": "Hapus perilaku yang disimpan ini",
+      "ui": "Penulis asli menyimpan kode antarmuka",
+      "uiHint": "Antarmuka tetap berjalan. Kodenya tidak bisa dilihat atau diubah.",
+      "removeUi": "Hapus dan buat sendiri"
     },
     "multiplayer": {
       "title": "Multipemain",
@@ -6873,7 +6928,7 @@
       "story": "Standar",
       "storySub": "Bercerita bersama",
       "rules": "Kustom",
-      "rulesSub": "Kode kartu menjalankan game",
+      "rulesSub": "Game dengan aturannya sendiri",
       "seats": "Pemain",
       "seatsMin": "Minimum",
       "seatsMax": "Maksimum",
@@ -6891,7 +6946,14 @@
       "noGameCode": "Kartu ini belum punya game multiplayer",
       "fileMissing": "{{file}} tidak ditemukan",
       "askAssistant": "Minta asisten",
-      "askCustom": "Buat kartu ini bisa dimainkan bersama teman (multiplayer kustom, {{min}}–{{max}} pemain). Lihat dulu jenis gamenya: file aturan untuk giliran, ruang langsung untuk real-time. Lalu atur multiplayer ke kustom.",
+      "askAssistantWrite": "Minta asisten",
+      "writeMyself": "Tulis sendiri",
+      "replaceIndex": "index.tsx kartu menjadi layar game; yang lama disimpan sebagai index-old.tsx.",
+      "askCustom": "Jadikan kartu ini game multiplayer untuk {{min}}–{{max}} pemain. Lihat dulu kartu ini sekarang seperti apa, lalu tanyakan ke saya cara mainnya sebelum mulai membuat.",
+      "askTurns": "Jadikan kartu ini game multiplayer bergiliran untuk {{min}}–{{max}} pemain (semua bermain bergantian, seperti kartu, catur, atau werewolf). Lihat dulu kartu ini sekarang seperti apa, lalu tanyakan ke saya cara mainnya sebelum mulai membuat.",
+      "askRealtime": "Jadikan kartu ini game multiplayer real-time untuk {{min}}–{{max}} pemain (semua bergerak bersamaan, seperti duel, balapan, atau tembak-menembak). Lihat dulu kartu ini sekarang seperti apa, lalu tanyakan ke saya cara mainnya sebelum mulai membuat.",
+      "turnBasedEg": "kartu, catur, werewolf",
+      "realtimeEg": "duel, balapan, tembak",
       "aiSeats": "AI mengisi kursi kosong",
       "aiName": "Nama AI",
       "aiModelDefault": "Model default",
@@ -7673,8 +7735,13 @@
       "family": "LoRA ini tidak cocok dengan model dasar ini",
       "runsUsed": "Jatah contoh gambar LoRA ini sudah habis. Kamu bisa pakai gambarmu sendiri",
       "cooldown": "Baru saja digambar. Coba lagi beberapa menit lagi",
-      "textRefused": "Nama, deskripsi, atau pemicu mengandung sesuatu yang tidak bisa dipublikasikan"
-    }
+      "textRefused": "Nama, deskripsi, atau pemicu mengandung sesuatu yang tidak bisa dipublikasikan",
+      "baseNotSdxl": "Untuk sekarang hanya model dasar keluarga SDXL (Pony, Illustrious, NoobAI bisa)",
+      "upload": "Gagal mengunggah. Coba lagi.",
+      "isBase": "Ini model dasar, bukan LoRA. Masukkan lewat Gaya ilustrasi › Model dasar",
+      "hfLora": "Untuk LoRA dari tautan ini, unduh lalu unggah filenya"
+    },
+    "baseTag": "Model dasar"
   },
   "translate": {
     "menu": "Terjemahkan dengan AI",
@@ -7819,6 +7886,8 @@
       "line": "{{name}} mengajakmu mengerjakan “{{world}}” bersama",
       "button": "Gabung dan buka",
       "open": "Buka kartu",
+      "play": "Main",
+      "joinPlay": "Gabung dan main",
       "youAre": "Kamu sudah ada di kartu ini · {{role}}",
       "gone": "Tautan ini sudah tidak berlaku. Minta tautan baru ke kreator kartunya.",
       "blocked": "Kamu tidak bisa bergabung ke kartu ini.",

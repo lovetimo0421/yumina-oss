@@ -20,7 +20,7 @@ export function ModelFallbackCard({ notice }: { notice: ModelFallbackNotice }) {
   const allowed = privateMode || (!!info && PLAN_HIERARCHY.indexOf(api.userPlan as typeof PLAN_HIERARCHY[number]) >= PLAN_HIERARCHY.indexOf(info.minPlan as typeof PLAN_HIERARCHY[number]));
   const canUseBackup = !!model && model !== notice.requestedModel && allowed;
   const chosenName = formatModelId(switching ? notice.suggestedModel : model);
-  const busy = submitting || api.readOnly || api.isStreaming;
+  const busy = submitting || api.__readOnly || api.isStreaming;
   const button = "min-h-8 rounded-md px-2 py-1 text-xs transition-colors hover:bg-muted/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40";
 
   const submit = async (selected: string, persist: boolean) => {
@@ -97,7 +97,7 @@ export function ModelFallbackHost() {
     observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [notice?.id]);
-  if (!notice || api.readOnly) return null;
+  if (!notice || api.__readOnly) return null;
   const card = <ModelFallbackCard key={notice.id} notice={notice} />;
   if (slot?.isConnected) return createPortal(card, slot);
   return <SandboxPlatformOverlay><div className="fixed inset-x-0 bottom-0 z-[9000] mx-auto max-h-[80dvh] max-w-xl overflow-y-auto rounded-t-lg border border-border/60 bg-background/95 px-4 py-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{card}</div></SandboxPlatformOverlay>;

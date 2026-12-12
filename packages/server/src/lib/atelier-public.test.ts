@@ -105,7 +105,11 @@ test("the style names are the app's own English strings and the sample pictures 
   };
   const names = find(locale)!;
   assert.ok(names, "the style strings were found");
-  for (const [slug, name] of Object.entries(STYLE_NAMES)) assert.equal(name, names[slug].name, slug);
+  // A family with versions keeps its family name on the public page: the app's picker says "Classic anime"
+  // (the version), the page says "Anime" with Classic and New listed under it (owner, 2026-12-12). The app's
+  // string is still pinned here, so a rename there fails this test instead of drifting.
+  const APP_NAME_OF_FAMILY: Record<string, string> = { anime: "Classic anime" };
+  for (const [slug, name] of Object.entries(STYLE_NAMES)) assert.equal(names[slug].name, APP_NAME_OF_FAMILY[slug] ?? name, slug);
   for (const [slug, name] of Object.entries(STYLE_VARIANT_NAMES)) assert.equal(name, names[slug].variant, slug);
   for (const style of atelierStyles()) assert.ok(fs.existsSync(path.join(appDir, "public", style.image)), style.image);
 });

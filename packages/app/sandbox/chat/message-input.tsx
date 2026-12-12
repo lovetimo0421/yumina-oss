@@ -69,7 +69,7 @@ import { TurnImageControls } from "./turn-image-controls";
 
 interface PinAction { id: string; icon: LucideIcon; label: string; run: () => void; disabled?: boolean; active?: boolean }
 import { postToParentWindow, wrapMessage } from "../protocol";
-import { RoomMemberComposer, RoomModeChips, RoundStrip, ROOM_MODE_OFF, TalkFeed, postToRoom, signalRoomTyping, useRoomComposerPresence, type RoomMode } from "./story-room";
+import { DraftsFeed, RoomMemberComposer, RoomModeChips, RoundStrip, ROOM_MODE_OFF, TalkFeed, postToRoom, signalRoomTyping, useRoomComposerPresence, type RoomMode } from "./story-room";
 import {
   clampComposerMessage,
   getComposerMessageLimitState,
@@ -90,7 +90,7 @@ export function MessageInput() {
   const {
     isStreaming,
     pendingChoices,
-    readOnly,
+    __readOnly: readOnly,
     sendMessage,
     stopGeneration,
     continueLastMessage,
@@ -695,6 +695,22 @@ export function MessageInput() {
     );
   };
 
+  // 联机, in sight: the card page says the card can be played together, and
+  // this is where. Gone once a room is open here (the room bar takes over).
+  const onlineChip = api.sessionId && api.storyRoomOffer && !api.storyRoom ? (
+    <button
+      type="button"
+      onClick={handlePlayWithFriends}
+      data-composer-online=""
+      aria-label={t("online")}
+      title={t("online")}
+      className="play-composer-model group flex shrink-0 items-center gap-[0.3em] rounded-full border border-current/[0.14] bg-current/[0.05] px-[0.55em] py-[0.375em] text-foreground/75 transition-all hover:border-current/25 hover:bg-current/[0.09] hover:text-foreground"
+    >
+      <Users className="h-3 w-3 shrink-0 opacity-70" />
+      {roomy && <span className="text-[11px] font-medium">{t("online")}</span>}
+    </button>
+  ) : null;
+
   return (
     <div className="play-composer-shell shrink-0">
       <ComposerSettingsActions actions={[
@@ -702,12 +718,13 @@ export function MessageInput() {
         { id: "restart", label: t("restartChat"), run: () => setConfirmRestart(true) },
         { id: "branches", label: t("branches"), run: handleOpenBranch },
         ...(messages?.length ? [{ id: "share", label: t("sharePlaythrough"), run: handleSharePlaythrough }] : []),
-        ...(api.storyRoomOffer ? [{ id: "friends", label: t("playWithFriends"), run: handlePlayWithFriends }] : []),
+        ...(api.storyRoomOffer ? [{ id: "friends", label: t("online"), run: handlePlayWithFriends }] : []),
       ]} />
       <div className="play-composer-inner w-full min-w-0">
         {api.storyRoom && (
           <>
             <TalkFeed room={api.storyRoom} />
+            <DraftsFeed room={api.storyRoom} />
             <RoundStrip room={api.storyRoom} />
             <RoomModeChips mode={roomMode} onChange={setRoomMode} />
           </>
@@ -1068,15 +1085,6 @@ export function MessageInput() {
                         {t("sharePlaythrough")}
                       </button>
                     )}
-                    {api.sessionId && !readOnly && api.storyRoomOffer && (
-                      <button
-                        onClick={handlePlayWithFriends}
-                        className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
-                      >
-                        <Users className="h-[1.15em] w-[1.15em]" />
-                        {t("playWithFriends")}
-                      </button>
-                    )}
                     <button
                       onClick={handleOpenBranch}
                       className="flex w-full items-center gap-3 rounded-md px-3.5 py-[0.65em] text-base text-foreground/80 transition-colors hover:bg-accent"
@@ -1244,11 +1252,13 @@ export function MessageInput() {
                 <>
                   <ComposerToolMenu onOpenModelPicker={openModelPicker} compactBalance={isTight} />
                   <ThinkingControl iconOnly={!roomy} />
+                  {onlineChip}
                 </>
               ) : (
                 <>
                   <ModelTrigger onClick={openModelPicker} compactBalance={isTight} hideName={!roomy} />
                   <ThinkingControl iconOnly={!roomy} />
+                  {onlineChip}
                   {/* Installed extensions' composer contributions (e.g. the
                       session-memory Context button) — see sandbox/extensions/. */}
                   <SlotOutlet point="chat.composer.toolbar" />

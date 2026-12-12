@@ -161,6 +161,7 @@ function assembleState(channels: ChannelState): SandboxState {
     hostWindow: channels.ui?.hostWindow,
     storyRoom: channels.ui?.storyRoom ?? null,
     storyRoomOffer: channels.ui?.storyRoomOffer === true,
+    studioImages: channels.ui?.studioImages === true,
   };
 }
 
@@ -852,8 +853,10 @@ function MemoryPanelHostMount() {
   }, []);
   if (!open) return null;
   // Without the memory extension the bar still opens Memory: pinned notes
-  // and how far back the AI reads are every player's.
-  if (!api.memorySummaryEnabled) return <CoreMemoryPanel open={open} onClose={() => setOpen(false)} />;
+  // and how far back the AI reads are every player's. A story room guest gets
+  // the core panel whatever they installed: it shows them the host's pinned
+  // notes and nothing else of the host's memory.
+  if (!api.memorySummaryEnabled || (api.storyRoom && !api.storyRoom.isHost)) return <CoreMemoryPanel open={open} onClose={() => setOpen(false)} />;
   return <SessionMemoryModal open={open} onClose={() => setOpen(false)} />;
 }
 

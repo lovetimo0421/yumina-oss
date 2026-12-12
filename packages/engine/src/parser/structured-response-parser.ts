@@ -1,5 +1,6 @@
 import type { Effect, AudioEffect } from "../types/index.js";
 import type { ParseResult } from "./response-parser.js";
+import { fencedBody } from "./fence-strip.js";
 
 /**
  * Parses JSON-format LLM responses.
@@ -19,8 +20,7 @@ export class StructuredResponseParser {
   /** Strip markdown code fences (```json ... ``` or ``` ... ```) if present. */
   private stripCodeFence(text: string): string {
     const trimmed = text.trim();
-    const match = trimmed.match(/^```(?:json|JSON)?\s*\n?([\s\S]*?)\n?\s*```\s*$/);
-    return match ? match[1]! : trimmed;
+    return fencedBody(trimmed) ?? trimmed;
   }
 
   /**

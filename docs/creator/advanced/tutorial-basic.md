@@ -196,7 +196,7 @@ At this point your world is playable. But all the player sees is plain text. Let
 
 ### Method 1: Use the Creation assistant (recommended)
 
-1. Click **Creation assistant** on the right of the second row of the top bar
+1. Click the speech bubble on the right of the top bar to open the **Creation assistant**
 2. Make sure the mode under the input box is **Build**
 3. Send it the following (you can copy this directly):
 
@@ -245,7 +245,7 @@ My variables:
 - player_has_gun — whether armed, true/false
 ```
 
-4. The assistant writes the code into **Panels → Interface code**. Click **Player interface** in the middle of the top bar to see the result
+4. The assistant writes it as interface code, which you open with **Code** on the Player interface block. Click **Player interface** in the middle of the top bar to see the result
 5. Want changes? Keep talking: "make the knocking effect more dramatic" or "the choice buttons are too spread out". If a round goes wrong, click **Undo this turn** in **The assistant's last turn** strip at the bottom of the canvas
 
 ![The Creation assistant generating the interface](./images/tutorial-studio-ai2.png)
@@ -277,12 +277,12 @@ Yumina technical info (please follow these rules when writing code):
 ```
 
 Once you have the code:
-1. Open **Panels → Interface code** and select `index.tsx`
+1. Click **Code** on the Player interface block and select `index.tsx`
 2. Paste the code in (replace the default `return <Chat />`)
-3. If the panel shows **OK**, you're done
+3. If the status next to the file shows **OK**, you're done
 
 ::: tip You don't need to understand the code
-As long as the panel shows **OK** after pasting, it's working. If it shows **Error**, send the error message back to the AI verbatim and ask it to fix it.
+As long as the status next to the file shows **OK** after pasting, it's working. If it shows **Error**, send the error message back to the AI verbatim and ask it to fix it.
 :::
 
 ::: tip What if the result isn't what you wanted?
@@ -361,7 +361,7 @@ Click **Play** on the right of the top bar. A playtest starts a real game with t
 | Check item | How to verify | If it's not working |
 |-----------|---------------|---------------------|
 | Opening message appears | First message shows automatically on entry | Check that the opening (Greeting) has text |
-| Custom UI is active | Messages have a CRT-style phase title and HUD | Check that `index.tsx` in **Panels → Interface code** has the renderBubble code and shows **OK** |
+| Custom UI is active | Messages have a CRT-style phase title and HUD | Check that `index.tsx` in **Interface code** has the renderBubble code and shows **OK** |
 | Values change | HUD values update after interactions; **Each value** in This turn says why a value changed or didn't | Check that each variable's Behavior Rules are clearly written |
 | Keyword lore triggers | Mentioning "peephole" makes the AI follow the rules; **What the AI got** lists it under lore mentioned this turn | Check keyword spelling and the Keyword scan depth |
 

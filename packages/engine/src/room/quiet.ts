@@ -1,7 +1,7 @@
 import { PromptBuilder } from "../prompts/prompt-builder.js";
 import { computeActiveWorldbookIds } from "../lorebook/worldbook.js";
 import { resolveStation, workerModules } from "../lorebook/station.js";
-import { sendsEveryTurn } from "../lorebook/entry-triggers.js";
+import { loreFor } from "../lorebook/lore-for.js";
 import type { GameState, WorldDefinition, Worldbook } from "../types/index.js";
 import { liveSceneMessage, type LiveScene } from "./live-scene.js";
 
@@ -106,21 +106,10 @@ export function buildQuietPrompt(args: {
   quietSeconds: number;
   scene?: LiveScene | null;
 }): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const persona = (args.world.entries ?? [])
-    .filter((e) => e.worldbookId === args.speaker.book.id && e.enabled !== false && e.role !== "greeting")
-    .map((e) => e.content)
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 6000);
-  // The card's own world: a voice that steps into the story has to know
-  // whose story it is. Always-sent card entries only, never another
+  // Itself and the card's own world: a voice that steps into the story has
+  // to know whose story it is. Always-sent card entries only, never another
   // situation's lore.
-  const worldLore = (args.world.entries ?? [])
-    .filter((e) => !e.worldbookId && e.role !== "greeting" && sendsEveryTurn(e, args.state.ruleState?.toggledEntries, args.world.loreUiBindings, args.state))
-    .map((e) => e.content)
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 4000);
+  const { own: persona, card: worldLore } = loreFor(args.world, args.state, { kind: "quiet", bookId: args.speaker.book.id });
   const directives = promptBuilder.buildStaticFormatBlock(args.world, {});
   const values = promptBuilder.buildFormatBlock(args.world, args.state, []);
   // Order matters to a cheap model: what is true now first, the job last,

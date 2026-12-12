@@ -1,4 +1,4 @@
-import { AUTHOR_SAMPLING_LIMITS, clampToRange, expandMacros, isAiReadable, PromptBuilder, type GameState, type WorldDefinition } from "@yumina/engine";
+import { AUTHOR_SAMPLING_LIMITS, clampToRange, expandMacros, isAiReadable, loreFor, PromptBuilder, type GameState, type WorldDefinition } from "@yumina/engine";
 import { aiGenerationConfigSchema, clampPlayerSampling, PLAYER_SAMPLING_BOUNDS, resolveLorebookBudget, sideCompletionWorldbookIdsSchema } from "@yumina/shared";
 import { z } from "zod";
 import type { playSessions } from "../db/schema.js";
@@ -94,14 +94,10 @@ export async function buildSessionCompletionMessages(options: {
     lastCharMessage: newestFirst.find(m => m.role === "assistant")?.content ?? "",
     lastUserMessageAt: undefined,
   });
-  const toggles = state.ruleState?.toggledEntries ?? {};
   const allowedBooks = settings.worldbookIds === undefined ? undefined : new Set(settings.worldbookIds);
-  const entries = settings.includeLorebook === false ? [] : world.entries
-    // Scope narrows the candidate pool before native activation/conditions and
-    // recursive keyword matching. Core has no book ID and remains available.
-    .filter(e => allowedBooks === undefined || !e.worldbookId || allowedBooks.has(e.worldbookId))
-    .filter(e => toggles[e.id] !== false)
-    .map(e => ({ ...e, enabled: toggles[e.id] ?? e.enabled }));
+  // Scope narrows the candidate pool before native activation/conditions and
+  // recursive keyword matching. Core has no book ID and remains available.
+  const entries = settings.includeLorebook === false ? [] : loreFor(world, state, { kind: "completion", worldbookIds: settings.worldbookIds }).entries;
   const all = settings.includeLorebook === true || settings.includeLorebook === "all";
   const generation = resolveSessionCompletionSettings(settings, world);
   const memoryCap = options.memoryCap ?? Infinity;

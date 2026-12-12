@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   GameTurnError, WORLD_CARD_MAX_BYTES, cleanDisplayText, continueWorldTurn, stripOwnName, openWorld, runAiCall, runQuietTurn, runWorldTurn, startWorldTurn, worldAis,
   type AiCallAnswer, type AiModelCall, type WorldCall, type WorldDefinition, type WorldEvent, type WorldSession,
+  type MakeEvent, type MadeEvent,
 } from "@yumina/engine";
 import { GatewayError } from "../ai-gateway/errors.js";
 import type { OfficialGeneration } from "../ai-gateway/generate.js";
@@ -106,6 +107,33 @@ export interface WorldModelCall {
 export interface WorldHost {
   /** Makes one model call on whichever key pays, and accounts for it. */
   generate(call: WorldModelCall): Promise<OfficialGeneration>;
+  /**
+   * Makes what an AI of the card asked for (a picture, a spoken line) and accounts for it; null when this
+   * host cannot, or may not for this player. Absent on a host with no media at all. `wait`: the game asked
+   * for this AI by name and is waiting on the result; otherwise the turn must not be held up by it.
+   */
+  make?(event: MakeEvent, options: { wait: boolean }): Promise<MadeEvent | null>;
+}
+
+/**
+ * Has the host make what the card's AIs asked for. Each `make` event stays, with the host's `made` event
+ * right after it when there is one. A host that cannot make something (or fails to) leaves the `make`
+ * event alone: the game still has the description and may draw or speak it itself.
+ */
+export async function fulfilMakes(host: WorldHost, events: WorldEvent[], options: { wait: boolean }): Promise<WorldEvent[]> {
+  if (!host.make || !events.some((event) => event.type === "make")) return events;
+  const out: WorldEvent[] = [];
+  for (const event of events) {
+    out.push(event);
+    if (event.type !== "make") continue;
+    try {
+      const made = await host.make(event, options);
+      if (made) out.push(made);
+    } catch (error) {
+      console.error("[game-link] a card's AI asked for media the host could not make:", error instanceof Error ? error.message : error);
+    }
+  }
+  return out;
 }
 
 /** How long one AI of a world may take to answer. */
@@ -145,7 +173,7 @@ export async function playWorldTurn(host: WorldHost, args: {
 }): Promise<{ events: WorldEvent[]; session: WorldSession }> {
   const { req } = args;
   try {
-    return await runWorldTurn({
+    const played = await runWorldTurn({
       card: args.card as Record<string, unknown>, text: req.text, session: (req.session ?? null) as WorldSession | null,
       scene: req.scene, variables: req.variables, language: req.language, model: args.model,
       maxContext: args.maxContext, storyMemory: args.storyMemory,
@@ -153,6 +181,7 @@ export async function playWorldTurn(host: WorldHost, args: {
         model: call.model, ai: call.voice, messages: flat(call.messages), maxTokens: call.maxTokens, temperature: call.temperature, timeoutMs: VOICE_TIMEOUT_MS,
       }),
     });
+    return { events: await fulfilMakes(host, played.events, { wait: false }), session: played.session };
   } catch (error) { return worldError(error); }
 }
 
@@ -207,6 +236,8 @@ export async function streamWorldTurn(host: WorldHost, args: {
     const variableIds = step.pending.world.variables.map((v) => v.id);
     let first = true;
     let sent = 0;
+    // What the game is told: the engine's events, with what the host made for them put in.
+    const told: WorldEvent[] = [];
     while (!step.done && step.call) {
       const call = step.call;
       const who = { ai: call.voice, speaker: call.speaker };
@@ -223,11 +254,14 @@ export async function streamWorldTurn(host: WorldHost, args: {
       first = false;
       step = continueWorldTurn(step, answer);
       if (step.events.length > sent) {
-        await emit({ event: "events", data: { events: step.events.slice(sent) } });
+        const fresh = await fulfilMakes(host, step.events.slice(sent), { wait: false });
+        told.push(...fresh);
+        await emit({ event: "events", data: { events: fresh } });
         sent = step.events.length;
       }
     }
-    return { events: step.events, session: step.session };
+    if (step.events.length > sent) told.push(...await fulfilMakes(host, step.events.slice(sent), { wait: false }));
+    return { events: told, session: step.session };
   } catch (error) { return worldError(error); }
 }
 
@@ -243,7 +277,7 @@ export async function callWorldAi(host: WorldHost, args: { card: WorldDefinition
         model: call.model, ai: req.ai, messages: flat(call.messages), maxTokens: call.maxTokens, temperature: call.temperature, timeoutMs: call.timeoutSec * 1000,
       }),
     });
-    return { answer: step.answer, skipped: step.skipped, say: step.say, events: step.events, session: step.session };
+    return { answer: step.answer, skipped: step.skipped, say: step.say, events: await fulfilMakes(host, step.events, { wait: true }), session: step.session };
   } catch (error) { return worldError(error); }
 }
 
@@ -270,5 +304,5 @@ export async function quietWorldTurn(host: WorldHost, args: { card: WorldDefinit
 
 /** The AIs a card declares, for a game that lists them or checks a name before calling. */
 export function listWorldAis(card: WorldDefinition | Record<string, unknown>) {
-  return worldAis(card as Record<string, unknown>).map((ai) => ({ id: ai.id, name: ai.name, when: ai.when, returns: ai.returns }));
+  return worldAis(card as Record<string, unknown>).map((ai) => ({ id: ai.id, name: ai.name, when: ai.when, makes: ai.makes, returns: ai.returns }));
 }

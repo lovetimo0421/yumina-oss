@@ -13,6 +13,7 @@ import { isStandbyOn, isVariableBoundEntry } from "../lorebook/entry-triggers.js
 import { hasEntryLinks, isLinkGatedEntry, orderEntriesByLinks } from "../lorebook/entry-links.js";
 import { isAiReadable, isAiWritable, isContinuityOwned, isSceneImageJudgeOn } from "../state/variable-activation.js";
 import { getAiAudioTracks } from "../audio/ai-audio.js";
+import { perPlayerVariables, playerLabel, readPlayerSheets } from "../state/player-sheets.js";
 import { getAiSceneImages, buildSceneImagePromptBlock, resolveSceneImageDirectives } from "../parser/scene-image-directives.js";
 import { buildBackgroundPromptBlock } from "../parser/background-directives.js";
 import { aiSelectableBackgrounds } from "../world/background.js";
@@ -1175,13 +1176,26 @@ export class PromptBuilder {
       return value === undefined || renderVariableValueForPrompt(value) === renderVariableValueForPrompt(v.defaultValue);
     };
 
-    return world.variables
+    // 每个玩家各一份 in a story room with friends seated: every player's value, by name.
+    const sheets = perPlayerVariables(world).length ? readPlayerSheets(state.variables) : null;
+    const seats = sheets ? Object.values(sheets.seats) : [];
+    const hostLabel = sheets?.host ? playerLabel(sheets.host) : "{{user}}";
+    let perPlayerShown: string | null = null;
+
+    const lines = world.variables
       // Full AI-visibility gate: internal, aiAccess "none" and currently
       // inactive variables (enable gate / conditions / greeting) never render.
       .filter((v) => isAiReadable(v, state, world.worldbooks))
-      .filter((v) => mode !== "changed" || !unchanged(v))
+      .filter((v) => mode !== "changed" || !unchanged(v) || (v.perPlayer === true && seats.length > 0))
       .map((v) => {
         const value = state.variables[v.id] ?? v.defaultValue;
+        if (v.perPlayer === true && seats.length > 0 && !v.formula) {
+          perPlayerShown ??= v.id;
+          const suffix = v.aiAccess === "read" || isContinuityOwned(world, v) ? " (read-only)" : "";
+          const each = [`${hostLabel}=${renderVariableValueForPrompt(value)}`,
+            ...seats.map((p) => `${playerLabel(p)}=${renderVariableValueForPrompt(p.v[v.id] ?? v.defaultValue)}`)];
+          return `${v.id} (per player): ${each.join(" | ")}${suffix}`;
+        }
         // Sanitize before injecting: strips inline base64 images / oversized blobs
         // that a customUI may have stashed in a variable (see renderVariableValueForPrompt).
         // JSON-typed objects are stringified so the AI can target sub-fields by dot-path.
@@ -1191,8 +1205,15 @@ export class PromptBuilder {
         // sets them after the reply, from the story the model just wrote.
         const suffix = v.aiAccess === "read" || isContinuityOwned(world, v) ? " (read-only)" : "";
         return `${v.id}: ${renderVariableValueForPrompt(value)}${suffix}`;
-      })
-      .join("\n");
+      });
+    // Prose only, like the blocks around it: a literal directive here gets echoed.
+    if (perPlayerShown) {
+      // A worked example with this room's own names: "hp@Mage (Bob)" in
+      // place of "hp". Never a whole directive (see above).
+      const example = `${perPlayerShown}@${playerLabel(seats[0]!)}`;
+      lines.push(`(Each player has their own value of a per-player variable. To change one player's, write the variable id, then @ and that player's name as listed, where the id goes in a directive: ${example} in place of ${perPlayerShown}. The id alone changes ${hostLabel}'s.)`);
+    }
+    return lines.join("\n");
   }
 
 

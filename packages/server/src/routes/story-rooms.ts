@@ -305,8 +305,8 @@ async function snapshot(room: RoomRow, viewer: { id: string; limitedContentOnly?
       perRound: stats && stats.rounds ? Math.round((stats.spent / stats.rounds) * 10) / 10 : null,
     },
     me: member ? { role: member.role === "host" ? "host" as const : "player" as const } : null,
-    // Nobody reads another player's action before the round goes to the AI.
-    pending: pending.map((a) => hideActionText(a, viewer.id)),
+    // Another player's words before the round goes, only when the host lets everyone see them.
+    pending: room.actionsVisible === false ? pending.map((a) => hideActionText(a, viewer.id)) : pending,
     talk,
     round,
     recap,
@@ -611,12 +611,20 @@ storyRoomRoutes.post("/:code/close", async (c) => {
   return c.json({ data: serializeRoom(room) });
 });
 
-// PATCH /api/story-rooms/:code {turnMode?, mergeWindowMs?, openToFriends?, spendCap?} (host)
+// PATCH /api/story-rooms/:code {turnMode?, mergeWindowMs?, openToFriends?, spendCap?, actionsVisible?} (host)
 storyRoomRoutes.patch("/:code", async (c) => {
   const found = await requireMember(c, { host: true, open: true });
   if ("response" in found) return found.response;
   const body = await c.req.json().catch(() => null);
-  const patch: Partial<Pick<RoomRow, "turnMode" | "mergeWindowMs" | "openToFriends" | "spendCap" | "costMode" | "isPublic">> = {};
+  const patch: Partial<Pick<RoomRow, "turnMode" | "mergeWindowMs" | "openToFriends" | "spendCap" | "costMode" | "isPublic" | "actionsVisible">> = {};
+  if (body?.actionsVisible !== undefined) {
+    if (typeof body.actionsVisible !== "boolean") return fail(c, "actionsVisible must be a boolean", 400);
+    // Words written while the room kept them secret stay secret: showing them waits for the next round.
+    if (body.actionsVisible && found.room.actionsVisible === false && (await loadPending(found.room.id)).length) {
+      return fail(c, "actions-hidden-this-round", 409);
+    }
+    patch.actionsVisible = body.actionsVisible;
+  }
   if (body?.costMode !== undefined) {
     if (body.costMode !== "host" && body.costMode !== "split") return fail(c, "costMode must be host or split", 400);
     patch.costMode = body.costMode;
@@ -772,7 +780,8 @@ storyRoomRoutes.post("/:code/actions", async (c) => {
     return c.json({ data: line }, 201);
   }
   const action = serializeAction({ ...row!, name: c.get("user").name });
-  await publish(room, "action", { action });
+  // Carries whether the room showed actions when this one was written; the channel hides it if either says no.
+  await publish(room, "action", { action, visible: room.actionsVisible !== false });
   void evaluateRoom(room.id);
   return c.json({ data: action }, 201);
 });
@@ -1028,6 +1037,8 @@ storyRoomRoutes.get("/:code/events", async (c) => {
   const { room } = found;
   const currentUser = c.get("user");
   const me = currentUser.id;
+  // The host may switch 大家能看到彼此写的 while this channel is open.
+  let actionsVisible = room.actionsVisible !== false;
 
   return streamSSE(c, async (stream) => {
     let ended = false;
@@ -1039,17 +1050,33 @@ storyRoomRoutes.get("/:code/events", async (c) => {
       if (ended) return;
       // `kicked` goes to the kicked member only; everyone sees the `member` change.
       if (event === "kicked" && payload.userId !== me) return;
-      // Another player's action is only "they acted" until the round is sent.
-      if (event === "action" && payload.action && typeof payload.action === "object") {
-        payload = { ...payload, action: hideActionText(payload.action as StoryRoomAction, me) };
+      // With the room's actions hidden, another player's action is only "they acted" until the round is sent.
+      if (event === "action") {
+        const { visible, ...rest } = payload as { visible?: unknown } & typeof payload;
+        payload = rest;
+        if ((!actionsVisible || visible === false) && payload.action && typeof payload.action === "object") {
+          payload = { ...payload, action: hideActionText(payload.action as StoryRoomAction, me) };
+        }
       }
       await stream.writeSSE({ event, data: JSON.stringify(payload) });
+      const nextVisible = event === "room" && payload.room && typeof payload.room === "object"
+        ? (payload.room as { actionsVisible?: unknown }).actionsVisible
+        : undefined;
+      if (typeof nextVisible === "boolean" && nextVisible !== actionsVisible) {
+        // The words already written appear (or go) at once: send this viewer a fresh snapshot.
+        actionsVisible = nextVisible;
+        const fresh = await loadRoom(room.code);
+        if (fresh && !ended) {
+          await stream.writeSSE({ event: "snapshot", data: JSON.stringify(await snapshot(fresh, currentUser, await loadMembership(room.id, me))) });
+        }
+      }
       if (event === "closed" || event === "kicked") end();
     });
     stream.onAbort(() => end());
 
     await touchOnline(room.id, me);
     const fresh = await loadRoom(room.code);
+    if (fresh) actionsVisible = fresh.actionsVisible !== false;
     await stream.writeSSE({
       event: "snapshot",
       data: JSON.stringify(await snapshot(fresh ?? room, currentUser, await loadMembership(room.id, me))),

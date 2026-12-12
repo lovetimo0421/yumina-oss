@@ -140,6 +140,8 @@ async function migrate() {
     ["openai/gpt-6.2-sol",                     2.00, 10.00,  null,   null, null, "plus", 1.2],
     ["openai/gpt-6.2-astra",                   8.00, 40.00,  null,   null, null, "plus", 1.2],
     ["google/gemini-4-neon",                   3.00, 15.00,  null,   null, null, "plus", 1.2],
+    ["z-ai/glm-5.4",                           1.40,  4.40,  null,   null, null, "go",   1.2],
+    ["qwen/qwen4-35b-a3b",                     0.06,  0.36,  null,   null, null, "free", 1.2],
     // Free-tier model — costs $0 upstream, available to everyone. Routing to
     // the actual OpenRouter free-tier model is wired separately (see resolve-provider).
     ["openrouter/free",                        0.00,  0.00,  null,   null, null, "free", 1.0],

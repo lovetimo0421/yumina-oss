@@ -108,6 +108,11 @@ export interface ImagePostAuthor {
 
 export interface ImagePostItem {
   id: string;
+  /**
+   * A club's work still locked to the viewer (club-items.ts): imageUrl is a blurred picture and there is no file, no
+   * recipe and nothing to copy. Its lock (whose club, which tier) comes from GET /clubs/items?kind=work.
+   */
+  clubLocked?: boolean;
   source: ImagePostSource;
   /** The image page's picture; null for a story illustration. */
   assetId: string | null;

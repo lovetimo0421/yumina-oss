@@ -16,12 +16,29 @@ let preTokenPattern: string | null = null;
 // hosts without a TextEncoder global (bare JS interpreters) never reach it.
 let utf8: InstanceType<typeof TextEncoder> | null = null;
 const MAX_BPE_PIECE_BYTES = 256;
-// Repeated prompt/overflow passes see the same immutable strings. Bound both
-// retained text (about 4 MB of UTF-16) and entry overhead, including in browsers.
+// Repeated prompt/overflow passes and a player's next turn see the same
+// immutable strings (every older message, the system prompt). The cache keeps
+// only a hash of the text and its count, not the text: keyed by the text it
+// held at most 1024 strings / 2M chars, which on a busy server lasted ~15 s,
+// so every turn re-tokenized the whole history (~13% of server CPU in the
+// 2026-12-04 stall profiles). Counts are budget estimates; a 53-bit hash plus
+// the length makes a wrong hit vanishingly unlikely.
 const tokenCache = new Map<string, number>();
-let cachedChars = 0;
-const MAX_CACHED_CHARS = 2_000_000;
-const MAX_CACHE_ENTRIES = 1024;
+const MAX_CACHE_ENTRIES = 100_000;
+const MAX_CACHED_TEXT = 4_000_000;
+
+/** cyrb53: a fast, well-mixed 53-bit string hash. */
+function textKey(text: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${text.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
 let initFailed = false;
 let loadPromise: Promise<void> | null = null;
 
@@ -191,21 +208,19 @@ export function estimateTokens(text: string, modelId?: string): number {
   const enc = tryGetEncoder();
   if (enc) {
     try {
-      const cached = tokenCache.get(text);
+      const key = text.length <= MAX_CACHED_TEXT ? textKey(text) : null;
+      const cached = key === null ? undefined : tokenCache.get(key);
       if (cached !== undefined) {
-        tokenCache.delete(text);
-        tokenCache.set(text, cached);
+        tokenCache.delete(key!);
+        tokenCache.set(key!, cached);
         return cached;
       }
       const tokens = boundedTokenCount(text, enc);
-      if (text.length <= 131_072) {
-        tokenCache.set(text, tokens);
-        cachedChars += text.length;
-        while (cachedChars > MAX_CACHED_CHARS || tokenCache.size > MAX_CACHE_ENTRIES) {
+      if (key !== null) {
+        tokenCache.set(key, tokens);
+        if (tokenCache.size > MAX_CACHE_ENTRIES) {
           const oldest = tokenCache.keys().next().value;
-          if (oldest === undefined) break;
-          cachedChars -= oldest.length;
-          tokenCache.delete(oldest);
+          if (oldest !== undefined) tokenCache.delete(oldest);
         }
       }
       return tokens;

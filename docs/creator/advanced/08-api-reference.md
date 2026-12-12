@@ -1,6 +1,6 @@
 ---
 title: "API reference"
-description: "The complete reference for a card's interface code API: every api.* call on useYumina(), the components, and the events your code can listen for."
+description: "The complete reference for a card's interface code API: every api.* call on useYumina() (rooms, works, voice, camera and more), the components, and the events your code can listen for."
 ---
 # API Reference
 
@@ -27,6 +27,10 @@ These names are **available everywhere in your interface code with no import sta
 | `ModelTrigger`, `ModelPickerModal` | component | The chat's model button and model picker — see [Model picker components](#model-picker-components) |
 | `SessionMemoryModal` | component | The chat's session memory dialog — see [Model picker components](#model-picker-components) |
 | `LoreSlot`, `LoreButton`, `LorePanel`, `LoreGroup`, `LoreSwitch` | component | Controls that send a lore entry to the AI only while they're on — see [Lore controls](#lore-controls) |
+| `RigCharacter` | component | A live character made from one picture: it breathes, blinks, talks and reacts to touch. See [`<RigCharacter>`](#rigcharacter) |
+| `RoomParty` | component | The people in a story room, one portrait each. See [`<RoomParty>`](#roomparty) |
+| `loadThree` | function | `loadThree()` resolves `{ THREE, OrbitControls, PointerLockControls, GLTFLoader, parseGLB }` (three.js r180). Downloads the first time a card calls it. See [3D, panoramas and binary assets](./3d-and-assets.md#three-js-is-built-in) |
+| `loadWorld` | function | `loadWorld(el, options)` draws a walkable, lit 3D place into `el` and resolves the world to build in (rooms, things, lamps, a sun, the view outside). Without `el` it resolves `{ THREE, createWorld }`. See [A world to walk into](./3d-and-assets.md#a-world-to-walk-into-loadworld) |
 | `exports`, `module` | object | CJS-style export fallback; you typically ignore these |
 
 **Do NOT import React or any of the names above** — they are injected by the sandbox. Import statements are stripped at compile time, so `import { useState } from "react"` leaves `useState` undefined. Use `React.useState`.
@@ -46,6 +50,8 @@ function MyWorld() {
 }
 ```
 
+Code outside a React component (a plain `<script>`, a class, a timer) can use `window.yumina`: the same API as a global object, plus `window.yumina.onChange(cb)` (called on every state update, returns an unsubscribe function) and `window.yumina.offChange(cb)`.
+
 Full surface, grouped by purpose:
 
 ### State reads (synchronous)
@@ -54,7 +60,7 @@ Read the latest game state. The component re-renders whenever any of these chang
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `variables` | `Record<string, unknown>` | Session-scope game variables, keyed by the variable's **ID**. Its **display name** also works as a read key (`api.variables.hunger` finds the variable named `hunger` even when its ID is a UUID). Example: `{ health: 80, gold: 150 }`. See [ID vs display name](#id-vs-display-name) |
+| `variables` | `Record<string, unknown>` | Session-scope game variables, keyed by the variable's **ID**. Its **display name** also works as a read key (`api.variables.hunger` finds the variable named `hunger` even when its ID is a UUID). Example: `{ health: 80, gold: 150 }`. See [ID vs display name](#id-vs-display-name). In a multiplayer story, a variable marked **Each player has their own** holds the viewer's own value, and `setVariable` changes theirs ([Multiplayer](/creator/multiplayer)) |
 | `globalVariables` | `Record<string, unknown>` | In play this holds the same values as `variables`. Same ID-or-name lookup |
 | `worldName` | `string` | Name of the current card |
 | `worldCover` | `string \| null` | The card's cover image as an absolute URL, `null` when unset. Tracks cover edits automatically — use it for character avatars / headers / splash art instead of re-uploading the cover as an asset |
@@ -77,7 +83,7 @@ Read the latest game state. The component re-renders whenever any of these chang
 | `errorCode` | `string \| null` | Machine code for `error` (e.g. `"CONTENT_FILTER"`); `null` when unknown |
 | `sendFailureNonce` | `number` | Goes up by one every time a send fails for good, including failures that only show a toast and never set `error`. Watch it to put the player's text back into your own input box |
 | `composerSendKey` | `"enter" \| "mod-enter"` | The player's "Press Enter to send" setting. `"enter"`: Enter sends, Shift+Enter is a new line. `"mod-enter"`: Ctrl/⌘+Enter sends, Enter is a new line. A hand-built input box should follow it |
-| `readOnly` | `boolean` | `true` when viewing someone else's session — `<Chat />` hides the input automatically. Starts `true` until the host sends the first state |
+| `readOnly` | `boolean` | `true` when viewing someone else's session (`<Chat />` then hides the input). A friend playing in a multiplayer room is a player, not a viewer: `false` for them, so keep your input on and let `api.sendMessage` send their action. Starts `true` until the host sends the first state |
 | `checkpoints` | `Array<Checkpoint>` | Saved checkpoints — see [`Checkpoint`](#checkpoint) |
 | `greetingContent` | `string \| null` | Opening text computed from the card's entries (used by `<Chat />` as empty-state content) |
 | `canvasMode` | `"chat" \| "custom" \| "fullscreen"` | Current canvas mode |
@@ -89,6 +95,14 @@ Read the latest game state. The component re-renders whenever any of these chang
 | `entries` | `ReadonlyArray<SandboxEntry>` | The card's lore entries — enabled only, sorted by `position`. See [Lorebook lookups](#lorebook-lookups) and [`SandboxEntry`](#sandboxentry) |
 | `worldbooks` | `ReadonlyArray<Worldbook>` | The card's scenarios (`id`, `name`, `description?`, `enabled?`, `activation`, ...). `SandboxEntry.worldbookId` points at these IDs |
 | `loreUiBindings` | `ReadonlyArray<LoreUiBinding>` | Which lore entry each `<LoreSlot>` id sends. See [Lore controls](#lore-controls) |
+| `firstMessageNumber` | `number` | Where `messages[0]` sits in the whole chat (1 = the opening). The number of `messages[i]` is `firstMessageNumber + i` |
+| `reasoningEffort` | `string` | The player's thinking level: `"none"` (off), `"minimal"`, `"low"`, `"medium"` or `"high"`. Change it with `setGenerationPref` |
+| `streaming` | `boolean` | Whether the player's replies stream in. Change it with `setGenerationPref` |
+| `replyRules` | `ReadonlyArray<ReplyRule>` | The card's [Reply processing](/creator/reply-rules) rules |
+| `playerRegexRules` | `ReadonlyArray<RegexRule>` | The player's own rules that change what a reply shows. The built-in chat applies them; a card that draws messages itself may too |
+| `storyRoom` | `object \| null` | The story room on this chat when friends play it together, else `null`: `people` (by user id: `name`, `image`, `roleName`), `actedIds` (who acted this round), `isHost`, `meId`, `waiting`, `round` and more. See [Multiplayer](/creator/multiplayer#for-your-card-s-interface) |
+| `storyRoomOffer` | `boolean` | This player can open a story room on this chat |
+| `composeAssistAllowed` | `boolean` | `false` when the card turned **Write for me** off |
 
 ### ID vs display name
 
@@ -127,7 +141,7 @@ aliases. Enumerating the bag does not add duplicate rows for the aliases.
 | `patchVariables(values)` | Save several variables in one write: `values` is `{ variableId: value, ... }`, keyed by **ID** (display names aren't looked up here). Returns `Promise<void>` that resolves once the server has confirmed the write and rejects on failure (read-only views, a changed session, a server error). Use it when the next step depends on the value having been saved |
 | `executeAction(actionId)` | Set off the behaviors whose trigger is **The player presses a button** with this **Button** name (e.g. `"attack"`). Fire-and-forget, and it can't pass values; use `executeActionAndWait` for that |
 | `await executeActionAndWait(actionId, params?)` | Same, but waits for the result and can pass values in. `params` is a plain object such as `{ price: 5, item: "Mushroom ale" }`; the behavior reads them as `{param.price}` in a condition value, an effect value or a notice ([Behaviors · Passing a value from a button](/creator/automation#passing-a-value-from-a-button)). Values must be text, numbers or true/false; up to 30 of them, names up to 60 characters, text up to 500 characters. Resolves `{ applied: true, variables, firedIds }` after host state, runtime records, notifications and audio effects are applied. Rejects failures, timeout, unavailable views (guest preview, read-only, replays), empty/non-string IDs and stale sessions. `variables` is the confirmed server snapshot; newer optimistic writes remain in `api.variables` |
-| `callAi(ai, input?)` | Run one of the card's [AIs](/creator/ais) by name or ID — usually a **UI-based** AI with an **Answer format**. `input` is anything you want to hand it (a string or a small object). Resolves `{ text, fields, fallback }`: `text` is its words, `fields` the values it filled in, `fallback` is `true` when it failed and a backup line was used. Resolves `null` when it couldn't run (not in play here, cooling down, busy, or this view can't call AIs). Where its words and fields go is set in its **Answer format**; with **Into the story** its line is also added to the chat |
+| `callAi(ai, input?)` | Run one of the card's [AIs](/creator/ais) by name or ID — usually a **UI-based** AI with an **Answer format**. `input` is anything you want to hand it (a string or a small object). Resolves `{ text, fields, fallback }`: `text` is its words, `fields` the values it filled in, `fallback` is `true` when it failed and a backup line was used. Resolves `null` when it couldn't run (not in play here, cooling down, busy, this view can't call AIs, or the player hasn't yet allowed the card's AIs to spend mushies: Yumina asks them, and the next call runs). Where its words and fields go is set in its **Answer format**; with **Into the story** its line is also added to the chat |
 | `onAiOutput(channel?, cb)` | Listen for words sent to an **interface channel**: from an AI whose **Where its words go** is **An interface channel**, or from a [Reply processing](/creator/reply-rules) rule set to **An interface channel**. `cb({ channel, id, name, text, fields })`. Pass a channel name to hear only that channel, or just `cb` to hear all of them. For a Reply processing rule, `id` is `"reply"`, `name` is the rule and `fields` is `{}`. Returns an unsubscribe function |
 | `setScene(scene, options?)` | Tell the AIs what the screen shows right now. `scene` is a short text or a small object (`{ room: "kitchen", onCamera: false }`); `null` clears it. Every AI call after this (replies, regenerations, behind-the-scenes AIs) gets it as its own block; it isn't saved. `options.events` is `[{ name, when? }]`: events the AI is allowed to set off by writing `[event: name]` |
 | `onStoryEvent(cb)` | Listen for story events: an AI writing `[event: name]`, or a [Reply processing](/creator/reply-rules) rule set to **A story event**. `cb({ id, name })`. Only fires in a live session. Returns an unsubscribe function |
@@ -158,7 +172,7 @@ Everything the default chat bar can do, exposed so your custom UI can do it too.
 
 | Method | What it does |
 |--------|--------------|
-| `editMessage(messageId, content, options?)` | Edit an existing message. Returns `Promise<boolean>`; `true` on success. `options.swipeIndex` names the swipe the edit was opened on; the save is refused (`false`) if a different swipe is active by then. Rewriting the player's last line regenerates the reply after it; `options.regenerate: false` saves the text and keeps the reply |
+| `editMessage(messageId, content, options?)` | Edit an existing message. Returns `Promise<boolean>`; `true` on success. `options.swipeIndex` names the swipe the edit was opened on; the save is refused (`false`) if a different swipe is active by then. Rewriting the player's last line regenerates the reply after it; `options.regenerate: false` saves the text and keeps the reply. `options.playerNote` saves a Note to the AI on that line (`null` clears it) |
 | `deleteMessage(messageId)` | Delete a message. Returns `Promise<boolean>` |
 | `regenerateMessage(messageId)` | Ask the AI to regenerate the given reply (fire-and-forget) |
 | `continueLastMessage({ note }?)` | Continue generating from the last AI message (fire-and-forget). With `note`, it is a turn that carries only a Note to the AI |
@@ -166,17 +180,21 @@ Everything the default chat bar can do, exposed so your custom UI can do it too.
 | `restartChat()` | Clear all messages, reset state, start fresh |
 | `swipeMessage(messageId, "left" \| "right")` | Switch between AI alternatives (swipes) for a message. Returns `Promise<Record<string, unknown>>` |
 | `loadEarlierMessages()` | Fetch the previous page of history; the rows are added to the front of `messages`. Returns `Promise<boolean>` |
+| `searchMessages(query, { before }?)` | Search the whole chat by keyword, loaded or not, newest first. Resolves `{ hits, hasMore }`; each hit has `id`, `role`, `createdAt`, `position` (its number in the chat), `snippet`, `clippedStart` and `clippedEnd`. For the next page pass `before`: the last hit's `position` |
+| `getReasoning(messageId, swipeIndex?)` | The model's saved thinking for a reply, or `null` when none was kept. A swipe with `thought: true` has some |
+| `setGenerationPref({ reasoningEffort?, streaming? })` | Change the player's thinking level or streaming. Saved to their AI settings; the new values come back in `reasoningEffort` and `streaming` |
 
 ### Sessions & branching
 
 | Method | What it does |
 |--------|--------------|
 | `revertToMessage(messageId)` | Rewind the conversation to just before `messageId`. Returns `Promise<void>` |
-| `branchFromMessage(messageId)` | Fork a new session at the given message (clones messages up to and including it plus the state snapshot). Returns `Promise<string \| null>` — new session ID, or `null` on failure (while streaming, multiplayer rooms, missing messages all fail) |
+| `branchFromMessage(messageId, { name }?)` | Fork a new session at the given message (clones messages up to and including it plus the state snapshot). `name` names the new chat; without it the chat is called `<chat name> · 分支 N`. Variables marked `persist: "player"` keep the player's current values in the new chat. Returns `Promise<string \| null>` — new session ID, or `null` on failure (while streaming, multiplayer rooms, missing messages all fail) |
 | `getBranchContext()` | Fetch the current branch slice (self, parent, siblings, children). Returns `Promise<BranchContext>`. Re-fetched every call; no client cache. See [`BranchContext`](#branchcontext) |
 | `createSession(worldId)` | Start a new session for a world. Returns `Promise<string>` with the new session ID |
 | `deleteSession(sessionId)` | Delete a session. Returns `Promise<void>` |
 | `listSessions(worldId)` | List all sessions for a world. Returns `Promise<Array<Record<string, unknown>>>` |
+| `renameSession(sessionId, name)` | Rename one of this card's chats (for example one your Save screen made with `branchFromMessage`). Returns `Promise<boolean>`: `true` once renamed, `false` for a blank name or a chat that isn't this card's |
 
 ### Checkpoints
 
@@ -184,10 +202,22 @@ A checkpoint is a named snapshot inside the current session you can rewind to.
 
 | Method | What it does |
 |--------|--------------|
-| `saveCheckpoint()` | Save the current session state as a new checkpoint. Returns `Promise<void>` (the `checkpoints` field is pushed back afterwards) |
+| `saveCheckpoint({ name }?)` | Save the current session state as a new checkpoint. `name` is what the save is called (up to 100 characters); without it it is "Checkpoint #N". Returns `Promise<{ id, name, messageCount, createdAt } \| null>`: the new checkpoint, or `null` if it couldn't be saved (the `checkpoints` field is pushed back afterwards too) |
 | `loadCheckpoints()` | Ask the parent to refresh the `checkpoints` array. Returns `Promise<void>` |
-| `restoreCheckpoint(checkpointId)` | Restore the session to a saved checkpoint. Returns `Promise<void>` |
+| `restoreCheckpoint(checkpointId)` | Load a saved checkpoint into this chat. The chat's messages are **replaced** by the ones saved in the checkpoint (anything said after it is gone from this chat) and variables go back to their saved values, except variables marked `persist: "player"`, which keep the player's current values. Returns `Promise<void>` |
+| `renameCheckpoint(checkpointId, name)` | Rename a checkpoint. Returns `Promise<boolean>`: `true` once renamed |
 | `deleteCheckpoint(checkpointId)` | Delete a checkpoint. Returns `Promise<void>` |
+
+**A Save/Load screen.** Use checkpoints when loading should rewind *this* chat; use `branchFromMessage` when every save should stay playable as its own chat. Either way, give the save a name the player will recognise:
+
+```tsx
+const slot = await api.saveCheckpoint({ name: `Slot 1 · ${api.variables.chapterTitle}` });
+if (slot) await api.renameCheckpoint(slot.id, "Before the duel");
+const chatId = await api.branchFromMessage(lastMessageId, { name: "Slot 2 · Chapter 3" });
+if (chatId) await api.renameSession(chatId, "Slot 2 · after the duel");
+```
+
+Things the player keeps across every playthrough (cleared endings, unlocked CGs) belong in variables marked `persist: "player"`: loading an older save does not take them away, and neither do undo, swipes, regenerating or restarting.
 
 ### Audio
 
@@ -212,11 +242,14 @@ Voice readout is **opt-in**: players turn it on in Settings › Display / Langua
 | Method / field | What it does |
 |--------|--------------|
 | `tts.speak(opts)` | `opts`: `{ messageId?, text?, key?, voice?, waitForEnd? }`. Pass `messageId` to read a chat message (honors the player's reading-mode setting), or `text` for arbitrary card lines (`key` gives it a stable playback identity). `voice` optionally overrides the player's voice with a fish.audio marketplace id (32-hex) so cards can voice their own characters. With `waitForEnd: true`, success means all audio clips actually ended; cancellation, blocked playback, media error and timeout return `ok: false`. Without it, success means playback was queued. Returns `Promise<{ok, reason?}>` — `reason` is `"disabled"` (the player hasn't turned readout on), `"unavailable"` (preview/replay), `"insufficient"` (not enough mushies), `"rate-limited"`, `"empty"`, `"timeout"`, or an error |
+| `tts.prefetch({ text, voice? })` | Make a line's audio now without playing it. A later `speak` with the same text and voice starts at once and costs nothing more: call it for the next sentence while the current one plays. Billed once, like `speak`. Returns `Promise<{ok, reason?}>` |
 | `tts.stop()` | Stop the current readout (also cancels a pending synthesis and the auto read-along queue) |
+| `tts.lipSync(on)` | Ask for readouts to be measured for lip sync: each playback frame then carries the voice's level and its vowel (`vowel`: 0 a, 1 i, 2 o, -1 between words), 25 times a second. `<RigCharacter voice>` does this for you |
+| `tts.setSpeakerVoice(speaker, voice)` | Read one speaker (`"narrator"` for narration) in the voice `voice`, in this chat only. `null` gives the speaker back to the card's choice |
 | `tts.onPlaybackFrame(cb)` | Subscribe to measured output frames (about 15 per second) while a line plays. Match the frame's key to the line you started. Returns an unsubscribe function; unsubscribe on unmount |
 | `tts.setPrefs(prefs)` | Update the player's readout preferences: `{ enabled?, autoPlay?, mode?, voice?, voicePool?, volume? }` (`mode` is `"full"` or `"dialogue"`; `volume` 0–100; `voicePool` is the list of voice ids AI casting may give characters, `[]` = all; `voice` sets a pool of one, "" = all). Persists to the account; new values flow back via `ttsState`. While readout is off, `enabled: true` sent from the player's click opens Yumina's own dialog asking them (readout costs mushies); only their yes turns it on, and `ttsState.enabled` then becomes true. A no isn't asked again for a minute, and without a click nothing happens. The other fields only work once readout is on. `enabled: false` switches it off |
 | `tts.preview(voice)` | Play a short sample of a voice (`""` = the auto voice). Billed like any synth on first listen, cached for everyone after. Returns `Promise<{ok, reason?}>` |
-| `ttsState` | Read-only: `{ available, enabled, voice, voicePool, mode, autoPlay, volume, playback }`. `available` is false outside real sessions (guest preview, replay) — hide ALL voice UI then; `enabled` is the player's opt-in (false until they turn readout on in Settings). `playback` is `{ key, status: "loading" \| "playing" \| "blocked", progress?, level? }` or `null` (`progress` 0–1 at ~2Hz), `playing` follows actual playback. `waitForEnd` conversations may include a real output `level` (0–1, about 15Hz); it is absent when unsupported. A custom UI can render per-line speaker states and progress rings |
+| `ttsState` | Read-only: `{ available, enabled, voice, voicePool, mode, autoPlay, volume, playback }`. `available` is false outside real sessions (guest preview, replay) — hide ALL voice UI then; `enabled` is the player's opt-in (false until they turn readout on in Settings). `playback` is `{ key, status: "loading" \| "playing" \| "blocked", progress?, level? }` or `null` (`progress` 0–1 at ~2Hz), `playing` follows actual playback. `waitForEnd` conversations may include a real output `level` (0–1, about 15Hz); it is absent when unsupported. A custom UI can render per-line speaker states and progress rings. `customVoices` (`[{ id, label }]`) are the player's own voices (designed, cloned or saved from the voice gallery). `speakers` (`[{ name, voice, source }]`) lists who speaks in this chat and in whose voice, `"narrator"` first; `source` is `"player"`, `"card"` or `"auto"`. Both can be missing on older hosts |
 
 ### Voice input (hold-to-talk)
 
@@ -228,7 +261,7 @@ Let the player speak instead of type. The platform records (the card never touch
 | `voice.record(opts?)` | Start recording — call it when your talk button goes down. Automatic silence detection should also set `opts.requireLevels: true`; ordinary hold-to-talk can omit it. `opts.onLevel(level)` gets the live input loudness (0–1, ~15×/s) for a waveform. `opts.hint` lists the names and made-up words players will say, comma separated (`"牧濑红莉栖, 冈部伦太郎, Amadeus"`), so the transcript spells them right. Resolves after `voice.stop()` with `{ ok: true, text }`, or `{ ok: false, reason }` — `reason` is `"cancelled"`, `"too-short"` (a tap, not a hold), `"denied"` (microphone blocked), `"empty"`, `"rate-limited"`, `"unavailable"` (preview/replay), `"timeout"` or `"error"`. Pauses any voice readout so the AI isn't recorded |
 | `voice.stop()` | Finish the clip and transcribe it (talk button released) |
 | `voice.cancel()` | Throw the clip away |
-| `voice.listen(opts)` | Open mic: the player just talks, no button. `opts.onEvent(e)` gets `ready`, `level` (`e.v` 0–1), `speech`, `pause`, `partial` (`e.id`, `e.text` = the words so far, updating while they speak) and `final` (`e.id`, `e.text`). With `variant: "live"` the words stream while the player talks and there is no `final`: send `e.text` once it stops changing for about half a second. The default variant sends `final` ~0.4 s after the player stops. `opts.lang` (e.g. `"zh"`), `opts.hint` (names to spell right). Resolves `{ ok, reason? }` when listening ends; on `ok: false` (`unavailable` on an older host, `denied`, `rate-limited`) fall back to `voice.record()`. Free to the player. |
+| `voice.listen(opts)` | Open mic: the player just talks, no button. `opts.onEvent(e)` gets `ready`, `level` (`e.v` 0–1), `speech`, `pause`, `partial` (`e.id`, `e.text` = the words so far, updating while they speak) and `final` (`e.id`, `e.text`). With `variant: "live"` the words stream while the player talks and there is no `final`: send `e.text` once it stops changing for about half a second. The default variant sends `final` ~0.4 s after the player stops. `opts.lang` (e.g. `"zh"`), `opts.hint` (names to spell right). `opts.silenceMs`: how long a silence ends a sentence, 200 to 1200 ms (default 450). `opts.variant`: `"mini"` (default), `"4o"` (a larger model, same timing) or `"live"`; `live` ignores `hint` and `silenceMs`. A session lasts up to 15 minutes. Resolves `{ ok, reason? }` when listening ends; on `ok: false` (`unavailable` on an older host, `denied`, `rate-limited`) fall back to `voice.record()`. Free to the player. |
 | `voice.listenPause(paused)` | Mute the open mic while your own characters talk, so their voices aren't transcribed |
 | `voice.listenStop()` | Close the open mic (leaving the chat closes it too) |
 | `voice.setPrefs(prefs)` | Update the player's voice-input preferences: `{ enabled?, mode?, key? }`. `mode` is `""` (follow the card), `"confirm"` or `"auto"`; `key` is the `KeyboardEvent.code` to hold |
@@ -247,9 +280,31 @@ What a card that talks to the player needs (the Amadeus card is built this way):
 5. **A small window.** On desktop Chrome and Edge (`hostWindowState.canFloat`), `api.hostWindow.float({ width, height })` from a click moves the card into a small window above every app; the card loads again there with `hostWindowState.floating` true, and `api.hostWindow.dock()` brings it back. Elsewhere (phones, Safari), paint your character into a canvas, put `canvas.captureStream()` into a muted `<video playsinline>`, and call `video.requestPictureInPicture()` in the click. Set the video up before the click: a video that hasn't shown a frame yet is refused. iPhones and iPads (every browser there is Safari underneath) won't put a canvas stream into picture-in-picture: give them a recorded video file instead (an idle loop, plus a talking part you seek to while the character speaks) and switch it on with `video.webkitSetPresentationMode("picture-in-picture")` in the click. Once the phone puts the page to sleep, only the file keeps playing.
 6. **Say which browsers work** (in the card and its description). Voice and mic: Chrome, Edge, Safari and Firefox on computers and phones; pages opened inside chat or social apps often get no microphone. Floating window: desktop Chrome or Edge. Picture-in-picture: Chrome on Android, Safari on iPhone.
 
+### Floating window
+
+A companion card can keep the player company after they leave the tab, in a small window above every other app.
+
+| Method / field | What it does |
+|--------|--------------|
+| `hostWindow.float({ width?, height? }?)` | Move the card into a floating window. Call it from a click: the browser opens it only in answer to the player. Returns `Promise<{ ok, reason? }>`. The card loads again in the new window (and again when it comes back), so keep what must survive in storage or variables |
+| `hostWindow.dock()` | Close the floating window; the card returns to the page |
+| `hostWindowState` | Read-only: `{ canFloat, floating }`. `canFloat` is true where the browser can do it (desktop Chrome and Edge). `floating` is true while the card is drawn in the floating window: read it on mount to pick the layout |
+
+### Camera
+
+`api.camera` lets the player's face drive a live character, VTuber style. Yumina opens the camera and reads the face in its own page after asking the player in its own dialog. The card never gets a picture, only numbers.
+
+| Method | What it does |
+|--------|--------------|
+| `camera.start()` | Call it from the player's click (a "use my camera" button). Returns `Promise<{ ok, reason? }>`; `reason` is `"unavailable"` (also on older hosts), `"no-click"`, `"declined"`, `"denied"`, `"nocamera"`, `"unsupported"` or `"load"`. The player can stop the camera from Yumina at any time |
+| `camera.stop()` | Stop the camera |
+| `camera.onFrame(cb)` | `cb(frame, state)` about 30 times a second. `frame` holds the face as numbers (head angles, each eye, the gaze, the brows, the smile, the mouth), or `null` when the face is lost or the camera stops. `state` is `"tracking"`, `"lost"` or `"off"`. Returns an unsubscribe function |
+
+`<RigCharacter camera />` reads these frames for you.
+
 ### Continuous live voice (OpenAI Realtime)
 
-`api.realtimeVoice` provides a continuous microphone conversation in an editable saved session. Call `getConfig()` to learn actual availability and funding; object existence does not prove access. The host asks for affirmative microphone consent before capture. Funding may be a saved OpenAI key, enabled testing sponsorship or an explicitly enabled ordinary Yumina balance policy. Balance consent identifies the server's temporary reservation and measured usage charge. Microphone audio and world context go to OpenAI; transcripts may be saved in the story. No webcam is requested. See the [native balance contract](../../development/balance-voice-sdk.md) for durable receipts and reload recovery.
+`api.realtimeVoice` provides a continuous microphone conversation in an editable saved session. Call `getConfig()` to learn actual availability and funding; object existence does not prove access. The host asks for affirmative microphone consent before capture. Funding may be a saved OpenAI key, enabled testing sponsorship or an explicitly enabled ordinary Yumina balance policy. Balance consent identifies the server's temporary reservation and measured usage charge. Microphone audio and world context go to OpenAI; transcripts may be saved in the story. No webcam is requested.
 
 | Method | Contract |
 |--------|----------|
@@ -307,6 +362,23 @@ The host sends the full snapshot at connection/reconnection. On the host-enabled
 
 The SDK forwards only the notice ID and kind. Existing cards without an `unperson-room` variable may continue sending the fixed, text-free `return`, `seen`, `overdue`, `writing`, and `caught` notices. These are card-reported observations; the host does not establish their fictional truth. For the Unperson room schema, the host hydrates every supported event from confirmed saved state; supplying text to the SDK is not permission to invent evidence. A follow-up must cite earlier received resident speech in the same attempt. It expires after 45 seconds of room time, a phase/attempt change, or newer received speech. New microphone speech also invalidates outstanding follow-ups immediately. Other room schemas need a host adapter for rich notice references such as bulletins, inspections and evidence-linked follow-ups.
 
+### Scene video (`api.realtimeVideo`)
+
+Scene video films the story as it is played: the opening scene by scene, then each finished reply as the next shot. Yumina plays the video over a rectangle your interface reserves. It is an experimental feature billed to the player in mushies; Yumina asks the player before the first use.
+
+| Method | What it does |
+|--------|--------------|
+| `realtimeVideo.setSlot(rect)` | Where Yumina draws the video: `{ x, y, width, height, radius? }` in your page's CSS pixels (for example from `getBoundingClientRect()`). `null` hides it. Send it again when the layout changes |
+| `realtimeVideo.start(options?)` | Start filming. `engine`: `"fal"` (a live stream that follows the story) or `"shorts"` (a short film for each reply, ready a few minutes after it is written). `style`: `"source"` (the card's own look), `"live"`, `"anime"` or `"painted"`. Also `limitSeconds`, `idleSeconds`, `openingBeats`, `hold` (get the opening ready, then wait for `release()`), `resume`, `playerChoice`. Resolves `{ ok: true }` or `{ error }` |
+| `realtimeVideo.release()` | Play the rest of an opening started with `hold` |
+| `realtimeVideo.skip()` / `rewind()` / `retake()` | Send the next shot now / film the previous shot again / shoot the latest shot again |
+| `realtimeVideo.setStyle(style)` | Change the look for the next shots |
+| `realtimeVideo.direct(prompt)` | Send a camera direction now, in English |
+| `realtimeVideo.setMuted(muted)` | Sound on or off |
+| `realtimeVideo.openWindow()` | Open Yumina's own film window, for a card without a stage of its own |
+| `realtimeVideo.stop()` | Stop filming |
+| `realtimeVideo.onEvent(cb)` | `cb({ type: "state", state })` whenever the film changes. `state.status` is `"idle"`, `"starting"`, `"live"`, `"ended"` or `"error"`; it also carries `offered`, `optedIn`, `engines` (the engines this player may use), `credits` (mushies spent so far), `muted`, `short` (the newest reply's film while it is made) and `error`. Returns an unsubscribe function |
+
 ### UI / navigation
 
 | Method | What it does |
@@ -320,6 +392,10 @@ The SDK forwards only the notice ID and kind. Existing cards without an `unperso
 | `pickPersonaProfile()` | Open a picker so the player can copy any of their saved personas into this world. Returns the same role-play fields as `getPersonaProfile()`, or `null` on cancel. The player keeps their current active identity. Save the returned copy in the run if later turns need it. |
 | `await confirmPersonaImport()` | Call when the player accepts an imported character. This turns off automatic persona inclusion in this session’s AI replies and waits for the server to confirm. Then apply the copied character. If saving fails, keep the draft and let the player retry. Picking a preview or canceling leaves the setting alone. |
 | `openModelPicker(options?)` | Open the chat's model picker. Pass `{ purpose: "side-completion" }` when the choice is for your own `ai.complete` calls; chat-only trial models are left out then |
+| `playSettings` | The settings this chat offers, as `[{ id, label }]` in the player's language. Filled in by the built-in chat; a card that draws its own screen gets an empty list |
+| `openPlaySettings()` | Open Yumina's play settings above the card |
+| `openPlaySetting(id)` | Open one of those settings by its `id` |
+| `openCardSettings()` | Open this card's own settings |
 | `openSessionManager()` | Open the session / branch manager (switch, rename, delete branches) |
 | `sharePlaythrough()` | Open the share dialog to publish this session as a shared playthrough |
 | `openSupport()` | Open the "support the creator" dialog (tip in dollars or gift mushies), attributed to the world being played. For fullscreen custom-UI cards, whose own canvas covers the play header's heart button. Returns `Promise<{opened, reason}>` — `reason` is `"self"` (you are the creator), `"signed-out"`, or `"unavailable"` (editor preview). Await it and show the reason: the creator testing their own card is the first person to press this button, and a silent no-op looks broken |
@@ -332,6 +408,28 @@ The SDK forwards only the notice ID and kind. Existing cards without an `unperso
 **Fullscreen navigation.** Place Settings on the gameplay screen and open the shared panel in one press. It includes fullscreen and creator support. A card with a requested pause menu can handle Escape while that menu is active. Otherwise leave Escape to the platform.
 
 For a world that uses the imported character sheet as its own source of story context, define a boolean variable with the ID `yuminaPersonaPromptEnabled`. Set it to `false` to skip the automatic persona system message on send, regenerate, and continue in this session. The default is `true` when the variable is absent. Turning it back on resumes automatic inclusion for the currently selected persona. Any persona details the world includes through its own lore entries or chat history can still reach the AI.
+
+### Saving a file to the player's device (`api.saveFile`)
+
+A card can't download files itself (its frame has no `allow-downloads`). `api.saveFile(name, data)` asks Yumina to save one.
+
+- `data` is a `Blob`, a string of text, or a `data:` / `blob:` URL your card made, such as `canvas.toDataURL("image/png")`.
+- Call it from the player's tap, in a button's `onClick`. One file per tap; a second file from the same tap is refused. If the browser doesn't pass the tap through to Yumina (or there was none), the player confirms the save once in Yumina's own dialog.
+- Allowed: PNG, JPEG, WebP, GIF, JSON and plain text, up to 32MB. Yumina sets the extension from the content (a PNG named `world.html` is saved as `world.png`) and checks images by their bytes. HTML, SVG, scripts and programs are refused.
+- On a phone the share sheet opens. On iPhone, pick **Save to Files** to keep a PNG exactly as your card made it. **Save Image** puts it in Photos, which re-encodes it and drops any data embedded in the file. On a computer the file downloads.
+- Returns `Promise<{ saved }>`: `{ saved: true }`, or `{ saved: false }` when the player closes the share sheet or that dialog. It rejects with `"needs a tap"` (a second file from one tap), `"already asking the player"`, `"file type not allowed"`, `"too large"` or `"not available here"` (read-only views, and previews of cards you can't edit).
+
+```tsx
+<button onClick={async () => {
+  const png = canvasRef.current.toDataURL("image/png");
+  try {
+    const { saved } = await api.saveFile("my-world.png", png);
+    if (saved) api.showToast("Saved", "success");
+  } catch (e) {
+    api.showToast(e.message, "error");
+  }
+}}>Save as PNG</button>
+```
 
 ### Browser-local storage (per-world)
 
@@ -366,9 +464,11 @@ const saved = await api.sessionStorage.set(
 
 On `SESSION_STORAGE_CONFLICT`, retain the player's draft, reload the record, and reconcile the changes before submitting again. Do not blindly retry stale values. Await a successful response before showing a saved state. Respect `api.readOnly`; shared replays cannot write. Reads and writes require a real session or an authorized shared replay, not editor or guest preview.
 
-Keys use 1–128 ASCII letters, digits, `_`, `.`, `:`, or `-`, starting with a letter or digit. Limits: 32 KiB of serialized UTF-8 JSON per value, 256 KiB of current values per session, 128 keys including tombstones, 16 MiB of value history per session, and 1,000 mutations per hour across the owner's sessions. Keep records bounded; this is not a file store.
+Keys use 1–128 ASCII letters, digits, `_`, `.`, `:`, or `-`, starting with a letter or digit. Limits: 32 KiB of serialized UTF-8 JSON per value, 256 KiB of current values per session, 128 keys including tombstones, and 1,000 mutations per hour across the owner's sessions. Keep records bounded; this is not a file store.
 
-Checkpoint restores that change JSON share these capacity and rate limits. Exceeding the 16 MiB history limit or another quota returns HTTP 413; exceeding the hourly mutation limit returns 429. The whole restore rolls back, including media and story state, without a partial restore. Existing history is retained. When values are unchanged, restore does not duplicate history and can proceed even at these JSON limits.
+Yumina keeps old values only so that a branch from an earlier message starts with the card's data as it was at that message. You never manage this history. Each session keeps up to 16 MiB of it. When that fills, Yumina first clears old values that no message or checkpoint can lead back to, then the oldest ones. A long game never stops saving because of its history. A branch from a very old message can start without some keys, so check `exists` and fall back to defaults.
+
+Checkpoint restores that change JSON share these capacity and rate limits. Going over the current-value or key limit returns HTTP 413; exceeding the hourly mutation limit returns 429. The whole restore rolls back, including media and story state, without a partial restore. When values are unchanged, restore does not add history and can proceed even at these JSON limits.
 
 JSON and media references are captured together in checkpoints, same-account branches, and shared snapshots. Restoring a checkpoint restores both. Private live-session data is accessible only to its owner; being the world's creator does not grant access to it. A shared snapshot follows the existing visibility, world publication status, hidden/moderation status, and content-level rules. Under those rules, the sharer and the card's creator are privileged readers of the snapshot, including hidden, unpublished, or sensitive snapshots. Other viewers must pass the applicable checks; unlisted shares are accessible by link. Do not store secrets in records included in a share. There is no automatic migration of arbitrary browser-storage keys.
 
@@ -393,6 +493,72 @@ await api.leaderboard.submit("通关用时", 92.4, { order: "asc" }); // lower i
 
 Limits: board names are 1–40 characters, a card has at most 20 boards, and a player can submit 30 times a minute. Scores come from the card itself, so don't hand out rewards by rank. For designing the board, see the [Leaderboards recipe](./recipes/leaderboard.md).
 
+### Player-made works (`api.works`)
+
+The card's own gallery: what players make inside the card (a tank, a level, a build) and share there for others to use and like. The card names a `kind` (1 to 40 characters), decides what a work is, and draws the gallery itself. Every language version of the card shares the gallery; a card that isn't published yet keeps a separate test gallery. Signed-in players only; otherwise you get `{ ok: false, reason: "sign-in" }`.
+
+| Method | What it does |
+|--------|--------------|
+| `works.list(kind, { sort?, mine?, limit?, offset? }?)` | Works without their data, newest (`sort: "new"`) or most liked (`"top"`) first; `mine: true` lists only the player's own. `limit` is at most 50. Resolves `{ ok: true, works, more, canModerate }` |
+| `works.get(kind, id)` | One work with its `data` |
+| `works.save(kind, { name, data, meta? }, id?)` | Without `id`, a new work; with `id`, an update to one of the player's own. `name` is up to 60 characters, `data` is any JSON up to 64 KB, `meta` up to 1 KB of JSON that lists show without loading `data` |
+| `works.remove(kind, id)` | Delete a work: its maker, or the card's creator and editors (`canModerate`) |
+| `works.like(kind, id, liked)` | Like or unlike. Resolves `{ ok: true, liked, likes }` |
+| `works.report(kind, id, reason?)` | Report a work. Reports from 3 people hide it until the card's team removes or keeps it |
+
+Each work in a list has `id`, `name`, `meta`, `author` (`{ name, image }`), `likes`, `liked`, `mine`, `createdAt` and `updatedAt`. A player keeps at most 30 works per card and kind, and can save 10 times a minute.
+
+A work made by someone else is their content. If it holds code (a tank's brain, say), never run it on your page, where it could act as the player: run it in a [Worker built from a Blob](#browser-apis-that-are-available), which has no page, no network and no `api`.
+
+### Multiplayer rooms (`api.room`)
+
+The calls behind a multiplayer card. How to build each kind of game, with a working starter, is in [Writing card code by hand](/creator/advanced/card-code); what the platform does for you (rooms, AI seats, invites, public rooms) is in [Multiplayer](/creator/multiplayer).
+
+Room ids carry their kind: `rules:CODE` is a turn-based table run by the card's rules file, `live:CODE` is a live room for realtime games. Player and seat ids are per card, never account ids.
+
+| Method | What it does |
+|--------|--------------|
+| `room.join(roomId, { password?, worldId? }?)` | Connect and take a seat. Resolves `{ ok, seatId?, roomId?, snap?, reason? }`. `password`: for a live room whose host set one (`reason` is `"password-required"` or `"wrong-password"` otherwise; after five wrong tries in a row the player waits, `"password-wait"`). `worldId`: for a room from `listTables()` opened in another language version of the card |
+| `room.leave()` | Leave the room |
+| `room.onFrame(cb)` | Every frame from the room: `snap`, `delta`, `event`, `presence`, `status`. Returns an unsubscribe function. A rules table's snapshot is `{ t: "snap", body: { phase, you, me, host, seats, watchers, turn, view, result, ... } }` |
+| `room.act(move)` | A rules table: play a move. Resolves `{ ok, body? }`; when the rules refused it, `{ ok: false, body: { reason } }` |
+| `room.sendCommand(name, body?)` | A named command. Resolves `{ ok, body? }`. Rules tables: `"take"` `{ seatId }` (a watcher takes a seat the rules allow) and `"release"`. Host commands are below |
+| `room.send(data, to?)` | A live room: JSON (up to 48 KB) to everyone else (default, or `"all"`), `"host"`, one seat id or a list of them. Past 60 a second it is dropped, so send state 10 to 30 times a second, not every frame |
+| `room.sendInput(body)` | Continuous input (movement, aim). Sent at most 10 times a second |
+| `room.realtime(file, game)` | A realtime game run on Yumina's server: returns the handle (`rt.input`, `rt.state()`, `rt.start()`, ...). The same file and module return the same handle. See [the realtime rules file](/creator/advanced/card-code#realtime-the-realtime-rules-file) |
+| `room.voice(action, value?)` | Voice between the people in the room: `"join"` (value: the room id, after `join`), `"leave"`, `"mic"` (true/false), `"listen"` (true/false), `"hint"` (names to spell right in transcripts). Events arrive on `onFrame` as `{ t: "voice", kind }` |
+| `room.invite({ roomId? }?)` | Open Yumina's invite sheet (link, short code, friends). With `roomId`, that table or live room; the link opens the card's page and the friend finds the code in `pendingTable()`. Without it, this chat's story room, on a card set to story multiplayer (`reason: "multiplayer-off"` otherwise). Call it from a click |
+| `room.pendingTable()` | The room code this player was invited to, read once, or `null`. On load: `const code = await api.room.pendingTable(); if (code) await api.room.join("rules:" + code)` (or `"live:" + code`) |
+| `room.pendingHost()` | `true`, read once, when a room was asked for from outside the card's code (**Open a room** in Studio or on Yumina's room panel). Check `pendingTable()` first, then this, and open a new room |
+| `room.listTables({ limit? }?)` | This card's public tables and live rooms, free seats first. `limit` defaults to 40, at most 200. Resolves `{ ok: true, tables }`; each has `code`, `live`, `worldId`, `hostName`, `hostImage`, `phase`, `seated`, `minSeats`, `maxSeats`, `online`, `ai`, `watchers`, `takeable`, `joinable`, `you`, `password`, `meta`, `friend` and `createdAt`. Only a published card has public rooms |
+| `room.setPublic(listed, roomId?)` | The host lists the room on the card's page (and in `listTables`) or takes it off. Rooms start private; at most two listed rooms per person. `reason`: `"not-host"`, `"card-not-published"`, `"too-many-public-tables"`, `"no-table"` |
+
+**Live room frames.** `join("live:" + code)` resolves with `snap: { live: true, you, host, seats, kept, locked }`. The first person in hosts; when the host leaves, whoever has been in longest takes over. On `onFrame` you get `{ t: "presence", seats }` and events:
+
+| Event | Body | When |
+|-------|------|------|
+| `$msg` | `{ from, data }` | Someone `send`s to you |
+| `$host` | `{ host, from }` | The host changed |
+| `$kept` | `{ data }` | The host kept new data for later joiners |
+| `$locked` | `{ locked }` | The host locked or unlocked the room |
+| `$removed` | `{}` | The host removed you |
+
+**Host commands** (through `sendCommand`; anyone else gets `ok: false`):
+
+| Command | Body | What it does |
+|---------|------|--------------|
+| `friends` | `{ open }` | Let the host's friends see the room on the card's page and walk in (rules tables and live rooms) |
+| `close` | `{}` | End the room for everyone (rules tables and live rooms) |
+| `keep` | `{ data }` | Live rooms: keep up to 32 KB of JSON, handed to later joiners and a new host in `kept` |
+| `lock` | `{ locked }` | Live rooms: let nobody else in |
+| `remove` | `{ seatId }` | Live rooms: send one person out |
+| `host` | `{ seatId }` | Live rooms: hand hosting to someone else |
+| `phase` | `{ phase: "lobby" \| "play" }` | Live rooms: what a public listing shows, waiting for people or playing |
+| `password` | `{ password }` | Live rooms: up to 32 characters; `""` opens the room again. Newcomers must pass it to `join`; people already in aren't asked |
+| `meta` | `{ data }` | Live rooms: a JSON object up to 512 bytes that `listTables()` shows as `meta`; `name` is the room's title, also shown on the card's page. `null` clears it |
+
+To show who is in a story room, use [`<RoomParty>`](#roomparty) or read `api.storyRoom`.
+
 ### Player images (per-session)
 
 Use `api.media` for private player images. Creator assets still use `@asset:`. With server S3 storage configured, uploads are enabled for all worlds unless the operator pauses new uploads.
@@ -414,13 +580,15 @@ Ask Yumina to draw a picture for your interface: an NPC's portrait for a gallery
 
 | Method | What it does |
 |--------|--------------|
-| `images.generate({ subject?, look?, scene?, drawId? })` | `subject`: a character's name (their look comes from your card). `look`: describe them yourself (an NPC your card never wrote). `scene`: what is happening. Resolves `{ ok: true, url }` or `{ ok: false, reason }` |
+| `images.generate({ subject?, look?, scene?, drawId?, style?, shot?, background?, reference? })` | `subject`: a character's name (their look comes from your card). `look`: describe them yourself (an NPC your card never wrote). `scene`: what is happening. `style`, `shot`, `background`, `reference`: see [Options for one picture](#options-for-one-picture). Resolves `{ ok: true, url, charged, freeLeft }` or `{ ok: false, reason }`. `charged` is the mushies this picture cost, `freeLeft` how many free pictures the player has left; a `consent` answer carries `price` |
 | `images.cancel(drawId)` | Stops a picture still drawing (pass your own UUID as `drawId` to generate); the mushies come back |
 | `illustrateMessage(messageId, { note?, fine?, focus?, prompt? })` | Draws (or redraws) a reply's own picture. `focus`: a passage of that reply's text (up to 1200 characters) to draw instead of its end. `prompt`: the player's own description of the picture (up to 1000 characters). Same price as any reply picture; resolves `true` when it landed |
 
-A card's first picture asks the player in Yumina's own dialog (even while their pictures are free), and only a click in your card can open it: call `generate` from a button's `onClick`. Called on its own, the answer is `reason: "consent"`; show a "Draw" button then. If the player also leaves "Don't ask again" checked, your card draws without asking from then on; otherwise the next picture asks again, so keep every `generate` call in a click handler. Other reasons: `declined`, `credits` (the top-up opens), `busy`, `limit` (a save gets 40 pictures a day), `nothing`, `cancelled`, `off` (the player turned pictures off), `unavailable`, `invalid`.
+A card's first picture asks the player in Yumina's own dialog (even while their pictures are free), and only a click in your card can open it: call `generate` from a button's `onClick`. Called on its own, the answer is `reason: "consent"`; show a "Draw" button then. If the player also leaves "Don't ask again" checked, your card draws without asking from then on; otherwise the next picture asks again, so keep every `generate` call in a click handler. After 40 pictures in one save in a day, a call from a click asks the player **Keep drawing?** in Yumina's dialog: yes draws on, no answers `declined`. A call that is not from a click gets `limit` instead. Other reasons: `declined`, `credits` (the top-up opens), `busy`, `nothing`, `cancelled`, `off` (the player turned pictures off), `unavailable`, `invalid`.
 
 The `url` lasts; keep it in `api.sessionStorage` (not in a variable the AI reads) to show the picture again.
+
+It also works in the Studio preview, for the card's creator and its editors, so you can try it without starting a chat. The person previewing pays, at the same price and with the same ask, and gets 40 preview pictures per card a day.
 
 ```tsx
 const [portrait, setPortrait] = useState<string | null>(null);
@@ -428,6 +596,38 @@ const [portrait, setPortrait] = useState<string | null>(null);
   const r = await api.images.generate({ subject: "Mira", scene: "standing at the tavern door, smiling" });
   if (r.ok && r.url) setPortrait(r.url);
 }}>Draw Mira</button>
+```
+
+#### Options for one picture
+
+`generate` takes four more fields, all optional. They change this picture only. A value it doesn't take comes back as `reason: "invalid"` with an `error` that lists what is allowed, before the player is asked or charged anything.
+
+| Field | What it does |
+|-------|--------------|
+| `style` | The base model it is drawn on, one of those in the player's picture settings. On yumina.io: `"turbo"` (Fast), `"detailed"` (Detailed), `"vivid"` (Vivid; a picture of several people falls back to another one), `"plat:anime-new"` (Seasonal anime), `"plat:semireal"` (2.5D), `"plat:guofeng"` (Ink Wash), `"plat:western"` (Western), `"plat:realistic-xl"` (Realistic portrait). With a `reference` the picture mostly takes the reference's style. The player's saved style is not changed, and their own art-style LoRA is left out of this picture. Base models creators trained (`model:…`) can't be picked here |
+| `shot` | The framing, instead of the one the AI picks each time: `"close-up"`, `"upper body"`, `"cowboy shot"` (thighs up), `"full body"`, `"from above"`, `"from side"`, `"from below"`, `"from behind"` |
+| `background` | A plain background, such as `"green"` or `"white"`: up to 40 letters, digits, spaces or hyphens. Nothing else is drawn behind the people |
+| `reference` | A picture the subject is drawn from, so their face stays the same from one picture to the next: the `url` an earlier `generate` returned to this player, or one of your card's own `@asset:` pictures. Links to other sites are refused |
+
+The price stays 12 mushies a picture whatever you pick. If the player has turned pictures off, the answer is still `off`.
+
+A `reference` works like a character entry's portrait: the picture is drawn from it directly. Explicit scenes are drawn by a model that can't take a picture; those use the hair, eyes and clothes read off the reference instead, so they match less closely. A picture drawn from a reference also takes its art style from it; `style` counts only where the reference can't be used.
+
+Keep the face of a character the player made up: draw them once, then pass that picture to every later one.
+
+```tsx
+async function drawMood(mood: string) {
+  const saved = await api.sessionStorage.get("heroPortrait");
+  const r = await api.images.generate({
+    subject: heroName, look: heroLook, scene: mood,
+    shot: "upper body", background: "green",
+    ...(saved.exists ? { reference: saved.value as string } : {}),
+  });
+  if (r.ok && r.url && !saved.exists) {
+    await api.sessionStorage.set("heroPortrait", r.url, { expectedVersion: saved.version });
+  }
+  return r;
+}
 ```
 
 ### Lorebook lookups
@@ -461,15 +661,15 @@ const text = await api.ai.complete({
     { role: "user", content: "Price me an iron sword." },
   ],
   onDelta: (chunk) => setStreaming((s) => s + chunk),  // optional, per-token
-  model: "anthropic/claude-sonnet-4.6",                 // optional, defaults to selectedModel
+  model: "anthropic/claude-sonnet-4.6",                 // optional; see "Default model" below
   maxTokens: 500,                                       // optional, default 2048, max 32768
-  temperature: 0.7,                                     // optional
+  temperature: 0.7,                                     // optional, 0 to 1.5
   includeLorebook: "matched",                           // optional — see below
   reasoningEffort: "medium",                            // optional: none | minimal | low | medium | high
 })
 ```
 
-Returns `Promise<string>` with the full response. When the call fails (rate limit, invalid request, provider error, no session), the promise still **resolves**, with a string of the form `"[Error: <message>]"`; check for that prefix before using the text. It rejects only after the 120-second client-side timeout. In guest preview it resolves `""`.
+Returns `Promise<string>` with the full response. When the call fails (rate limit, invalid request, provider error, no session), the promise still **resolves**, with a string of the form `"[Error: <message>]"`; check for that prefix before using the text. It rejects only when the call goes silent: no text for 120 seconds. A long reply that keeps streaming is never cut off. In guest preview it resolves `""`.
 
 A message's `content` can also be an array of `{ type: "text", text }` and `{ type: "image_url", image_url: { url } }` parts, or the message can carry `attachments` (images from `pickChatImage()`), for models that read images.
 
@@ -480,7 +680,7 @@ your game schema. Parse the result and validate every action before applying it.
 Omitting the option preserves ordinary text completion. Other format shapes are
 rejected with HTTP 400 before inference.
 
-#### `context: "session"` — shared narrative context
+#### `context: "session"`: shared narrative context {#context-session--shared-narrative-context}
 
 Opt in to the authenticated session's current persona, enabled narrative prompts,
 and the player's current generation settings:
@@ -521,8 +721,8 @@ returns HTTP 400.
 
 The parent app supplies current player settings; cards cannot supply an arbitrary
 preferences object. Explicit call `maxTokens`/`temperature` win, followed by player
-settings, world settings, then the raw defaults below. The 32768 output-token cap
-and 0–2 temperature range still apply. Supported sampling, reasoning and streaming
+settings, world settings, then the raw defaults below. In session context the reply
+is capped at 8192 tokens, and `temperature` is clamped to 0 to 1.5. Supported sampling, reasoning and streaming
 preferences follow ordinary chat forwarding (including model-specific repetition
 penalty). Invalid session settings return HTTP 400.
 
@@ -569,10 +769,12 @@ A schema constrains response structure, not permission to act. Parse and validat
 | Max messages per call | 50 | Server rejects with HTTP 400 |
 | Max total content | 50,000 characters across all messages | Server rejects with HTTP 400 |
 | `maxTokens` default | 2048 | Raw default; session context inherits settings first |
-| `maxTokens` ceiling | 32768 | Larger values are clamped silently |
-| `temperature` range | 0–2, default 1.0 | Out-of-range values are clamped |
-| Default model | Player's `selectedModel`, falling back to `anthropic/claude-sonnet-4.6` if neither `model` nor `selectedModel` is set | |
-| Rate limit | **Dedicated side-call pool** — 100 side calls per minute, independent of the main chat's per-minute budget | Returns HTTP 429 + `RATE_LIMITED` code and a `Retry-After` header on overflow |
+| `maxTokens` ceiling | 32768 (8192 with `context: "session"`) | Larger values are clamped silently. Above 8192, the reply is also limited to what the player's balance can pay for |
+| `temperature` range | 0 to 1.5, default 1.0 | Out-of-range values are clamped |
+| Default model | Without `model`, the call runs on the player's chosen model (`selectedModel`). When none reaches the server, it runs on the player's story model, else the platform's default background model. A `model` your code names that the player's plan can't use falls back to the player's chat model | |
+| Rate limit | **Dedicated side-call pool**: 100 side calls per minute, independent of the main chat's per-minute budget | Returns HTTP 429 + `RATE_LIMITED` code and a `Retry-After` header on overflow |
+| Calls in flight | At most 10 side calls streaming at once per player | Returns HTTP 429 + `CONCURRENT_LIMIT` and `Retry-After: 5` |
+| `ai.decide` | 20 calls per minute per player | Rejects on overflow |
 | Credits | Same per-token billing as the main chat. **BYOK users skip server credit deduction** but still pay their own provider | Logged with endpoint `"side-completion"` |
 | Auth | The session must belong to the current player; otherwise the call fails with HTTP 404 | |
 
@@ -711,6 +913,8 @@ Includes: message list, auto-scroll, streaming cursor, swipe controls, message a
 | `renderBubble?` | `(props: BubbleProps) => ReactNode` | Customize how each message bubble looks. Falls back to default markdown rendering if omitted |
 | `className?` | `string` | Extra CSS class on the outer container |
 | `children?` | `ReactNode` | Content rendered **above** the message list (e.g. a fixed HUD header) |
+| `aboveInput?` | `ReactNode` | Content between the message list and the input box: a status bar, quick buttons. Placed after `<Chat />` instead, it would land below the input, off screen |
+| `appearance?` | `"reader" \| "creator"` | `"reader"` uses the player's reading colours; `"creator"` keeps your own. Without it, a bare `<Chat />` uses the reader's and a customized one keeps yours |
 | `design?`, `fontMap?` | object | The message look from the [Player interface](/creator/player-view) editor (**Message look** and its fine-tuning). Used only when there's no `renderBubble`. The visual editor fills these in; you normally don't |
 
 #### BubbleProps
@@ -737,7 +941,7 @@ Just the message stream (with scroll, streaming cursor, swipe controls). **No** 
 <MessageList />
 ```
 
-Does not take `renderBubble` — to customize bubbles use `<Chat renderBubble={...} />`, or skip `<MessageList>` entirely and read `api.messages` directly (the visual-novel pattern).
+Does not take `renderBubble` — to customize bubbles use `<Chat renderBubble={...} />`, or skip `<MessageList>` entirely and read `api.messages` directly (the visual-novel pattern). It takes `design` and `fontMap`, like `<Chat>`.
 
 ### `<MessageInput>`
 
@@ -769,6 +973,54 @@ var [pickerOpen, setPickerOpen] = React.useState(false)
 <ModelTrigger onClick={function () { setPickerOpen(true) }} />
 <ModelPickerModal open={pickerOpen} onClose={function () { setPickerOpen(false) }} />
 ```
+
+### `<RigCharacter>`
+
+A live character made from one picture: it breathes, blinks, follows the pointer, talks, shows expressions and reacts to touch. You make the character in Yumina (see [Live characters](/creator/visuals-audio#live-characters)); this places it in your interface.
+
+```tsx
+var ref = React.useRef(null)
+// ...
+<RigCharacter pack="@rig:abc123" mood="calm" voice speaker="Mia" ctl={ref}
+  onTouch={function (part, soft) { if (part === "head") ref.current.cue("shy") }} />
+```
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `pack` | `string` | `"@rig:<id>"` is the character as its creator keeps it (later edits show up). `"@asset:<id>"` is one fixed pack |
+| `mood?` | `"happy" \| "calm" \| "annoyed" \| "low" \| "sleepy"` | The resting mood |
+| `ctl?` | ref | Filled with the controls below once it is drawn |
+| `onTouch?` | `(part, soft) => void` | The player touched it: `part` is the part's name (`"head"`, `"body"`, ...), `soft` is true on a soft region |
+| `voice?` | `boolean` | Move the mouth while Yumina reads a reply aloud |
+| `speaker?` | `string` | With `voice`: the name it answers to. The mouth moves only for that speaker's lines |
+| `camera?` | `boolean` | Follow the player's face while their camera is on (see [Camera](#camera)) |
+| `paused?` | `boolean` | Stop drawing while hidden; showing it again is instant |
+| `performance?` | `boolean` | Idle, talk and moods with motion taken from real people (default `true`); `false` keeps a simple sway |
+| `onReady?` | `() => void` | Called once it is drawn and `ctl` answers |
+| `className?`, `style?` | | For the outer element |
+
+Controls on `ctl.current`:
+
+| Method | What it does |
+|--------|--------------|
+| `cue(name, { seconds?, strength? }?)` | Play a move. Built in: `nod`, `tilt`, `shake`, `shy`, `happy`, `laugh`, `surprised`, `angry`, `sad`, `sigh`, `lookdown`, `sleepy`, `heart`, `wink`, `doubt`; with arms (characters made with them) `wave`, `clasp`, `chest`, `welcome`, `shrug`; and the creator's own expressions by the name they gave them. `strength` is 0 to 1.5 (default 1). A move the creator switched off plays a gentler one |
+| `talk(seconds?)` / `stopTalking()` | Move the mouth without a readout |
+| `setMood(mood)` | Change the resting mood |
+| `hold(name, level)` | Hold a face (any cue or own expression) or a level (`"heart"`, `"blush"`, `"eyes"`, `"mouth"`) at 0 to 1 until you pass `null` |
+| `blink(on)` | Turn the automatic blinks off or back on |
+| `activity(what)` | What it does between lines: `"listen"`, `"think"` or `null` |
+
+### `<RoomParty>`
+
+The people in a story room, for a card that draws its own screen: one picture each (the role's art, else their avatar, else their initial), their role or name under it, a gold ring on whoever has acted this round and dots on whoever is writing. Outside a story room it renders nothing, so you can always include it.
+
+```tsx
+<RoomParty />                              // a row of portraits with names
+<RoomParty layout="column" size={56} />    // a column down the side
+<RoomParty showNames={false} />            // portraits only
+```
+
+Props: `layout?` (`"row"` or `"column"`, default `"row"`), `size?` (portrait size in px, default 44), `showNames?` (default `true`), `accent?` (ring colour), `className?`, `style?`.
 
 ### Lore controls
 
@@ -876,13 +1128,25 @@ interface SandboxMessage {
   errorMessage?: string | null
   stateChanges?: Record<string, unknown> | null   // diff of variable updates from this message
   stateSnapshot?: Record<string, unknown> | null  // full state at message generation
-  swipes?: Array<{ content?, rawContent?, createdAt, model?, tokenCount?, refusal? }>
+  swipes?: Array<{ content?, rawContent?, createdAt, model?, tokenCount?, creditCost?, creditBalanceAfter?,
+                   refusal?, cut?, thought?, modelFallback? }>
                                                   // alternative AI replies; only the active one keeps its text
+                                                  // cut: "length" | "filter" when the reply was cut short
+                                                  // thought: true when getReasoning() has its thinking
   activeSwipeIndex?: number
   model?: string | null
   tokenCount?: number | null
   generationTimeMs?: number | null
   creditCost?: number | null
+  creditBalanceAfter?: number | null    // the player's balance right after this reply
+  modelFallback?: { requestedModel, reason, automatic } | null
+                                        // set when the reply ran on another model than the one asked for
+  playerNote?: string | null            // the Note to the AI sent with this player line
+  contributions?: Array<{ userId, name, text, roleId?, roleName? }> | null
+                                        // a story room round: what each player wrote
+  turnImage?: { status: "drawing" } | { status: "cancelled" }
+            | { status: "failed", reason: "busy" | "timeout" | "unavailable" | "credits" } | null
+                                        // the picture being drawn for this reply
   compacted?: boolean                   // hidden in the "older messages" section
   attachments?: Array<{ type, mimeType, name, url }> | null
   createdAt: string                     // ISO-8601
@@ -924,6 +1188,7 @@ interface SandboxEntry {
   conditionLogic?: "all" | "any"
   portrait?: string | null                // character portrait as an absolute URL
   portraitVideo?: { idle: string | null; speaking: string | null } | null
+  portraitLive?: string | null            // the character's live character, as written ("@rig:..." or "@asset:...")
 }
 ```
 
@@ -954,7 +1219,7 @@ interface BranchContext {
 
 ## Blocked browser APIs
 
-Your code runs inside a cross-origin `sandbox="allow-scripts"` iframe with **no** `allow-same-origin`, and its content security policy has `connect-src 'none'`. That means:
+Your code runs inside a cross-origin iframe with `sandbox="allow-scripts allow-forms allow-pointer-lock"` and **no** `allow-same-origin`, and its content security policy has `connect-src 'none'` and `form-action 'none'`. That means:
 
 - No access to parent-app cookies / localStorage
 - No network requests of your own (`fetch`, `XMLHttpRequest`, WebSocket)
@@ -1002,6 +1267,8 @@ Anything that doesn't reach the network or the parent's origin works as in any b
 | `crypto.randomUUID`, `crypto.subtle` | Hashing and ID generation for client-side state |
 | `WebAudio` (`AudioContext`) | Lightweight audio synthesis or analysis |
 | Pointer lock | First-person controls (`requestPointerLock`) |
+| `new Worker(URL.createObjectURL(blob))` | Run heavy or untrusted code off the page. A Worker made from a Blob gets no network either |
+| `eval`, `new Function` | Allowed |
 
 ---
 
@@ -1022,6 +1289,8 @@ useYumina()
 │   ├── readOnly, greetingContent, canvasMode, speakerBubbles
 │   ├── checkpoints
 │   ├── entries, worldbooks, loreUiBindings
+│   ├── firstMessageNumber, reasoningEffort, streaming
+│   ├── replyRules, playerRegexRules, storyRoom, storyRoomOffer
 │   └── selectedModel, userPlan, preferredProvider, balance
 ├── Game actions
 │   ├── sendMessage(text, attachments?, { note }?)
@@ -1046,18 +1315,23 @@ useYumina()
 │   ├── stopGeneration()
 │   ├── restartChat()
 │   ├── swipeMessage(id, direction) → Promise
-│   └── loadEarlierMessages() → Promise<boolean>
+│   ├── loadEarlierMessages() → Promise<boolean>
+│   ├── searchMessages(query, { before }?) → Promise<{hits, hasMore}>
+│   ├── getReasoning(messageId, swipeIndex?) → Promise<string | null>
+│   └── setGenerationPref({ reasoningEffort?, streaming? })
 ├── Sessions / branching
 │   ├── revertToMessage(id) → Promise<void>
-│   ├── branchFromMessage(id) → Promise<string | null>
+│   ├── branchFromMessage(id, { name }?) → Promise<string | null>
 │   ├── getBranchContext() → Promise<BranchContext>
 │   ├── createSession(worldId) → Promise<string>
 │   ├── deleteSession(id) → Promise<void>
-│   └── listSessions(worldId) → Promise<Array>
+│   ├── listSessions(worldId) → Promise<Array>
+│   └── renameSession(id, name) → Promise<boolean>
 ├── Checkpoints
-│   ├── saveCheckpoint() → Promise<void>
+│   ├── saveCheckpoint({ name }?) → Promise<Checkpoint | null>
 │   ├── loadCheckpoints() → Promise<void>
 │   ├── restoreCheckpoint(id) → Promise<void>
+│   ├── renameCheckpoint(id, name) → Promise<boolean>
 │   └── deleteCheckpoint(id) → Promise<void>
 ├── Audio
 │   ├── playAudio(trackId, opts?)
@@ -1068,18 +1342,25 @@ useYumina()
 │   ├── setAudioVolume(type, volume)
 │   └── getAudioVolume(type) → number
 ├── Voice
-│   ├── tts.speak / stop / onPlaybackFrame / setPrefs / preview, ttsState
-│   ├── voice.prepare / record / stop / cancel / setPrefs, voiceInputState
+│   ├── tts.speak / prefetch / stop / onPlaybackFrame / lipSync / setSpeakerVoice / setPrefs / preview, ttsState
+│   ├── voice.prepare / record / listen / stop / cancel / setPrefs, voiceInputState
 │   └── realtimeVoice.getConfig / finish / prepare / start / interrupt / stop / setMuted / updateContext /
 │       updateInstructions / reactToScene / cancelSceneReaction / resolveTool /
 │       setSpatial / onEvent
+├── Floating window, camera, scene video
+│   ├── hostWindow.float / dock, hostWindowState
+│   ├── camera.start / stop / onFrame
+│   └── realtimeVideo.setSlot / start / release / skip / rewind / retake / setStyle / direct / setMuted /
+│       openWindow / stop / onEvent
 ├── UI / navigation
 │   ├── toggleImmersive(), exitFullscreen(), isFullscreen(), backToYumina()
+│   ├── playSettings, openPlaySettings(), openPlaySetting(id), openCardSettings()
 │   ├── openPersonaManager(), getPersonaProfile(), pickPersonaProfile() → Promise
 │   ├── openModelPicker(options?), openSessionManager(), sharePlaythrough()
 │   ├── openSupport() → Promise<{opened, reason}>, openCreditTopUp()
 │   ├── fetchAsset(ref) → Promise<{ok, bytes?, contentType?, error?}>
 │   ├── copyToClipboard(text)
+│   ├── saveFile(name, data) → Promise<{saved}>
 │   ├── navigate(path)
 │   └── showToast(message, type?)
 ├── Storage
@@ -1095,13 +1376,19 @@ useYumina()
 │   ├── leaderboard.get(board, {range?, limit?}) → Promise<{ok, order, total, entries, me, canModerate} | {ok: false, reason}>
 │   ├── leaderboard.remove(board, playerId) → Promise<{ok, removed} | {ok: false, reason}>
 │   └── leaderboard.reset(board) → Promise<{ok, removed} | {ok: false, reason}>
+├── Player-made works
+│   └── works.list / get / save / remove / like / report
+├── Multiplayer rooms
+│   ├── room.join / leave / onFrame / act / sendCommand / send / sendInput
+│   ├── room.realtime(file, game), room.voice(action, value?)
+│   └── room.invite / pendingTable / pendingHost / listTables / setPublic
 ├── Session images
 │   ├── media.list(offset?) → Promise<{items, hasMore, uploadsEnabled}>
 │   ├── media.pick(options?) → Promise<{mediaId, entryId} | null>
 │   ├── media.upload(file, options?) → Promise<{mediaId, entryId}>
 │   └── media.remove(entryId, version) → Promise<{removed}>
 ├── Card pictures
-│   ├── images.generate({subject?, look?, scene?, drawId?}) → Promise<{ok, url?, reason?}>
+│   ├── images.generate({subject?, look?, scene?, drawId?, style?, shot?, background?, reference?}) → Promise<{ok, url?, reason?, error?, charged?, freeLeft?, price?}>
 │   ├── images.cancel(drawId) → Promise<boolean>
 │   └── illustrateMessage(messageId, {note?, fine?, focus?, prompt?}) → Promise<boolean>
 ├── Lorebook
@@ -1132,6 +1419,8 @@ Sandbox globals (no import)
 ├── Chat, MessageList, MessageInput, ChatCanvas (alias of Chat)
 ├── ModelTrigger, ModelPickerModal, SessionMemoryModal
 ├── LoreSlot, LoreButton, LoreSwitch, LoreGroup, LorePanel
+├── RigCharacter, RoomParty
+├── loadThree(), loadWorld(el, options)
 └── Tailwind utility classes (CSS-level)
 
 Behavior code (ctx)

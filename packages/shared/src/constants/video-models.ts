@@ -197,6 +197,32 @@ export const VIDEO_MODELS: readonly VideoModelSpec[] = [
     sound: true, watermark: true, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
     etaSeconds: 75, perSecond: { "480p": 72, "720p": 154 },
   },
+  // Alibaba's all-in-one model after Wan 3.0 (2026-12-07), on OpenRouter: $0.05 / $0.10 / $0.20 a second at 480p /
+  // 720p / 1080p, sound or not. Measured 2026-12-08, every bill the listed rate to the cent: from text, from a first
+  // frame, between a first and a last frame, from reference pictures (nine at once, two characters kept) and at 21:9; a 45 s take
+  // at 480p with a song. No clip carried a watermark and there is no switch for one. A last frame without a first and
+  // references beside a frame are refused before anything is charged (400). Waits do not follow the length: 2 s took
+  // 154-203 s, 5 s 196 s, 45 s 763 s (all 480p or 720p). The model draws up to 45 s, but a job is failed and refunded
+  // at 30 minutes (reconcile.ts) while the partner still bills it, so it stops at 30 s here until 45 s at 1080p is
+  // seen to come back in time.
+  {
+    id: "happywan", name: "HappyWan", provider: "openrouter", family: "wan", openrouterModel: "alibaba/happywan",
+    resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
+    durations: { min: 2, max: 30 }, defaultDuration: 5,
+    frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 9, referencesWithoutFrames: true, aspectFromFrame: true,
+    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 200, perSecond: { "480p": 50, "720p": 100, "1080p": 200 },
+  },
+  // The same model's fast lane: $0.068 / $0.14 / $0.28 a second. Measured 2026-12-08: 2 s at 480p from text with
+  // sound $0.136 in 59 s, 2 s at 720p from a frame $0.28 in 74 s, 5 s at 720p from a frame $0.70 in 83 s.
+  {
+    id: "happywan-prime", name: "HappyWan Prime", provider: "openrouter", family: "wan", openrouterModel: "alibaba/happywan-prime",
+    resolutions: ["480p", "720p", "1080p"], defaultResolution: "720p",
+    durations: { min: 2, max: 30 }, defaultDuration: 5,
+    frames: { first: true, last: true, both: true, lastNeedsFirst: true }, maxReferences: 9, referencesWithoutFrames: true, aspectFromFrame: true,
+    sound: true, watermark: false, textToVideo: true, tuning: false, loras: false, styles: false, selfHosted: false,
+    etaSeconds: 85, perSecond: { "480p": 68, "720p": 140, "1080p": 280 },
+  },
   // Comfy Router's partner models, one file per family (video-router-models/).
   ...ROUTER_VIDEO_MODELS,
 ];

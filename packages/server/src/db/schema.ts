@@ -412,7 +412,7 @@ export const worlds = pgTable("worlds", {
   allowCustomApi: boolean("allow_custom_api").notNull().default(true),
   // What the author keeps to themselves on a card others may remix: entry and
   // folder ids, chosen in the publish dialog (lib/sealed-entries.ts).
-  retained: jsonb("retained").$type<{ entryIds: string[]; folderIds: string[] } | null>(),
+  retained: jsonb("retained").$type<{ entryIds: string[]; folderIds: string[]; variableIds?: string[]; behaviorIds?: string[]; ui?: boolean } | null>(),
   // This row is a copy holding text its owner may not read (entries with a
   // `sealed` mark naming someone else). Forces official keys for everyone,
   // the owner included. Set when the copy is made and never cleared.
@@ -521,10 +521,20 @@ export const worlds = pgTable("worlds", {
   // distance — see migration 0027.
   embedding: vector("embedding", { dimensions: 1536 }),
   embeddingUpdatedAt: timestamp("embedding_updated_at"),
+  /** EMBEDDING_SPACE of the stored vector (lib/embeddings.ts). Null on vectors
+   * written before 2026-12-06; the repair job re-embeds anything not current. */
+  embeddingModel: text("embedding_model"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
+  /** Set when its creator deletes the card. From then on it is hidden from everyone and can be brought back
+   * from Recently deleted for 48 hours; after that the row is deleted for good (lib/world-trash.ts). A list
+   * of cards, or a read of one by id, that does not ask for published cards must skip these (`worldLive`). */
+  deletedAt: timestamp("deleted_at"),
+  /** What the card was when it was hidden (publish state, language group): what a restore puts back. */
+  deletedState: jsonb("deleted_state").$type<import("../lib/world-trash.js").DeletedWorldState | null>(),
 }, (t) => [
   index("worlds_creator_id_idx").on(t.creatorId),
+  index("worlds_deleted_at_idx").on(t.deletedAt).where(sql`${t.deletedAt} IS NOT NULL`),
   index("worlds_status_idx").on(t.status),
   index("worlds_language_group_id_idx").on(t.languageGroupId),
   index("worlds_review_status_idx").on(t.reviewStatus, t.submittedForReviewAt),
@@ -796,7 +806,7 @@ export const messages = pgTable("messages", {
          *  the flag only lets the client offer a "switch model / unrestrict" bar. */
         refusal?: boolean;
         /** Stopped before the model finished: the length limit, or the provider's content filter. */
-        cut?: "length" | "filter";
+        cut?: "length" | "filter" | "dropped";
         /** The model's thinking was saved for this reply (message_reasoning). */
         thought?: boolean;
       }>
@@ -1289,6 +1299,24 @@ export const sessionMediaDocuments = pgTable("session_media_documents", {
   checkpointId:text("checkpoint_id").references(()=>checkpoints.id,{onDelete:"cascade"}),shareId:text("share_id").references(()=>sharedPlaythroughs.id,{onDelete:"cascade"}),
   value:jsonb("value").notNull().default({}),version:integer("version").notNull(),addedAt:timestamp("added_at",{withTimezone:true}).notNull().default(sql`clock_timestamp()`),removedAt:timestamp("removed_at",{withTimezone:true}),
 },t=>[uniqueIndex("session_media_document_live_uq").on(t.sessionId).where(sql`${t.removedAt} IS NULL AND ${t.sessionId} IS NOT NULL`),index("session_media_document_share_idx").on(t.shareId),index("session_media_document_checkpoint_idx").on(t.checkpointId),check("session_media_documents_check",sql`num_nonnulls(${t.sessionId},${t.checkpointId},${t.shareId})=1`)]);
+
+/** Recently deleted: copies of deleted saves, kept 48 hours (lib/session-trash.ts, drizzle/0065_session_trash.sql). */
+export const sessionTrash = pgTable("session_trash", {
+  id: text("id").primaryKey(),
+  batchId: text("batch_id").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  worldId: text("world_id").notNull().references(() => worlds.id, { onDelete: "cascade" }),
+  sessionId: text("session_id"),
+  name: text("name"),
+  messageCount: integer("message_count").notNull().default(0),
+  lastPlayedAt: timestamp("last_played_at"),
+  payload: jsonb("payload").notNull(),
+  deletedAt: timestamp("deleted_at").notNull(),
+}, (t) => [
+  index("session_trash_user_idx").on(t.userId, t.deletedAt),
+  index("session_trash_batch_idx").on(t.batchId),
+  index("session_trash_deleted_idx").on(t.deletedAt),
+]);
 
 export const sessionStorageEntries = pgTable("session_storage", {
   id: text("id").primaryKey(),
@@ -2654,6 +2682,8 @@ export const creditTransactions = pgTable("credit_transactions", {
   // then-sort (~1s for heavy spenders) into a backward index scan (<1ms).
   // Applied to dev+prod 2026-07-06 via scripts/install-hotpath-indexes.ts.
   index("credit_txn_wallet_created_idx").on(t.walletId, t.createdAt),
+  // Per-turn pictures used per wallet (per-turn-image/billing.ts); only those rows (scripts/2026-12-04-credit-txn-turn-image-idx.sql).
+  index("credit_txn_wallet_turn_image_idx").on(t.walletId, t.type).where(sql`${t.referenceId} LIKE 'turn-image:%'`),
   uniqueIndex("credit_txn_event_reward_ref_unique")
     .on(t.referenceId)
     .where(sql`${t.type} = 'event_reward' AND ${t.referenceId} IS NOT NULL`),
@@ -2996,6 +3026,10 @@ export const analyticsPlayIntervals = pgTable('analytics_play_intervals', {
   consumerEligible:boolean('consumer_eligible'),
 },t=>[
   index('analytics_play_intervals_user_idx').on(t.userId),
+  // Discover's reading history (personalization/serving.ts) reads one user's newest 5000
+  // intervals; this serves that ORDER BY ended_at DESC,id LIMIT without sorting every row.
+  // Built by scripts/2026-12-07-play-intervals-user-ended-idx.sql.
+  index('analytics_play_intervals_user_ended_idx').on(t.userId,t.endedAt.desc(),t.id),
   check('analytics_play_intervals_duration_check',sql`${t.endedAt}>${t.startedAt} AND ${t.endedAt}<=${t.startedAt}+interval '90 seconds'`),
 ]);
 export const analyticsActivity = pgTable('analytics_activity', {
@@ -3005,7 +3039,8 @@ export const analyticsActivity = pgTable('analytics_activity', {
   occurredAt:timestamp('occurred_at',{withTimezone:true}).notNull().defaultNow(),
   surface:text('surface').notNull(),action:text('action').notNull(),
 },t=>[
-  index('analytics_activity_user_idx').on(t.userId),
+  // Leads with user_id, so it replaced analytics_activity_user_idx (scripts/2026-12-04-analytics-activity-user-surface-idx.sql).
+  index('analytics_activity_user_surface_time_idx').on(t.userId,t.surface,t.occurredAt),
   index('activity_referral_play_idx').on(t.userId,t.occurredAt).where(sql`${t.surface}='play' AND ${t.action}='foreground-engaged-60s'`),
   check('analytics_activity_surface_check',sql`${t.surface} IN ('play','studio','community','reward','browse')`),
 ]);
@@ -3037,7 +3072,8 @@ export const usageLogs = pgTable("usage_logs", {
   cacheReadTokens: integer("cache_read_tokens"),
   cacheWriteTokens: integer("cache_write_tokens"),
   // The OAuth client (oauth_client.client_id) of an outside app's call through
-  // the AI gateway (endpoint app / app_empty); null everywhere else.
+  // the AI gateway (endpoint app / app_empty, and a game's voice-input /
+  // voice-input-live); null everywhere else.
   // DDL: scripts/2026-10-21-oauth-apps.sql.
   clientId: text("client_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -3410,6 +3446,8 @@ export const storyRooms = pgTable("story_rooms", {
   costMode: text("cost_mode").$type<"host" | "split">().notNull().default("host"),
   /** Listed on the card page for anyone to join (公开房). */
   isPublic: boolean("is_public").notNull().default(false),
+  /** Players see what the others wrote before the round goes; off keeps it to "acted" (secret moves). */
+  actionsVisible: boolean("actions_visible").notNull().default(true),
 });
 
 export const storyRoomMembers = pgTable("story_room_members", {
@@ -4504,7 +4542,7 @@ export const discoveryEvents = pgTable("discovery_events", {
  * engage_v2 arm via the pure-TS evaluator in lib/ranker-model.ts. */
 export const rankerModels = pgTable("ranker_models", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
-  status: text("status").notNull().default("published"), // 'published' | 'rejected' | 'retired'
+  status: text("status").notNull().default("published"), // 'published' | 'rejected' | 'retired' | 'skipped' (a night the trainer declined to grade; no model)
   model: jsonb("model").notNull(),
   featureNames: jsonb("feature_names").$type<string[]>().notNull(),
   metrics: jsonb("metrics").$type<Record<string, number>>().notNull(),
@@ -5420,6 +5458,21 @@ export const clubWorlds = pgTable("club_worlds", {
   openedAt: clubTime("opened_at"),
   createdAt: clubTime("created_at").notNull().defaultNow(),
 }, (t) => [index("club_worlds_club_idx").on(t.clubId)]);
+
+/**
+ * A resource pack, generation model, workbench element or work only the club gets, from rankId up, until it is opened
+ * (lib/club-items.ts). itemId is the id in the kind's own table. DDL: scripts/2026-12-05-club-items.sql.
+ */
+export const clubItems = pgTable("club_items", {
+  kind: text("kind", { enum: ["bundle", "model", "element", "work"] }).notNull(),
+  itemId: text("item_id").notNull(),
+  clubId: text("club_id").notNull().references(() => clubs.id, { onDelete: "cascade" }),
+  rankId: text("rank_id").notNull().references(() => clubRanks.id),
+  opensAt: clubTime("opens_at"),
+  openedAt: clubTime("opened_at"),
+  wasPublic: boolean("was_public").notNull().default(false),
+  createdAt: clubTime("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.kind, t.itemId] }), index("club_items_club_idx").on(t.clubId, t.kind)]);
 
 /** Badge points, one row per day subscribed, hour played or charge. The total is the sum. */
 export const clubBadgeLedger = pgTable("club_badge_ledger", {

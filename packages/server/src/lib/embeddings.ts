@@ -9,8 +9,8 @@
  * dimensions (2026-09-25; was text-embedding-3-small). Same column width, a
  * markedly stronger model, above all on the Chinese, Japanese and Spanish
  * half of the catalog. Uses OPENAI_API_KEY. Vectors from the two models are
- * not comparable: switching requires the full backfill in
- * scripts/embed-worlds.ts right after deploy.
+ * not comparable. Every stored vector carries EMBEDDING_SPACE, and
+ * lib/world-embedding-repair.ts re-embeds worlds stamped otherwise.
  *
  * Input is versioned and bounded by embedding-content.ts, including enabled
  * published greeting entries. Hooks log identifiers/hashes, never story bodies.
@@ -24,6 +24,16 @@ export { buildWorldEmbeddingInput, buildWorldEmbeddingText } from "./embedding-c
 
 export const EMBEDDING_DIMENSIONS = 1536;
 export const EMBEDDING_MODEL = "text-embedding-3-large";
+/**
+ * Which vector space a stored vector belongs to. Written to
+ * worlds.embedding_model with every vector. Vectors from different models (or
+ * sizes) cannot be compared: their cosine is noise. Until 2026-12-06 nothing
+ * recorded this, the 2026-09-25 model switch was never followed by its manual
+ * backfill, and about 1,900 worlds kept old-model vectors for ten weeks.
+ * lib/world-embedding-repair.ts re-embeds any published world whose stamp is
+ * not this value, so changing EMBEDDING_MODEL now repairs itself.
+ */
+export const EMBEDDING_SPACE = `${EMBEDDING_MODEL}@${EMBEDDING_DIMENSIONS}`;
 
 interface EmbeddingProvider {
   embed(input: string): Promise<number[]>;
@@ -115,7 +125,7 @@ export function __setEmbeddingProviderForTests(provider: EmbeddingProvider | nul
  *
  * Pass the row actually committed live, after the transaction commits. The
  * conditional write discards results if publication/content changed in flight.
- * No DB schema metadata is added: input version/hash are emitted for audits.
+ * The vector is stamped with EMBEDDING_SPACE; input version/hash are emitted for audits.
  */
 export async function embedAndStoreWorld(args: WorldEmbeddingContent & {
   worldId: string;
@@ -136,6 +146,7 @@ export async function embedAndStoreWorld(args: WorldEmbeddingContent & {
     const result = await db.execute(sql`
       UPDATE ${worlds}
       SET embedding = ${vecLiteral}::vector,
+          embedding_model = ${EMBEDDING_SPACE},
           embedding_updated_at = now()
       WHERE id = ${args.worldId}
         AND is_published = true AND status = 'published'

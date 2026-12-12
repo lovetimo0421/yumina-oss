@@ -99,15 +99,15 @@ export function AiConfigTab() {
 
   // Story memory never rides the plan ladder: every tier may set it freely,
   // bounded only by the overall limit in force.
-  // An uncapped plan reports contextMax = 2,000,000, which no model window
-  // reaches; the practical ceiling is the schema's 200,000. Without this the
-  // default 200,000 reads as a self-imposed limit on a plan that has none.
+  // An uncapped account's ceiling is 2,000,000, the schema's maximum; the
+  // server clamps each turn to the model's real window. Story memory can be
+  // typed up to the overall limit the player has chosen, never past it.
   // New accounts inherit 16K; older accounts retain their effective window.
   // This display metadata must never become an explicit saved preference.
   const { value: storyMemoryValue, ceiling: overallCeiling } = effectiveStoryMemory({
     storyMemory, maxContext, memoryCap, provider, defaultStoryMemory: profile?.defaultStoryMemory,
   });
-  const storyMemoryMax = overallCeiling;
+  const storyMemoryMax = Math.min(overallCeiling, maxContext);
   const atOverallMax = maxContext >= overallCeiling;
 
   const [advancedOpen, setAdvancedOpen] = useState(false);

@@ -306,6 +306,16 @@ function schemaErrors(doc: UiDoc): string[] {
 /** Fields present in `raw` that the schema dropped — typos and invented props.
  *  The schema strips unknown keys silently; a restyle that set `colour` would
  *  otherwise "succeed" and change nothing. */
+/**
+ * The right name for a field the model reached for by the wrong one. Text
+ * styles say `color`, but an input box's text colour is `textColor`: 极乐教育
+ * (2026-12-10) sent style.input.color on three fields and lost a turn on it.
+ */
+function spelledAs(type: string, path: string): string {
+  const boxText = /^style\.(input|chip|chipSelected)\.color$/.test(path) || (type === "button" && path === "style.color");
+  return boxText ? ` (a box's text colour is "textColor")` : "";
+}
+
 function droppedKeys(raw: unknown, parsed: unknown, path: string, out: string[]): void {
   if (Array.isArray(raw) && Array.isArray(parsed)) {
     raw.forEach((v, i) => droppedKeys(v, parsed[i], `${path}[${i}]`, out));
@@ -674,7 +684,9 @@ export function applyUiDocOps(draft: WorldDefinition, rawOps: unknown): UiDocEdi
           // message style and 特殊写法 rules are set here. A card that draws
           // its own chat keeps them on that part, where they actually draw.
           if (doc.surface !== "chat" || doc.base || uiDocDrawsChat(doc)) {
-            throw new Error(`${at}: this card does not show the platform chat underneath (${doc.base ? "it has a hand-written base frontend" : "it places its own chat/messages part"}) — set messageStyle/rules on its chat or messages part with update_part instead`);
+            throw new Error(doc.base
+              ? `${at}: this card's hand-written frontend draws its chat, so there is no platform chat underneath to style. Give the <Chat> in its code the design instead: <Chat appearance="reader" design={{ rules: [...] }} /> with edit_custom_ui (tsx skill), and teach the AI the format in an always-sent entry`
+              : `${at}: this card places its own chat/messages part, so there is no platform chat underneath — set messageStyle/rules on that part with update_part instead`);
           }
           const next: Json = isObj(doc.chat) ? (clone(doc.chat) as Json) : {};
           for (const key of ["messageStyle", "rules"] as const) {
@@ -722,7 +734,7 @@ export function applyUiDocOps(draft: WorldDefinition, rawOps: unknown): UiDocEdi
       if (!hit) continue;
       const dropped: string[] = [];
       droppedKeys(sent, hit.el, "", dropped);
-      if (dropped.length) errors.push(`part "${id}" (${hit.el.type}): unknown field(s) ${dropped.map((d) => `"${d}"`).join(", ")} — not part of the ${hit.el.type} shape (see the ui-doc skill)`);
+      if (dropped.length) errors.push(`part "${id}" (${hit.el.type}): unknown field(s) ${dropped.map((d) => `"${d}"${spelledAs(hit.el.type, d)}`).join(", ")} — not part of the ${hit.el.type} shape (see the ui-doc skill)`);
     }
   }
   for (const id of touched.keys()) {

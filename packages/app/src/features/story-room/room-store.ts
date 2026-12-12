@@ -3,8 +3,10 @@ import { confirmAction } from "@/components/ui/global-confirm-dialog";
 import { feedback } from "@/lib/feedback";
 import i18n from "@/lib/i18n";
 import { RoomApiError, storyRoomApi, TALK_MAX_CHARS, ACTION_MAX_CHARS, type Room, type RoomSnapshot } from "./api";
-import { joinErrorFix } from "./room-logic";
+import { joinErrorFix, platformLobby } from "./room-logic";
 import { openStoryRoomInvite } from "./invite-sheet-store";
+import { useChatStore } from "@/stores/chat";
+import { whenSessionStateSettled } from "@/lib/session-state-queue";
 
 /**
  * The story room on the chat that is open right now, for whoever is in it:
@@ -24,6 +26,9 @@ interface RoomStoreState {
    *  (null = not reported yet). A card with its own full screen does not:
    *  the round then shows under the room bar. */
   composer: boolean | null;
+  /** The room's live channel has been down a few seconds (it reconnects by itself). */
+  offline: boolean;
+  setOffline: (offline: boolean) => void;
   openForSession: (sessionId: string, opts?: { invite?: boolean; public?: boolean }) => Promise<void>;
   attach: (snapshot: RoomSnapshot) => void;
   attachByCode: (code: string, sessionId: string) => Promise<void>;
@@ -39,6 +44,8 @@ export const useRoomStore = create<RoomStoreState>()((set, get) => ({
   opening: false,
   recapOpen: false,
   composer: null,
+  offline: false,
+  setOffline: (offline) => { if (get().offline !== offline) set({ offline }); },
 
   openForSession: async (sessionId, opts) => {
     const current = get().room;
@@ -76,7 +83,7 @@ export const useRoomStore = create<RoomStoreState>()((set, get) => ({
     }
   },
 
-  detach: () => set({ room: null, role: null, snapshot: null, recapOpen: false, composer: null }),
+  detach: () => set({ room: null, role: null, snapshot: null, recapOpen: false, composer: null, offline: false }),
   setSnapshot: (snapshot) => set({ snapshot, room: snapshot.room }),
   setRecapOpen: (recapOpen) => set({ recapOpen }),
 }));
@@ -105,6 +112,8 @@ function reportOpenFailure(code: string) {
 
 export type RoomSendOptions = { talk?: boolean; hold?: boolean };
 
+let waitingShownAt = 0;
+
 function openRoomFor(sessionId: string | undefined): Room | null {
   const { room } = useRoomStore.getState();
   if (!sessionId || !room || room.sessionId !== sessionId || room.status !== "open") return null;
@@ -121,9 +130,22 @@ export function routeSendToRoom(sessionId: string | undefined, text: string, opt
   if (!room) return false;
   const trimmed = text.trim();
   if (!trimmed) return true;
-  const post = opts?.talk
+  // A card's button often sets variables and sends in the same click (a character
+  // sheet, then "I am ..."): land those writes first, or the round can reach the
+  // AI before them.
+  const post = whenSessionStateSettled().catch(() => {}).then(() => opts?.talk
     ? storyRoomApi.postTalk(room.code, trimmed.slice(0, TALK_MAX_CHARS))
-    : storyRoomApi.postAction(room.code, trimmed.slice(0, ACTION_MAX_CHARS), { hold: opts?.hold === true });
+    : storyRoomApi.postAction(room.code, trimmed.slice(0, ACTION_MAX_CHARS), { hold: opts?.hold === true }));
+  // Alone below the card's minimum, the round waits for a friend (with one in, it goes once everyone
+  // acted): say so, or a card's own button looks like it did nothing.
+  if (!opts?.talk) post.then(() => {
+    const snap = useRoomStore.getState().snapshot;
+    const members = snap?.members.length ?? 0;
+    if (!snap || snap.room.code !== room.code || members > 1 || members >= snap.room.minSeats) return;
+    if (Date.now() - waitingShownAt < 15_000) return;
+    waitingShownAt = Date.now();
+    feedback.notice(i18n.t("common:storyRoom.waitingAlone"));
+  }, () => {});
   post.catch(async (err) => {
     const code = err instanceof RoomApiError ? err.code : "";
     // The host switched to splitting the cost: agree once, then the action goes.
@@ -153,16 +175,16 @@ export function routeSendToRoom(sessionId: string | undefined, text: string, opt
   return true;
 }
 
-// ── "和好友一起玩" from a card page ─────────────────────────────────────
-// The card page starts play like Play does; the chat that opens next opens
-// the room and its invite sheet. The request expires so a cancelled picker
-// never opens a room on some later chat.
+// ── A room asked for from outside the chat ─────────────────────────────
+// Studio's 开房间 starts play and the chat that opens next opens a room.
+// The request expires so a cancelled picker never opens anything on some
+// later chat.
 
 const REQUEST_TTL_MS = 3 * 60_000;
 let roomRequestAt = 0;
 let roomRequestPublic = false;
 
-/** `public`: the room opens as a public room (公开房) for anyone on the card page. */
+/** `public`: the room opens as a public room (公开房间). */
 export function requestRoomOnNextPlay(opts?: { public?: boolean }): void {
   roomRequestAt = Date.now();
   roomRequestPublic = opts?.public === true;
@@ -173,11 +195,23 @@ export function roomRequestIsPublic(): boolean {
   return roomRequestPublic;
 }
 
+/** Whether a room was asked for on this play (false: none, or too old). */
 export function takeRoomRequest(now = Date.now()): boolean {
   const fresh = roomRequestAt > 0 && now - roomRequestAt < REQUEST_TTL_MS;
   roomRequestAt = 0;
   if (!fresh) roomRequestPublic = false;
   return fresh;
+}
+
+/** 联机 in the chat's own menu: only the room this chat is in. Finding and
+ *  joining other rooms is the card page's 联机 tab. A story chat opens its
+ *  room (or shows its invite sheet when one is open); a custom game shows the
+ *  platform's room over the card (game-lobby). */
+export function openRoomEntry(sessionId: string): void {
+  const session = useChatStore.getState().session;
+  const lobby = session?.id === sessionId ? platformLobby(session.world ?? null) : null;
+  if (lobby === "game") window.dispatchEvent(new Event("yumina:game-lobby-open"));
+  else if (lobby === "story") void useRoomStore.getState().openForSession(sessionId, { invite: true });
 }
 
 /** 让 AI 接: the server sends the gathered round now. */

@@ -11,7 +11,7 @@ A survival thriller with rain sounds and a distant heartbeat SFX feels different
 
 For the basics of track types (BGM, SFX, Ambient) and setup, see [Visuals & Audio](/creator/visuals-audio).
 
-To find a track's ID, open **Panels → Audio**, select the track, and copy the read-only **Track ID** with **Copy ID** beside it. Use this value for `playAudio(trackId)` and directives such as `[audio: trackId play]`. The **Asset ID** in Assets identifies the uploaded file and is different from the Track ID. Replace example IDs such as `door-slam` below with your track's actual ID.
+To find a track's ID, open the **Audio** page (click a track on the canvas and press **Audio** at the bottom of its settings, or use ⋮ → **Full-page lists** → **Audio**), select the track, and copy the read-only **Track ID** with **Copy ID** beside it. Use this value for `playAudio(trackId)` and directives such as `[audio: trackId play]`. The **Asset ID** in Assets identifies the uploaded file and is different from the Track ID. Replace example IDs such as `door-slam` below with your track's actual ID.
 
 ---
 
@@ -23,14 +23,14 @@ There are four ways audio plays in your world, from simplest to most flexible.
 
 The **Default Playlist** auto-plays a sequence of tracks when the player enters your world. Most worlds only need this.
 
-Configure it under **BGM Configuration** in **Panels → Audio**:
+Configure it under **BGM Configuration** on the **Audio** page:
 
 | Setting | What it does |
 |---------|-------------|
 | **Tracks** | Which BGM tracks to play, in order |
 | **Play Mode** | **Loop** (restart from beginning), **Shuffle** (random), or **Sequential** (play all, then repeat) |
 | **Auto-play** | Attempt playback when the world loads |
-| **Wait for first message** | Don't start until the player sends their first message — useful for worlds with character creation or an opening cutscene |
+| **Wait for first message** | Don't start until the player sends their first message. Useful for worlds with character creation or an opening cutscene |
 | **Gap between tracks (s)** (0-30) | Silence between tracks, for a "changing records" feel |
 
 Sakura Season and PRTS Terminal both use the simplest possible setup: one BGM track, loop mode, auto-play on. That's their entire audio configuration.
@@ -41,7 +41,7 @@ Upload one audio file. Create a BGM track. Add it to the playlist with **Auto-pl
 
 ### 2. Smart tracking: the AI picks from your cues
 
-In **Panels → Audio**, each track has **Let the AI play this track** (for SFX, **Let the AI play this sound**). Write one line in **When to play**, like "lively and cheerful: festivals, markets, chasing around", or for a sound, "someone draws a blade". After each reply, smart tracking checks the scene against these cues: it switches the music when the story matches a track, and plays a sound once when its moment arrives. Leave the line empty and the track only follows the playlist and conditional rules.
+On the **Audio** page, each track has **Let the AI play this track** (for SFX, **Let the AI play this sound**). Write one line in **When to play**, like "lively and cheerful: festivals, markets, chasing around", or for a sound, "someone draws a blade". After each reply, smart tracking checks the scene against these cues: it switches the music when the story matches a track, and plays a sound once when its moment arrives. Leave the line empty and the track only follows the playlist and conditional rules.
 
 This works whatever model the player uses, because the story AI doesn't have to remember to write anything. A few settings decide how it gets along with your other music:
 
@@ -49,13 +49,13 @@ This works whatever model the player uses, because the story AI doesn't have to 
 - **After an AI-picked track**: keep looping until the AI switches, or play it once and return to the default playlist
 - **Dip the background music while an AI-picked sound plays**, then restore it
 
-Smart tracking is on by default; it's the switch of the same name in **Card settings**.
+Smart tracking is on by default; it's the switch of the same name in the card's settings (click the cover on the card's block).
 
 ### 3. AI directives: let the narrator cue the soundtrack
 
 The AI can embed audio commands in its responses using the same bracket syntax as variable directives. The player never sees these. The engine strips them before displaying the text.
 
-Only tracks with **Allow AI control** enabled can be controlled this way. It's on by default; turn it off (click the track on the canvas, or in **Panels → Audio**) to reserve a track for custom UI, scripts, behaviors, or playlists. Copy the track's **Track ID** with **Copy ID** when writing directives or custom UI calls.
+Only tracks with **Allow AI control** enabled can be controlled this way. It's on by default; turn it off (click the track on the canvas, or on the **Audio** page) to reserve a track for custom UI, scripts, behaviors, or playlists. Copy the track's **Track ID** with **Copy ID** when writing directives or custom UI calls.
 
 ```
 The door flies open with a deafening crash. [audio: door-slam play]
@@ -88,7 +88,7 @@ The ambient sound grows oppressive. [audio: ambient-cave volume 0.3]
 
 ### 4. Conditional BGM: music follows the story
 
-You define conditions, and the engine switches tracks when they're met, with no AI involved. Click **Add Conditional Rule** under **Conditional BGM** in **Panels → Audio**.
+You define conditions, and the engine switches tracks when they're met, with no AI involved. Click **Add Conditional Rule** under **Conditional BGM** on the **Audio** page.
 
 The result is a soundtrack that follows the game state: tavern music when in the tavern, battle music when in combat, exploration music everywhere else.
 
@@ -101,7 +101,7 @@ Each conditional BGM rule has:
 | **Play** | Which track to switch to |
 | **Priority** | Higher numbers win when multiple conditions match |
 | **Fade In (s) / Fade Out (s)** | Transition speed in seconds |
-| **Stop previous BGM** | Usually on — unless you want to layer multiple tracks |
+| **Stop previous BGM** | Usually on, unless you want to layer multiple tracks |
 | **On end** | What plays when the condition stops being true: **Return to default playlist**, **Return to previous track**, or a specific track |
 
 ::: details Example: combat track switch

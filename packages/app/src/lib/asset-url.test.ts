@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { assetOriginalPath, resolveAssetRefs, resolveAssetUrl, cardImageUrl, thumbnailImageUrl, originalImageUrl, fallbackToOriginalOnError, isAnimatedImageRef, isMotionCoverRef, coverPreviewUrl } from "./asset-url";
+import { assetOriginalPath, resolveAssetRefs, resolveAssetUrl, cardImageUrl, thumbnailImageUrl, originalImageUrl, fallbackToOriginalOnError, isAnimatedImageRef, isMotionCoverRef, coverPreviewUrl, blurredCoverWash } from "./asset-url";
 
 // Guards the CF Image Transformations contract (see cardImageUrl doc comment):
 // quality=85 (Cloudflare's default — 82 read visibly worse on DPR-1 monitors),
@@ -124,4 +124,24 @@ test("the play sandbox and Studio hand card code the original route", () => {
     assert.match(src, /resolveAssetUrl\(src, \{ original: true \}\)/, host);
     assert.doesNotMatch(src, /resolveAssetRefs\((cssText|styleAttr)\)/, host);
   }
+});
+
+test("the opening screen's colour wash is blurred by the resizer, and absent where the resizer is not serving", () => {
+  // A CSS blur over a screen-sized picture froze iPhones on iOS 16 for 9 to 15 seconds (2026-12-05), so the
+  // blur has to come with the picture.
+  assert.equal(
+    blurredCoverWash("/cdn/some-asset-id"),
+    "/cdn-cgi/image/width=64,quality=85,format=auto,anim=false,blur=12,onerror=redirect/cdn/some-asset-id",
+  );
+  assert.equal(blurredCoverWash(null), undefined);
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  try {
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { origin: "http://localhost:5173" } } });
+    assert.equal(blurredCoverWash("/cdn/some-asset-id"), undefined);
+  } finally { if (descriptor) Object.defineProperty(globalThis, "window", descriptor); else Reflect.deleteProperty(globalThis, "window"); }
+});
+
+test("the opening screen applies no CSS filter to its picture", () => {
+  const css = readFileSync(new URL("../features/chat/play-opening.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(css, /filter\s*:/);
 });

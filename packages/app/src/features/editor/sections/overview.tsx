@@ -24,9 +24,10 @@ import {
 } from "@/lib/cover-crop";
 
 import { adoptOwnWriteToken, useEditorStore } from "@/stores/editor";
+import { useUserProfileStore } from "@/stores/user-profile";
 import { AssetPicker } from "../asset-picker";
 import { VoiceField } from "../components/voice-field";
-import { IllustrationLoraField, useIllustrationLorasOffered } from "@/edition/slots";
+import { CardStyleField, useIllustrationLorasOffered } from "@/edition/slots";
 import { DebouncedInput } from "../components/debounced-field";
 import { DescriptionField } from "../components/description-field";
 import { worldImportCounts } from "@/lib/import-summary";
@@ -65,6 +66,8 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
   const worldDraft = useEditorStore(s => s.worldDraft);
   const serverWorldId = useEditorStore(s => s.serverWorldId);
   const lorasOffered = useIllustrationLorasOffered();
+  // The card's 插图画风 shows wherever there is a base to choose, LoRAs offered or not.
+  const stylesOffered = useUserProfileStore((s) => (s.profile?.illustrationBases?.length ?? 0) > 1) || lorasOffered;
   const contentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (contentRef.current && focusCover) return focusCoverSettings(contentRef.current, focusCover);
@@ -778,8 +781,8 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
           </div>
         </div>
 
-        {/* Story illustrations: the art-style LoRA every picture of this card is drawn with. */}
-        {lorasOffered && (
+        {/* Story illustrations: the base model and art-style LoRA every picture of this card is drawn with. */}
+        {stylesOffered && (
           <div className="rounded-lg border border-border bg-background p-5" data-card-illustration-lora>
             <div className="mb-4 flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent">
@@ -787,14 +790,7 @@ export function OverviewSection({ embedded = false, focusCover, coverOnly = fals
               </div>
               <h3 className="flex-1 text-sm font-semibold text-foreground">{t("loraField.cardTitle")}</h3>
             </div>
-            <IllustrationLoraField
-              kind="style"
-              value={worldDraft.settings?.illustrationLora}
-              onChange={(illustrationLora) => {
-                const store = useEditorStore.getState();
-                store.setField("settings", { ...store.worldDraft.settings, illustrationLora });
-              }}
-            />
+            <CardStyleField />
           </div>
         )}
 

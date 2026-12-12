@@ -69,7 +69,7 @@ export async function searchSaves(
     WITH owned AS MATERIALIZED (
       SELECT ps.id, ps.updated_at
       FROM play_sessions ps JOIN worlds w ON w.id = ps.world_id
-      WHERE ${where}
+      WHERE ${where} AND w.deleted_at IS NULL
     ), hits AS (
       SELECT m.session_id, m.id,
         row_number() OVER (PARTITION BY m.session_id ORDER BY m.created_at DESC, m.id DESC) AS rn,

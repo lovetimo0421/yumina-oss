@@ -28,6 +28,7 @@ import { onWorldEditPublished } from "./achievements/engine.js";
 import { resolveImageCdn } from "./cdn-url.js";
 import { nextWorldSaveTime } from "./world-save-guard.js";
 import { redactSchemaFor, restoreSealed } from "./sealed-entries.js";
+import { dropModelBindings, lockedNewModels } from "./club-models.js";
 import type { RejectionReason } from "./review.js";
 import { isUserMuted, MAX_WORLD_UPDATE_CONTENT, MAX_WORLD_UPDATE_TITLE, foreignGamePath } from "@yumina/shared";
 import {
@@ -125,6 +126,10 @@ export function summarizePendingEdit(row: PendingEditRow) {
     rejectionReason: row.rejectionReason,
     rejectionDetail: row.rejectionDetail,
     updatedAt: (row.updatedAt ?? new Date()).toISOString(),
+    // The creator's own "what's new" note, so the submit dialog opens with it.
+    updateTitle: row.updateTitle ?? null,
+    updateContent: row.updateContent ?? null,
+    updateIsMajor: row.updateIsMajor === true,
   };
 }
 
@@ -619,6 +624,21 @@ export class WorldWriteDeniedError extends Error {
   }
 }
 
+/** The club models a Studio write newly binds that are locked to its writer (checked against the copy it edits). */
+async function lockedForStudioWrite(worldId: string, schema: Record<string, unknown>, actorId: string, exec: Executor): Promise<Set<string>> {
+  try {
+    const [live] = await exec.select({ status: worlds.status, schema: worlds.schema }).from(worlds).where(eq(worlds.id, worldId)).limit(1);
+    if (!live) return new Set();
+    const stored = live.status === "published" ? ((await getPendingEdit(worldId, exec))?.schema ?? live.schema) : live.schema;
+    return await lockedNewModels(schema, stored, actorId);
+  } catch (error) {
+    // The card itself unreadable: the save that follows reads it again (and fails there if it must). The club
+    // check fails closed inside lockedNewModels.
+    console.error("[club] Studio write: card unreadable for the club check:", error instanceof Error ? error.message : error);
+    return new Set();
+  }
+}
+
 export async function writeStudioWorldSchema(args: {
   worldId: string;
   /**
@@ -640,12 +660,16 @@ export async function writeStudioWorldSchema(args: {
    * stored copy with a three-way merge instead of overwriting it.
    */
   base?: { schema: Record<string, unknown>; updatedAt: number | null };
-}, transaction?: WorldEditExecutor): Promise<StudioWorldWriteResult> {
+}, transaction?: WorldEditExecutor, clubLocked?: ReadonlySet<string>): Promise<StudioWorldWriteResult> {
   // Version restore already owns a transaction so its safety snapshot and the
   // material hold must commit together. Other Studio writers start one here.
   if (!transaction) {
     const executor = args.database ?? db;
-    return executor.transaction((tx) => writeStudioWorldSchema(args, tx as WorldEditExecutor));
+    // A club's LoRA or base model goes onto a card only by one of its members (the editor's save checks the same).
+    // Read here, before the world is locked: inside, a failed read would sink the whole save.
+    const actor = args.actorId ?? args.creatorId;
+    const locked = actor ? await lockedForStudioWrite(args.worldId, args.schema, actor, executor) : new Set<string>();
+    return executor.transaction((tx) => writeStudioWorldSchema(args, tx as WorldEditExecutor, locked));
   }
   const tx = transaction;
   const { worldId } = args;
@@ -696,6 +720,7 @@ export async function writeStudioWorldSchema(args: {
       ? ((await getPendingEdit(worldId, tx))?.schema ?? live.schema)
       : live.schema;
     schema = restoreSealed(stored, schema, creatorId);
+    if (clubLocked?.size) dropModelBindings(schema, clubLocked);
   }
   const forCaller = redactSchemaFor({ id: worldId, creatorId, schema }, schema, creatorId, "edit");
 

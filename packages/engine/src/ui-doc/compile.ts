@@ -1114,18 +1114,69 @@ function messageDesignCssOf(style: UiMessageStyle, scope: string): string[] {
   return out;
 }
 
+/**
+ * Where a chat part that fills its page starts, in design pixels from the
+ * canvas top, or null when it does not fill the page on that canvas.
+ *
+ * The canvas is a fixed design scaled to fit, so a chat placed over the whole
+ * page was a 375-wide strip between two dark bars on most phones, and shrank
+ * again whenever the keyboard opened (小虫虫, 2026-12-10: the assistant gave
+ * an opening form's card a full-page chat part so the chat could wait for the
+ * form). A chat that fills the page is drawn at screen size instead, like the
+ * platform's own chat: full width, down to the bottom, its top where the
+ * design puts it (a bar may sit above it).
+ */
+function screenChatTop(el: UiElement, page: UiPage, canvas: "phone" | "desktop"): number | null {
+  if (el.type !== "chat") return null;
+  const r = rectOn(el, canvas);
+  if (!r) return null;
+  const w = canvas === "desktop" ? UI_DESKTOP_W : UI_CANVAS_W;
+  const h = canvas === "desktop" ? n(page.desktopHeight, UI_DESKTOP_H) : n(page.height, 812);
+  const fills = r.x <= 8 && r.x + r.w >= w - 8 && r.y + r.h >= h - 8 && r.y <= h * 0.35;
+  return fills ? Math.max(0, Math.round(r.y)) : null;
+}
+
+/** Whether any page draws a chat at screen size (see screenChatTop). */
+function usesScreenChat(pages: UiPage[]): boolean {
+  return pages.some((page) => (page.elements ?? []).some((el) =>
+    el && screenChatTop(el, page, "phone") !== null || el && screenChatTop(el, page, "desktop") !== null));
+}
+
+/** The page being emitted, for parts whose geometry depends on it. */
+let PAGE: UiPage | null = null;
+/** Whether the document being compiled has such a chat on any page. */
+let SCREEN_DOC = false;
+
+/** The runtime half of screenChatTop: the box, in canvas pixels, that puts a
+ *  chat at screen size. The chat is counter-scaled, so its text is drawn at
+ *  the size the player's chat always is. In the editor it stays on the canvas
+ *  the creator is arranging. */
+const SCREEN_CHAT_RUNTIME = `function __screen(mode, st, phoneTop, desktopTop) {
+  const top = mode === "desktop" ? desktopTop : phoneTop;
+  if (top === null || top === undefined || !st || !st.w || !st.h || editorGhosts()) return null;
+  const s = st.s || 1;
+  const offX = (st.w - st.cw * s) / 2;
+  const offY = (st.h - st.ch * s) / 2 + (st.lift || 0);
+  const at = top <= 8 ? 0 : Math.max(0, offY + top * s);
+  return { left: -offX / s, top: (at - offY) / s, width: st.w, height: Math.max(0, st.h - at), transform: "scale(" + (1 / s) + ")", transformOrigin: "0 0" };
+}`;
+
 function emitChatSurface(el: UiElement, indent: string, guard: string, jsx: string): string {
   const style = el.type === "chat" || el.type === "messages" || el.type === "composer" ? el.style : undefined;
   // A flex column, so the platform component inside (whose root is a
   // `flex-1 min-h-0` scroller) is held to this box. As a plain block the
   // message list grew to its full height, the box clipped it, and it had
   // nothing to scroll: new replies arrived out of sight.
-  const frame = frameStyle(el, [...boxPaint(style), ["overflow", `"hidden"`], ["display", `"flex"`], ["flexDirection", `"column"`]]);
+  let frame = frameStyle(el, [...boxPaint(style), ["overflow", `"hidden"`], ["display", `"flex"`], ["flexDirection", `"column"`]]);
+  const phoneTop = PAGE ? screenChatTop(el, PAGE, "phone") : null;
+  const desktopTop = PAGE ? screenChatTop(el, PAGE, "desktop") : null;
+  const screen = phoneTop !== null || desktopTop !== null;
+  if (screen) frame = `{ ...${frame}, ...__screen(__m, __st, ${phoneTop}, ${desktopTop}) }`;
   // The composer is anchored at its box's bottom edge and grows upward (see
   // markLift); its ref publishes how far.
   const open = el.type === "composer"
     ? `<div ${elAttr(el)} ref={__liftRef(${s(liftName(el))})} style={__grow(${frame})}>`
-    : `<div ${elAttr(el)} style={${frame}}>`;
+    : `<div ${elAttr(el)}${screen ? ` data-ui-screen-chat=""` : ""} style={${frame}}>`;
   return `${indent}${open}
 ${indent}  {typeof ${guard} !== "undefined" ? ${jsx} : null}
 ${indent}</div>`;
@@ -1143,10 +1194,13 @@ function emitPage(page: UiPage, index: number, ctx: Ctx): { fn: string; customFn
   const bg = page.background;
   // A colour ground is painted once, full-bleed, by the stage (see
   // backdropSwitch); painting it again on the canvas drew its edge as a seam.
+  // A chat drawn at screen size reaches past the canvas edges (see
+  // screenChatTop); clipped to the canvas it would be the strip it replaces.
+  const screen = (page.elements ?? []).some((el) => el && (screenChatTop(el, page, "phone") !== null || screenChatTop(el, page, "desktop") !== null));
   const bgStyle = styleObject([
     ["position", `"absolute"`],
     ["inset", 0],
-    ["overflow", `"hidden"`],
+    ["overflow", screen ? `(editorGhosts() ? "hidden" : "visible")` : `"hidden"`],
   ]);
   const bgImage =
     bg?.kind === "image"
@@ -1173,7 +1227,7 @@ function emitPage(page: UiPage, index: number, ctx: Ctx): { fn: string; customFn
     .filter(Boolean)
     .join("\n\n");
   return {
-    fn: `function Page${index}({ api, vars, go, fonts, __m }) {
+    fn: `function Page${index}({ api, vars, go, fonts, __m${SCREEN_DOC ? ", __st" : ""} }) {
   return (
     <div style={${bgStyle}}>${bgImage}
 ${elements || "      {null}"}
@@ -1514,11 +1568,15 @@ ${topBands.map((b) => `  ${s(b.id)}: { phone: ${b.phone}, desktop: ${b.desktop} 
 
   const ink = planInk({ ...doc, pages }, drawnTokens(doc), doc.theme?.tokens);
   let emitted: Array<{ fn: string; customFns: string }>;
+  const screenDoc = usesScreenChat(pages);
   INK = ink.elements;
+  SCREEN_DOC = screenDoc;
   try {
-    emitted = pages.map((page, i) => emitPage(page, i, ctx));
+    emitted = pages.map((page, i) => { PAGE = page; return emitPage(page, i, ctx); });
   } finally {
     INK = null;
+    PAGE = null;
+    SCREEN_DOC = false;
   }
   const pageFns = emitted.map((e) => e.fn).join("\n\n");
   const customFns = emitted.map((e) => e.customFns).filter(Boolean).join("\n\n");
@@ -1551,7 +1609,7 @@ ${leaves.map((p) => `  ${s(p.id)}: function (api, vars) { return ${conditionExpr
     : "";
   const pageVar = leaves.length ? "__page" : "page";
   const pageSwitch = pages
-    .map((page, i) => `        {${pageVar} === ${s(page.id)} ? <Page${i} api={api} vars={vars} go={go} __m={__m}${fontProps} /> : null}`)
+    .map((page, i) => `        {${pageVar} === ${s(page.id)} ? <Page${i} api={api} vars={vars} go={go} __m={__m}${screenDoc ? " __st={__st}" : ""}${fontProps} /> : null}`)
     .join("\n");
 
   // The page's own ground, full-bleed behind the scaled canvas. The canvas is
@@ -1697,7 +1755,9 @@ function __box(mode, phone, desktop) {
   return desktop || phone;
 }
 
-${usesComposer(pages) ? `${COMPOSER_RUNTIME}
+${screenDoc ? `${SCREEN_CHAT_RUNTIME}
+
+` : ""}${usesComposer(pages) ? `${COMPOSER_RUNTIME}
 
 ` : ""}function readNumber(vars, id, fallback) {
   const raw = readVar(vars, id);
@@ -2001,7 +2061,7 @@ class ElBoundary extends React.Component {
  *  arrangement the creator made is the arrangement every player sees. */
 function useStageScale() {
   const ref = React.useRef(null);
-  const [box, setBox] = React.useState({ scale: 1, mode: "phone" });
+  const [box, setBox] = React.useState({ scale: 1, mode: "phone", w: 0, h: 0, lift: 0 });
   // Before paint, not after.
   //
   // The first render has to guess, and it guesses phone. With a plain effect
@@ -2020,19 +2080,77 @@ function useStageScale() {
       // a breakpoint: a tall narrow box is a phone whatever its pixel width,
       // and a short wide one is a desktop even in a small window. The tie goes
       // to the phone so a near-square box does not flicker between the two.
-      const mode = editorCanvas() || (rect.width / rect.height > 1.15 ? "desktop" : "phone");
-      const w = mode === "desktop" ? DESKTOP_W : DESIGN_W;
-      const h = mode === "desktop" ? DESKTOP_H : DESIGN_H;
-      setBox({ scale: Math.min(rect.width / w, rect.height / h), mode: mode });
+      const typing = typingOnCanvas(el);
+      // The browser scrolls a clipped box to reveal a focused field; the
+      // canvas is placed by lift instead.
+      if (el.scrollTop) el.scrollTop = 0;
+      setBox(function (prev) {
+        // A phone's keyboard takes the bottom of the window while the player
+        // types into a field on the canvas. Measured as it was, the whole
+        // page shrank under their thumb (2026-12-10). The page keeps the size
+        // it had and moves up until the field sits in the middle of what is
+        // left of the screen.
+        if (typing && prev.w && Math.abs(rect.width - prev.w) < 2 && rect.height <= prev.h) {
+          const lift = liftToField(el, typing, rect, prev.lift || 0);
+          return lift === (prev.lift || 0) ? prev : Object.assign({}, prev, { lift: lift });
+        }
+        const mode = editorCanvas() || (rect.width / rect.height > 1.15 ? "desktop" : "phone");
+        const w = mode === "desktop" ? DESKTOP_W : DESIGN_W;
+        const h = mode === "desktop" ? DESKTOP_H : DESIGN_H;
+        const scale = Math.min(rect.width / w, rect.height / h);
+        if (prev.scale === scale && prev.mode === mode && prev.w === rect.width && prev.h === rect.height && !prev.lift) return prev;
+        return { scale: scale, mode: mode, w: rect.width, h: rect.height, lift: 0 };
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     // The editor flips canvases without the box changing size.
     window.addEventListener("yumina:ui-edit-page", measure);
-    return () => { observer.disconnect(); window.removeEventListener("yumina:ui-edit-page", measure); };
+    // Focus moves without the box changing size: a second field, or the
+    // keyboard closing after the field lets go.
+    const refocus = () => { setTimeout(measure, 0); };
+    el.addEventListener("focusin", refocus);
+    el.addEventListener("focusout", refocus);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("yumina:ui-edit-page", measure);
+      el.removeEventListener("focusin", refocus);
+      el.removeEventListener("focusout", refocus);
+    };
   }, []);
-  return [ref, box.scale, box.mode];
+  return [ref, box.scale, box.mode, box];
+}
+
+/** The field the player is typing into, when it sits on the scaled canvas
+ *  (not in a chat drawn at screen size, whose composer the browser already
+ *  keeps above the keyboard). */
+function typingOnCanvas(stage) {
+  try {
+    const root = stage.getRootNode ? stage.getRootNode() : document;
+    const field = root && root.activeElement;
+    if (!field || !stage.contains(field)) return null;
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(field.tagName) && !field.isContentEditable) return null;
+    if (!field.closest("[data-ui-canvas]") || field.closest("[data-ui-screen-chat]")) return null;
+    return field;
+  } catch (_e) { return null; }
+}
+
+/** How far to move the canvas so the field is in the middle of the stage,
+ *  never so far that a gap opens above or below the canvas. */
+function liftToField(stage, field, rect, lift) {
+  try {
+    const canvas = stage.querySelector("[data-ui-canvas]");
+    if (!canvas) return 0;
+    const c = canvas.getBoundingClientRect();
+    const f = field.getBoundingClientRect();
+    const top = c.top - rect.top - lift;
+    const want = lift + rect.height / 2 - (f.top + f.height / 2 - rect.top);
+    const lo = rect.height - (top + c.height);
+    const hi = -top;
+    if (lo > hi) return 0;
+    return Math.round(Math.max(lo, Math.min(hi, want)));
+  } catch (_e) { return lift; }
 }
 
 ${webFontHref ? `${WEB_FONT_HOOK}
@@ -2050,10 +2168,10 @@ export default function CardInterface() {
   const go = React.useCallback((next) => { setPage(next); announcePage(next); }, []);
   const [, redraw] = React.useState(0);
   React.useEffect(function () { return followEditorPage(PAGE_IDS, setPage, redraw); }, []);
-${settingsHooks}${leaveLines}  const [stageRef, scale, __m] = useStageScale();
+${settingsHooks}${leaveLines}  const [stageRef, scale, __m, __sb] = useStageScale();
   const __w = __m === "desktop" ? DESKTOP_W : DESIGN_W;
   const __h = __m === "desktop" ? DESKTOP_H : DESIGN_H;
-${fontLines ? `${fontLines}\n` : ""}${webFontHref ? `  useWebFonts(${s(webFontHref)});\n` : ""}
+${screenDoc ? "  const __st = { s: scale, w: __sb.w, h: __sb.h, cw: __w, ch: __h, lift: __sb.lift || 0 };\n" : ""}${fontLines ? `${fontLines}\n` : ""}${webFontHref ? `  useWebFonts(${s(webFontHref)});\n` : ""}
   return (
     <div ref={stageRef} data-ui-stage="" style={${stageRootStyle(doc, ink)}}>
       <style>{${s(buildStylesheet(doc, ink) + (hasBase ? BASE_POINTER_RULE : ""))}}</style>
@@ -2065,10 +2183,10 @@ ${backdropSwitch ? `${backdropSwitch}\n` : ""}${hasBase ? `      <div style={${t
         ${baseLayer}
       </div>
       <div style={{ position: "absolute", inset: 0, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-        <div style={{ position: "relative", width: __w, height: __h, transform: "scale(" + scale + ")", transformOrigin: "center center", flex: "0 0 auto", pointerEvents: "none" }}>
+        <div data-ui-canvas="" style={{ position: "relative", width: __w, height: __h, transform: (__sb.lift ? "translateY(" + __sb.lift + "px) " : "") + "scale(" + scale + ")", transformOrigin: "center center", flex: "0 0 auto", pointerEvents: "none" }}>
 ${pageSwitch}
         </div>
-      </div>` : `      <div style={{ position: "relative", zIndex: 1, width: __w, height: __h, transform: "scale(" + scale + ")", transformOrigin: "center center", flex: "0 0 auto" }}>
+      </div>` : `      <div data-ui-canvas="" style={{ position: "relative", zIndex: 1, width: __w, height: __h, transform: (__sb.lift ? "translateY(" + __sb.lift + "px) " : "") + "scale(" + scale + ")", transformOrigin: "center center", flex: "0 0 auto" }}>
 ${pageSwitch}
       </div>`}
 ${settingsSurface}    </div>

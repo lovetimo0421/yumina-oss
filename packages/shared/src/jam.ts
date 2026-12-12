@@ -1,3 +1,5 @@
+import { LEVEL_BAND } from "./economy";
+
 // ─── Yumina Jam ──────────────────────────────────────────────────────
 //
 // A contest for AI interactive worlds: creators build for two months, players
@@ -132,6 +134,13 @@ export interface JamAwards {
      * Optional so rule sets stored before this still parse; absent means no such reward.
      */
     friendYume?: number; friendCap?: number; friendYumeBudget?: number;
+    /**
+     * Coming back ticket by ticket (Jason, 2026-12-07): a friend who signs up in week `returnFromWeek` or later earns
+     * one ticket for each of `returnDays`, on the first UTC date at least that many days after their signup date on
+     * which they play as much as JAM_RETURN_PLAY asks, inside JAM_ACTIVE_FRIEND.days. They replace the three tickets
+     * for coming back once; friends who signed up before that week keep the old rule. Absent means the old rule only.
+     */
+    returnDays?: number[]; returnFromWeek?: number;
   };
 }
 
@@ -144,9 +153,19 @@ export const JAM_TIME_ZONE = "UTC";
 /** A calendar day: year, month 1 to 12, day. */
 export interface JamDay { y: number; m: number; d: number }
 
+// Building an Intl.DateTimeFormat costs far more than using one, so one per zone is kept (2026-12-04: rebuilding them
+// on every call made the invite pool's week lookups freeze the live server for seconds at a time).
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+function zoneFormatter(cache: Map<string, Intl.DateTimeFormat>, zone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let f = cache.get(zone);
+  if (!f) { f = new Intl.DateTimeFormat("en-US", options); cache.set(zone, f); }
+  return f;
+}
+
 /** The calendar day an instant falls on in a zone, and its weekday (0 is Sunday). */
 export function jamDayIn(at: Date | number, zone: string = JAM_TIME_ZONE): JamDay & { weekday: number } {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", weekday: "short" }).formatToParts(new Date(at));
+  const parts = zoneFormatter(dayFormatters, zone, { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", weekday: "short" }).formatToParts(new Date(at));
   const get = (type: string) => parts.find((p) => p.type === type)!.value;
   return { y: Number(get("year")), m: Number(get("month")), d: Number(get("day")), weekday: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday")) };
 }
@@ -159,7 +178,7 @@ export function jamAddDays(day: JamDay, days: number): JamDay {
 
 /** How far a zone's clock is ahead of UTC at an instant, in milliseconds. */
 function zoneOffset(at: number, zone: string): number {
-  const p = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(at));
+  const p = zoneFormatter(clockFormatters, zone, { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date(at));
   const n = (type: string) => Number(p.find((x) => x.type === type)!.value);
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - Math.floor(at / 1000) * 1000;
 }
@@ -253,7 +272,7 @@ export type JamPayAward = "ladder" | "special" | "judges" | "viral" | "viralFloo
 export type JamPayWhen = "results" | "weekly" | "verified" | "claim";
 
 /**
- * When an invited friend counts as active (+3 tickets), as the qualified-referral check decides it
+ * When an invited friend counts as active (their Yume; +3 tickets for friends from before `returnFromWeek`), as the qualified-referral check decides it
  * (shared/qualified-referrals.ts `qualifiesReferral`, and the qualification window of the `qualified-v1` campaign row,
  * whose column default is 14 days). Mirrored here so the rules page can quote it; the shared jam test holds the
  * three play numbers to `qualifiesReferral`.
@@ -268,6 +287,21 @@ export const JAM_ACTIVE_FRIEND = {
   /** ...or this many seconds of play. */
   seconds: 600,
 } as const;
+
+/** How much a friend has to play on one day for that day to earn a ticket for coming back (`returnDays`). */
+export const JAM_RETURN_PLAY = {
+  /** This many AI replies that day... */
+  turns: 3,
+  /** ...or this many minutes of play (one-minute heartbeats while the story is in front of them). */
+  minutes: 10,
+} as const;
+
+/** When the ticket-by-ticket rule for coming back starts: the first moment of week `returnFromWeek`, or null without it. */
+export function jamReturnStartsAt(rules: JamRules = YUMINA_JAM_2026): Date | null {
+  const { returnDays, returnFromWeek } = rules.awards.invite;
+  if (!returnDays?.length || !returnFromWeek) return null;
+  return jamInviteWeeks(rules).find((w) => w.weekNo === returnFromWeek)?.startsAt ?? null;
+}
 
 /**
  * The first jam. Every date is a midnight in JAM_TIME_ZONE (UTC). It is shown from Dec 1 so creators and players can read the rules and say what
@@ -287,7 +321,8 @@ export const YUMINA_JAM_2026: JamRules = {
   // Level 1 arrives on a player's second play day (economy rulebook): 52% of active players have it, against 35% at
   // level 2. Level 0 is someone who came once. A fake voter then costs two play days, not five (owner, 2026-11-26:
   // level 2 is too hard).
-  voteMinLevel: 1,
+  // Levels doubled on 2026-12-05 for the same experience: that level 1 (10 experience) is level 2 now.
+  voteMinLevel: 2,
   // Five minutes: a vote can only be for a world, so a short stay cannot hurt anyone, and a good small world shows itself
   // quickly. A five-minute bar counts 22% more players than a ten-minute one (replica, 2026-11-24).
   voteMinSeconds: 300,
@@ -329,7 +364,7 @@ export const YUMINA_JAM_2026: JamRules = {
     // invited and 56% of invited friends became active; with the cap that is about 480 paid friends a month, 48,000
     // Yume, about 170,000 over the season. The budget leaves room for inviting to more than triple, which is what the
     // page is for (owner, 2026-12-04); the page says so when it is spent (replica, 2026-12-03).
-    invite: { rankUsd: [1_000, 600, 400, 300, 200], poolMushies: 13_218_000, ticketCapMushies: 1_000, weekCapMushies: 100_000, friendYume: 100, friendCap: 10, friendYumeBudget: 600_000 },
+    invite: { rankUsd: [1_000, 600, 400, 300, 200], poolMushies: 13_218_000, ticketCapMushies: 1_000, weekCapMushies: 100_000, friendYume: 100, friendCap: 10, friendYumeBudget: 600_000, returnDays: [1, 3, 5], returnFromWeek: 2 },
   },
   specialAwardUsd: 1_500,
   specialAwardMushies: 250_000,
@@ -374,12 +409,12 @@ export function jamStageEndsAt(rules: JamRules, now: Date = new Date()): string 
 
 /**
  * What one vote weighs, from the economy rulebook's table with the jam's lower
- * gate: nothing below the voting level, 1 up to level 9, then one more for each
- * ten levels, never more than 5.
+ * gate: nothing below the voting level, then 1, and one more for each band of
+ * levels (`LEVEL_BAND`), never more than 5.
  */
 export function jamVoteWeight(level: number, rules: JamRules = YUMINA_JAM_2026): number {
   if (!Number.isFinite(level) || level < rules.voteMinLevel) return 0;
-  return Math.min(5, 1 + Math.floor(Math.max(0, level) / 10));
+  return Math.min(5, 1 + Math.floor(Math.max(0, level) / LEVEL_BAND));
 }
 
 export type JamVoteRefusal = "not_voting" | "own_world" | "level" | "play_more";
@@ -877,6 +912,25 @@ export interface JamInviteWeek {
  * jam's zone. Each is paid on the first Thursday at or after its end plus the review days.
  */
 export function jamInviteWeeks(rules: JamRules = YUMINA_JAM_2026): JamInviteWeek[] {
+  // A copy each time, so a caller that changes what it got cannot change the weeks everyone else reads.
+  return cachedInviteWeeks(rules).map((w) => ({ ...w, startsAt: new Date(w.startsAt), endsAt: new Date(w.endsAt), payAt: new Date(w.payAt) }));
+}
+
+// The weeks depend only on these few dates, and every ticket is dated by looking them up, so they are worked out once
+// per set of dates instead of once per ticket (thousands of tickets each recount).
+const inviteWeeksCache = new Map<string, JamInviteWeek[]>();
+function cachedInviteWeeks(rules: JamRules): JamInviteWeek[] {
+  const key = [rules.timeZone ?? JAM_TIME_ZONE, rules.inviteOpensAt ?? rules.buildOpensAt, rules.voteClosesAt, rules.payout.reviewDays].join("|");
+  let weeks = inviteWeeksCache.get(key);
+  if (!weeks) {
+    weeks = buildInviteWeeks(rules);
+    if (inviteWeeksCache.size > 32) inviteWeeksCache.clear();
+    inviteWeeksCache.set(key, weeks);
+  }
+  return weeks;
+}
+
+function buildInviteWeeks(rules: JamRules): JamInviteWeek[] {
   const zone = rules.timeZone ?? JAM_TIME_ZONE;
   const close = Date.parse(rules.voteClosesAt);
   const weeks: JamInviteWeek[] = [];
@@ -897,7 +951,7 @@ export function jamInviteWeeks(rules: JamRules = YUMINA_JAM_2026): JamInviteWeek
 export function jamInviteWeekAt(at: Date, rules: JamRules = YUMINA_JAM_2026): number | null {
   const t = at.getTime();
   if (!Number.isFinite(t)) return null;
-  return jamInviteWeeks(rules).find((w) => t >= w.startsAt.getTime() && t < w.endsAt.getTime())?.weekNo ?? null;
+  return cachedInviteWeeks(rules).find((w) => t >= w.startsAt.getTime() && t < w.endsAt.getTime())?.weekNo ?? null;
 }
 
 export interface JamInviteWeekPay {

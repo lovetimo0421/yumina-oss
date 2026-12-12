@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SealedInterfaceNote, useSealedInterface } from "../components/sealed-interface";
 import { Check, X, Plus, Link2, Code2, LayoutTemplate } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { LoreBindingsPanel } from "../components/lore-bindings-panel";
@@ -73,6 +74,12 @@ function CompileIndicator({ tsxCode }: { tsxCode: string }) {
 }
 
 export function ComponentsSection() {
+  const sealed = useSealedInterface();
+  if (sealed) return <SealedInterfaceNote />;
+  return <ComponentsSectionInner />;
+}
+
+function ComponentsSectionInner() {
   const { t } = useTranslation("editor");
   const navigate = useNavigate();
 
@@ -142,6 +149,28 @@ export function ComponentsSection() {
 
   const safeActiveFile = fileExists ? activeFile : entryFile;
   const activeFileCode = files[safeActiveFile] ?? "";
+
+  // The file tabs scroll sideways once there are more than fit: the wheel scrolls them,
+  // and the open file is brought into view.
+  const tabStrip = useRef<HTMLDivElement | null>(null);
+  const tabStripWheel = useRef<((e: WheelEvent) => void) | null>(null);
+  const setTabStrip = useCallback((el: HTMLDivElement | null) => {
+    if (tabStrip.current && tabStripWheel.current) tabStrip.current.removeEventListener("wheel", tabStripWheel.current);
+    tabStrip.current = el;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    tabStripWheel.current = onWheel;
+    el.addEventListener("wheel", onWheel, { passive: false });
+  }, []);
+  useEffect(() => {
+    tabStrip.current
+      ?.querySelector<HTMLElement>(`[data-file-tab="${CSS.escape(safeActiveFile)}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [safeActiveFile]);
 
   const handleConfirmFileName = useCallback(() => {
     if (!fileDialog || !rootComponent) return;
@@ -323,10 +352,11 @@ export function ComponentsSection() {
           <CompileIndicator tsxCode={activeFileCode} />
 
           {/* overflow-x-auto keeps a long file list scrolling inside the
-              strip instead of stretching the whole editor pane. */}
+              strip instead of stretching the whole editor pane; the scrollbar
+              stays visible so the files past the edge can be found. */}
           <div
+            ref={setTabStrip}
             className="flex items-center gap-1 overflow-x-auto border-b border-border pb-1"
-            style={{ scrollbarWidth: "none" }}
           >
             {fileNames.map((name) => {
               const fileColor = bundleColorForFile(name);
@@ -334,6 +364,7 @@ export function ComponentsSection() {
               <button
                 key={name}
                 type="button"
+                data-file-tab={name}
                 onClick={() => setActiveFile(name)}
                 className={cn(
                   "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-md px-3 py-1.5 text-xs font-mono",

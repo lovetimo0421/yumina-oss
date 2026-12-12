@@ -200,7 +200,7 @@ export function ProfileAiSettings({ embedded = false }: { embedded?: boolean } =
   // overall limit and recommended 16,000 for story memory. Three names, two
   // recommendations, one number. It is the story-memory dial now, matching
   // Settings > AI Configuration.
-  const storyMemoryMax = Math.min(contextMax, 200_000);
+  const storyMemoryMax = Math.min(contextMax, maxContext);
   // Show the server's account-age default without persisting it as a choice.
   const storyMemoryValue = storyMemory ?? Math.min(maxContext, profile?.defaultStoryMemory ?? storyMemoryMax);
   const providerSwitchCopy: ProviderSwitchCopy = {

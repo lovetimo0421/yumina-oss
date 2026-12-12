@@ -215,7 +215,7 @@ export default function MyWorld() {
 
 **2. Globals -- don't import them**
 
-These are already available everywhere, no import needed: `React`, `useYumina`, `Icons`, `Chat`, `MessageList`, `MessageInput`, `useAssetFont`, the lore controls (`LoreSlot`, `LoreButton`, ...), the model picker components, and all Tailwind CSS classes. The full list is in the [API Reference](./08-api-reference.md#sandbox-globals).
+These are already available everywhere, no import needed: `React`, `useYumina`, `Icons`, `Chat`, `MessageList`, `MessageInput`, `useAssetFont`, the lore controls (`LoreSlot`, `LoreButton`, ...), the model picker components, `RigCharacter` (a live character), `RoomParty` (who is in a story room), `loadThree` and `loadWorld` (3D), and all Tailwind CSS classes. The full list is in the [API Reference](./08-api-reference.md#sandbox-globals).
 
 Import statements are stripped when the code compiles, so `import React from "react"` does nothing, and `import { useState } from "react"` leaves `useState` undefined.
 

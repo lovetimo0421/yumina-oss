@@ -26,6 +26,7 @@ import { ACHIEVEMENT_GROUPS, ACHIEVEMENTS } from "../lib/achievements/definition
 import { env } from "../lib/env.js";
 import { NARRATIVE_PLAY_ENDPOINTS_SQL } from "../lib/analytics-play-endpoints.js";
 import { redis } from "../lib/redis.js";
+import { creditedRows, loadCopyCreditsOrNone } from "../lib/copy-credit.js";
 import { posthog, captureServerError } from "../lib/posthog.js";
 import { armConnectionErrorHandling, armReadOnlyEviction, makeReadOnlyVerify } from "./pool-guards.js";
 import { armQueryDeadlines } from "./query-deadline.js";
@@ -63,7 +64,10 @@ function instrumentPool(pool: pg.Pool, label: string): void {
     if (ms > SLOW_QUERY_MS) {
       const first = args[0] as string | { text?: string } | undefined;
       const text = String(typeof first === "string" ? first : first?.text ?? "").slice(0, 200);
-      console.warn(`[DB] Slow query (${Math.round(ms)}ms, ${label}): ${text}`);
+      // The log line collapses whitespace (multi-line SQL otherwise logs as a blank first line); PostHog keeps the
+      // raw text so its existing groupings hold.
+      const line = String(typeof first === "string" ? first : first?.text ?? "").slice(0, 2000).replace(/\s+/g, " ").trim().slice(0, 200);
+      console.warn(`[DB] Slow query (${Math.round(ms)}ms, ${label}): ${line}`);
       posthog.capture({
         distinctId: "server",
         event: "slow_query",
@@ -3267,6 +3271,36 @@ export async function ensureWorldCollaboratorSchema() {
   }
 }
 
+/** Recently deleted (drizzle/0065_session_trash.sql); startup fallback only. */
+export async function ensureSessionTrash() {
+  await healAdditiveSchema("session trash", [
+    `CREATE TABLE IF NOT EXISTS session_trash (
+      id text PRIMARY KEY,
+      batch_id text NOT NULL,
+      user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+      world_id text NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+      session_id text,
+      name text,
+      message_count integer NOT NULL DEFAULT 0,
+      last_played_at timestamp,
+      payload jsonb NOT NULL,
+      deleted_at timestamp NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS session_trash_user_idx ON session_trash (user_id, deleted_at)`,
+    `CREATE INDEX IF NOT EXISTS session_trash_batch_idx ON session_trash (batch_id)`,
+    `CREATE INDEX IF NOT EXISTS session_trash_deleted_idx ON session_trash (deleted_at)`,
+  ]);
+}
+
+/** Deleted cards kept 48 hours (drizzle/0066_world_soft_delete.sql); startup fallback only. */
+export async function ensureWorldSoftDelete() {
+  await healAdditiveSchema("world soft delete", [
+    `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS deleted_at timestamp`,
+    `ALTER TABLE worlds ADD COLUMN IF NOT EXISTS deleted_state jsonb`,
+    `CREATE INDEX IF NOT EXISTS worlds_deleted_at_idx ON worlds (deleted_at) WHERE deleted_at IS NOT NULL`,
+  ]);
+}
+
 /** Invite links (drizzle/0064_world_invite_links.sql); startup fallback only. */
 const WORLD_INVITE_LINK_DDLS = [
   `CREATE TABLE IF NOT EXISTS world_invite_links (
@@ -4245,6 +4279,10 @@ async function refreshWorldEngagementStats(): Promise<number> {
   let total = 0;
   const rowsOf = (r: unknown) => ((r as { rows?: Array<Record<string, unknown>> }).rows ?? []);
 
+  // Play in a copy of someone else's card counts for that card too (lib/copy-credit.ts).
+  const sessions = creditedRows("play_sessions",
+    ["world_id", "user_id", "created_at", "playtime_seconds", "ephemeral"],
+    await loadCopyCreditsOrNone(dbRead));
   const playRows = rowsOf(await executeReplicaAggregate(sql`
     SELECT w.id AS world_id,
            COALESCE(cur.starts, 0)::int AS plays_started_7d,
@@ -4256,13 +4294,13 @@ async function refreshWorldEngagementStats(): Promise<number> {
     LEFT JOIN (
       SELECT world_id, COUNT(*)::int AS starts,
              (COUNT(*) FILTER (WHERE playtime_seconds >= ${QUALIFIED_PLAY_SECONDS}))::int AS qualified
-      FROM play_sessions
+      FROM ${sessions} play_sessions
       WHERE created_at >= now() - interval '7 days'
       GROUP BY world_id
     ) cur ON cur.world_id = w.id
     LEFT JOIN (
       SELECT world_id, COUNT(*)::int AS starts
-      FROM play_sessions
+      FROM ${sessions} play_sessions
       WHERE created_at >= now() - interval '14 days'
         AND created_at < now() - interval '7 days'
       GROUP BY world_id
@@ -4279,7 +4317,7 @@ async function refreshWorldEngagementStats(): Promise<number> {
       FROM (
         SELECT world_id, user_id, COUNT(*) AS sessions,
                SUM(LEAST(playtime_seconds, 3600)) AS mins
-        FROM play_sessions
+        FROM ${sessions} play_sessions
         WHERE created_at >= now() - interval '30 days'
           AND user_id IS NOT NULL AND COALESCE(ephemeral, false) = false
         GROUP BY world_id, user_id
@@ -4464,7 +4502,7 @@ async function refreshAnalyticsRollupsQuiet(days: number): Promise<void> {
     }
   }
   // Trainer canary: the nightly Discover trainer records every value run in
-  // ranker_models (published or rejected). Nothing for 30 h means the run
+  // ranker_models (published, rejected, or skipped since 2026-12-09). Nothing for 30 h means the run
   // failed or stalled before training, which went unnoticed for four nights
   // on 2026-10-28..31 (ClickHouse row cap). PostHog alerts on this event.
   try {

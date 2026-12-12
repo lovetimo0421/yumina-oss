@@ -18,7 +18,7 @@ import { PromptBuilder } from "../prompts/prompt-builder.js";
 import { estimateTokens } from "../prompts/token-utils.js";
 import type { ChatMessage, UserPrompt, VariableChange } from "../prompts/prompt-builder.js";
 import { LorebookMatcher } from "../lorebook/lorebook-matcher.js";
-import { filterEntriesByActiveWorldbooks } from "../lorebook/worldbook.js";
+import { loreFor } from "../lorebook/lore-for.js";
 import { ResponseParser } from "../parser/response-parser.js";
 import { StructuredResponseParser } from "../parser/structured-response-parser.js";
 import { ThinkingTagFilter } from "../parser/thinking-tag-filter.js";
@@ -83,6 +83,9 @@ export interface FinishTurnInput {
   userText: string;
   /** Raw model output, thinking tags and all. */
   rawText: string;
+  /** The declared AI whose reply this is (its module id), when it is not the
+   *  card's own story AI. One that names what it may change writes only that. */
+  by?: string | null;
 }
 
 export interface RuntimeTurnResult {
@@ -156,7 +159,7 @@ export function buildTurnPrompt(input: TurnPromptInput): TurnPrompt {
   const tokenBudget = maxContext;
   const recentTexts = [...history.map((m) => m.content), userText].slice(-scanDepth);
   const activeEntries = world.worldbooks?.length
-    ? filterEntriesByActiveWorldbooks(world.entries, world.worldbooks, snapshot)
+    ? loreFor(world, snapshot, { kind: "story" }).entries
     : world.entries;
   const lorebook = lorebookMatcher.matchWithBudget(
     activeEntries,
@@ -243,7 +246,7 @@ export function finishTurn(input: FinishTurnInput): RuntimeTurnResult {
   const cleanText = parsed.cleanText;
 
   const stateManager = new GameStateManager(world, input.state);
-  const writeFilter = filterAiEffects(world, stateManager.getSnapshot(), parsed.effects);
+  const writeFilter = filterAiEffects(world, stateManager.getSnapshot(), parsed.effects, { by: input.by });
   const changes = stateManager.applyEffects(writeFilter.kept);
 
   const events: GameEvent[] = [

@@ -94,6 +94,10 @@ Tick **Kept across playthroughs (for this player)** under **What the AI does wit
 
 Good for: how many times they've finished, endings they've unlocked, CGs they've collected, options that only show up on a second run. Works best paired with [moments](/creator/automation#moments) in behaviors.
 
+## Each player has their own (multiplayer)
+
+Once your card has multiplayer on and set to Standard, a variable's settings show **Each player has their own (multiplayer)**, under **Show on the player screen**. Turn it on for anything that belongs to one player: their name, class, health, bag, or how much a character likes them. Every player in the room then has their own value, starting from the initial value, and the row says **Each player's own**. How it works and what to build with it: [Multiplayer](/creator/multiplayer).
+
 ## What the AI does with it
 
 Open **What the AI does with it**. The **AI access** setting inside decides whether the AI can see it and whether it can change it. By default it can do both. **Use this instead of writing "AI, don't touch this" in the Behavior Rules**, because the engine enforces it:

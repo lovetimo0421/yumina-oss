@@ -2,6 +2,7 @@
 // every request is HMAC-signed with GAME_TICKET_SECRET by the game server
 // (lib/game-internal-auth.ts holds the contract).
 //   GET  /api/internal/rules-source/:worldId[?have=<version>]  the card's rules file
+//   GET  /api/internal/realtime-source/:worldId/:file[?have=]   a card's realtime rules file, bundled (:file is base64url)
 //   POST /api/internal/rules-ai                                 one AI seat move, billed to the host
 //   POST /api/internal/rules-text                               a text call the rules asked for (game master), billed to the host
 //   POST /api/internal/rules-notify                             "your turn" / "you were mentioned" for someone away
@@ -13,10 +14,12 @@ import {
   type RulesAiInput, type RulesAiOutcome, type RulesSourcePayload, type RulesTextInput, type RulesTextOutcome,
 } from "../lib/rules-room.js";
 import { rulesNotifyInputSchema, sendRulesNotice, type RulesNotifyInput } from "../lib/rules-notify.js";
+import { loadRealtimeSource, type RealtimeSourceError, type RealtimeSourcePayload } from "../lib/realtime-source.js";
 
 export interface GameRulesInternalDeps {
   secret: () => string;
   loadSource: (worldId: string) => Promise<RulesSourcePayload | { error: string }>;
+  loadRealtime?: (worldId: string, file: string) => Promise<RealtimeSourcePayload | RealtimeSourceError>;
   playSeat: (input: RulesAiInput, signal: AbortSignal) => Promise<RulesAiOutcome>;
   playText?: (input: RulesTextInput, signal: AbortSignal) => Promise<RulesTextOutcome>;
   notice?: (input: RulesNotifyInput) => Promise<boolean>;
@@ -55,6 +58,18 @@ export function createGameRulesInternalRoutes(deps: GameRulesInternalDeps = defa
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(worldId)) return c.json({ error: "bad-world" }, 400);
     const found = await deps.loadSource(worldId);
     if ("error" in found) return c.json({ error: found.error }, 404);
+    if (c.req.query("have") === found.version) return c.body(null, 304);
+    return c.json({ data: found });
+  });
+
+  routes.get("/realtime-source/:worldId/:file", async (c) => {
+    const worldId = c.req.param("worldId");
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(worldId)) return c.json({ error: "bad-world" }, 400);
+    const encoded = c.req.param("file");
+    if (!/^[A-Za-z0-9_-]{1,400}$/.test(encoded)) return c.json({ error: "no-such-file" }, 404);
+    const file = Buffer.from(encoded, "base64url").toString("utf8");
+    const found = await (deps.loadRealtime ?? loadRealtimeSource)(worldId, file);
+    if ("error" in found) return c.json({ error: found.error, ...(found.message ? { message: found.message } : {}) }, found.error === "no-such-file" ? 404 : 422);
     if (c.req.query("have") === found.version) return c.body(null, 304);
     return c.json({ data: found });
   });

@@ -110,7 +110,7 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
     sendMessage: (text) => api.sendMessage(text),
     resolveAssetUrl: (ref) => api.resolveAssetUrl(ref),
     storage: api.storage,
-    canSend: () => !api.isStreaming && !api.readOnly && api.capabilities?.canSendMessage !== false && api.mode !== "guest-preview",
+    canSend: () => !api.isStreaming && !api.__readOnly && api.capabilities?.canSendMessage !== false && api.mode !== "guest-preview",
   });
   const rendererComponent = ownRenderer ?? designRenderer;
   const designStyle = designRenderer ? <style>{DESIGNED_MESSAGE_CSS}</style> : null;
@@ -828,7 +828,7 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
   // conversation. The windowing below still caps mounted rows for perf.
   const allActiveMessages = messages;
   // A story room member reads the host's chat: no swipe, edit, regenerate or pin.
-  const roomMemberView = !!api.readOnly && !!api.storyRoom && !api.storyRoom.isHost;
+  const roomMemberView = !!api.__readOnly && !!api.storyRoom && !api.storyRoom.isHost;
 
   // Only mount the most recent messages in the React tree to reduce memory.
   // Avoid content-visibility here: its intrinsic fallback can reserve too
@@ -872,7 +872,7 @@ export function MessageList({ rendererComponent: ownRenderer, rendererEpoch, des
         </div>
       );
     }
-    if (api.readOnly || !canSendMessage || isGuestPreview) {
+    if (api.__readOnly || !canSendMessage || isGuestPreview) {
       return <div className="flex-1" />;
     }
     return (

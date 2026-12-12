@@ -30,7 +30,7 @@ const updateHistoryDataSource = readFileSync(
   "utf8",
 );
 const updateNotifySource = readFileSync(
-  new URL("../features/editor/update-notify-dialog.tsx", import.meta.url),
+  new URL("../features/editor/submit-update-dialog.tsx", import.meta.url),
   "utf8",
 );
 const updateNoteSource = readFileSync(
@@ -128,14 +128,11 @@ test("mobile more actions live in the title row instead of over the gallery", ()
   assert.match(source.slice(identityStart, titleRowEnd), /<h1 id="library-detail-title"[\s\S]*<DropdownMenu>/);
 });
 
-test("orphaned mobile details use the same saved 16:9 gallery framing", () => {
-  const orphanStart = source.indexOf("if (isOrphanedFork)");
-  const orphanEnd = source.indexOf("\n  return (", orphanStart);
-
-  assert.ok(orphanStart >= 0 && orphanEnd > orphanStart);
-  const orphanMobile = source.slice(orphanStart, orphanEnd);
-  assert.match(orphanMobile, /aspect-video/);
-  assert.doesNotMatch(orphanMobile, /crop=\{selectedItemCrop\.gallery\}/);
+test("a copy whose original was taken down opens like any other project", () => {
+  // It used to open a locked screen with only Download and Delete. The copy is its owner's to play and edit.
+  for (const panel of [source, desktopSource]) {
+    assert.doesNotMatch(panel, /sourceWorldTakenDown|isOrphanedFork|orphanedMessage/);
+  }
 });
 
 test("publication status is not rendered as a tag-like classification chip", () => {
@@ -211,17 +208,16 @@ test("update history reads authored release notes safely and cancels stale reque
   assert.match(updateHistorySource, /new Date\(update\.createdAt\)/);
 });
 
-test("author update notes support optional player-facing details", () => {
-  assert.match(updateNotifySource, /const \[content, setContent\] = useState\(""\)/);
-  assert.match(updateNotifySource, /await postWorldUpdateNote\(\{[\s\S]*content,[\s\S]*held,/);
-  assert.match(updateNotifySource, /placeholder=\{t\("updateNotify\.detailsPlaceholder"\)\}/);
-  // The failure stays inside the still-open dialog, next to the Notify button,
-  // instead of a toast (feedback redesign R4).
-  assert.match(updateNotifySource, /catch \{[\s\S]*setError\(t\("updateNotify\.failed"\)\)/);
-  assert.match(updateNotifySource, /<FieldError id="update-notify-error" message=\{error\} \/>/);
+test("author update notes are written when the changes go to review", () => {
+  assert.match(updateNotifySource, /placeholder=\{t\("updateNotify\.placeholder"\)\}/);
+  assert.match(updateNotifySource, /await syncHeldWorldUpdateNote\(\{ worldId, before: initial, after/);
+  // The failure stays inside the still-open dialog, next to the submit button,
+  // and nothing is submitted without the note the creator wrote.
+  assert.match(updateNotifySource, /catch \{[\s\S]*setError\(t\("updateNotify\.failed"\)\);[\s\S]*return;/);
+  assert.match(updateNotifySource, /<FieldError id="submit-update-error" message=\{error\} \/>/);
   assert.match(updateNoteSource, /content: content\.trim\(\) \|\| undefined/);
   assert.match(updateNoteSource, /if \(!response\.ok\) \{[\s\S]*throw new Error/);
-  assert.match(quickCreateSource, /held=\{hasPendingEdit\}/);
+  assert.doesNotMatch(quickCreateSource, /UpdateNotifyDialog/);
 });
 
 test("missing engagement counters are fetched from the existing single-world preview endpoint", () => {
@@ -232,14 +228,15 @@ test("missing engagement counters are fetched from the existing single-world pre
   assert.match(statsSource, /credentials: "include", signal: controller\.signal/);
   assert.match(statsSource, /response\.ok[\s\S]*body\.data[\s\S]*messageCount[\s\S]*favoriteCount/);
   assert.match(statsSource, /return \(\) => \{\s*ignore = true;\s*controller\.abort\(\);/);
-  assert.match(source, /enabled: !isDraft && !isOrphanedFork/);
+  assert.match(source, /enabled: !isDraft,/);
   assert.match(source, /reconcileFavoriteCount\(next\)/);
 });
 
 test("library data carries chat counters into synthetic detail items", () => {
   assert.match(worldsStoreSource, /messageCount\?: number \| null;[\s\S]*favoriteCount\?: number \| null;/);
-  const syntheticStart = libraryGridSource.indexOf("const syntheticItem: WorldItem = {");
-  const syntheticEnd = libraryGridSource.indexOf("\n      };", syntheticStart);
+  // The synthetic item is built in one place, for live cards and for a taken-down card's detail alike.
+  const syntheticStart = libraryGridSource.indexOf("function worldItemFromLibrary(li: LibraryItem, isPublished: boolean): WorldItem {");
+  const syntheticEnd = libraryGridSource.indexOf("\n    };", syntheticStart);
 
   assert.ok(syntheticStart >= 0 && syntheticEnd > syntheticStart);
   const syntheticItem = libraryGridSource.slice(syntheticStart, syntheticEnd);

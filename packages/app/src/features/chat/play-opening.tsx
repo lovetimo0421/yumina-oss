@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { cardImageUrl } from "@/lib/asset-url";
+import { blurredCoverWash, cardImageUrl } from "@/lib/asset-url";
 import { currentOpening, openingBegan, openingHandoff, openingHandoffDone, openingLeft, whenGameReady, type PlayOpening } from "@/lib/play-opening";
 import "./play-opening.css";
 
@@ -13,15 +13,17 @@ const HOLD_AT_MOST_MS = 6000;
 function Opening({ opening, phase }: { opening: PlayOpening | null; phase: "arriving" | "holding" | "leaving" }) {
   const { t } = useTranslation("chat");
   const cover = opening?.cover ?? null;
+  // Blurred by the image resizer, not by CSS: see play-opening.css.
+  const wash = blurredCoverWash(cover);
   return (
     <div
       role={phase !== "leaving" ? "status" : undefined}
       aria-hidden={phase === "leaving" || undefined}
       className={`play-opening play-opening--${phase} absolute inset-0 z-[60] flex items-center justify-center overflow-hidden`}
     >
-      {cover && (
+      {wash && (
         <>
-          <img alt="" aria-hidden="true" src={cardImageUrl(cover, 64, { still: true }) ?? cover} decoding="async" className="play-opening-spill pointer-events-none absolute -inset-20 h-[calc(100%+10rem)] w-[calc(100%+10rem)] max-w-none object-cover" />
+          <img alt="" aria-hidden="true" src={wash} decoding="async" className="play-opening-spill pointer-events-none absolute -inset-20 h-[calc(100%+10rem)] w-[calc(100%+10rem)] max-w-none object-cover" />
           <div aria-hidden="true" className="play-opening-vignette pointer-events-none absolute inset-0" />
         </>
       )}

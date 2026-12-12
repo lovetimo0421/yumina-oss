@@ -4701,25 +4701,28 @@ iframe[title="Yumina Sandbox"] {
   backdrop-filter: none;
 }
 
-/* ═══ Community — clean white panels ═══ */
+/* ═══ Community — clean white panels ═══
+   Every colour here reads a --cm-* variable whose fallback is the white design. A player who picks the dark
+   look gets [data-community-theme="dark"] on the page root, which sets those variables
+   (features/community/community-theme.css). Light, nothing is set, so the fallbacks draw it as before. */
 .community-panel {
   position: relative;
-  background: #ffffff;
-  border: 1px solid #eee;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  color: #1a1a1a;
+  background: var(--cm-panel-bg, #ffffff);
+  border: 1px solid var(--cm-panel-border, #eee);
+  box-shadow: var(--cm-panel-shadow, 0 2px 8px rgba(0, 0, 0, 0.06));
+  color: var(--cm-panel-ink, #1a1a1a);
 }
 
 .community-panel--soft {
-  background: #ffffff;
-  border-color: #eee;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  background: var(--cm-panel-bg, #ffffff);
+  border-color: var(--cm-panel-border, #eee);
+  box-shadow: var(--cm-panel-soft-shadow, 0 1px 4px rgba(0, 0, 0, 0.04));
 }
 
 .community-panel--strong {
-  background: #ffffff;
-  border-color: #e5e5e5;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  background: var(--cm-panel-bg, #ffffff);
+  border-color: var(--cm-panel-strong-border, #e5e5e5);
+  box-shadow: var(--cm-panel-strong-shadow, 0 4px 16px rgba(0, 0, 0, 0.08));
 }
 
 .community-panel--interactive {
@@ -4731,7 +4734,7 @@ iframe[title="Yumina Sandbox"] {
 @media (hover: hover) {
   .community-panel--interactive:hover {
     border-color: var(--forum-accent, #C9A25E);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--cm-panel-hover-shadow, 0 4px 16px rgba(0, 0, 0, 0.1));
   }
 }
 
@@ -4739,7 +4742,7 @@ iframe[title="Yumina Sandbox"] {
 .community-forum-card {
   position: relative;
   overflow: hidden;
-  background: var(--forum-tint, #ffffff);
+  background: var(--cm-forum-tint, var(--forum-tint, #ffffff));
 }
 .community-forum-card::before {
   content: '';
@@ -4752,23 +4755,23 @@ iframe[title="Yumina Sandbox"] {
 }
 @media (hover: hover) {
   .community-forum-card:hover {
-    background: var(--forum-tint-hover, #fafafa);
+    background: var(--cm-forum-tint-hover, var(--forum-tint-hover, #fafafa));
   }
 }
 
 /* Individual thread card in lists */
 .community-thread-card {
-  background: #ffffff;
-  border: 1px solid #eee;
+  background: var(--cm-panel-bg, #ffffff);
+  border: 1px solid var(--cm-panel-border, #eee);
   border-radius: 12px;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  color: #1a1a1a;
+  color: var(--cm-panel-ink, #1a1a1a);
 }
 
 @media (hover: hover) {
   .community-thread-card:hover {
-    border-color: #ddd;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    border-color: var(--cm-panel-hover-border, #ddd);
+    box-shadow: var(--cm-thread-hover-shadow, 0 2px 8px rgba(0, 0, 0, 0.04));
   }
 }
 
@@ -5165,6 +5168,9 @@ iframe[title="Yumina Sandbox"] {
     align-items: flex-end !important;
     padding-bottom: 0.75rem;
   }
+  .library-tombstone-lock {
+    opacity: 1 !important;
+  }
 }
 
 /* ═══ Shared keyframes for modal tab transitions ═══ */
@@ -5307,20 +5313,58 @@ html[data-mobile-notification-page] #root { display: none; }
   min-height: 100vh;
   min-height: 100lvh;
 }
+/* The phone's notifications are the same glass the panel is on a computer: the wallpaper the app stands in,
+   blurred, under one even tint of the card colour. They used to be a flat sheet of that colour. The two
+   layers are fixed, so the list scrolls over them. */
+.notification-page { position: relative; isolation: isolate; }
+.notification-page::before,
+.notification-page::after {
+  content: "";
+  position: fixed;
+  pointer-events: none;
+}
+.notification-page::before {
+  inset: -40px;
+  z-index: -2;
+  background: var(--notification-painting, none) center / cover no-repeat;
+  filter: blur(26px) saturate(1.25) brightness(0.9);
+}
+.notification-page::after {
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(to bottom, rgba(255, 251, 235, 0.035), rgba(254, 243, 199, 0.02)),
+    color-mix(in srgb, var(--color-card) 74%, transparent);
+}
+/* The bar that stays at the top while the list moves under it. It has to hide the rows passing beneath and
+   still look like the same sheet of glass, so it draws the same two layers, fixed to the screen like the
+   page's own and cut to its own box: there is no seam, and nothing shows through. (A blur of what is behind
+   it would not do: the rows stayed readable under the filters.) */
 .notification-page .notification-panel-controls {
   position: sticky;
   top: 0;
   z-index: 20;
+  clip-path: inset(0);
   background: var(--color-card);
-  /* Overlap the section heading by a physical pixel, including fractional
-     safe-area/layout coordinates. Never leave an uncovered compositor seam. */
-  box-shadow: 0 1px 0 var(--color-card);
 }
-/* The full-screen page is solid card colour: a heading overlaps the bar above it by a pixel so no seam shows.
-   On the glass panel that pixel would be a dark line, so it stays on the page only. */
-.notification-page .notification-section-heading {
-  top: calc(var(--notification-controls-height, 108px) - 1px);
-  box-shadow: 0 -1px 0 var(--color-card);
+.notification-page .notification-panel-controls::before,
+.notification-page .notification-panel-controls::after {
+  content: "";
+  position: fixed;
+  pointer-events: none;
+}
+.notification-page .notification-panel-controls::before {
+  inset: -40px;
+  z-index: -2;
+  background: var(--notification-painting, none) center / cover no-repeat;
+  filter: blur(26px) saturate(1.25) brightness(0.9);
+}
+.notification-page .notification-panel-controls::after {
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(to bottom, rgba(255, 251, 235, 0.035), rgba(254, 243, 199, 0.02)),
+    color-mix(in srgb, var(--color-card) 74%, transparent);
 }
 /* The notification panel is tall and scrolls: the sheet's fade to solid card colour made its top the page
    behind and its bottom grey (owner, 12/3). One even tint, the same blur and amber hairline. */
@@ -6050,20 +6094,20 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   color: #fff;
   font-size: 0.875rem;
   font-weight: 700;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 0 0 1px var(--cm-avatar-ring, rgba(0, 0, 0, 0.06));
 }
-.community-feed-card--official .community-feed-card__avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #c9a25e; }
+.community-feed-card--official .community-feed-card__avatar { box-shadow: 0 0 0 2px var(--cm-avatar-gap, #fff), 0 0 0 3.5px #c9a25e; }
 .community-feed-card__author {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #2a2620;
+  color: var(--cm-author, #2a2620);
   font-size: 14.5px;
   font-weight: 700;
 }
-.community-feed-card__author:hover { color: #9a7b3e; text-decoration: underline; }
-.community-feed-card__time { display: block; margin-top: 1px; color: #8a8275; font-size: 12.5px; }
+.community-feed-card__author:hover { color: var(--cm-author-hover, #9a7b3e); text-decoration: underline; }
+.community-feed-card__time { display: block; margin-top: 1px; color: var(--cm-ink-muted, #8a8275); font-size: 12.5px; }
 .community-feed-card__tags { display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; max-width: 45%; }
 .community-feed-card__title {
   display: -webkit-box;
@@ -6071,20 +6115,20 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: #17140f;
+  color: var(--cm-title, #17140f);
   font-size: 18px;
   font-weight: 800;
   line-height: 1.35;
   transition: color 150ms ease;
 }
-.community-feed-card:hover .community-feed-card__title { color: #7a5c20; }
+.community-feed-card:hover .community-feed-card__title { color: var(--cm-title-hover, #7a5c20); }
 .community-feed-card__preview {
   display: -webkit-box;
   margin-top: 0.35rem;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: #4d463b;
+  color: var(--cm-preview, #4d463b);
   font-size: 15px;
   line-height: 1.65;
 }
@@ -6096,23 +6140,23 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   gap: 0.25rem;
   padding: 0.15rem 0.55rem;
   border-radius: 9999px;
-  background: #f6f3ee;
-  color: #8a8275;
+  background: var(--cm-tag-bg, #f6f3ee);
+  color: var(--cm-ink-muted, #8a8275);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
 .community-tag svg { width: 12px; height: 12px; }
-.community-tag--pin { color: #9a7b3e; background: #faf3e3; }
-.community-tag--featured { color: #b7791f; background: #fdf3df; }
-.community-tag--reward { color: #059669; background: #e9f8f1; }
+.community-tag--pin { color: var(--cm-tag-pin-ink, #9a7b3e); background: var(--cm-tag-pin-bg, #faf3e3); }
+.community-tag--featured { color: var(--cm-tag-featured-ink, #b7791f); background: var(--cm-tag-featured-bg, #fdf3df); }
+.community-tag--reward { color: var(--cm-tag-reward-ink, #059669); background: var(--cm-tag-reward-bg, #e9f8f1); }
 
 .community-verified {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   gap: 0.2rem;
-  color: #a8812f;
+  color: var(--cm-verified, #a8812f);
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -6125,10 +6169,10 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   align-items: center;
   gap: 0.45rem;
   padding: 0 0.95rem;
-  border: 1px solid #ebe5da;
+  border: 1px solid var(--cm-action-border, #ebe5da);
   border-radius: 9999px;
-  background: #fff;
-  color: #5f584c;
+  background: var(--cm-action-bg, #fff);
+  color: var(--cm-action-ink, #5f584c);
   font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -6136,12 +6180,12 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
 }
 .community-action svg { width: 18px; height: 18px; }
 .community-action__word { font-weight: 600; }
-.community-action--like:hover { border-color: #f2c2ca; background: #fff5f6; color: #d9415a; }
+.community-action--like:hover { border-color: var(--cm-like-border, #f2c2ca); background: var(--cm-like-hover-bg, #fff5f6); color: var(--cm-like-ink, #d9415a); }
 .community-action--like:active { transform: scale(0.96); }
-.community-action--liked { border-color: #f2c2ca; background: #fff1f3; color: #d9415a; }
+.community-action--liked { border-color: var(--cm-like-border, #f2c2ca); background: var(--cm-liked-bg, #fff1f3); color: var(--cm-like-ink, #d9415a); }
 .community-action--liked svg { fill: currentColor; }
-.community-action--like:focus-visible { outline: 2px solid #d9415a; outline-offset: 2px; }
-.community-feed-card:hover .community-action--reply { border-color: #e6d6b3; background: #fdf8ee; color: #8a6a2c; }
+.community-action--like:focus-visible { outline: 2px solid var(--cm-like-ink, #d9415a); outline-offset: 2px; }
+.community-feed-card:hover .community-action--reply { border-color: var(--cm-gold-soft-border, #e6d6b3); background: var(--cm-gold-soft-bg, #fdf8ee); color: var(--cm-gold-soft-ink, #8a6a2c); }
 
 /* Official feature cards share the feed width and stack on smaller screens. */
 .community-announcements { display: grid; gap: 1rem; margin-bottom: 1rem; }
@@ -6149,12 +6193,12 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
   .community-announcements { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.community-action--static { color: #8a8275; }
+.community-action--static { color: var(--cm-ink-muted, #8a8275); }
 .community-action--sm { min-height: 2rem; padding: 0 0.8rem; font-size: 13px; }
 .community-action--sm svg { width: 16px; height: 16px; }
 .community-action--reply-btn:hover,
-.community-action--bookmark:hover { border-color: #e6d6b3; background: #fdf8ee; color: #8a6a2c; }
-.community-action--bookmarked { border-color: #e6d6b3; background: #fdf8ee; color: #8a6a2c; }
+.community-action--bookmark:hover { border-color: var(--cm-gold-soft-border, #e6d6b3); background: var(--cm-gold-soft-bg, #fdf8ee); color: var(--cm-gold-soft-ink, #8a6a2c); }
+.community-action--bookmarked { border-color: var(--cm-gold-soft-border, #e6d6b3); background: var(--cm-gold-soft-bg, #fdf8ee); color: var(--cm-gold-soft-ink, #8a6a2c); }
 .community-action--bookmarked svg { fill: currentColor; }
 .community-action--reply-btn:focus-visible,
 .community-action--bookmark:focus-visible { outline: 2px solid #c9a25e; outline-offset: 2px; }
@@ -6202,7 +6246,7 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
 .community-feed-card .community-tag svg { width: 11px; height: 11px; }
 .community-feed-card .community-verified { font-size: 12px; }
 .community-feed-card .community-verified svg { width: 14px; height: 14px; }
-.community-feed-card__preview { font-size: 13.5px; color: #6b6356; }
+.community-feed-card__preview { font-size: 13.5px; color: var(--cm-preview-quiet, #6b6356); }
 .community-feed-card .community-action { min-height: 1.875rem; padding: 0 0.7rem; gap: 0.35rem; font-size: 12.5px; font-weight: 600; }
 .community-feed-card .community-action svg { width: 15px; height: 15px; }
 @media (max-width: 640px) {
@@ -6251,28 +6295,83 @@ html[data-mobile-page-scroll] .topbar-shell:not(.topbar-shell--profile)[data-pre
    Two outlines, one inside the other, read as a box in a box (owner, 12/2). Without a ring the chip keeps its outline. */
 .topbar-profile-button:has(.eco-level) { border-color: transparent; }
 
-/* ── Phone pages reach the bottom edge ──
+/* ── Pages reach the bottom edge ──
    The frame keeps every page clear of the home indicator by padding its own bottom (app-shell.tsx), so
-   a page that fills the screen stopped 34px short of it and the frame's plain background showed as a
-   band underneath: under the harbor's painting, under the jam, under a list cut off in a hard line.
-   A page whose root is its own scroller (or a full-bleed scene) now runs to the edge the way a native
-   screen does, and only the end of what it scrolls is kept clear. Pages the frame scrolls as a document
-   are untouched; a browser without :has() keeps the old padding. */
-@media (max-width: 767px) {
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) .app-shell-content:has(main.app-shell-main > :is(.overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child) {
-    padding-bottom: 0 !important;
+   a page that fills the screen stopped short of it (34px on an iPhone, 20px on an iPad) and the frame's
+   plain background showed as a band underneath: under the harbor's painting, under the jam, under a list
+   cut off in a hard line. A page whose root is its own scroller (or a full-bleed scene) now runs to the
+   edge the way a native screen does, and only the end of what it scrolls is kept clear. Pages the frame
+   scrolls as a document are untouched; a browser without :has() keeps the old padding. Where there is no
+   home indicator the inset is 0 and none of this does anything. */
+html:not([data-mobile-page-scroll]) .app-shell-content:has(main.app-shell-main > :is(.overflow-y-auto, .eco-page, .jam-page, .hub-page-root, .library-page-shell, [data-bleed-bottom]):first-child) {
+  padding-bottom: 0 !important;
+}
+/* A page the frame's own main area scrolls (its root has no height of its own). */
+html:not([data-mobile-page-scroll]) .app-shell-content:has(> main.app-shell-main-mobile-scrollable > :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, .hub-page-root, .library-page-shell, [data-bleed-bottom]):first-child) {
+  padding-bottom: 0 !important;
+}
+html:not([data-mobile-page-scroll]) main.app-shell-main-mobile-scrollable:has(> :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, .hub-page-root, .library-page-shell, [data-bleed-bottom]):first-child)::after,
+html:not([data-mobile-page-scroll]) main.app-shell-main > :is(.overflow-y-auto, .eco-page--far):first-child::after,
+html:not([data-mobile-page-scroll]) main.app-shell-main > .jam-page:first-child .ph-scroll::after,
+html:not([data-mobile-page-scroll]) main.app-shell-main > .hub-page-root:first-child .hub-layout-scroll::after,
+html:not([data-mobile-page-scroll]) main.app-shell-main > .library-page-shell:first-child :is([data-scroll-restoration-id="library-main"], [data-scroll-restoration-id="library-detail"], [data-scroll-restoration-id="library-favorites"])::after,
+html:not([data-mobile-page-scroll]) main.app-shell-main > [data-bleed-bottom]:first-child [data-bleed-scroll]::after {
+  content: "";
+  display: block;
+  flex: none;
+  grid-column: 1 / -1;
+  height: max(0px, calc(var(--mobile-safe-bottom) - var(--keyboard-inset, 0px)));
+}
+
+/* ── The home-screen app on iPhone and iPad: the page is as tall as the screen ──
+   Opened from the home screen with the status bar drawn over the page (viewport-fit=cover and
+   black-translucent, index.html), WebKit measures the viewport without the status bar's height. A document
+   that is exactly as tall as that viewport, with a fixed body, is then cut off about 59px above the bottom
+   of an iPhone, and so is everything fixed to it: the page, a dialog's dimmed backdrop, a sheet. A plain
+   band of the root's colour shows underneath (bugs.webkit.org 254868 and 237961, both still open).
+   A document taller than that short viewport does not have the problem, which is why Discover and
+   Community, which scroll as documents, always reached the bottom. Play and messages were already given
+   that treatment above. This gives it to every other page: the document takes the screen's full height
+   and the frame is laid on it instead of being fixed to the short viewport. iOS and iPadOS only.
+   100vh, as the play rule uses: it is the unit WebKit keeps at the full screen height here. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html[data-mobile-viewport]:not([data-mobile-page-scroll]):not([data-mobile-notification-page]) {
+      height: auto;
+      min-height: 100vh;
+      overflow: clip;
+    }
+    html[data-mobile-viewport]:not([data-mobile-page-scroll]):not([data-mobile-notification-page]) body,
+    html[data-mobile-viewport]:not([data-mobile-page-scroll]):not([data-mobile-notification-page]) #root {
+      position: static;
+      height: auto;
+      min-height: 100vh;
+      overflow: visible;
+    }
+    html[data-mobile-viewport]:not([data-mobile-page-scroll]):not([data-mobile-notification-page]) .app-shell-root {
+      position: absolute;
+      top: var(--mobile-viewport-page-top, 0px);
+      /* Full width, as the phone rule gives it: an absolute box sizes to its content, and on an iPad
+         Discover's content adds no width (its top bar is absolute, its scroll pane a size container),
+         so the frame shrank to the rail and the page showed black. */
+      inset-inline: 0;
+    }
   }
-  /* A page the frame's own main area scrolls (its root has no height of its own). */
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) .app-shell-content:has(> main.app-shell-main-mobile-scrollable > :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child) {
-    padding-bottom: 0 !important;
-  }
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main-mobile-scrollable:has(> :not(.h-full, .min-h-full, .overflow-y-auto, .eco-page, .jam-page, [data-bleed-bottom]):first-child)::after,
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > :is(.overflow-y-auto, .eco-page--far):first-child::after,
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > .jam-page:first-child .ph-scroll::after,
-  html[data-mobile-viewport]:not([data-mobile-page-scroll]) main.app-shell-main > [data-bleed-bottom]:first-child [data-bleed-scroll]::after {
-    content: "";
-    display: block;
-    flex: none;
-    height: max(0px, calc(var(--mobile-safe-bottom) - var(--keyboard-inset, 0px)));
+}
+
+/* The same, for the screens that stand outside the app frame (sign in, the creator dashboard, delete account):
+   each is a box as tall as the viewport, which in the iPhone and iPad home-screen app is the short one. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html:has([data-full-screen-page]):not([data-mobile-viewport]),
+    html:has([data-full-screen-page]):not([data-mobile-viewport]) body,
+    html:has([data-full-screen-page]):not([data-mobile-viewport]) #root {
+      height: auto;
+      min-height: 100vh;
+    }
+    html:has([data-full-screen-page]):not([data-mobile-viewport]) { overflow: clip; }
+    html:has([data-full-screen-page]):not([data-mobile-viewport]) body,
+    html:has([data-full-screen-page]):not([data-mobile-viewport]) #root { overflow: visible; }
+    html:not([data-mobile-viewport]) [data-full-screen-page] { height: 100vh !important; }
   }
 }

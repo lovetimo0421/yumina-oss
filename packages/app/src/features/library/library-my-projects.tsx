@@ -19,15 +19,16 @@ import { useTranslation } from "react-i18next";
 import { feedback } from "@/lib/feedback";
 import type { WorldItem } from "@/stores/worlds";
 import { useWorldsStore } from "@/stores/worlds";
-import { useLibrarySearchStore, type LibraryProjectSort } from "@/stores/library-search";
+import { useLibrarySearchStore, type LibraryProjectSection, type LibraryProjectSort } from "@/stores/library-search";
 import { usePlayWithLanguage } from "@/hooks/use-play-with-language";
 import { escapeHtml } from "@/lib/markdown";
 import { isOwnTranslationSource } from "@/lib/fork-attribution";
 import { LibraryGameCard } from "./library-game-card";
-import { LibraryTombstoneCard } from "./library-tombstone-card";
 import { LibraryEmptyState } from "./library-empty-state";
+import { compareProjectReleases } from "./project-release-sort";
 import { SortDropdown } from "./sort-dropdown";
 import { BulkActionsBar } from "./bulk-actions-bar";
+import { CollapsibleCardGrid } from "./collapsible-card-grid";
 import { tallyReviewStates } from "@/lib/review-state";
 import { getCreatorHubUrl } from "@/lib/creator-hub-url";
 import {
@@ -39,6 +40,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { RecentlyDeleted, offerUndo } from "./recently-deleted";
 
 // Phone: a status row is a caption, not a header to tap. Plain 13px, sentence
 // case, muted; the dot keeps the status colour.
@@ -63,6 +65,8 @@ export function LibraryMyProjects({
   const { t } = useTranslation("library");
   const sortBy = useLibrarySearchStore((s) => s.projectSort);
   const setSortBy = useLibrarySearchStore((s) => s.setProjectSort);
+  const sectionsOpen = useLibrarySearchStore((s) => s.projectSectionsOpen);
+  const setSectionOpen = useLibrarySearchStore((s) => s.setProjectSectionOpen);
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<WorldItem | null>(null);
   // Published projects require typing the name back before deleting.
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -76,8 +80,6 @@ export function LibraryMyProjects({
   // How many people work on each of my cards with me (badge on the card).
   const [collabCounts, setCollabCounts] = useState<Record<string, number>>({});
   useEffect(() => { collabApi.mine().then(setCollabCounts).catch(() => {}); }, []);
-
-  const apiBase = import.meta.env.VITE_API_URL || "";
 
   const { handlePlay: playWithLanguage } = usePlayWithLanguage({
     onNavigate: (sessionId, returnContext) => navigate({
@@ -124,38 +126,24 @@ export function LibraryMyProjects({
     if (selectedIds.size === 0 || publishedSelectedCount > 0) return;
     setBulkDeleting(true);
     const ids = Array.from(selectedIds);
-    const results = await Promise.allSettled(ids.map((id) => deleteWorld(id)));
-    const failed = results.filter((r) => r.status === "rejected").length;
+    // One Undo for the lot, not a toast per card.
+    const results = await Promise.all(ids.map((id) => deleteWorld(id, { undo: false }).catch(() => false as const)));
+    const failed = results.filter((r) => r === false).length;
     const success = ids.length - failed;
-    // T0 on a clean sweep — the cards are gone. Speak only when some survived.
+    // A clean sweep offers Undo; when some survived, the failure is what needs saying (what was deleted
+    // is still in Recently deleted).
     if (failed > 0) {
       feedback.error(
         success === 0
           ? t("bulk.deletedFailed")
           : t("bulk.deletedPartial", { success, total: ids.length, failed }),
       );
+    } else {
+      offerUndo(t("bulk.deletedSuccess", { count: success }), results.filter((r): r is string => typeof r === "string"));
     }
     setBulkDeleting(false);
     setConfirmBulkDelete(false);
     exitBulkMode();
-  }
-
-  async function handleExportProject(item: WorldItem) {
-    try {
-      const res = await fetch(`${apiBase}/api/worlds/${item.id}`, { credentials: "include" });
-      // R6/T0: the browser's own download shelf confirms the good case.
-      if (!res.ok) { feedback.error(t("toast.failedToExport")); return; }
-      const { data } = await res.json();
-      const blob = new Blob([JSON.stringify(data.schema ?? {}, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(item.name || "world").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      feedback.error(t("toast.failedToExport"));
-    }
   }
 
   // All user-created worlds (originals + forks)
@@ -205,7 +193,7 @@ export function LibraryMyProjects({
       case "recent":
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
       case "releaseDate":
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        return compareProjectReleases(a, b);
       default:
         return 0;
     }
@@ -219,6 +207,15 @@ export function LibraryMyProjects({
   const inReview = sorted.filter((w) => w.status === "pending_review");
   const rejected = sorted.filter((w) => w.status === "rejected");
   const published = sorted.filter((w) => w.isPublished);
+
+  // Each status shows two rows until opened, so a long draft list doesn't bury
+  // 审核中 / 需修改 / 已发布. Searching or selecting shows every card.
+  const showEveryCard = bulkMode || searchQuery.trim().length > 0;
+  const sectionGridProps = (section: LibraryProjectSection) => ({
+    open: !!sectionsOpen[section],
+    onOpenChange: (open: boolean) => setSectionOpen(section, open),
+    forceOpen: showEveryCard,
+  });
 
   return (
     <>
@@ -282,7 +279,7 @@ export function LibraryMyProjects({
               onChange={(v) => setSortBy(v as LibraryProjectSort)}
               options={[
                 { value: "title", label: t("sort.alphabetical") },
-                { value: "recent", label: t("sort.recent") },
+                { value: "recent", label: t("sort.lastUpdated") },
                 { value: "releaseDate", label: t("sort.releaseDate") },
               ]}
             />
@@ -306,25 +303,11 @@ export function LibraryMyProjects({
             <span className={PHONE_STATUS_LABEL}>{t("projects.inDevelopment")}</span>{" "}
             <span className="text-muted-foreground font-normal">({drafts.length})</span>
           </h3>
-          <div className="library-card-grid">
-            {drafts.map((item) => {
+          <CollapsibleCardGrid
+            items={drafts}
+            {...sectionGridProps("drafts")}
+            renderItem={(item) => {
               const sourceName = sourceWorldNames.get(item.id);
-              const isOrphaned = !!item.sourceWorldId && item.sourceWorldTakenDown === true;
-
-              if (isOrphaned) {
-                return (
-                  <LibraryTombstoneCard
-                    key={item.id}
-                    worldName={item.name}
-                    thumbnailUrl={item.thumbnailUrl}
-                    onExport={() => handleExportProject(item)}
-                    onRemove={() => setConfirmDeleteItem(item)}
-                    selectable={bulkMode}
-                    selected={selectedIds.has(item.id)}
-                    onSelectChange={(s) => toggleSelect(item.id, s)}
-                  />
-                );
-              }
 
               return (
                 <div key={item.id} className="flex flex-col">
@@ -349,8 +332,8 @@ export function LibraryMyProjects({
                   )}
                 </div>
               );
-            })}
-          </div>
+            }}
+          />
         </div>
       )}
 
@@ -362,8 +345,10 @@ export function LibraryMyProjects({
             <span className={PHONE_STATUS_LABEL}>{t("projects.inReview")}</span>{" "}
             <span className="text-muted-foreground font-normal">({inReview.length})</span>
           </h3>
-          <div className="library-card-grid">
-            {inReview.map((item) => (
+          <CollapsibleCardGrid
+            items={inReview}
+            {...sectionGridProps("inReview")}
+            renderItem={(item) => (
               <div key={item.id} className="flex flex-col">
                 <LibraryGameCard
                   item={item}
@@ -379,8 +364,8 @@ export function LibraryMyProjects({
                   onSelectChange={(s) => toggleSelect(item.id, s)}
                 />
               </div>
-            ))}
-          </div>
+            )}
+          />
         </div>
       )}
 
@@ -392,8 +377,10 @@ export function LibraryMyProjects({
             <span className={PHONE_STATUS_LABEL}>{t("projects.rejected")}</span>{" "}
             <span className="text-muted-foreground font-normal">({rejected.length})</span>
           </h3>
-          <div className="library-card-grid">
-            {rejected.map((item) => (
+          <CollapsibleCardGrid
+            items={rejected}
+            {...sectionGridProps("rejected")}
+            renderItem={(item) => (
               <div key={item.id} className="flex flex-col">
                 <LibraryGameCard
                   item={item}
@@ -409,8 +396,8 @@ export function LibraryMyProjects({
                   onSelectChange={(s) => toggleSelect(item.id, s)}
                 />
               </div>
-            ))}
-          </div>
+            )}
+          />
         </div>
       )}
 
@@ -424,25 +411,11 @@ export function LibraryMyProjects({
               ({published.length})
             </span>
           </h3>
-          <div className="library-card-grid">
-            {published.map((item) => {
+          <CollapsibleCardGrid
+            items={published}
+            {...sectionGridProps("published")}
+            renderItem={(item) => {
               const sourceName = sourceWorldNames.get(item.id);
-              const isOrphaned = !!item.sourceWorldId && item.sourceWorldTakenDown === true;
-
-              if (isOrphaned) {
-                return (
-                  <LibraryTombstoneCard
-                    key={item.id}
-                    worldName={item.name}
-                    thumbnailUrl={item.thumbnailUrl}
-                    onExport={() => handleExportProject(item)}
-                    onRemove={() => setConfirmDeleteItem(item)}
-                    selectable={bulkMode}
-                    selected={selectedIds.has(item.id)}
-                    onSelectChange={(s) => toggleSelect(item.id, s)}
-                  />
-                );
-              }
 
               return (
                 <div key={item.id} className="flex flex-col">
@@ -467,13 +440,13 @@ export function LibraryMyProjects({
                   )}
                 </div>
               );
-            })}
-          </div>
+            }}
+          />
         </div>
       )}
 
       {/* Cards other people invited this creator to work on. */}
-      <SharedWithMe searchQuery={searchQuery} />
+      <SharedWithMe searchQuery={searchQuery} onSelect={onSelectItem} onPlay={(world) => void playWithLanguage(world)} />
 
       {sorted.length === 0 && sharedMatchCount === 0 && (
         searchQuery ? (
@@ -496,6 +469,9 @@ export function LibraryMyProjects({
       </>}
     </div>
 
+    {/* A deleted project waits here 48 hours, as deleted saves do under the games. */}
+    <RecentlyDeleted />
+
     <ConfirmDialog
       open={!!confirmDeleteItem}
       onOpenChange={(open) => {
@@ -509,7 +485,7 @@ export function LibraryMyProjects({
       descriptionHtml={confirmDeleteItem?.isPublished
         ? t("dialog.deletePublishedWarning", { name: escapeHtml(confirmDeleteItem.name) })
         : undefined}
-      confirmLabel={t("dialog.deletePermanently")}
+      confirmLabel={t("dialog.deleteAction")}
       cancelLabel={t("dialog.cancel")}
       onConfirm={handleDelete}
       busy={deleting}

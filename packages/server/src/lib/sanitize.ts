@@ -55,3 +55,37 @@ export function sanitizeDisplayName(input: string): string {
 export function clampString(input: string, maxLength: number): string {
   return input.length > maxLength ? input.slice(0, maxLength) : input;
 }
+
+const NUL_RE = /\u0000/g;
+
+/**
+ * Remove NUL characters from every string in a JSON value. Postgres can't keep
+ * one in jsonb or text ("unsupported Unicode escape sequence"), so a card whose
+ * text picked one up (pasted from a PDF or Word file, or written by a model)
+ * failed every save with a 500. Returns the input itself when nothing changes.
+ */
+export function stripNulChars<T>(value: T): T {
+  if (typeof value === "string") return (value.includes("\u0000") ? value.replace(NUL_RE, "") : value) as T;
+  if (Array.isArray(value)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < value.length; i++) {
+      const next = stripNulChars(value[i]);
+      if (next !== value[i]) (out ??= value.slice())[i] = next;
+    }
+    return (out ?? value) as T;
+  }
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    let out: Record<string, unknown> | null = null;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      const cleanKey = stripNulChars(key);
+      const next = stripNulChars(item);
+      if (next !== item || cleanKey !== key) {
+        out ??= { ...(value as Record<string, unknown>) };
+        if (cleanKey !== key) delete out[key];
+        out[cleanKey] = next;
+      }
+    }
+    return (out ?? value) as T;
+  }
+  return value;
+}

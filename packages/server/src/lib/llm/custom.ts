@@ -5,7 +5,7 @@ import type { ApiKeyMetadata } from "@yumina/shared";
 import { fetchUserEndpoint, validateCustomEndpointUrl } from "../ssrf.js";
 import { normalizeStopReason } from "./stop-reason.js";
 import { applyPromptPostProcessing } from "./post-process.js";
-import { parseUnsupportedParam, stripParamFromBody, looksLikeReasoningModel } from "./param-fallback.js";
+import { parseUnsupportedParams, stripParamsFromBody, looksLikeReasoningModel } from "./param-fallback.js";
 import { localGenerationTimeoutMs, readLocalStream } from "./local-timeout.js";
 import { toWireContent } from "./wire-content.js";
 import { applyDeepSeekReasoning, deepSeekDeadline, isOfficialDeepSeekEndpoint } from "./deepseek.js";
@@ -210,6 +210,7 @@ export class CustomProvider implements LLMProvider {
 
     if (!response.ok) {
       const error = await response.text();
+      this.logUpstreamError(response.status, error);
       yield { type: "error", content: `Custom endpoint error (${response.status}): ${error}` };
       return;
     }
@@ -411,6 +412,7 @@ export class CustomProvider implements LLMProvider {
 
     if (!response.ok) {
       const error = await response.text().catch(() => "");
+      this.logUpstreamError(response.status, error);
       yield { type: "error", content: `Custom endpoint error (${response.status}): ${error}` };
       return;
     }
@@ -691,14 +693,21 @@ export class CustomProvider implements LLMProvider {
     }
     if (response.status !== 400 || !allowRetry) return errorShim();
 
-    const offendingParam = parseUnsupportedParam(errorText);
-    if (!offendingParam) return errorShim();
-    const retryBody = stripParamFromBody(body, offendingParam);
+    const offendingParams = parseUnsupportedParams(errorText);
+    if (offendingParams.length === 0) return errorShim();
+    const retryBody = stripParamsFromBody(body, offendingParams);
     if (!retryBody) return errorShim();
 
-    console.warn(`[Custom] Upstream rejected param '${offendingParam}'. Retrying once without it. Excerpt: ${errorText.slice(0, 200)}`);
+    console.warn(`[Custom] Upstream rejected param '${offendingParams.join("', '")}'. Retrying once without it. Excerpt: ${errorText.slice(0, 200)}`);
     body = retryBody;
     return fetchUserEndpoint(url, { method: "POST", headers, signal, body: JSON.stringify(body) });
+  }
+
+  /** One server line per refused request, so a player's "it errors" can be matched to what the
+   *  endpoint actually said (host and status only, the excerpt with the key redacted). */
+  private logUpstreamError(status: number, body: string): void {
+    const host = (() => { try { return new URL(this.baseUrl).host; } catch { return "?"; } })();
+    console.warn(`[Custom] ${status} from ${host}: ${body.slice(0, 300).split(this.apiKey).join("[redacted]").replace(/\s+/g, " ")}`);
   }
 
   /** Compose request headers: Authorization (always ours) + Content-Type + user-supplied includeHeaders.

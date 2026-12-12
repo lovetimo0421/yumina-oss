@@ -32,7 +32,8 @@ interface FullscreenFloatingControlsProps {
   moreLabel: string;
   settingsLabel?: string;
   onSettings?: () => void;
-  modelLabel: string;
+  /** Absent on a read-only record, where no reply will be written. */
+  modelLabel?: string;
   gallery?: GalleryAction;
   memoryLabel?: string;
   /** Chat-history search; absent where the player cannot search (not their session). */
@@ -127,7 +128,7 @@ export function FullscreenFloatingControls({
               sideOffset={8}
               className="min-w-52 rounded-xl border-gold/25 bg-popover/95 p-1.5 text-foreground shadow-[0_18px_45px_rgba(0,0,0,0.5)] backdrop-blur-xl"
             >
-              {showActions && (
+              {showActions && modelLabel && (
                 <DropdownMenuItem
                   onSelect={onModel}
                   className="min-h-11 gap-2.5 rounded-lg px-3 focus:bg-gold/[0.10] focus:text-foreground"

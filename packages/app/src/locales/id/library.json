@@ -27,6 +27,7 @@
     "alphabetical": "Abjad",
     "recent": "Terbaru",
     "added": "Ditambahkan",
+    "lastUpdated": "Terakhir diperbarui",
     "releaseDate": "Tanggal rilis"
   },
   "games": {
@@ -38,7 +39,7 @@
     "emptyCta": "Jelajahi",
     "loadMore": "Muat lebih banyak",
     "removeFromLibrary": "Hapus dari Pustaka",
-    "removeConfirm": "Menghapus <strong>{{name}}</strong> dari pustakamu akan menghapus permanen semua sesi tersimpan dan riwayat bermainmu di game ini.",
+    "removeConfirm": "Menghapus <strong>{{name}}</strong> dari pustakamu juga menghapus semua simpanannya. Selama 48 jam kamu bisa memulihkannya dari Baru dihapus di bagian bawah pustaka.",
     "removeAction": "Hapus",
     "sessionHistorySoon": "Riwayat sesi segera hadir",
     "filterEmpty": "Tidak ada game yang cocok dengan filter ini"
@@ -260,7 +261,6 @@
     "announcement": "Pengumuman",
     "about": "Tentang",
     "noDescriptionAvailable": "Tidak ada deskripsi.",
-    "orphanedMessage": "Dunia aslinya sudah dibatalkan publikasinya oleh kreator. Fork ini tidak bisa diakses lagi.",
     "export": "Ekspor",
     "noLongerAvailable": "Tidak tersedia lagi",
     "viewHistory": "Lihat Riwayat",
@@ -366,9 +366,9 @@
     "deleteTitle": "Hapus {{count}} item?",
     "deleteTitle_other": "Hapus {{count}} item?",
     "deleteConfirmGames_one": "Hapus <strong>{{count}}</strong> game dari pustakamu? Sesi tersimpan dan riwayat bermain untuk game ini akan dihapus permanen.",
-    "deleteConfirmGames": "Hapus <strong>{{count}}</strong> game dari pustakamu? Sesi tersimpan dan riwayat bermain untuk game ini akan dihapus permanen.",
-    "deleteConfirmProjects_one": "Hapus permanen <strong>{{count}}</strong> proyek? Tindakan ini tidak bisa dibatalkan. Dunia yang sudah dipublikasikan juga akan dihapus dari pustaka semua pemain.",
-    "deleteConfirmProjects": "Hapus permanen <strong>{{count}}</strong> proyek? Tindakan ini tidak bisa dibatalkan. Dunia yang sudah dipublikasikan juga akan dihapus dari pustaka semua pemain.",
+    "deleteConfirmGames": "Hapus <strong>{{count}}</strong> game dari pustakamu? Simpanannya ikut terhapus. Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
+    "deleteConfirmProjects_one": "Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
+    "deleteConfirmProjects": "Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
     "deleteConfirmProjectsPublishedBlocked_one": "{{count}} proyek yang kamu pilih sudah dipublikasikan. Demi keamanan, hapus proyek yang sudah dipublikasikan satu per satu.",
     "deleteConfirmProjectsPublishedBlocked": "{{count}} proyek yang kamu pilih sudah dipublikasikan. Demi keamanan, hapus proyek yang sudah dipublikasikan satu per satu.",
     "deleteConfirmAssets_one": "Hapus permanen <strong>{{count}}</strong> aset? Tindakan ini tidak bisa dibatalkan.",
@@ -385,15 +385,16 @@
     "editAsMyProject": "Edit sebagai proyekku",
     "editAsMyProjectDesc": "Buat salinan <strong>{{name}}</strong> karya {{creator}} yang bisa diedit di proyekmu?",
     "createCopy": "Buat salinan",
+    "savesFollowCopy": "Simpananmu di versi asli ikut pindah ke salinan.",
     "cancel": "Batal",
     "deleteGame": "Hapus game",
     "deleteProject": "Hapus Proyek",
-    "deleteConfirm": "Yakin mau menghapus <strong>{{name}}</strong>? Tindakan ini tidak bisa dibatalkan.",
-    "deletePublishedWarning": "Kamu akan <strong>menghapus permanen</strong> dunia yang sudah dipublikasikan, <strong>{{name}}</strong>. Semua pemain yang menyimpannya di pustaka akan kehilangan akses. Tindakan ini <strong>tidak bisa dibatalkan</strong>.",
+    "deleteConfirm": "Hapus <strong>{{name}}</strong>? Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
+    "deletePublishedWarning": "Kamu akan menghapus dunia yang sudah dipublikasikan, <strong>{{name}}</strong>. Semua pemain yang menyimpannya di pustaka akan kehilangan akses. Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
     "deleteTypeConfirm": "Ketik <strong>{{name}}</strong> untuk konfirmasi:",
     "deleteAction": "Hapus",
     "deletePermanently": "Hapus Permanen",
-    "deleteIrreversible": "Semua isinya ikut terhapus, termasuk yang dibuat asisten AI dan obrolanmu dengannya. Tindakan ini tidak bisa dibatalkan.",
+    "deleteIrreversible": "Semua isinya ikut terhapus, termasuk yang dibuat asisten AI dan obrolanmu dengannya. Selama 48 jam kamu bisa memulihkannya dari Baru dihapus.",
     "authorDoesNotAllowEditing": "Penulis tidak mengizinkan pengeditan",
     "deleteProjectConsequenceFiles": "Proyek yang bisa diedit beserta data lokalnya akan dihapus permanen.",
     "deletePublishedConsequence": "Pemain yang menyimpan dunia yang dipublikasikan ini akan kehilangan akses.",
@@ -436,7 +437,6 @@
     "failedToShare": "Gagal membagikan",
     "unpublishedCannotShare": "Kartu yang belum dipublikasikan tidak bisa dibagikan.",
     "failedToDownload": "Gagal mengunduh",
-    "failedToExport": "Gagal mengekspor",
     "failedToCreateRoom": "Gagal membuat room",
     "failedToDownloadWorld": "Gagal mengunduh dunia",
     "createBundleFailed": "Gagal membuat paket sumber daya",
@@ -643,7 +643,7 @@
       "errorQuota": "Ruang penyimpanan di paketmu tidak cukup",
       "errorImport": "Impor gagal",
       "tabMine": "Milikku",
-      "tabCommunity": "Komunitas",
+      "tabCommunity": "Plaza",
       "kind": {
         "lora": "LoRA",
         "checkpoint": "Model dasar"
@@ -739,11 +739,11 @@
       "notReady": "Menyiapkan…",
       "surcharge": "+{{count}}",
       "anime": {
-        "name": "Anime",
+        "name": "Anime klasik",
         "variant": "Klasik"
       },
       "nsfw-anime": {
-        "name": "Limitless Anime",
+        "name": "Cerah",
         "variant": "Klasik"
       },
       "realistic": {
@@ -761,25 +761,30 @@
       "surchargeChip": "+{{count}} mushies",
       "version": "Versi",
       "anime-new": {
-        "name": "Anime · Baru",
+        "name": "Anime musiman",
         "variant": "Baru"
       },
       "anime-story": {
-        "name": "Anime · Cerita",
+        "name": "Film anime",
         "variant": "Cerita"
       },
       "anime-anima": {
-        "name": "Anime · Anima",
+        "name": "Detail",
         "variant": "Anima"
       },
       "nsfw-anima": {
-        "name": "Limitless Anime · Anima",
+        "name": "Detail · Limitless",
         "variant": "Anima"
+      },
+      "realistic-xl": {
+        "name": "Potret realistis"
       }
     },
     "videoStyleFromReference": "Video tetap memakai gaya gambar dari gambar referensi.",
     "makeReference": "Buat satu dulu",
     "errors": {
+      "CLUB_ONLY": "Model ini khusus anggota klub.",
+      "CLUB_CHECK_FAILED": "Klub belum bisa diperiksa. Coba lagi sebentar ya.",
       "TIMED_OUT": "Pembuatan terlalu lama dan dihentikan. Coba lagi ya.",
       "INTERRUPTED": "Pembaruan server menghentikan pembuatan ini. Kamu tidak dikenai biaya. Silakan buat ulang.",
       "NEVER_STARTED": "Tugas tidak bisa dimulai. Coba lagi ya.",
@@ -906,7 +911,8 @@
         "seedreamLite": "Cepat",
         "seedreamPro": "Seimbang",
         "seedream55": "Terbaru · PNG transparan",
-        "nanoBanana21": "Terbaru · edit andal",
+        "nanoBanana3": "Terbaru · edit tanpa bergeser",
+        "nanoBanana21": "Edit andal",
         "nanoBanana2": "Ada 512",
         "nanoBananaPro": "Kualitas tinggi",
         "gptImage26Flare": "Halus · cepat",
@@ -2148,6 +2154,14 @@
           "name": "Ganti framing",
           "hint": "Satu set ganti framing bersama (misalnya semua seluruh badan). Sekitar 6 menit"
         }
+      },
+      "motions": {
+        "picked": "Gerakan terpilih",
+        "always": "Selalu disertakan",
+        "remove": "Hapus {{name}}",
+        "search": "Cari gerakan",
+        "full": "Paling banyak {{count}}. Hapus satu untuk menambah yang lain.",
+        "none": "Tidak ada gerakan dengan nama itu"
       }
     },
     "quick": {
@@ -2382,7 +2396,7 @@
           "moving": "Bergerak"
         },
         "square": {
-          "title": "Kotak",
+          "title": "Plaza",
           "skills": "Resep",
           "lora": "LoRA",
           "voice": "Suara",
@@ -2701,9 +2715,9 @@
       "custom": {
         "change": "Ganti",
         "ownBase": "Model dasarku",
-        "platform": "Model dasar platform",
+        "platform": "Pilihan",
         "mine": "Model dasarku",
-        "community": "Model dasar komunitas",
+        "community": "Plaza",
         "videoLora": "LoRA video",
         "mismatch": "Tidak cocok dengan model dasar ini",
         "mismatchShort": "Tidak cocok",
@@ -2711,18 +2725,19 @@
         "addLora": "Tambah LoRA",
         "tab": {
           "mine": "Milikku",
-          "community": "Komunitas",
+          "community": "Plaza",
           "link": "Impor"
         },
-        "noMine": "Belum ada LoRA. Pilih dari komunitas atau tempel tautan LoRA",
-        "noCommunity": "Belum ada LoRA komunitas",
+        "noMine": "Belum ada LoRA. Pilih dari Plaza atau tempel tautan LoRA",
+        "noCommunity": "Belum ada LoRA di Plaza",
         "linkHint": "Tempel tautan LoRA. Unduh dan sinkronisasi butuh beberapa menit",
         "size": "Ukuran",
         "advanced": "Lanjutan",
-        "weight": "Bobot",
+        "weight": "Kekuatan",
         "dice": "Seed acak",
         "upload": "Upload .safetensors",
-        "uploading": "Mengunggah {{pct}}%"
+        "uploading": "Mengunggah {{pct}}%",
+        "moreBases": "Impor atau unggah model dasar…"
       },
       "say": {
         "title": "Buat {{name}} bicara",
@@ -3076,7 +3091,7 @@
       },
       "source": {
         "cloud": "Umum",
-        "own": "Gaya seni"
+        "own": "Base + LoRA"
       },
       "refine": "Sempurnakan",
       "shareUpload": {
@@ -3118,7 +3133,11 @@
         "untitled": {
           "music": "Lagu tanpa judul",
           "sfx": "Suara tanpa judul"
-        }
+        },
+        "models": "Model yang dipakai",
+        "addModel": "Tambah model",
+        "prompt": "Prompt",
+        "promptPh": "Prompt yang kamu pakai (opsional)"
       },
       "myWork": "Karyaku",
       "skillPublish": {
@@ -3181,7 +3200,11 @@
         "promptHidden": "Kreator menyembunyikan prompt-nya",
         "keptMine": "Hanya kamu yang bisa melihat ini",
         "prev": "Sebelumnya",
-        "next": "Berikutnya"
+        "next": "Berikutnya",
+        "models": "Model yang dipakai",
+        "prompt": "Prompt",
+        "settings": "Pengaturan",
+        "size": "Ukuran"
       },
       "player": {
         "label": "Sedang diputar",
@@ -3205,9 +3228,9 @@
       },
       "connectAi": "Hubungkan AI",
       "lora": {
-        "import": "Sudah punya file LoRA? Impor",
-        "square": "Plaza LoRA",
-        "mine": "LoRA-ku",
+        "import": "Sudah punya file model? Impor",
+        "square": "Plaza model",
+        "mine": "Model saya",
         "confirmDelete": "Hapus “{{name}}”? Kartu yang memakainya akan menggambar tanpa LoRA ini.",
         "confirmRemove": "Keluarkan “{{name}}” dari LoRA-mu?",
         "attach": "Pakai di karakter",
@@ -3216,7 +3239,7 @@
         "pickShots": "Gambar siap dipilih",
         "openTraining": "Buka",
         "inMine": "Ada di LoRA-ku",
-        "addToMine": "Tambahkan ke LoRA-ku",
+        "addToMine": "Favoritkan",
         "attachTitle": "Pakai di…",
         "attached": "Selesai. Ilustrasi baru akan memakainya.",
         "cardStyle": "Gaya gambar kartu",
@@ -3229,7 +3252,8 @@
         "failed": "Gagal, coba lagi",
         "before": "Tanpa LoRA",
         "after": "Dengan LoRA",
-        "emptyLine": "Tanpa LoRA, karakter yang sama terlihat berbeda di setiap gambar; dengan LoRA, tampilannya tetap sama."
+        "emptyLine": "Tanpa LoRA, karakter yang sama terlihat berbeda di setiap gambar; dengan LoRA, tampilannya tetap sama.",
+        "attachBase": "Pakai di kartu"
       },
       "ask": {
         "placeholder": "Bilang apa yang mau dibuat",
@@ -3405,6 +3429,67 @@
           "eye-zoom": "Masuk ke mata",
           "smell-lens": "Mendekat ke lensa"
         }
+      },
+      "assistant": {
+        "free": "Gratis",
+        "usedUp": "Habis untuk hari ini",
+        "perReply": "~{{low}}–{{high}} / balasan",
+        "newChat": "Obrolan baru",
+        "view": "Lihat besar",
+        "resume": "Lanjutkan percakapan terakhir",
+        "addMusic": "Tambah musik",
+        "reply": "Balas",
+        "slow": "Terlalu cepat. Tunggu sebentar.",
+        "failed": "Tidak bisa membalas.",
+        "voice": "Desain suara",
+        "line": "Suara dialog",
+        "keep": "Simpan yang ini",
+        "kept": "Disimpan",
+        "model": "Model obrolan",
+        "more": "Lainnya"
+      },
+      "shell": {
+        "chats": "Obrolan",
+        "closeMenu": "Sembunyikan bilah samping",
+        "openMenu": "Tampilkan bilah samping",
+        "download": "Unduh",
+        "emptyFolder": "Folder ini masih kosong. Seret aset ke sini untuk memasukkannya.",
+        "emptyLibrary": "Hasil buatanmu muncul di sini.",
+        "everything": "Semua",
+        "folderName": "Nama folder",
+        "folders": "Folder",
+        "hideLibrary": "Sembunyikan aset",
+        "keyMove": "pilih",
+        "keyOpen": "buka",
+        "library": "Aset",
+        "made": "Buatanmu",
+        "make": "Buat",
+        "more": "Muat lagi",
+        "moveTo": "Pindahkan ke",
+        "newFolder": "Folder baru",
+        "nothingFound": "Tidak ditemukan",
+        "openLibrary": "Buka Asetku",
+        "paletteHint": "Cari buatanmu, obrolan, dan alat",
+        "pick": "Pilih",
+        "picked": "{{count}} dipilih",
+        "removeChat": "Hapus obrolan",
+        "removeChatHint": "Hapus obrolan ini (hasilnya tetap ada di aset)",
+        "saveTo": "Simpan ke {{name}}",
+        "saveToHead": "Simpan hasil ke",
+        "saveToLabel": "Simpan ke",
+        "savedIn": "Disimpan ke “{{name}}”",
+        "savingHere": "Hasil baru disimpan di sini",
+        "savingHereShort": "di sini",
+        "search": "Cari",
+        "searchAll": "Cari",
+        "searchFiles": "Cari nama file",
+        "showInLibrary": "Lihat di aset",
+        "thisChat": "Obrolan ini",
+        "toChat": "Masukkan ke obrolan",
+        "today": "Hari ini",
+        "tools": "Alat",
+        "unpick": "Batal",
+        "yesterday": "Kemarin"
       }
     },
     "loraTrain": {
@@ -3610,5 +3695,17 @@
   "hidden": {
     "hide": "Sembunyikan dari pustaka",
     "show": "Tampilkan di pustaka"
+  },
+  "recentlyDeleted": {
+    "link": "Baru dihapus",
+    "title": "Baru dihapus",
+    "description": "Simpanan dan proyek yang dihapus tetap di sini selama 48 jam, lalu dihapus permanen.",
+    "empty": "Tidak ada yang dihapus dalam 48 jam terakhir",
+    "saves": "{{count}} simpanan · {{messages}} pesan",
+    "libraryOnly": "Tidak ada simpanan",
+    "hoursLeft": "Sisa {{count}} jam",
+    "restore": "Pulihkan",
+    "restored": "{{name}} dipulihkan",
+    "project": "Proyek"
   }
 }

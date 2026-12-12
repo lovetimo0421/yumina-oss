@@ -21,7 +21,7 @@ import type {
 import { nextBundleColorKey } from "@/lib/entry-constants";
 import { remapBundleAssets, remapSettings, remapVariableIdsInCode, writeSettingValue, type MergeBundleOptions } from "@/lib/bundle-install";
 export type { MergeBundleOptions, VariableConflictChoice } from "@/lib/bundle-install";
-import { syncMessageRulesEntry, adoptStockChatDesign, nextBackgroundId, COVER_BACKGROUND_URL, migrateWorldDefinition, deriveSectionDefaults, deriveSectionDefaultsForEntry, officialPresetsFor, customUIToRootFiles, normalizeFolders, mergeWorldDefinition, mergeWorldValue, diffWorld, applyWorldChanges, rebaseWorldDetailed, annotateChangeBase, writeTextField, isWorldChangeList, deepEqual, WORLD_ROW_COLLECTIONS, type WorldEdit, type WorldMergeConflict, remapReactionReferences, applyGraphEdit, compileUiDoc, buildUiTheme, getUiTemplate, getUiPageTemplate, insertPageTemplate, fitTextBox, refreshConfirmSummary, carryOpeningChain, detectUiTemplate, withPreciseTrackingDefault, suggestedContinuityDelta, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions, PromptBuilder, UNPLACED_WORLDBOOK_ID, revertTurn, keywordAutoFilePatch, removeLinksTo, remapLinkTargets } from "@yumina/engine";
+import { syncMessageRulesEntry, adoptStockChatDesign, nextBackgroundId, COVER_BACKGROUND_URL, migrateWorldDefinition, deriveSectionDefaults, deriveSectionDefaultsForEntry, officialPresetsFor, customUIToRootFiles, normalizeFolders, mergeWorldDefinition, mergeWorldValue, diffWorld, applyWorldChanges, rebaseWorldDetailed, annotateChangeBase, writeTextField, isWorldChangeList, deepEqual, WORLD_ROW_COLLECTIONS, type WorldEdit, type WorldMergeConflict, remapReactionReferences, applyGraphEdit, compileUiDoc, buildUiTheme, getUiTemplate, getUiPageTemplate, insertPageTemplate, fitTextBox, refreshConfirmSummary, carryOpeningChain, detectUiTemplate, withPreciseTrackingDefault, suggestedContinuityDelta, USER_ROOT_PATH, COMPOSED_MARKER, BUNDLE_NS_RE, generateComposedIndex, readComposedLayout, syncGreetingActions, PromptBuilder, UNPLACED_WORLDBOOK_ID, revertTurn, keywordAutoFilePatch, removeLinksTo, remapLinkTargets, makeDefaultRootComponent } from "@yumina/engine";
 import { materializeBehaviors } from "@/features/editor/lib/editable-behaviors";
 import type { OfficialPreset } from "@yumina/engine";
 import { classifyInterface, startingUiDoc } from "@/features/studio/lib/ui-doc-takeover";
@@ -559,6 +559,8 @@ export function mergeBundleIntoWorld(
 
   // Remap variableId references in a condition/effect
   const remapVarId = (id: string) => varIdMap.get(id) ?? id;
+  const cardSetIds = new Set((s.worldDraft.variableSets ?? []).map((set) => set.id));
+  const newVariableSets = (bundle.variableSets ?? []).filter((set, i, all) => !cardSetIds.has(set.id) && all.findIndex((other) => other.id === set.id) === i);
 
   // New worldbooks — fresh ids; remap each activation condition's variableId
   // through the same var remap so conditional activation survives import.
@@ -912,6 +914,8 @@ export function mergeBundleIntoWorld(
     ...s.worldDraft,
     entries: [...s.worldDraft.entries, ...remappedEntries],
     variables: [...s.worldDraft.variables, ...newVars],
+    // The pack's named variable sets come with it. One the card already has by that id is the card's and stays.
+    ...(newVariableSets.length ? { variableSets: [...(s.worldDraft.variableSets ?? []), ...newVariableSets] } : {}),
     rules: [...s.worldDraft.rules, ...newRules],
     // Stay undefined when neither side has behaviors, so importing a
     // reaction-free bundle doesn't flip a legacy world onto the modern
@@ -1486,6 +1490,9 @@ interface EditorState {
   // (addCustomComponent / setMessageRenderer / etc.) were removed in phase 6
   // once all editor UI was migrated to rootComponent.
   updateRootComponent: (updates: { name?: string; entryFile?: string; files?: Record<string, string> }) => void;
+  /** On a copy whose original author kept the interface code: put the stock
+   *  chat in its place, so the copy's owner can build their own. */
+  dropSealedInterface: () => void;
 
   // Blueprint canvas — layout persistence (not undo-tracked) + graph edits
   setGraphLayout: (layout: import("@yumina/engine").GraphLayout) => void;
@@ -2326,7 +2333,7 @@ function scheduleNewWorldSave() {
 
 /** Pick a variable id that isn't already taken, by suffixing _2, _3, ...
  *  ("hp" → "hp_2"). Parentheses like "hp(1)" are not an option: the engine's
- *  {{id}} variable lookup only accepts /^\w+$/ (see engine prompts/macros.ts),
+ *  {{id}} variable lookup only accepts letters, digits, "_" and "-" (see engine prompts/macros.ts),
  *  so a parenthesized id would silently become a dead macro. */
 export function dedupeVariableId(desired: string, taken: ReadonlySet<string>): string {
   if (!taken.has(desired)) return desired;
@@ -2962,7 +2969,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       // forEdit=1: for the owner of a published world with a held edit, the
       // server overlays the pending working copy so we edit the in-progress
       // version (and returns the pendingEdit summary for the review banner).
-      const res = await fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1&_t=${Date.now()}`, {
+      const res = await fetch(`${apiBase}/api/worlds/${worldId}?forEdit=1${get().readOnlyInspect ? "&inspect=1" : ""}&_t=${Date.now()}`, {
         credentials: "include",
         signal: controller.signal,
         cache: "no-store",
@@ -4250,6 +4257,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   // ── Root Component ──
+
+  dropSealedInterface: () => {
+    set((s) => {
+      if (!s.worldDraft.rootComponent?.sealed) return s;
+      const { uiDoc: _kept, ...rest } = s.worldDraft;
+      const draft = { ...rest, rootComponent: makeDefaultRootComponent(s.worldDraft.id) } as typeof s.worldDraft;
+      return commitDraft(s, draft);
+    });
+  },
 
   updateRootComponent: (updates) => {
     set((s) => {

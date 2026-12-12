@@ -122,7 +122,7 @@ export function absoluteImageUrl(ref: string | null | undefined): string | null 
 export function cardImageUrl(
   ref: string | null | undefined,
   width = 480,
-  opts: { still?: boolean } = {},
+  opts: { still?: boolean; blur?: number } = {},
 ): string | undefined {
   const url = resolveImageUrl(ref);
   if (!url) return undefined;
@@ -139,7 +139,20 @@ export function cardImageUrl(
   // as a GIF at any width (a 480px cover measured 12MB, and a 51MB one came
   // back untouched), while the still is ~18KB.
   const still = opts.still ? ",anim=false" : "";
-  return `${base}/cdn-cgi/image/width=${width},quality=85,format=auto${still},onerror=redirect${path}`;
+  // blur: the resizer blurs the picture itself (radius in output pixels, at most 250).
+  const blur = opts.blur ? `,blur=${Math.min(250, Math.max(1, Math.round(opts.blur)))}` : "";
+  return `${base}/cdn-cgi/image/width=${width},quality=85,format=auto${still}${blur},onerror=redirect${path}`;
+}
+
+/**
+ * A small copy of a cover that the resizer has already blurred, to be stretched behind something as a wash of
+ * its colours. Nothing where the resizer is not serving (localhost, preview hosts): the caller draws no wash
+ * there instead of blurring in the browser. A CSS blur over a screen-sized picture is what froze old iPhones
+ * on the play page's opening screen (features/chat/play-opening.tsx).
+ */
+export function blurredCoverWash(ref: string | null | undefined): string | undefined {
+  const url = cardImageUrl(ref, 64, { still: true, blur: 12 });
+  return url && url.includes("/cdn-cgi/image/") ? url : undefined;
 }
 
 /** A cover key marked animated at upload (`<uuid>.anim.webp`), or any GIF. */

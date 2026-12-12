@@ -330,6 +330,7 @@
     "hideDetails": "收起明細",
     "ledger": "蘑菇幣使用紀錄",
     "ledgerTokensNote": "AI 呼叫顯示的 token 是模型實際消耗的真實數（含 prompt 與生成），與「單次上下文上限」不是同一個概念。",
+    "ledgerCachedTokens": "（其中 {{tokens}} 走了快取）",
     "referralRewardDescription": "邀請好友獎勵：{{reward}}",
     "referralWelcomeBonus": "好友邀請註冊獎勵",
     "referralPlanEquivalent": "邀請好友會員獎勵（{{days}} 天等值蘑菇幣）",
@@ -437,7 +438,7 @@
       "retry": "重試"
     },
     "recommendedPlan": "為你推薦：{{plan}}",
-    "avgCostPerChatRange": "通常 {{typical}} · 最多 {{heavy}} 蘑菇幣 / 回覆",
+    "avgCostPerChatRange": "通常 {{typical}} · 偏多時 {{heavy}} 蘑菇幣 / 回覆",
     "monthlyExpiryRenewal": "續訂時未使用的月度蘑菇幣已過期",
     "monthlyExpiryPlanChange": "更換方案時未使用的月度蘑菇幣已過期",
     "monthlyExpiryPlanEnded": "方案結束時未使用的月度蘑菇幣已過期",
@@ -524,8 +525,10 @@
       "anthropic_claude_opus_4_5": "創意寫作口碑較好，但評價並不一致；暗黑心理和激烈情節容易被寫得溫和。",
       "google_gemini_4_argon": "文稿的畫面提示較具體；預設檔的篇幅控制較弱，容易偏離要求的長度。",
       "google_gemini_4_carbon": "文風和 Argon 很像；寫卡時開滿思考，原作考據更深。必定思考：調低約 3 秒開始，預設約 30 秒。",
-      "google_gemini_4_hydrogen": "文筆乾淨，篇幅守得準，場面和推進比 Argon 收著。必定思考：調低約 6 秒開始，預設約 15 秒；思考也計費，實際花費和 Argon 調低差不多。",
+      "google_gemini_4_hydrogen": "文筆乾淨，篇幅守得準，場面和推進比 Argon 收著。必定思考：調低約 6 秒開始，預設約 15 秒；思考也計費，每則花費約為 Argon 的三分之一。",
       "google_gemini_4_neon": "長設定、規則和格式都守得穩，中英文都寫得自然。必定思考：預設調低，約 14 秒開始；和 Claude Sonnet 4.6 同價，思考也計費，每輪略貴一點。",
+      "z_ai_glm_5_4": "設定和前文記得牢、不亂編，遊戲卡裡變數更新勤，很少替你做決定。必定思考：預設調低，約 2 秒開始；思考也計費。",
+      "qwen_qwen4_35b_a3b": "很便宜，文筆和接戲都不錯，回覆偏長。預設不思考，約 1 秒開始出字；想要可以打開。",
       "anthropic_claude_sonnet_5_5": "場景寫得細，適合慢節奏鋪陳；容易停在描寫上，劇情推進和篇幅控制偏弱。",
       "openai_gpt_6_1_sol": "文字克制，能把要求自然融入故事；場面鋪陳和主動推進劇情相對保守。",
       "anthropic_claude_opus_4_6": "描寫細、鋪陳足；回覆偏長，容易反覆使用相似意象，把人物情緒說得太滿。",
@@ -1028,7 +1031,7 @@
       "addEntry": "新增條目",
       "removeEntry": "刪除條目：{{name}}",
       "entriesInvalid": "請填寫每個條目的標題和內容，所有條目合計不超過 {{max}} 字元。",
-      "illustrationStyle": "插圖畫風"
+      "illustrationStyle": "插圖 LoRA"
     },
     "duplicate": "複製"
   },
@@ -1416,6 +1419,12 @@
       "never": "不思考",
       "levels": "有低 / 中 / 高",
       "levelsShort": "低 / 中 / 高"
+    },
+    "dropped": "和你電腦上的 {{runtime}} 的連線中途斷了，這一輪沒寫出來。點「重試」再來一次。",
+    "replyCap": {
+      "title": "回覆長度上限",
+      "hint": "本地模型每次回覆最多寫多少 token，不超過「回覆長度」裡設的數。調大會佔掉留給前文的空間。",
+      "default": "{{n}}（預設）"
     },
     "detectingHint": "如果瀏覽器跳出視窗，問是否允許這個網站存取本地網路上的裝置，請點「允許」。",
     "deniedTitle": "瀏覽器擋住了這個網站存取你的電腦",

@@ -22,6 +22,12 @@ export interface CompiledRoot {
   /** Set by the server on a player's copy: it checked `filesHash` against the
    *  source and sent `files: {}`. Never stored. */
   sourceOmitted?: boolean;
+  /** The code was minified on the server: an interface its author keeps from
+   *  others (server lib/card-code/stamp.ts compileKeptNow). Runs the same. */
+  minified?: boolean;
+  /** Compiled from the source after the gallery adaptation the browser would
+   *  make (gallery-adapt.ts); `filesHash` is still the stored source's. */
+  galleryAdapted?: boolean;
 }
 
 /** Request header naming the compiled format this browser runs. The server

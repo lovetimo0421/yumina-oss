@@ -10,9 +10,12 @@
   animation: motion-fade-out 380ms var(--ease-exit) both;
   pointer-events: none;
 }
+/* The cover's colours washed across the screen. The picture arrives already blurred (blurredCoverWash in
+   lib/asset-url.ts), a 64px copy stretched to fill. It used to be blurred here with `filter: blur(56px)` over a
+   box larger than the screen: on iPhones that stop at iOS 16 the page then drew no frame and ran no script for
+   9 to 15 seconds each time a save opened with this screen up (px_, 2026-12-05). No CSS filter belongs on it. */
 .play-opening-spill {
   opacity: 0.22;
-  filter: blur(56px) saturate(1.1);
 }
 .play-opening-vignette {
   background: radial-gradient(90% 70% at 50% 42%, transparent, rgba(14, 15, 18, 0.86) 78%);

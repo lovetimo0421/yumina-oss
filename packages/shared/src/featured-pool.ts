@@ -51,6 +51,10 @@ export const FEATURED_POOL_RULES = {
 export const FEATURED_POOL_ALL = "all";
 export const FEATURED_POOL_RISING = "rising";
 export const FEATURED_POOL_RISING_LABELS = { en: "Rising", zh: "新晋", "zh-Hant": "新晉", es: "En alza", ja: "新着注目" } as const;
+/** Rising needs no approval (the owner, 12/07): a world that meets the rule is on it, an admin only takes
+ * one off (Block, or Never on the tab). Nobody approved anything for two weeks, so the Chinese tab never
+ * opened and the English one was about to close as its few approved worlds turned 30 days old. */
+export const FEATURED_POOL_NO_APPROVAL_TABS: readonly string[] = [FEATURED_POOL_RISING];
 /** The Games tab. Its worlds are not chosen by tags: creators tag nearly every
  * world "Simulator" or "Game", and the tab filled with text roleplays (Blue
  * Lock: Egoist Simulator, idol simulators, marriage stories). An AI check
@@ -58,6 +62,31 @@ export const FEATURED_POOL_RISING_LABELS = { en: "Rising", zh: "新晋", "zh-Han
  * only worlds it labels a game, played through game mechanics and an interface
  * built for them, can enter the tab. Unchecked worlds stay out. */
 export const FEATURED_POOL_GAMES = "games";
+/**
+ * How Games is dealt while there are still few real games (the owner, 12/04:
+ * every new real game rotates through; held until there are enough of them).
+ * Every world labelled a game is on the tab: no player count, no stay-rate
+ * line, no admin approval and no creator limits (rows still spread creators).
+ * They are dealt evenly, without leaning on the stay rate, and a viewer's
+ * first row of the day leads with games published in the last `newDays`.
+ */
+export const FEATURED_POOL_GAMES_RULES = {
+  newDays: 30,
+  /** At least this many new games in a viewer's first row, when there are that many. */
+  newInFirstRow: 2,
+} as const;
+/** The Multiplayer tab: every published world with multiplayer turned on (settings.multiplayer.enabled),
+ * story rooms and rules games alike. It is dealt the way Games is, for the same reason (the owner, 12/06:
+ * 36 such worlds, 23 of them a month old or less, 3 over the usual 20-player line). Like Rising it has no
+ * hand-picked lineup, so it is offered only in a language whose pool can fill a row. */
+export const FEATURED_POOL_MULTIPLAYER = "multiplayer";
+export const FEATURED_POOL_MULTIPLAYER_LABELS = { en: "Multiplayer", zh: "多人", "zh-Hant": "多人", es: "Multijugador", ja: "マルチプレイ", ko: "멀티플레이", id: "Multipemain", ru: "Мультиплеер" } as const;
+/** Tabs dealt by FEATURED_POOL_GAMES_RULES: every world that belongs is on them, with no player count,
+ * stay-rate line, approval or creator limit, and new ones lead a viewer's first row. */
+export const FEATURED_POOL_OPEN_TABS: readonly string[] = [FEATURED_POOL_GAMES, FEATURED_POOL_MULTIPLAYER];
+export const featuredTabIsOpen = (tab: string): boolean => FEATURED_POOL_OPEN_TABS.includes(tab);
+/** Tabs with no hand-picked lineup of their own: shown only where the pool fills a row (risingMinWorlds). */
+export const FEATURED_POOL_ONLY_TABS: readonly string[] = [FEATURED_POOL_RISING, FEATURED_POOL_MULTIPLAYER];
 /** Tags (canonical values, see constants/tags.ts) that put a world in a tab.
  * "All" takes every world, Games takes what the AI labels a game. A tab that
  * is not listed in FEATURED_POOL_TOPIC_TABS has no pool of its own and shows
@@ -68,10 +97,11 @@ export const FEATURED_POOL_TAB_TAGS: Readonly<Record<string, readonly string[]>>
   literature: ["小说", "名著"],
 };
 /** The tabs with a pool of their own besides All and Rising, in the order they show. */
-export const FEATURED_POOL_TOPIC_TABS = ["anime", FEATURED_POOL_GAMES, "roleplays", "literature"] as const;
+export const FEATURED_POOL_TOPIC_TABS = ["anime", FEATURED_POOL_GAMES, FEATURED_POOL_MULTIPLAYER, "roleplays", "literature"] as const;
 /** Whether a world belongs on a topic tab: its tags, or for Games the AI's game label. */
-export function featuredTabTakes(tab: string, world: { tags: readonly string[]; isGame?: boolean | null }): boolean {
+export function featuredTabTakes(tab: string, world: { tags: readonly string[]; isGame?: boolean | null; isMultiplayer?: boolean | null }): boolean {
   if (tab === FEATURED_POOL_GAMES) return world.isGame === true;
+  if (tab === FEATURED_POOL_MULTIPLAYER) return world.isMultiplayer === true;
   return world.tags.some(tag => (FEATURED_POOL_TAB_TAGS[tab] ?? []).includes(tag));
 }
 export const FEATURED_POOL_TABS = [FEATURED_POOL_ALL, FEATURED_POOL_RISING, ...FEATURED_POOL_TOPIC_TABS] as const;
@@ -138,7 +168,8 @@ export interface FeaturedLineupEntry {
  * is not shown to players until an admin has looked at it. Leave it out to see
  * what the lineup would be with everything approved.
  */
-export function featuredLineup(ranked: readonly FeaturedPoolWorld[], picks: readonly { worldId: string; creatorId?: string | null; groupId?: string | null }[], approved?: ReadonlySet<string>): FeaturedLineupEntry[] {
+export function featuredLineup(ranked: readonly FeaturedPoolWorld[], picks: readonly { worldId: string; creatorId?: string | null; groupId?: string | null }[], approved?: ReadonlySet<string>, caps: { featured?: number; perCreator?: number } = {}): FeaturedLineupEntry[] {
+  const limit = caps.featured ?? FEATURED_POOL_RULES.featured, perCreatorCap = caps.perCreator ?? FEATURED_POOL_RULES.perCreator;
   const byId = new Map(ranked.map(world => [world.worldId, world]));
   const byGroup = new Map(ranked.map(world => [world.groupId, world]));
   const lineup: FeaturedLineupEntry[] = [];
@@ -150,15 +181,16 @@ export function featuredLineup(ranked: readonly FeaturedPoolWorld[], picks: read
     if (entry.creatorId) perCreator.set(entry.creatorId, (perCreator.get(entry.creatorId) ?? 0) + 1);
   };
   for (const pick of picks) {
-    if (lineup.some(entry => entry.worldId === pick.worldId)) continue;
+    // Two picks of one world (say a pin of the English copy and a studio pick of the Chinese one) take one place.
+    if (lineup.some(entry => entry.worldId === pick.worldId) || (pick.groupId && groups.has(pick.groupId))) continue;
     const stats = byId.get(pick.worldId) ?? (pick.groupId ? byGroup.get(pick.groupId) : undefined);
     const creatorId = pick.creatorId ?? stats?.creatorId;
     add({ worldId: pick.worldId, picked: true, ...(creatorId ? { creatorId } : {}), ...(stats ? { stats } : {}) }, pick.groupId ?? stats?.groupId ?? pick.worldId);
   }
   for (const world of ranked) {
-    if (lineup.length >= FEATURED_POOL_RULES.featured) break;
+    if (lineup.length >= limit) break;
     if (approved && !approved.has(world.worldId)) continue;
-    if (groups.has(world.groupId) || (perCreator.get(world.creatorId) ?? 0) >= FEATURED_POOL_RULES.perCreator) continue;
+    if (groups.has(world.groupId) || (perCreator.get(world.creatorId) ?? 0) >= perCreatorCap) continue;
     add({ worldId: world.worldId, picked: false, creatorId: world.creatorId, stats: world }, world.groupId);
   }
   return lineup;
@@ -215,18 +247,23 @@ export function featuredTab(options: {
   /** The studio's hand-picked lineup for the tab, in its order. */
   studioPicks: readonly string[];
   decisions: FeaturedPoolDecisions;
-  /** Creator and language group of a world that is not in `ranked` (a pick or a pin). */
-  lookup: (worldId: string) => { creatorId?: string | null; groupId?: string | null } | undefined;
+  /** Creator and language group of a world that is not in `ranked` (a pick or a pin), and its game label when known. */
+  lookup: (worldId: string) => { creatorId?: string | null; groupId?: string | null; isGame?: boolean | null } | undefined;
 }) {
   const { tab, decisions, lookup } = options;
+  const games = tab === FEATURED_POOL_GAMES;
   // A removed world is out everywhere: it outranks the studio, an Always and the pool.
-  const fromStudio = options.studioPicks.filter(id => !decisions.choice(tab, id));
+  // On Games a hand-picked world the AI labelled not a game stays out too; an admin's Always still shows.
+  const fromStudio = options.studioPicks.filter(id => !decisions.choice(tab, id) && !(games && lookup(id)?.isGame === false));
   const picks = [...new Set([...fromStudio, ...decisions.pins(tab)])].filter(id => !decisions.blocked.has(id)).map(worldId => ({ worldId, creatorId: lookup(worldId)?.creatorId, groupId: lookup(worldId)?.groupId }));
   const ranked = options.ranked.filter(world => !decisions.blocked.has(world.worldId) && decisions.choice(tab, world.worldId) !== "hide");
-  const lineup = featuredLineup(ranked, picks, decisions.approved);
+  // Games and Multiplayer (FEATURED_POOL_GAMES_RULES): every world that belongs, with nothing to approve.
+  if (featuredTabIsOpen(tab)) return { lineup: featuredLineup(ranked, picks, undefined, { featured: Infinity, perCreator: Infinity }), review: [] as FeaturedLineupEntry[], next: [] as FeaturedPoolWorld[] };
+  const noApproval = FEATURED_POOL_NO_APPROVAL_TABS.includes(tab);
+  const lineup = featuredLineup(ranked, picks, noApproval ? undefined : decisions.approved);
   const featured = new Set(lineup.map(entry => entry.worldId));
   // To review: what would be featured if everything were approved, and is not approved yet.
-  const review = featuredLineup(ranked, picks).filter(entry => !entry.picked && !decisions.approved.has(entry.worldId));
+  const review = noApproval ? [] : featuredLineup(ranked, picks).filter(entry => !entry.picked && !decisions.approved.has(entry.worldId));
   const reviewing = new Set(review.map(entry => entry.worldId));
   const next = ranked.filter(world => !featured.has(world.worldId) && !reviewing.has(world.worldId)).slice(0, FEATURED_POOL_RULES.lineShown);
   return { lineup, review, next };
@@ -239,7 +276,7 @@ export interface FeaturedPoolWorldFacts {
   stayed: number;
   /** Published within `risingDays`. */
   isNew: boolean;
-  /** tab id → whether the world belongs to the tab at all (its tags, its age for Rising, the game label for Games). */
+  /** tab id → whether the world belongs to the tab at all (its tags, its age for Rising, the game label for Games, multiplayer turned on for Multiplayer). */
   belongs: Record<string, boolean>;
   /** The AI's game label, which decides Games; null when the world has not been checked yet. */
   game?: { isGame: boolean; reason: string | null; checkedAt: string } | null;

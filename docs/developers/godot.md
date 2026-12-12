@@ -5,7 +5,13 @@ description: "Add an AI NPC to a Godot 4 game in plain GDScript: copy addons/yum
 
 # Godot (GDScript)
 
-Copy `addons/yumina` into your project. It's plain GDScript for Godot 4: no plugins to enable, no C#. (Godot .NET projects can use the [C# SDK](./dotnet) instead.)
+This page shows how to add a Yumina character to a Godot 4 game in GDScript: sign the player in, run a turn, apply an action and keep the memory with the save. Godot .NET projects can use the [C# SDK](./dotnet) instead.
+
+## Install
+
+Copy `addons/yumina` into your project. It is plain GDScript for Godot 4, with no plugin to enable and no C#. The add-on is not on the Asset Library yet. Until it is, write to support@yumina.io for the folder.
+
+## Sign in and talk
 
 ```gdscript
 var yumina := Yumina.new()
@@ -32,8 +38,14 @@ elif turn.action and turn.action.status == "accepted" and turn.action.id == "giv
     mira.report(turn, ok, "the player got it" if ok else "backpack full")
 ```
 
-`turn.choices` holds three replies in the player's voice; `mira.end_conversation()` when the player walks away.
+`turn.choices` holds three replies in the player's voice. Call `mira.end_conversation()` when the player walks away.
 
-**Save and load:** store `yumina.memory_head` in your save (or connect `memory_changed`), and call `yumina.load_memory(head)` when a save is loaded.
+## Save and load
 
-The refresh token is kept in `user://yumina_account.cfg`, encrypted with this machine's id. Errors come back as `{"error": {"message", "code"}}` instead of exceptions; the codes are in the [HTTP reference](./http#errors).
+Store `yumina.memory_head` in your save, or connect the `memory_changed` signal. Call `yumina.load_memory(head)` when a save is loaded.
+
+## Errors and the stored sign-in
+
+Calls return `{"error": {"message", "code"}}` in place of raising. The codes are in the [HTTP reference](./http#errors).
+
+The add-on keeps the refresh token in `user://yumina_account.cfg`, encrypted with this machine's id.

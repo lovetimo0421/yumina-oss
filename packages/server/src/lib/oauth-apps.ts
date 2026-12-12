@@ -34,6 +34,8 @@ export interface OAuthAppClient {
   testers: string[];
   /** The manifest version Yumina reviewed when it made the app live; players run that one. */
   approvedManifestVersion: number | null;
+  /** Where the app may send a player after sign-in; ties a game to the card it plays in (lib/game-card-team.ts). */
+  redirectUris?: string[];
 }
 
 export interface AppMetadata {
@@ -70,6 +72,7 @@ export function parseAppMetadata(metadata: unknown): AppMetadata {
 
 export function toAppClient(row: {
   clientId: string; name: string | null; metadata: unknown; disabled: boolean | null; scopes: string[] | null; userId?: string | null;
+  redirectUris?: string[] | null;
 }): OAuthAppClient {
   const meta = parseAppMetadata(row.metadata);
   const name = row.name?.trim() || "App";
@@ -85,10 +88,16 @@ export function toAppClient(row: {
     ownerId: meta.developerApp ? row.userId ?? null : null,
     testers: meta.testers,
     approvedManifestVersion: meta.approvedManifestVersion,
+    redirectUris: row.redirectUris ?? [],
   };
 }
 
-/** Why this player may not use this app through the gateway, or null when they may. */
+/**
+ * Why this player may not use this app through the gateway, or null when they may.
+ * Who the developer named only: callers deciding for a real player use
+ * `appAccessDenialFor` (lib/game-card-team.ts), which also lets in the people
+ * on the card the game plays in.
+ */
 export function appAccessDenial(client: OAuthAppClient, userId: string): "not_an_app" | "in_development" | "suspended" | null {
   // Suspending also disables the client (no new sign-ins); say why, not just "invalid".
   if (client.developerApp && client.status === "suspended") return "suspended";
@@ -114,6 +123,7 @@ export async function getOAuthAppClient(clientId: string): Promise<OAuthAppClien
   const [row] = await db.select({
     clientId: oauthClient.clientId, name: oauthClient.name, metadata: oauthClient.metadata,
     disabled: oauthClient.disabled, scopes: oauthClient.scopes, userId: oauthClient.userId,
+    redirectUris: oauthClient.redirectUris,
   }).from(oauthClient).where(eq(oauthClient.clientId, clientId)).limit(1);
   const client = row ? toAppClient(row) : null;
   if (cache.size > 5_000) cache.clear();

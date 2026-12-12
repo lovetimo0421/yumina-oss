@@ -1,4 +1,5 @@
 import type {
+  VariableSet,
   WorldEntry,
   EntryFolder,
   Variable,
@@ -60,6 +61,9 @@ export interface YuminaBundle {
   // ── Content ──
   entries: WorldEntry[];
   variables: Variable[];
+  /** The named sets the pack's variables are grouped in (`variable.setId`). Added to
+   *  the card on install; a set the card already has by that id is the card's and stays. */
+  variableSets?: VariableSet[];
   /** Legacy behaviors. Only populated when the source world predates `reactions`
    *  — a bundle carries its behaviors in exactly ONE of `rules`/`reactions`,
    *  never both (the runtime evaluates both arrays, so duplicating a behavior

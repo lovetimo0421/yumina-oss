@@ -234,6 +234,12 @@ test("an invalid part is rejected with the part, the field and the reason — an
   const typo = edit(world, [{ op: "update_part", id: "title", patch: { style: { colour: "#f0f" } } }]);
   assert.equal(typo.success, false);
   assert.match(typo.summary, /unknown field\(s\) "style\.colour"/);
+  assert.doesNotMatch(typo.summary, /textColor/);
+
+  // 极乐教育 (2026-12-10): text styles say color, an input box says textColor.
+  const field = edit(world, [{ op: "add_part", part: { type: "field", kind: "text", variableId: "hp", x: 0, y: 0, w: 100, h: 40, style: { input: { color: "#fff" } } } }]);
+  assert.equal(field.success, false);
+  assert.match(field.summary, /"style\.input\.color" \(a box's text colour is "textColor"\)/);
 
   const unknownType = edit(world, [{ op: "add_part", part: { type: "slider", x: 0, y: 0, w: 1, h: 1 } }]);
   assert.equal(unknownType.success, false);

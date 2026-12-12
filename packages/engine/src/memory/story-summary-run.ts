@@ -12,6 +12,7 @@
  * the prompts and the limits are here, so they are the same on every host.
  */
 import type { ChatMessage } from "../prompts/prompt-builder.js";
+import { stripClosingFence } from "../parser/fence-strip.js";
 import { NARRATIVE_EVIDENCE_RULES } from "./narrative-evidence.js";
 import {
   formatMessagesForStoryCompaction,
@@ -181,7 +182,7 @@ export async function recoverSummaryEpisode<U = unknown>(args: {
 }
 
 function stripCodeFence(text: string): string {
-  return text.trim().replace(/^```(?:json|markdown|md|text)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  return stripClosingFence(text.trim().replace(/^```(?:json|markdown|md|text)?\s*/i, "")).trim();
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {

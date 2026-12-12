@@ -90,7 +90,7 @@ export type TurnRequest = z.infer<typeof turnRequestSchema>;
 
 /**
  * Who is asking, as far as manifests and hub cards go. A first-party app, or the developer and
- * testers of a developer app, are "building": they may send a manifest inline and run the newest
+ * testers of a developer app (and the people on the card its game plays in), are "building": they may send a manifest inline and run the newest
  * one. Everyone else plays: they run the manifest Yumina reviewed when it made the game live.
  */
 export interface TurnCaller {
@@ -104,11 +104,13 @@ export interface TurnCaller {
   team: string[];
 }
 
-export function callerFor(client: OAuthAppClient, userId: string): TurnCaller {
+export function callerFor(client: OAuthAppClient, userId: string, cardTeam = false): TurnCaller {
   if (client.firstParty) return { building: true, approvedVersion: null, reviewed: true, team: [] };
   const team = [client.ownerId, ...client.testers].filter((id): id is string => !!id);
   return {
-    building: team.includes(userId),
+    // The people on the card the game plays in test it as its testers do: the game's own manifest,
+    // not the default one. `team` stays the developer's list (whose cards an unreviewed app may run).
+    building: team.includes(userId) || cardTeam,
     approvedVersion: client.approvedManifestVersion,
     reviewed: client.status === "live",
     team,

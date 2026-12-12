@@ -22,7 +22,7 @@ export function NeverShowSelection() {
   const [pick, setPick] = useState<{ text: string; messageId: string | null; x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (api.readOnly) return;
+    if (api.__readOnly) return;
     let timer = 0;
     const read = () => {
       const sel = document.getSelection();
@@ -44,7 +44,7 @@ export function NeverShowSelection() {
     document.addEventListener("selectionchange", onChange);
     window.addEventListener("scroll", () => setPick(null), true);
     return () => { window.clearTimeout(timer); document.removeEventListener("selectionchange", onChange); };
-  }, [api.readOnly]);
+  }, [api.__readOnly]);
 
   if (!pick) return null;
   // At least two letters: a lone "2" or "!" would vanish from the whole story, image links included.

@@ -16,6 +16,7 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 import { feedback } from "@/lib/feedback";
+import { offerUndo } from "@/features/library/recently-deleted";
 import { formatPlaytimeShort } from "@/lib/playtime";
 import { formatTimeAgo } from "@/lib/format-time";
 import type { LanguageVariant } from "@/lib/languages";
@@ -121,6 +122,8 @@ export interface SessionPickerModalProps {
   };
   variants: LanguageVariant[];
   creating?: boolean;
+  /** The card has been taken down: its saves can be opened to read, and no new one started. */
+  recordOnly?: boolean;
 }
 
 function versionBadgeText(session: SessionItem, variants: LanguageVariant[]): string | null {
@@ -138,6 +141,7 @@ function SessionPickerModalImpl({
   world,
   variants,
   creating,
+  recordOnly = false,
 }: SessionPickerModalProps) {
   const { t, i18n } = useTranslation(["chat", "common"]);
   const { t: tProfile } = useTranslation("profile");
@@ -482,6 +486,7 @@ function SessionPickerModalImpl({
     const scope = scopeRef.current;
     const deleted = new Set<string>();
     const failed = new Set<string>();
+    const trashIds: (string | undefined)[] = [];
     try {
       // Bound concurrency so selecting hundreds of saves does not flood the API.
       for (let offset = 0; offset < selectedSessions.length; offset += 4) {
@@ -492,6 +497,7 @@ function SessionPickerModalImpl({
             });
             if (res.ok || res.status === 404) deleted.add(session.id);
             else failed.add(session.id);
+            if (res.ok) trashIds.push(((await res.json().catch(() => null)) as { data?: { trashId?: string } } | null)?.data?.trashId);
           } catch {
             failed.add(session.id);
           }
@@ -505,6 +511,8 @@ function SessionPickerModalImpl({
       if (failed.size === 0) setSelecting(false);
       if (failed.size > 0) {
         feedback.error(t("header.bulkDeleteFailed", { count: failed.size }));
+      } else {
+        offerUndo(t("common:recentlyDeleted.deletedSaves", { count: deleted.size }), trashIds, () => void fetchSessions(false));
       }
     } finally {
       deleteLockRef.current = false;
@@ -571,6 +579,8 @@ function SessionPickerModalImpl({
         fail();
         return;
       }
+      const body = await res.json().catch(() => null) as { data?: { trashId?: string } } | null;
+      offerUndo(t("common:recentlyDeleted.deletedSaves", { count: 1 }), [body?.data?.trashId], () => void fetchSessions(false));
       setCachedSessions(userId, cacheKey, sessions.filter((session) => session.id !== sessionId));
       if (scope !== scopeRef.current) return;
       // The row leaves the list — that is the confirmation.
@@ -730,7 +740,7 @@ function SessionPickerModalImpl({
               </button>
             )}
             {/* Per-world persona pin — only rendered for users who have personas */}
-            <WorldPersonaIconMenu worldId={showVersionPicker ? newSessionVersionId : world.id} disabled={mutationBlocked} />
+            {!recordOnly && <WorldPersonaIconMenu worldId={showVersionPicker ? newSessionVersionId : world.id} disabled={mutationBlocked} />}
             <button
               type="button"
               onClick={dismiss}
@@ -1063,8 +1073,9 @@ function SessionPickerModalImpl({
           )}
         </div>
 
-        <div className="mx-5 h-px bg-white/[0.06]" />
-        <div className="px-4 py-3.5">
+        {/* With no new save to start, the footer has something to hold only while saves are being selected. */}
+        <div className={recordOnly && !selecting ? "hidden" : "mx-5 h-px bg-white/[0.06]"} />
+        <div className={recordOnly && !selecting ? "hidden" : "px-4 py-3.5"}>
           {selecting && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground/90">
@@ -1204,7 +1215,7 @@ function SessionPickerModalImpl({
               })}
             </div>
           )}
-          {!selecting && <button
+          {!selecting && !recordOnly && <button
             type="button"
             onClick={showVersionPicker ? () => {
               if (usePersonasStore.getState().savingSelection || usePersonasStore.getState().selectionFailed) return;

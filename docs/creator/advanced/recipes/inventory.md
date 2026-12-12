@@ -150,7 +150,7 @@ Its Behavior Rules:
 The player's items. Each is {"name", "icon", "count"}. When the player finds something, push a new item. Leave counts to the inventory buttons.
 ```
 
-**Panels → Interface code** → open `index.tsx` and replace the default `return <Chat />`:
+Click **Code** on the Player interface block, open `index.tsx` and replace the default `return <Chat />`:
 
 ```tsx
 export default function MyWorld() {
@@ -319,7 +319,7 @@ export default function MyWorld() {
 - `api.showToast(text, type)` shows a notice; the type is `"success"`, `"error"` or `"info"`
 - `itemActions` decides which items get a button. Add a line for each new usable item
 
-The status next to the file in **Panels → Interface code** should read a green **OK**.
+The status next to the file in **Interface code** should read a green **OK**.
 
 ::: tip Don't want to write code yourself?
 Click **Creation assistant** at the top right of the canvas and describe it, for example "an item grid with an HP bar, a weapon slot, and Use/Equip buttons".

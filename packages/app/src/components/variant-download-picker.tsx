@@ -21,6 +21,8 @@ interface VariantDownloadPickerProps {
    *  picker is shown; otherwise the dialog is just a format chooser. */
   variants?: LanguageVariant[];
   worldName?: string;
+  /** The admin manage sheet: reads the card as an admin, whatever its state. */
+  asAdmin?: boolean;
 }
 
 export function VariantDownloadPicker({
@@ -29,6 +31,7 @@ export function VariantDownloadPicker({
   worldId,
   variants,
   worldName,
+  asAdmin = false,
 }: VariantDownloadPickerProps) {
   const { leaving, dismiss } = useDismissMotion(true, () => onClose());
   const { t } = useTranslation("editor");
@@ -87,9 +90,9 @@ export function VariantDownloadPicker({
       ? `${worldName || variant.name} - ${variantLanguageLabel(variant)}`
       : worldName;
     if (format === "png") {
-      await downloadWorldPNG(selectedId, name || undefined);
+      await downloadWorldPNG(selectedId, name || undefined, asAdmin);
     } else {
-      await downloadWorldJSON(selectedId, name || undefined);
+      await downloadWorldJSON(selectedId, name || undefined, asAdmin);
     }
     setDownloading(false);
     onClose();

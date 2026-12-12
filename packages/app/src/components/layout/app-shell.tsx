@@ -17,6 +17,7 @@ import { getAssetCdnUrl, cardImageUrl } from "@/lib/asset-url";
 import { PlaySessionPickerHost } from "@/hooks/use-play-with-language";
 import { PersistentChat } from "./persistent-chat";
 import { InviteSheetHost } from "@/features/story-room/invite-sheet";
+import { RoomPanelHost } from "@/features/story-room/room-panel";
 import { useExtensionsStore } from "@/stores/extensions";
 import { isLocalModelArmed, shouldAutoDetectLocalModel } from "@/features/local-model/enabled-flag";
 import {
@@ -65,6 +66,7 @@ import { BlockedDialogHost } from "@/lib/blocked-feedback";
 import { BatFlyby } from "@/components/halloween-decor";
 import { LeafFall } from "@/components/thanksgiving-decor";
 import { getDesktopSidebarOffset } from "@/lib/desktop-sidebar-layout";
+import { normalizeVisualStrength } from "@/lib/visual-settings";
 
 interface AppShellProps {
   children: ReactNode;
@@ -74,16 +76,13 @@ type WallpaperPreset = "starry-night" | "library-canvas";
 type WallpaperChoice = WallpaperPreset | string;
 type WallpaperPage = "discover" | "profile" | "settings" | "library" | "community" | "messages";
 
+// Both read a strength through normalizeVisualStrength, where a preference saved empty counts as never set.
 function getWallpaperOpacityScale(preference: unknown) {
-  const parsed = typeof preference === "number" ? preference : Number(preference);
-  if (!Number.isFinite(parsed)) return 1;
-  return Math.min(2, Math.max(0, parsed / 100));
+  return normalizeVisualStrength(preference) / 100;
 }
 
 function getVisualStrength(preference: unknown, fallback = 100) {
-  const parsed = typeof preference === "number" ? preference : Number(preference);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(200, Math.max(0, Math.round(parsed)));
+  return normalizeVisualStrength(preference, fallback);
 }
 
 function getScaledWallpaperOpacity(baseOpacity: number, scale: number) {
@@ -464,7 +463,9 @@ function AppShellFrame({ children }: AppShellProps) {
   // shell's z-10 content layer, so the z-30 rail would sit on top of it — on
   // top of its exit button, which then could not be clicked at all.
   const studioTakeover = useUiStore((s) => s.studioTakeover);
-  const hideSidebar = isAdminPage || (theaterMode && isPlayPage) || studioTakeover;
+  // A conversation on the workbench is immersive: the site's rail and top bar step away while it is open.
+  const workbenchFocus = useUiStore((s) => s.workbenchFocus) && location.pathname === "/app/generate";
+  const hideSidebar = isAdminPage || (theaterMode && isPlayPage) || studioTakeover || workbenchFocus;
   // Full screen on a game: the sidebar is slid away, not taken off the page, so it can slide back (motion.css).
   const sidebarAway = theaterMode && isPlayPage && !isAdminPage && !studioTakeover;
   // The game's frame changes width in one step when the sidebar goes or comes back (animating the width would
@@ -612,7 +613,7 @@ function AppShellFrame({ children }: AppShellProps) {
         className={`app-shell-content relative z-10 flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${hideSidebar ? "" : "transition-[padding-left] duration-200 ease-out"}`}
         style={appShellContentStyle}
       >
-        {!isAdminPage && <TopBar />}
+        {!isAdminPage && !workbenchFocus && <TopBar />}
         <UserMuteMonitor />
         <main
           data-scroll-restoration-id={isEditorPage ? undefined : "app-shell-main"}
@@ -625,6 +626,7 @@ function AppShellFrame({ children }: AppShellProps) {
       {isPlayPage && <div className="play-mobile-top-edge" aria-hidden="true" />}
       <PlaySessionPickerHost />
       <InviteSheetHost />
+      <RoomPanelHost />
       <HostedShellOverlays />
       <BatFlyby />
       <LeafFall />

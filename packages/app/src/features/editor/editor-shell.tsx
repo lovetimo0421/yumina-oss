@@ -82,7 +82,6 @@ import "@/features/studio/studio-theme.css";
 const AiChatPanel = lazy(() => importWithChunkRecovery(() => import("@/features/studio/panels/ai-chat-panel")).then(m => ({ default: m.AiChatPanel })));
 const StudioChangeReviewPanel = lazy(() => importWithChunkRecovery(() => import("@/features/studio/components/studio-change-review-panel")).then(m => ({ default: m.StudioChangeReviewPanel })));
 const PlaytestPanel = lazy(() => importWithChunkRecovery(() => import("@/features/studio/panels/playtest-panel")).then(m => ({ default: m.PlaytestPanel })));
-import { UpdateNotifyDialog } from "./update-notify-dialog";
 import { SaveStatus } from "./save-status";
 import { isEditorTourDone } from "./tour/tour-state";
 import { readLearningProgress } from "@/features/studio/learn/learning-catalog";
@@ -212,9 +211,12 @@ interface EditorShellProps {
   /** Create route: the card was made this session — the first-visit tour may
    *  auto-open even after the draft's first auto-save. */
   autoTour?: boolean;
+  /** The admin inspect page: the 画布 switch shows the same card on the canvas in place, read-only, rather than
+   *  opening the card's Studio page (which is its team's). */
+  onEnterCanvas?: () => void;
 }
 
-export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverTarget, coverVisit }: EditorShellProps) {
+export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverTarget, coverVisit, onEnterCanvas }: EditorShellProps) {
   useBodyClass("in-studio");
   useStudioDialogTags();
   const { t } = useTranslation(["editor", "common"]);
@@ -240,7 +242,6 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   );
   const setField = useEditorStore(s => s.setField);
   const saveDraft = useEditorStore(s => s.saveDraft);
-  const pendingEdit = useEditorStore(s => s.pendingEdit);
   const variants = useEditorStore(s => s.variants);
   const readOnlyInspect = useEditorStore(s => s.readOnlyInspect);
   const guestMode = useEditorStore(s => s.guestMode);
@@ -250,7 +251,6 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   // Edition gates: publishing/review, hub translations (variant bar), bundles.
   const { features } = useEdition();
   const { requireAuth } = useAuthGuard();
-  const [showUpdateNotify, setShowUpdateNotify] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [outsideAiOpen, setOutsideAiOpen] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -425,6 +425,7 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
   };
 
   const handleEnterStudio = async () => {
+    if (onEnterCanvas) { onEnterCanvas(); return; }
     if (guestMode) { requireAuth("create worlds"); return; }
     // Flipping the switch on is a choice, so it is remembered before the
     // navigation: every card they open next lands on the canvas too.
@@ -452,7 +453,7 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
     rememberEditorChoice(store.serverWorldId, "simple");
     onSwitchToSimple();
   };
-  const showCanvasSwitch = !readOnlyInspect && blueprintAllowed;
+  const showCanvasSwitch = onEnterCanvas ? true : !readOnlyInspect && blueprintAllowed;
 
   // Annotated so the Retry action below can reference the handler it lives in.
   const handlePlayWorld: () => Promise<void> = async () => {
@@ -518,15 +519,9 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
     // The field being typed in holds its last pause of text locally; commit
     // it first or the save misses it and the dirty dot comes straight back.
     flushPendingEditorFields();
-    const success = await saveDraft();
-    // Offer the "notify your players" dialog only when the card is actually
-    // LIVE (status === "published"). worldIsPublished alone is wrong here: the
-    // publish modal optimistically flips it while the card is still
-    // pending_review, and a save during review must not prompt a player
-    // notification (the server would reject it anyway).
-    if (success && useEditorStore.getState().worldStatus === "published") {
-      setShowUpdateNotify(true);
-    }
+    // The note for players is written when the changes are submitted for
+    // review (SubmitUpdateDialog), not on every save.
+    await saveDraft();
   };
 
   const handlePublishClick = async () => {
@@ -574,11 +569,7 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
         flushPendingEditorFields();
         const state = useEditorStore.getState();
         if (!state.saving) {
-          state.saveDraft().then((ok) => {
-            if (ok && useEditorStore.getState().worldStatus === "published") {
-              setShowUpdateNotify(true);
-            }
-          });
+          void state.saveDraft();
         }
       }
     };
@@ -914,14 +905,6 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
 
         <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
 
-        {showUpdateNotify && serverWorldId && (
-          <UpdateNotifyDialog
-            worldId={serverWorldId}
-            worldName={worldDraft.name || t("shell.untitledWorld")}
-            held={!!pendingEdit}
-            onClose={() => setShowUpdateNotify(false)}
-          />
-        )}
         <Suspense fallback={null}>
           {showVersionHistory && serverWorldId && (
             <VersionHistoryDialog
@@ -1255,15 +1238,6 @@ export function EditorShell({ onBack, onSwitchToSimple, autoTour = false, coverT
         </DockWorkspace>
       </div>
 
-      {/* Update notification dialog — shown after saving a published world */}
-      {showUpdateNotify && serverWorldId && (
-        <UpdateNotifyDialog
-          worldId={serverWorldId}
-          worldName={worldDraft.name || t("shell.untitledWorld")}
-          held={!!pendingEdit}
-          onClose={() => setShowUpdateNotify(false)}
-        />
-      )}
 
       <ConnectAiDialog worldId={serverWorldId} open={outsideAiOpen} onClose={() => setOutsideAiOpen(false)} />
 

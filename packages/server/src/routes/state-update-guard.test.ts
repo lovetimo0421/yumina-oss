@@ -8,6 +8,7 @@ import { db } from "../db/index.js";
 import { user, worlds, playSessions, userExtensions } from "../db/schema.js";
 import type { AppEnv } from "../lib/types.js";
 import { createStateGuardRoutes, stateGuardSettingsSchema } from "./state-update-guard.js";
+import { parseStateGuardModel } from "@yumina/shared";
 import { registerStateUpdateGuard } from "../extensions/state-update-guard/hooks.js";
 import { __setInstalledLookupForTests, resolveTurnHooks, turnOutputInstructions } from "../lib/extension-hooks.js";
 import { edition } from "../edition/index.js";
@@ -15,6 +16,9 @@ import { edition } from "../edition/index.js";
 test("settings validate explicit false and reset model but reject malformed/unknown fields", () => {
   assert.deepEqual(stateGuardSettingsSchema.parse({ model: "official::x-ai/grok-4.1" }), { model: "official::x-ai/grok-4.20" });
   assert.equal(stateGuardSettingsSchema.safeParse({ model: "private::custom/deepseek-v4-flash" }).success, true);
+  // A computer model picked from the Yumina tab is still the player's own (thread bfa1fcbf).
+  assert.deepEqual(stateGuardSettingsSchema.parse({ model: "official::local/qwen3:8b" }), { model: "private::local/qwen3:8b" });
+  assert.equal(parseStateGuardModel("official::local/qwen3:8b").provider, "private");
   for (const model of ["official::", "private::", "official::private::a", "unknown::a"]) assert.equal(stateGuardSettingsSchema.safeParse({ model }).success, false);
   for (const value of [{ enabled: false }, { model: null }, { model: "custom/deepseek-v4-flash" }]) assert.ok(stateGuardSettingsSchema.safeParse(value).success);
   for (const value of [{}, null, { enabled: "false" }, { model: "" }, { model: "a".repeat(200) }, { state: {} }, { model: "../ bad" }, { enabled: true, officialModels: true }]) assert.equal(stateGuardSettingsSchema.safeParse(value).success, false);

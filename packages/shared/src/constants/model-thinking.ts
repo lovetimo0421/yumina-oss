@@ -11,6 +11,10 @@ export const MODEL_THINKING: Readonly<Record<string, ModelThinking>> = {
   "google/gemini-4-hydrogen": "always",
   // 2026-11-20: 400 "Reasoning is mandatory" with effort none; plays at low by default (openrouter.ts DEFAULT_REASONING_EFFORT)
   "google/gemini-4-neon": "always",
+  // 2026-12-07: 400 "Reasoning is mandatory" with effort none; plays at low by default (openrouter.ts DEFAULT_REASONING_EFFORT)
+  "z-ai/glm-5.4": "always",
+  // 2026-12-07: takes effort none; off unless the player turns it on (openrouter.ts reasoningOffByDefault)
+  "qwen/qwen4-35b-a3b": "toggle",
   "openrouter/free": "always",
   "deepseek/deepseek-v4-flash": "toggle",
   "deepseek/deepseek-v3.2": "toggle",
@@ -109,6 +113,7 @@ export const MODEL_THINKING: Readonly<Record<string, ModelThinking>> = {
 export const MODEL_THINKING_LEVELS: ReadonlySet<string> = new Set([
   "google/gemini-4-hydrogen",
   "google/gemini-4-neon",
+  "z-ai/glm-5.4",
   "google/gemini-3.1-flash-lite",
   "google/gemini-3.5-flash",
   "z-ai/glm-5.3-flash",

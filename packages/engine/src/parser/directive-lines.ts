@@ -19,6 +19,7 @@
  * or `[时间：清晨]` whose key is not a variable and which carry no operation.
  * Brackets inside a prose line are never touched here.
  */
+import { authorPatternTest } from "./pattern-runner.js";
 
 /** Operation words a directive body starts with (or chains after a comma). */
 export const DIRECTIVE_OP_WORDS = [
@@ -221,6 +222,9 @@ export function isPlaceholderKey(key: string, ids?: ReadonlySet<string>): boolea
 /** The variable a key writes: its first dot-path segment, after dropping
  *  placeholder roots (`game-state.location` → `location`). */
 export function keyRoot(key: string, ids?: ReadonlySet<string>): string {
+  // `hp@Bob` (one player's value, state/player-sheets.ts) writes hp.
+  const at = key.lastIndexOf("@");
+  if (at > 0) key = key.slice(0, at);
   const parts = key.replace(/\[(\d+)\]/g, ".$1").split(".").map((s) => s.trim()).filter(Boolean);
   while (parts.length > 1 && isPlaceholderKey(parts[0]!, ids)) parts.shift();
   return parts[0] ?? "";
@@ -255,7 +259,8 @@ export function classifyBracketSpan(spanText: string, ctx: BracketLineContext = 
 
 function isProtected(text: string, protect?: readonly RegExp[]): boolean {
   if (!protect?.length) return false;
-  return protect.some((re) => new RegExp(re.source, re.flags.replace(/[gy]/g, "")).test(text));
+  // Authors' reply-rule patterns: the host may run them under a time limit.
+  return protect.some((re) => authorPatternTest(new RegExp(re.source, re.flags.replace(/[gy]/g, "")), text));
 }
 
 export interface StrippedBracketLines {

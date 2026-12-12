@@ -9,7 +9,7 @@ import { generationJobs } from "../../db/schema.js";
 import { CustomSubmissionError, customSubmissionSchema, submitCustomGeneration } from "../generation/custom.js";
 import { estimateMediaTool, MediaToolError, mediaToolAvailable, submitMediaTool } from "../generation/media-tools.js";
 import { isSmartGenerationEnabled, smartImageEstimates, submitSmartGeneration, SmartSubmissionError } from "../generation/smart.js";
-import { assistantVideoModels, prepareVideoRequest, startPreparedVideo, videoFramesProblem, videoStartFailure } from "../generation/video-proposal.js";
+import { assistantVideoModels, prepareVideoRequest, startPreparedVideo, videoFramesProblem, videoStartFailure, withFirstFrameShape } from "../generation/video-proposal.js";
 import type { ChatMessage, ToolCall } from "../llm/types.js";
 import {
   ALL_PLATFORM_STYLE_SLUGS, IMAGE_TOOL_NAME, customProposalPrice, customSubmissionFor, normalizeImageProposal, type ImageProposal,
@@ -229,7 +229,8 @@ const videoKind: PaidProposalKind<VideoRun> = {
   landedNote: "The creator has already seen the clip in the chat. Reference it by its ref only; a character's moving portrait is set with write_entry if that was the plan. One short sentence, then end your turn.",
   pendingNote: "The clip is still being made after the wait limit. It lands in the creator's asset library when done, and their card keeps watching it. Tell the creator that, do not start it again; list_generations shows what it became later.",
   kindOf: () => "video",
-  async propose(ctx, args) {
+  async propose(ctx, asked) {
+    const args = await withFirstFrameShape(ctx.userId, asked, assistantVideoModels());
     const prepared = prepareVideoRequest(args, { strict: true, offered: assistantVideoModels() });
     if (!prepared.ok) return prepared;
     const { prompt, spec, video, priceMushies } = prepared.value;
