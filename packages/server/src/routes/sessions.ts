@@ -28,7 +28,8 @@ import { authMiddleware } from "../middleware/auth.js";
 import { sessionMedia } from "../lib/session-media.js";
 import { decryptApiKey } from "../lib/crypto.js";
 import { extractMemories, loadWorldMemories } from "../lib/memory-extractor.js";
-import { MAX_SESSION_NAME } from "@yumina/shared";
+import { MAX_SESSION_NAME, parseSessionTransfer } from "@yumina/shared";
+import { importedMessages, importedSessionName, importedState, loadImportTarget } from "../lib/session-import.js";
 import type { AppEnv } from "../lib/types.js";
 import { resolveImageCdn } from "../lib/cdn-url.js";
 import { scanAssets } from "../lib/asset-scanner.js";
@@ -396,6 +397,108 @@ sessionRoutes.post("/", async (c) => {
   }
 
   return c.json({ data: { ...session, addedToLibrary } }, 201);
+});
+
+/**
+ * Import a session file (.yumina-session.json) as a NEW session.
+ *
+ * The file is somebody's transcript plus the state it ended on. It never
+ * resumes their session: the importer gets a session of their own, seeded with
+ * those messages and that state, and the original is not read or touched. Who
+ * may play the card is decided by the server's own copy of it, never by the
+ * file (lib/session-import.ts).
+ */
+sessionRoutes.post("/import", async (c) => {
+  const currentUser = c.get("user");
+  const body = await c.req.json<{ file?: unknown }>().catch(() => ({ file: undefined }));
+
+  if (typeof body.file !== "string") {
+    return c.json({ error: "A session file is required", code: "FILE_REQUIRED" }, 400);
+  }
+
+  const parsed = parseSessionTransfer(body.file);
+  if (!parsed.ok || !parsed.data) {
+    return c.json({ error: "That is not a Yumina session file", code: parsed.problem ?? "invalid" }, 400);
+  }
+  const file = parsed.data;
+
+  const target = await loadImportTarget(
+    { id: currentUser.id, limitedContentOnly: currentUser.limitedContentOnly },
+    file.worldId,
+  );
+  if (target.refusal) {
+    const refusal = target.refusal;
+    const message = refusal.code === "LIMITED_CONTENT_ONLY"
+      ? "Limitless content is not available for this account"
+      : refusal.code === "WORLD_NOT_FOUND"
+        ? "The card this session was played on is not available"
+        : "This world is not available";
+    return c.json({ error: message, code: refusal.code }, refusal.status);
+  }
+  const world = target.world;
+
+  let session: typeof playSessions.$inferSelect;
+  try {
+    const worldDef = migrateWorldDefinition(world.schema as unknown as WorldDefinition);
+    const activePersona = await resolvePersonaForWorld(currentUser.id, file.worldId);
+
+    // The card's own opening state, used as the floor the file's state is laid
+    // over and as the fallback when the file's state cannot be read at all.
+    const stateManager = new GameStateManager(worldDef);
+    applyPersonaMetadata(stateManager, activePersona ?? null, {
+      username: currentUser.username,
+      displayUsername: currentUser.displayUsername,
+      name: currentUser.name,
+      image: currentUser.image,
+    });
+    const openingState = stateManager.getSnapshot() as unknown as Record<string, unknown>;
+
+    const seeded = importedState(worldDef, file.finalState, openingState);
+    // The importer's identity replaces the exporter's: a story must not arrive
+    // still addressed to someone else.
+    const withViewer = new GameStateManager(worldDef, seeded as never);
+    applyPersonaMetadata(withViewer, activePersona ?? null, {
+      username: currentUser.username,
+      displayUsername: currentUser.displayUsername,
+      name: currentUser.name,
+      image: currentUser.image,
+    });
+    const initialState = withViewer.getSnapshot() as unknown as Record<string, unknown>;
+
+    const startedAt = new Date();
+    session = await db.transaction(async (tx) => {
+      const [createdSession] = await tx
+        .insert(playSessions)
+        .values({
+          userId: currentUser.id,
+          worldId: file.worldId,
+          sessionPersona: captureSessionPersona(activePersona),
+          state: initialState,
+          runMemories: ensureActiveRunMemories(null, worldDef.worldbooks, initialState as unknown as GameState, startedAt.toISOString()) as unknown as Record<string, unknown>,
+          name: importedSessionName(file, world.name ?? "", MAX_SESSION_NAME),
+        })
+        .returning();
+
+      if (!createdSession) throw new Error("Session insert returned no row");
+
+      const rows = importedMessages(file, createdSession.id, startedAt);
+      if (rows.length > 0) await tx.insert(messages).values(rows);
+
+      return createdSession;
+    });
+  } catch (err) {
+    console.error("[SESSION] Failed to import session for world", file.worldId, err);
+    return c.json({ error: "Failed to import this session — the server could not store it. Try again in a moment." }, 500);
+  }
+
+  if (world.status === "published") {
+    db.insert(userLibrary)
+      .values({ userId: currentUser.id, worldId: file.worldId, lastPlayedAt: new Date() })
+      .onConflictDoNothing()
+      .catch(() => {});
+  }
+
+  return c.json({ data: { ...session, importedMessageCount: file.messages.length, truncated: file.truncated === true } }, 201);
 });
 
 // GET /api/sessions — list user's sessions (optional ?worldId= filter)

@@ -15,6 +15,22 @@ export type { TurnImageVersions } from './turn-image-versions.js';
 export { resolveLorebookBudget } from './lorebook-budget.js';
 export type { LorebookBudgetInput } from './lorebook-budget.js';
 export {
+  SESSION_TRANSFER_VERSION,
+  SESSION_TRANSFER_EXTENSION,
+  SESSION_TRANSFER_LIMITS,
+  sessionTransferSchema,
+  sessionTransferMessageSchema,
+  parseSessionTransfer,
+  buildSessionTransfer,
+  sessionTransferFilename,
+} from './session-transfer.js';
+export type {
+  SessionTransfer,
+  SessionTransferMessage,
+  SessionTransferParse,
+  SessionTransferProblem,
+} from './session-transfer.js';
+export {
   LOW_RATING_MAX,
   LOW_RATING_REASONS,
   LOW_RATING_REASONS_NEEDING_DETAIL,
