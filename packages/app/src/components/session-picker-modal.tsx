@@ -14,8 +14,16 @@ import {
   Search,
   Star,
   ArrowUpDown,
+  Download,
+  Upload,
 } from "lucide-react";
 import { feedback } from "@/lib/feedback";
+import {
+  downloadSessionFile,
+  importSessionFile,
+  SessionImportError,
+  SESSION_FILE_ACCEPT,
+} from "@/features/chat/session-transfer-client";
 import { offerUndo } from "@/features/library/recently-deleted";
 import { formatPlaytimeShort } from "@/lib/playtime";
 import { formatTimeAgo } from "@/lib/format-time";
@@ -178,6 +186,9 @@ function SessionPickerModalImpl({
   const [renameValue, setRenameValue] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
@@ -556,6 +567,48 @@ function SessionPickerModalImpl({
   };
 
   const submitRename = (sessionId: string) => void applyRename(sessionId, renameValue.trim().slice(0, 100));
+
+  // Saving a session to a file and starting a new one from somebody else's
+  // file. Importing never resumes the session the file came from: the server
+  // makes a fresh one owned by whoever imported it.
+  const handleExport = async (sessionId: string) => {
+    if (exportingId) return;
+    setExportingId(sessionId);
+    try {
+      const { truncated } = await downloadSessionFile(sessionId, t("header.exportFailed"));
+      // The download itself is the success; only a trimmed file needs saying.
+      if (truncated) feedback.notice(t("header.exportTruncated"));
+    } catch {
+      feedback.error(t("header.exportFailed"), {
+        label: t("common:action.retry"),
+        onClick: () => void handleExport(sessionId),
+      });
+    } finally {
+      setExportingId(null);
+    }
+  };
+
+  const handleImportFile = async (file: File) => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const result = await importSessionFile(file);
+      // Opening the imported session IS the success; only a file that lost its
+      // oldest messages needs a word, so the player knows what they have.
+      if (result.truncated) feedback.notice(t("header.importTruncated", { count: result.importedMessageCount }));
+      onSelectSession(result.sessionId);
+    } catch (err) {
+      const reason = err instanceof SessionImportError ? err.reason : "failed";
+      const message = reason === "not-a-session-file" ? t("header.importFailedFormat")
+        : reason === "unsupported-version" ? t("header.importFailedVersion")
+        : reason === "too-large" ? t("header.importFailedTooLarge")
+        : reason === "world-unavailable" ? t("header.importFailedWorld")
+        : t("header.importFailed");
+      feedback.error(message);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const handleDelete = async (sessionId: string) => {
     if (deleteLockRef.current || mutationBlocked) return;
@@ -948,6 +1001,18 @@ function SessionPickerModalImpl({
                         </button>
                         <button
                           type="button"
+                          onClick={() => void handleExport(session.id)}
+                          disabled={mutationBlocked || selecting || exportingId !== null}
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-white/[0.06] hover:text-foreground disabled:opacity-50"
+                          title={t("header.exportSession")}
+                          aria-label={t("header.exportSession")}
+                        >
+                          {exportingId === session.id
+                            ? <Loader2 className="h-3 w-3 animate-spin" />
+                            : <Download className="h-3 w-3" />}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setConfirmDeleteId(session.id)}
                           disabled={mutationBlocked || selecting}
                           className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
@@ -1231,6 +1296,32 @@ function SessionPickerModalImpl({
             )}
             {showVersionPicker ? t("header.startThisVersion") : t("header.newSession")}
           </button>}
+          {!selecting && !recordOnly && !showVersionPicker && (
+            <>
+              <input
+                ref={importInputRef}
+                type="file"
+                accept={SESSION_FILE_ACCEPT}
+                className="hidden"
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  // Cleared first so picking the same file twice still fires.
+                  event.target.value = "";
+                  if (picked) void handleImportFile(picked);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                disabled={importing || mutationBlocked}
+                title={t("header.importSessionHint")}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-white/[0.04] hover:text-foreground disabled:opacity-50"
+              >
+                {importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                {importing ? t("header.importing") : t("header.importSession")}
+              </button>
+            </>
+          )}
           {selectionBlocked && <p role="status" className="mt-2 text-sm text-muted-foreground">{tProfile(selectionFailed ? "persona.session.creationBlocked" : "persona.session.waitSelection")}</p>}
           {showVersionPicker && (
             <button
